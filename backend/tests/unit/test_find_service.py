@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from app.core.context import ActorContext
-from app.core.errors import Forbidden, ValidationFailure
+from app.core.errors import Forbidden, NotFound, ValidationFailure
 from app.db.generated.board import (
     CardsRow,
     DiscussionMessagesRow,
@@ -712,3 +712,18 @@ def test_the_tickets_are_cut_to_eight_newest_first_over_every_board(tmp_path: Pa
     tickets_on(second, mentioning_ticket("a-0", "l2", "2026-11-05T00:00:00Z", title="cap"))
     tied = w.service.find(actor(), "cap")["tickets"]
     assert [hit["card_id"] for hit in tied[:2]] == ["a-0", "a-5"]
+
+
+def test_a_named_board_is_the_only_one_read_whatever_its_status_and_an_unknown_one_is_refused(
+    tmp_path: Path,
+) -> None:
+    w = world(tmp_path)
+    second = w.service.find(actor(), "GL014-ET01-001", board_id=SECOND.upper())
+    assert [hit["board_id"] for hit in second["direct"]] == [SECOND]
+    assert (second["board_count"], second["truncated"]) == (1, False)
+    w.registry.boards[SECOND] = w.registry.boards[SECOND].__replace__(status="archived")
+    archived = w.service.find(actor(), "GL014-ET01-001", board_id=SECOND)
+    assert [hit["board_id"] for hit in archived["direct"]] == [SECOND]
+    for unknown in (SHELVED, "not-a-board"):
+        with pytest.raises(NotFound, match="Board not found"):
+            w.service.find(actor(), "GL014-ET01-001", board_id=unknown)

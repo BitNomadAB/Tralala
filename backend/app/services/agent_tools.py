@@ -218,15 +218,20 @@ def tool_catalog() -> dict[str, AgentTool]:
             name="search_tickets",
             description=(
                 "Find Tickets by words in their title or description: in one Loop, in a board's "
-                "open Loops, or across every active board. Each hit names its board, Loop, key "
-                "and column."
+                "open Loops, or across every active board. Text that is an id (a Ticket key, a "
+                "Ticket's id or its first eight characters, a Loop or POC decision key) answers "
+                "the Ticket that bears it first (match id), then the other Tickets that mention "
+                "it in a title, description or comment (match says where), in every Loop, "
+                "completed ones included. Each hit names its board, Loop, key and column."
             ),
             scopes=("cards:read",),
             input_schema=_object(
                 {
-                    "query": _string("The words to look for"),
+                    "query": _string("The words to look for, or an id such as a Ticket key"),
                     "board_id": _string("Optional: only this board"),
-                    "loop_id": _string("Optional: only this Loop; needs board_id"),
+                    "loop_id": _string(
+                        "Optional: only this Loop, by its id or its key; needs board_id"
+                    ),
                     "include_completed": {
                         "type": "boolean",
                         "description": "With board_id alone: also search its completed Loops",

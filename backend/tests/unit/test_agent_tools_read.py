@@ -19,7 +19,7 @@ import pytest
 from app.api.mcp import render_bootstrap, tool_list
 from app.core.config import Settings
 from app.core.context import ActorContext
-from app.core.errors import Forbidden, ValidationFailure
+from app.core.errors import Forbidden, NotFound, ValidationFailure
 from app.db.generated.board import CardsRow
 from app.repositories.cards import CardCounts
 from app.repositories.search import FullTextIndex
@@ -34,6 +34,7 @@ from app.services.agent_tools_read import (
 from app.services.agents import AgentService
 from app.services.boards import BoardCounters, BoardSchema, BoardService, Counts
 from app.services.cards import CardEntry, CardService, card_entry
+from app.services.find import FindService
 from app.services.lists import ListService
 from app.services.loops import LoopService
 from app.services.plan_views import PhaseView, Readiness, ReadinessItem
@@ -45,6 +46,7 @@ from tests.unit.fakes.board import (
     BoardState,
     FakeBoardChecks,
     card_row,
+    comment_row,
     list_row,
     loop_row,
 )
@@ -222,6 +224,8 @@ class SearchWorld:
     """What ``search_tickets`` declares it uses of the composition root."""
 
     search: SearchService
+    find: FindService
+    card: CardService
     loop: LoopService
     list: ListService
 
@@ -264,9 +268,11 @@ def second_board() -> BoardState:
     return state
 
 
-def search_world(settings: Settings, tmp_path: Path, *, indexed: set[str]) -> SearchWorld:
+def search_world(
+    settings: Settings, tmp_path: Path, *, indexed: set[str], first: BoardState | None = None
+) -> SearchWorld:
     databases = FakeBoardDatabases(tmp_path)
-    for board_id, state in ((FIRST, first_board()), (SECOND, second_board())):
+    for board_id, state in ((FIRST, first or first_board()), (SECOND, second_board())):
         databases.create_database(board_id, "")
         databases.states[board_id] = state
     registry = RegistryState()
@@ -283,7 +289,8 @@ def search_world(settings: Settings, tmp_path: Path, *, indexed: set[str]) -> Se
     )
     cards = CardService(settings, checks, store, accounts, plans=views, clock=lambda: NOW)
     loop = LoopService(settings, checks, store, plans=views, tickets=cards, clock=lambda: NOW)
-    return SearchWorld(search, loop, ListService(checks, store))
+    finder = FindService(store, accounts)
+    return SearchWorld(search, finder, cards, loop, ListService(checks, store))
 
 
 def test_search_tickets_finds_a_ticket_in_one_loop_with_its_key_and_column(
@@ -360,6 +367,65 @@ def test_search_tickets_refuses_a_bad_limit_a_loop_without_its_board_and_no_word
     assert refused.value.details == {"argument": "query"}
     with pytest.raises(Forbidden):
         search_tickets(world, NOBODY, {"query": "docs"})
+
+
+def keyed_first_board() -> BoardState:
+    """The first board with real Ticket keys: "Write docs" bears GL014-ET01-001, "Ship" names it
+    in a comment and "Old docs", in the completed Loop L-2, in its description."""
+    state = first_board()
+    state.cards["c1"] = state.cards["c1"].__replace__(ticket_key="GL014-ET01-001")
+    state.cards["c3"] = state.cards["c3"].__replace__(description="Replaces GL014-ET01-001.")
+    state.comments["m1"] = comment_row("m1", "c2", actor_id="u-1", content="After GL014-ET01-001")
+    return state
+
+
+def test_search_tickets_with_a_ticket_key_answers_the_ticket_that_bears_it_first(
+    settings: Settings, tmp_path: Path
+) -> None:
+    world = search_world(settings, tmp_path, indexed={FIRST}, first=keyed_first_board())
+    answer = search_tickets(world, READER, {"query": "gl014-et01-001"})
+    found = rows(answer, "tickets")
+    assert found[0] == {
+        "board_id": FIRST,
+        "loop_id": "open",
+        "loop_key": "L-1",
+        "card_id": "c1",
+        "key": "GL014-ET01-001",
+        "title": "Write docs",
+        "column": "Todo",
+        "completed_at": None,
+        "match": "id",
+    }
+    # Then the Tickets that mention it, the most recently updated first, completed Loops included.
+    assert [(ticket["card_id"], ticket["match"], ticket["column"]) for ticket in found[1:]] == [
+        ("c2", "comment", "Doing"),
+        ("c3", "description", "Done"),
+    ]
+    assert (answer["query"], answer["engine"], answer["truncated"]) == (
+        "gl014-et01-001",
+        "like",
+        False,
+    )
+    one = search_tickets(world, READER, {"query": "GL014-ET01-001", "limit": 1})
+    assert (card_ids(one), one["truncated"]) == (["c1"], True)
+
+
+def test_search_tickets_takes_a_loop_key_for_an_id_and_for_words(
+    settings: Settings, tmp_path: Path
+) -> None:
+    world = search_world(settings, tmp_path, indexed={FIRST}, first=keyed_first_board())
+    in_open = {"query": "GL014-ET01-001", "board_id": FIRST, "loop_id": "l-1"}
+    assert card_ids(search_tickets(world, READER, in_open)) == ["c1", "c2"]
+    in_done = {"query": "GL014-ET01-001", "board_id": FIRST, "loop_id": "L-2"}
+    assert card_ids(search_tickets(world, READER, in_done)) == ["c3"]
+    # Words keep their answer, in a Loop named by its key as by its id.
+    by_key = search_tickets(world, READER, {"query": "docs", "board_id": FIRST, "loop_id": "L-1"})
+    by_id = search_tickets(world, READER, {"query": "docs", "board_id": FIRST, "loop_id": "open"})
+    assert by_key == by_id
+    assert card_ids(by_key) == ["c1"]
+    with pytest.raises(NotFound, match="Loop not found") as refused:
+        search_tickets(world, READER, {"query": "docs", "board_id": FIRST, "loop_id": "L-9"})
+    assert refused.value.details == {"loop_id": "L-9", "loop_keys": ["L-1", "L-2"]}
 
 
 # --- the catalogue, tools/list and /llms.txt -----------------------------------------------------

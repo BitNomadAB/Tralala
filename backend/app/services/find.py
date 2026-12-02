@@ -28,6 +28,7 @@ from typing import Final, Literal, TypedDict
 
 from ..core.context import ActorContext
 from ..core.errors import NotFound, ValidationFailure
+from ..core.identifiers import canonical_board_id
 from ..db.generated.board import CardsRow, DiscussionThreadsRow, LoopsRow, PocDecisionsRow
 from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
@@ -135,6 +136,17 @@ def searchable_boards(accounts: RegistryUnitOfWork, *, limit: int) -> BoardSelec
     with accounts.reader() as registry:
         rows = registry.boards.most_recent(status="active", limit=limit + 1)
     return BoardSelection(boards=rows[:limit], truncated=len(rows) > limit)
+
+
+def named_board(accounts: RegistryUnitOfWork, board_id: str) -> BoardSelection:
+    """The one board a caller named, by its id in any case, whatever its status, as a search in
+    one board reads it (``SearchService.board``); an unknown board is refused."""
+    canonical = canonical_board_id(board_id)
+    with accounts.reader() as registry:
+        row = registry.boards.get(canonical)
+    if row is None:
+        raise NotFound("Board not found")
+    return BoardSelection(boards=[row], truncated=False)
 
 
 # --- the answer ----------------------------------------------------------------------------------
@@ -425,16 +437,28 @@ class FindService:
         self.store = store
         self.accounts = accounts
 
-    def find(self, actor: ActorContext, q: str, *, max_boards: int = MAX_BOARDS) -> FindResult:
-        """Read ``q`` and answer in groups from every board ``searchable_boards`` names; a board
-        whose database is gone by the time it is read is skipped. Blank text is refused, as the
-        search across boards refuses it."""
+    def find(
+        self,
+        actor: ActorContext,
+        q: str,
+        *,
+        max_boards: int = MAX_BOARDS,
+        board_id: str | None = None,
+    ) -> FindResult:
+        """Read ``q`` and answer in groups from every board ``searchable_boards`` names, or from
+        the one board ``board_id`` names (``named_board``); a board whose database is gone by the
+        time it is read is skipped. Blank text is refused, as the search across boards refuses
+        it."""
         actor.require("cards:read")
         if not q.strip():
             raise ValidationFailure("Search text must not be blank")
         reading = read_text(q)
         discussions = actor.has_scope("discussions:read")
-        selection = searchable_boards(self.accounts, limit=max_boards)
+        selection = (
+            searchable_boards(self.accounts, limit=max_boards)
+            if board_id is None
+            else named_board(self.accounts, board_id)
+        )
         direct: list[DirectHit] = []
         threads: list[Ranked[DiscussionHit]] = []
         tickets: list[Ranked[TicketHit]] = []
