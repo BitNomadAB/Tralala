@@ -65,7 +65,13 @@ export const API_BASE = "/api/v1";
 
 export async function request<T>(
   path: string,
-  options: { method?: string; body?: unknown; headers?: Record<string, string> } = {},
+  options: {
+    method?: string;
+    body?: unknown;
+    headers?: Record<string, string>;
+    /** Aborts the request, as TanStack Query does for a query nobody waits for any more. */
+    signal?: AbortSignal | undefined;
+  } = {},
 ): Promise<ApiResult<T>> {
   const method = options.method ?? "GET";
   const headers: Record<string, string> = { Accept: "application/json", ...options.headers };
@@ -86,6 +92,7 @@ export async function request<T>(
     headers,
     body,
     credentials: "include",
+    signal: options.signal ?? null,
   });
 
   if (response.status === 204) {
