@@ -10,7 +10,8 @@ handful of exact statements per board and no readiness computed, and answers in 
   a POC decision by its key, and a discussion by its id when the actor may read discussions;
 - ``discussions``: the threads that point at the Ticket the id names, are on it, or mention the
   text (``discussion_group``), for an actor who may read discussions;
-- ``tickets``: what the text is mentioned in, filled by a later change (``ticket_group``).
+- ``tickets``: the other Tickets whose title, description or a comment holds the text
+  (``ticket_group``); the Ticket the id names is never among them on its own board.
 
 What a group looks for on a board is its ``Subject`` (``mention_subject``): the Ticket the id
 names there, when it names exactly one, and its key, else the text as read. A group holds at most
@@ -32,6 +33,7 @@ from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.discussions import MentioningThread, MentionReason, ThreadState
 from ..repositories.registry import RegistryUnitOfWork
+from ..repositories.search import FoundIn, MentioningCard
 from .loop_identifiers import LOOP_KEY_PATTERN, POC_KEY_PATTERN, TICKET_KEY_PATTERN
 
 MAX_BOARDS: Final = 25
@@ -174,7 +176,8 @@ class DiscussionHit(TypedDict):
 
 
 class TicketHit(TypedDict):
-    """A Ticket the text is mentioned in; the group is filled by a later change."""
+    """Another Ticket that mentions the text, with its board and Loop and where the text stands:
+    its title, its description or a comment."""
 
     board_id: str
     board_name: str
@@ -184,6 +187,7 @@ class TicketHit(TypedDict):
     card_id: str
     ticket_key: str | None
     title: str
+    found_in: FoundIn
 
 
 class FindResult(TypedDict):
@@ -193,6 +197,7 @@ class FindResult(TypedDict):
     discussions: list[DiscussionHit]
     discussions_truncated: bool
     tickets: list[TicketHit]
+    tickets_truncated: bool
     board_count: int
     truncated: bool
 
@@ -387,10 +392,32 @@ def discussion_group(
     return [_discussion_mention(board, entry) for entry in found]
 
 
-def ticket_group(repos: BoardRepositories, board: BoardsRow, subject: Subject) -> list[TicketHit]:
-    """The Tickets on one board that mention the text. Filled by a later change."""
-    del repos, board, subject
-    return []
+def _ticket_mention(board: BoardsRow, found: MentioningCard) -> Ranked[TicketHit]:
+    card, loop = found.card, found.loop
+    hit: TicketHit = {
+        "board_id": board.id,
+        "board_name": board.name,
+        "loop_id": loop.id,
+        "loop_key": loop.key,
+        "loop_name": loop.name,
+        "card_id": card.id,
+        "ticket_key": card.ticket_key,
+        "title": card.title,
+        "found_in": found.found_in,
+    }
+    return Ranked(card.updated_at, card.id, hit)
+
+
+def ticket_group(
+    repos: BoardRepositories, board: BoardsRow, subject: Subject
+) -> list[Ranked[TicketHit]]:
+    """The other Tickets on one board whose title, description or a comment holds the subject's
+    text, at most ``_PER_BOARD`` (one statement, no readiness). The Tickets the id names on this
+    board (``Subject.bearers``) are never among them; completed Loops and archived Tickets
+    are."""
+    exclude = [card.id for card in subject.bearers]
+    found = repos.search.mentioning(subject.text, exclude=exclude, limit=_PER_BOARD)
+    return [_ticket_mention(board, entry) for entry in found]
 
 
 class FindService:
@@ -410,7 +437,7 @@ class FindService:
         selection = searchable_boards(self.accounts, limit=max_boards)
         direct: list[DirectHit] = []
         threads: list[Ranked[DiscussionHit]] = []
-        tickets: list[TicketHit] = []
+        tickets: list[Ranked[TicketHit]] = []
         for board in selection.boards:
             try:
                 with self.store.reader(board.id) as repos:
@@ -421,13 +448,15 @@ class FindService:
             except NotFound:
                 continue
         shown_threads, more_threads = _cut(threads)
+        shown_tickets, more_tickets = _cut(tickets)
         return {
             "query": reading.text,
             "kind": reading.answer_kind,
             "direct": direct,
             "discussions": shown_threads,
             "discussions_truncated": more_threads,
-            "tickets": tickets,
+            "tickets": shown_tickets,
+            "tickets_truncated": more_tickets,
             "board_count": len(selection.boards),
             "truncated": selection.truncated,
         }

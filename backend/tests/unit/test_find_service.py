@@ -28,7 +28,14 @@ from app.services.loop_identifiers import (
     format_ticket_key,
     format_unplanned_key,
 )
-from tests.unit.fakes.board import CREATED, BoardState, card_row, discussion_row, loop_row
+from tests.unit.fakes.board import (
+    CREATED,
+    BoardState,
+    card_row,
+    comment_row,
+    discussion_row,
+    loop_row,
+)
 from tests.unit.fakes.board_files import FakeBoardDatabases
 from tests.unit.fakes.registry import FakeRegistryUnitOfWork, RegistryState, board_row
 
@@ -571,3 +578,137 @@ def test_the_discussions_are_cut_to_eight_newest_first_over_every_board(tmp_path
     threads_on(second, thread("a-0", "2026-11-05T00:00:00Z", title="cap"))
     tied = w.service.find(actor(), "cap")["discussions"]
     assert [hit["discussion_id"] for hit in tied[:2]] == ["a-0", "a-5"]
+
+
+# --- the other Tickets that mention the text -----------------------------------------------------
+
+
+def mentioning_ticket(
+    card_id: str, loop_id: str, updated: str, *, title: str = "", description: str = ""
+) -> CardsRow:
+    return card_row(card_id, "todo", loop_id).__replace__(
+        ticket_key=f"KEY-{card_id}",
+        title=title or f"Ticket {card_id}",
+        description=description,
+        updated_at=updated,
+    )
+
+
+def tickets_on(state: BoardState, *cards: CardsRow) -> None:
+    for row in cards:
+        state.cards[row.id] = row
+
+
+def test_other_tickets_mention_the_key_in_a_title_description_or_comment_and_never_itself(
+    tmp_path: Path,
+) -> None:
+    w = world(tmp_path)
+    first, second = w.databases.states[FIRST], w.databases.states[SECOND]
+    tickets_on(
+        first,
+        mentioning_ticket("k-title", "l1", "2026-11-09T00:00:00Z", title="Redo gl014-et01-001"),
+        mentioning_ticket(
+            "k-desc", "l1", "2026-11-08T00:00:00Z", description="Builds on GL014-ET01-001."
+        ),
+        mentioning_ticket("k-comment", "l1", "2026-11-07T00:00:00Z"),
+        # The title comes before a comment that also holds the key.
+        mentioning_ticket("k-both", "l1", "2026-11-06T00:00:00Z", title="After GL014-ET01-001"),
+        mentioning_ticket("k-none", "l1", "2026-11-10T00:00:00Z"),
+    )
+    for comment_id, card_id, content in (
+        ("m1", "k-comment", "Replaces GL014-ET01-001."),
+        ("m2", "k-both", "GL014-ET01-001"),
+        ("m3", "k-none", "Nothing here."),
+        # The Ticket that bears the key mentions itself: it stays out of the group.
+        ("m4", CARD, "GL014-ET01-001 done."),
+    ):
+        first.comments[comment_id] = comment_row(
+            comment_id, card_id, actor_id="u-1", content=content
+        )
+    # On the second board its own Ticket with the key stays out, another one that names it is in.
+    second.cards["c2"] = second.cards["c2"].__replace__(description="This is GL014-ET01-001.")
+    tickets_on(
+        second,
+        mentioning_ticket("k-second", "l2", "2026-11-05T00:00:00Z", title="See GL014-ET01-001"),
+    )
+    result = w.service.find(actor(), "GL014-ET01-001")
+    assert [(hit["card_id"], hit["found_in"]) for hit in result["tickets"]] == [
+        ("k-title", "title"),
+        ("k-desc", "description"),
+        ("k-comment", "comment"),
+        ("k-both", "title"),
+        ("k-second", "title"),
+    ]
+    assert result["tickets_truncated"] is False
+    # The Loop is completed, and its Tickets are found all the same.
+    assert result["tickets"][2] == {
+        "board_id": FIRST,
+        "board_name": "First",
+        "loop_id": "l1",
+        "loop_key": "GL014",
+        "loop_name": "Global search",
+        "card_id": "k-comment",
+        "ticket_key": "KEY-k-comment",
+        "title": "Ticket k-comment",
+        "found_in": "comment",
+    }
+    # The Ticket's id looks for its key on its own board and leaves it out there too.
+    by_id = w.service.find(actor(), CARD.upper())["tickets"]
+    assert [hit["card_id"] for hit in by_id] == ["k-title", "k-desc", "k-comment", "k-both"]
+    # A comment that is deleted is gone, and no longer finds its Ticket.
+    del first.comments["m1"]
+    after = w.service.find(actor(), "GL014-ET01-001")["tickets"]
+    assert "k-comment" not in [hit["card_id"] for hit in after]
+
+
+def test_words_find_tickets_literally_and_the_group_needs_no_right_to_read_discussions(
+    tmp_path: Path,
+) -> None:
+    w = world(tmp_path)
+    first = w.databases.states[FIRST]
+    tickets_on(
+        first,
+        mentioning_ticket("k-percent", "l1", "2026-11-09T00:00:00Z", title="Raise it by 50% now"),
+        mentioning_ticket("k-digits", "l1", "2026-11-08T00:00:00Z", title="Raise it by 500 now"),
+    )
+    found = w.service.find(actor(frozenset({"cards:read"})), "BY 50%")
+    assert [hit["card_id"] for hit in found["tickets"]] == ["k-percent"]
+    assert w.service.find(actor(), "by_50")["tickets"] == []
+
+
+def test_the_tickets_are_cut_to_eight_newest_first_over_every_board(tmp_path: Path) -> None:
+    w = world(tmp_path)
+    first, second = w.databases.states[FIRST], w.databases.states[SECOND]
+    tickets_on(
+        first,
+        *(
+            mentioning_ticket(f"a-{n}", "l1", f"2026-11-0{n}T00:00:00Z", title="cap")
+            for n in range(1, 6)
+        ),
+    )
+    tickets_on(
+        second,
+        *(
+            mentioning_ticket(f"b-{n}", "l2", f"2026-11-0{n}T12:00:00Z", title="cap")
+            for n in range(1, 5)
+        ),
+    )
+    nine = w.service.find(actor(), "cap")
+    assert [hit["card_id"] for hit in nine["tickets"]] == [
+        "a-5",
+        "b-4",
+        "a-4",
+        "b-3",
+        "a-3",
+        "b-2",
+        "a-2",
+        "b-1",
+    ]
+    assert nine["tickets_truncated"] is True
+    del second.cards["b-1"]
+    eight = w.service.find(actor(), "cap")
+    assert (len(eight["tickets"]), eight["tickets_truncated"]) == (8, False)
+    # Equal update times are ordered by id.
+    tickets_on(second, mentioning_ticket("a-0", "l2", "2026-11-05T00:00:00Z", title="cap"))
+    tied = w.service.find(actor(), "cap")["tickets"]
+    assert [hit["card_id"] for hit in tied[:2]] == ["a-0", "a-5"]

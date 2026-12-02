@@ -42,6 +42,9 @@ class DiscussionHitOut(OutModel):
 
 
 class TicketHitOut(OutModel):
+    """Another Ticket that mentions the text, and where: its title, its description or a
+    comment."""
+
     board_id: str
     board_name: str
     loop_id: str
@@ -50,6 +53,7 @@ class TicketHitOut(OutModel):
     card_id: str
     ticket_key: str | None
     title: str
+    found_in: Literal["title", "description", "comment"]
 
 
 class FindOut(OutModel):
@@ -59,5 +63,6 @@ class FindOut(OutModel):
     discussions: list[DiscussionHitOut]
     discussions_truncated: bool
     tickets: list[TicketHitOut]
+    tickets_truncated: bool
     board_count: int
     truncated: bool

@@ -106,7 +106,7 @@ from app.repositories.loop_qa import LoopQaRepository
 from app.repositories.loops import ApprovalColumn, LoopChanges, LoopRepository
 from app.repositories.mention_jobs import MentionJobRepository
 from app.repositories.poc_decisions import PocDecisionRepository
-from app.repositories.search import CardSearch, CardSearchRepository
+from app.repositories.search import CardSearch, CardSearchRepository, FoundIn, MentioningCard
 from tests.unit.fakes.card_notes import FakeCardNoteRepository
 from tests.unit.fakes.discussions import (
     FakeDiscussionMessageRepository,
@@ -123,7 +123,7 @@ from tests.unit.fakes.generation import FakeGenerationRunRepository
 from tests.unit.fakes.history import FakeLoopArchiveRepository, FakeLoopHistoryRepository
 from tests.unit.fakes.loop_notes import FakeLoopNoteRepository
 from tests.unit.fakes.poc_decisions import FakePocDecisionRepository
-from tests.unit.fakes.registry import ConstraintError, like
+from tests.unit.fakes.registry import ConstraintError, like, nocase
 
 BOARD_ID = "0b6f3c1e-7a52-4d8e-9c41-2f5a6b7c8d9e"
 CREATED = "2026-11-01T09:00:00Z"
@@ -2196,6 +2196,33 @@ class FakeCardSearchRepository:
         found.sort(key=lambda card: card.id)
         found.sort(key=lambda card: card.updated_at, reverse=True)
         return found[offset : offset + limit]
+
+    def _found_in(self, card: CardsRow, needle: str) -> FoundIn | None:
+        if needle in nocase(card.title):
+            return "title"
+        if needle in nocase(card.description):
+            return "description"
+        if any(
+            comment.card_id == card.id and needle in nocase(comment.content)
+            for comment in self._state.comments.values()
+        ):
+            return "comment"
+        return None
+
+    def mentioning(
+        self, text: str, *, exclude: Sequence[str], limit: int
+    ) -> list[MentioningCard]:
+        needle = nocase(text)
+        found: list[MentioningCard] = []
+        for card in self._state.cards.values():
+            loop = self._state.loops.get(card.loop_id)
+            found_in = self._found_in(card, needle)
+            if card.id in exclude or loop is None or found_in is None:
+                continue
+            found.append(MentioningCard(card=card, loop=loop, found_in=found_in))
+        found.sort(key=lambda entry: entry.card.id)
+        found.sort(key=lambda entry: entry.card.updated_at, reverse=True)
+        return found[:limit]
 
 
 class FakeBoardMetadataRepository:
