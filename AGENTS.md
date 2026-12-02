@@ -397,17 +397,19 @@ else. State the rule instead of pointing at where it was decided.
 ## Licensing invariants
 
 This project is **source-available, not open source**: it ships under the PolyForm Noncommercial
-License 1.0.0 and BitNomad AB sells commercial licences alongside it, so every line must be owned by
-the company. The licence analysis and the open legal questions are recorded in the local decision
-log (`docs/decisions/0009`, untracked).
+License 1.0.0, with the PolyForm Free Trial License 1.0.0 beside it for a business's evaluation
+(less than 32 days; BitNomad AB may extend it in writing to 90), and BitNomad AB sells commercial
+licences alongside both, so every line must be owned by the company. The licence analysis and the
+open legal questions are recorded in the local decision log (`docs/decisions/0009`, untracked).
 
 - Never describe the project as open source — not in code, docs, UI copy, commit messages or release
   notes.
 - Never paste code from another project into this repository. If a snippet is genuinely needed, name
   its source and licence in the pull request, and never import GPL, AGPL, SSPL or
   proprietary-licensed code.
-- Do not remove or edit `LICENSE`, `NOTICE`, `CLA.md` or `CONTRIBUTING.md` without an explicit
-  request; the licence and its `Required Notice:` line must survive in every redistribution.
+- Do not remove or edit `LICENSE`, `LICENSE-FREE-TRIAL`, `NOTICE`, `CLA.md` or `CONTRIBUTING.md`
+  without an explicit request; the licences and the `Required Notice:` line must survive in every
+  redistribution.
 - A contribution that cannot be covered by a signed CLA must not be merged — under this licence a
   merged pull request can make the code unsellable.
 - A dependency under a copyleft licence is a decision, not a detail: record it in the decision log.

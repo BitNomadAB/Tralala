@@ -13,11 +13,12 @@ the licensing part before you open a pull request.
 
 ## Licensing of contributions
 
-Tralala is published under the PolyForm Noncommercial License 1.0.0 (see `LICENSE` and `NOTICE`) and
+Tralala is published under the PolyForm Noncommercial License 1.0.0 and the PolyForm Free Trial
+License 1.0.0, at the recipient's choice (see `LICENSE`, `LICENSE-FREE-TRIAL` and `NOTICE`), and
 BitNomad AB sells commercial licences for it. That model only works if BitNomad AB holds sufficient
-rights in **all** of the code — and here the public licence is unusually demanding:
+rights in **all** of the code — and here the public licences are unusually demanding:
 
-> The PolyForm licence gives recipients no right to sublicense and implies no other licences. A pull
+> The PolyForm licences give recipients no right to sublicense and imply no other licences. A pull
 > request merged without a CLA would therefore be code that BitNomad AB may not be able to offer
 > commercially at all.
 

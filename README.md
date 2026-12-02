@@ -136,14 +136,21 @@ machine that produced them; they are not part of the repository.
 
 ## Licence and contributing
 
-Tralala is **source-available, not open source**. It is published under the
-[PolyForm Noncommercial License 1.0.0](LICENSE): you may use, change and share it for any
-noncommercial purpose — personal projects, study, experiment and research, and use by charities,
-educational institutions, public research bodies, public safety and health organizations,
-environmental organizations and government institutions.
+Tralala is **source-available, not open source**. You may use it under either of two licences, as
+you choose:
 
-**Any commercial use requires a commercial licence from BitNomad AB** — including internal use in a
-business and evaluating the software for a commercial purpose. Contact
+- the [PolyForm Noncommercial License 1.0.0](LICENSE): you may use, change and share it for any
+  noncommercial purpose — personal projects, study, experiment and research, and use by charities,
+  educational institutions, public research bodies, public safety and health organizations,
+  environmental organizations and government institutions;
+- the [PolyForm Free Trial License 1.0.0](LICENSE-FREE-TRIAL): a business may evaluate whether
+  Tralala suits it for less than 32 consecutive calendar days. It may change the software for that
+  evaluation, but not share copies of it. If an evaluation needs more time, BitNomad AB can extend
+  it in writing to up to 90 days; write to [tralala@bitnomad.se](mailto:tralala@bitnomad.se) before
+  the trial ends.
+
+**Any other commercial use requires a commercial licence from BitNomad AB** — including using
+Tralala in a business after the evaluation. Contact
 [tralala@bitnomad.se](mailto:tralala@bitnomad.se) for terms.
 
 Copyright 2026 BitNomad AB. Attribution and the required notice are in [NOTICE](NOTICE).
