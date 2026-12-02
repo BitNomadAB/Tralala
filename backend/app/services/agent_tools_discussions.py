@@ -118,6 +118,8 @@ def _message(message: Mapping[str, object], *, include_prose: bool) -> ToolResul
         "ref_ticket": message.get("ref_ticket"),
         "answer": answer,
     }
+    if message.get("routing") is not None:
+        entry["routing"] = message["routing"]
     prose_only = not _is_mapping(answer) or answer.get("format") == "prose"
     if include_prose or prose_only:
         entry["content"] = message["content"]
@@ -126,7 +128,8 @@ def _message(message: Mapping[str, object], *, include_prose: bool) -> ToolResul
 
 def thread_view(thread: DiscussionEntry, *, include_prose: bool = False) -> ToolResult:
     """A thread as a worker reads it: decision support and positions first, then the messages;
-    a global thread also says where the organisation's roles stand (``roles``)."""
+    a global thread also says where the organisation's roles stand (``roles``) and where it is
+    routed (``route``)."""
     view: ToolResult = {
         "discussion_id": thread["id"],
         "title": thread["title"],
@@ -160,6 +163,8 @@ def thread_view(thread: DiscussionEntry, *, include_prose: bool = False) -> Tool
     }
     if "roles" in thread:
         view["roles"] = thread["roles"]
+    if "route" in thread:
+        view["route"] = thread["route"]
     return view
 
 

@@ -13,7 +13,10 @@ of discussion, on the one global board, whose id the answer gives, so the other 
 The organisation's roles (Coordinator, Architect) are started on it at once with one round when any
 is set up (``DiscussionService.create``), and the answer says where they stand (``roles``).
 Every key with ``discussions:read`` sees it among the notices of its next tool answer, whatever
-board that call names, and its opener sees there when someone has answered.
+board that call names, and its opener sees there when someone has answered. The roles' answers point
+out where the question belongs (``route``: project boards, repositories, agents); the key that
+opened the thread changes that route with ``route_discussion`` (a signed-in person in Tralala), and
+another key is refused (``403 not_opener``).
 
 Each handler is public and typed on the attribute of the composition root it uses
 (``BoardDiscussing``), so a unit test runs it with the real service on the typed fakes. Their
@@ -29,7 +32,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 from ..core.context import ActorContext
 from ..core.errors import ValidationFailure
 from ..repositories.discussions import ThreadState
-from ..schemas.discussions import DiscussionCreate, DiscussionScope
+from ..schemas.discussions import DiscussionCreate, DiscussionRouteSet, DiscussionScope
 from .agent_tools_discussions import OTHERS_WORDS, flag, thread_state, thread_view, validated
 from .agent_tools_read import ToolArguments, ToolResult, _require, _text, _whole_number
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
@@ -98,6 +101,8 @@ def listed_row(entry: Mapping[str, object]) -> ToolResult:
     }
     if "roles" in entry:
         row["roles"] = entry["roles"]
+    if "route" in entry:
+        row["route"] = entry["route"]
     return row
 
 
@@ -188,6 +193,31 @@ def reopen_discussion(
     board_id = _require(args, "board_id")
     discussion_id = _require(args, "discussion_id")
     return thread_view(services.discussion.reopen(actor, board_id, discussion_id))
+
+
+ROUTE_ARGUMENTS: Final = ("boards", "repositories", "agents")
+
+
+def route_discussion(
+    services: BoardDiscussing, actor: ActorContext, args: ToolArguments
+) -> ToolResult:
+    actor.require("discussions:write")
+    board_id = _require(args, "board_id")
+    discussion_id = _require(args, "discussion_id")
+    payload = validated(
+        DiscussionRouteSet,
+        {key: args[key] for key in ROUTE_ARGUMENTS if args.get(key) is not None},
+        {},
+    )
+    return thread_view(services.discussion.set_route(actor, board_id, discussion_id, payload))
+
+
+def _names_argument(description: str) -> ArgumentSchema:
+    return {
+        "type": "array",
+        "items": {"type": "string"},
+        "description": f"{description}, at most three",
+    }
 
 
 def _flag_argument(description: str) -> ArgumentSchema:
@@ -305,6 +335,33 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
             ),
             handler=reopen_discussion,
         ),
+        AgentTool(
+            name="route_discussion",
+            description=(
+                "Change where a global thread is routed: the project boards, code repositories "
+                "and registered agents its question belongs to, at most three of each, by name "
+                "(a board or agent also by id, a repository also by address). Leave all three "
+                "out to clear the route, so the thread stays global. The organisation's roles "
+                "point out a route in their answers (route on the thread, routing on each of "
+                "their messages); the one who opened the thread, or a person, decides. Only the "
+                "key that opened it may; another key is refused with 403 not_opener. A name "
+                "Tralala does not know is refused with 422 route_unknown, a thread outside the "
+                "global threads with 409 route_not_global. A routed agent with an address of its "
+                "own joins the thread, so the next round asks it."
+            ),
+            scopes=("discussions:write",),
+            input_schema=object_schema(
+                {
+                    "board_id": board_id,
+                    "discussion_id": discussion_id,
+                    "boards": _names_argument("Project boards by name or id"),
+                    "repositories": _names_argument("Code repositories by name, address or id"),
+                    "agents": _names_argument("Registered agents by name or id"),
+                },
+                required=["board_id", "discussion_id"],
+            ),
+            handler=route_discussion,
+        ),
     ]
 
 
@@ -319,4 +376,5 @@ __all__ = [
     "listed_row",
     "open_discussion",
     "reopen_discussion",
+    "route_discussion",
 ]

@@ -3,8 +3,11 @@
 A global thread belongs to no project, so its roles (the agents whose role has the scope
 ``organisation``: Coordinator and Architect) are not told about one board or Ticket but about the
 installation: every project board with its description, its open Loops (name, key, goal and stage)
-and the keys that worked with it recently (``BoardWorkService``), and every code repository with its
-address and the boards it is linked to. Names and descriptions only: no repository content is read.
+and the keys that worked with it recently (``BoardWorkService``), every code repository with its
+address and the boards it is linked to, and every enabled registered agent that is not one of the
+roles, with its role and whether it can be asked (``AgentLine.reachable``). Names and descriptions
+only: no repository content is read and no agent's address is shown. A role's answer may route the
+thread to any of these names (``discussion_routes``).
 
 ``OrganisationOverviewService.read`` gathers it from the registry and each board's database;
 ``organisation_briefing`` is a pure function that writes it as the prompt's opening section, cut
@@ -14,16 +17,17 @@ to a fixed length, in place of ``orchestrator.board_briefing``.
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, Protocol
 
 from ..core.errors import NotFound, ServiceUnavailable
-from ..db.generated.registry import BoardsRow
+from ..db.generated.registry import AgentsRow, BoardsRow, RoleTemplatesRow
 from ..repositories.board import BoardUnitOfWork
 from ..repositories.registry import RegistryUnitOfWork
 from .board_work import BoardWorker
 from .loops_stage import OPEN_STAGES
+from .runtime import EXECUTABLE_CONNECTION_TYPES
 
 logger = logging.getLogger("tralala.organisation")
 
@@ -57,9 +61,21 @@ class BoardLine:
 
 @dataclass(frozen=True, slots=True)
 class RepositoryLine:
+    id: str
     name: str
     url: str
     boards: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AgentLine:
+    """An enabled registered agent that is not an organisation role; ``reachable`` when it has an
+    address of its own over a transport Tralala can call, so a route to it asks it."""
+
+    id: str
+    name: str
+    role: str
+    reachable: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +83,7 @@ class OrganisationOverview:
     boards: tuple[BoardLine, ...]
     repositories: tuple[RepositoryLine, ...]
     window_days: int
+    agents: tuple[AgentLine, ...] = ()
 
 
 def _one_line(text: str, limit: int) -> str:
@@ -101,6 +118,11 @@ def _repository_lines(repository: RepositoryLine) -> list[str]:
     return [f"- {repository.name}: {repository.url} (linked to {boards})"]
 
 
+def _agent_lines(agent: AgentLine) -> list[str]:
+    asked = "can be asked" if agent.reachable else "cannot be asked from here"
+    return [f"- {agent.name} ({agent.role}; {asked})"]
+
+
 def organisation_briefing(
     overview: OrganisationOverview, title: str, *, limit: int = BRIEFING_LIMIT
 ) -> str:
@@ -125,6 +147,11 @@ def organisation_briefing(
         body.extend(_repository_lines(repository))
     if not overview.repositories:
         body.append("- No repository is registered.")
+    body.extend(["", "Registered agents besides the organisation's roles:"])
+    for agent in overview.agents:
+        body.extend(_agent_lines(agent))
+    if not overview.agents:
+        body.append("- No other agent is registered.")
     return _cut([*head, *body], limit)
 
 
@@ -189,7 +216,8 @@ class OrganisationOverviewService:
         )
 
     def read(self) -> OrganisationOverview:
-        """Every project board that is not archived, by name, and every repository, by name."""
+        """Every project board that is not archived, by name, every repository, by name, and every
+        enabled agent that is not an organisation role, by name."""
         with self.registry.reader() as repos:
             rows = [
                 row
@@ -198,6 +226,8 @@ class OrganisationOverviewService:
             ]
             repositories = repos.code_repositories.all()
             links = repos.repository_links.by_board()
+            templates = {row.id: row for row in repos.role_templates.all()}
+            agents = repos.agents.listing(contains=None, enabled=True)
         rows.sort(key=lambda row: (row.name.casefold(), row.id))
         names = {row.id: row.name for row in rows}
         linked: dict[str, list[str]] = {}
@@ -221,9 +251,35 @@ class OrganisationOverviewService:
             boards=boards,
             repositories=tuple(
                 RepositoryLine(
-                    name=row.name, url=row.url, boards=tuple(sorted(linked.get(row.id, [])))
+                    id=row.id,
+                    name=row.name,
+                    url=row.url,
+                    boards=tuple(sorted(linked.get(row.id, []))),
                 )
                 for row in sorted(repositories, key=lambda row: (row.name.casefold(), row.id))
             ),
             window_days=self.work.window_days,
+            agents=_agent_list(agents, templates),
         )
+
+
+def _agent_list(
+    agents: Sequence[AgentsRow], templates: Mapping[str, RoleTemplatesRow]
+) -> tuple[AgentLine, ...]:
+    """The enabled agents that are not organisation roles, by name, each with its role's name and
+    whether it can be asked."""
+    lines: list[AgentLine] = []
+    for agent in sorted(agents, key=lambda row: (row.name.casefold(), row.id)):
+        template = templates.get(agent.role_template_id or "")
+        if template is not None and template.scope == "organisation":
+            continue
+        lines.append(
+            AgentLine(
+                id=agent.id,
+                name=agent.name,
+                role=template.name if template is not None else "own role",
+                reachable=bool(agent.base_url.strip())
+                and agent.connection_type in EXECUTABLE_CONNECTION_TYPES,
+            )
+        )
+    return tuple(lines)

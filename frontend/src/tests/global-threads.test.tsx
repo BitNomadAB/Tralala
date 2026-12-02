@@ -94,6 +94,13 @@ describe("Global threads on the Discussions page", () => {
 
   it("asks globally with a title and the question, opens the thread and lists it", async () => {
     const { api, user } = renderGlobal([]);
+    // Answers nothing, so the request goes on to its handler: this one only records it.
+    const sent: string[] = [];
+    server.use(
+      http.all(apiPath("/*"), ({ request }) => {
+        sent.push(`${request.method} ${new URL(request.url).pathname}`);
+      }),
+    );
     await user.click(await screen.findByRole("button", { name: "Ask globally" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Ask globally" }));
     expect(
@@ -121,6 +128,9 @@ describe("Global threads on the Discussions page", () => {
         participant_ids: [],
       },
     ]);
+    // The server starts the organisation's roles itself: the page never asks for a round.
+    expect(sent.filter((entry) => entry.endsWith("/start"))).toEqual([]);
+    expect(sent).toContain(`POST /api/v1/boards/${GLOBAL_ID}/discussions`);
 
     await user.click(screen.getByRole("link", { name: "Back to Discussions" }));
     const open = await (await section()).findByRole("list", { name: "Open global threads" });

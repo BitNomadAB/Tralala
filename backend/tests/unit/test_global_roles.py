@@ -220,7 +220,10 @@ OVERVIEW = OrganisationOverview(
     ),
     repositories=(
         RepositoryLine(
-            name="shop-api", url="https://github.com/example/shop-api", boards=("Shop",)
+            id="repo-api",
+            name="shop-api",
+            url="https://github.com/example/shop-api",
+            boards=("Shop",),
         ),
     ),
     window_days=14,
@@ -297,8 +300,11 @@ def test_the_overview_reads_project_boards_open_loops_repositories_and_who_worke
     assert shop.workers == ("Codex",)
     assert read.boards[0].loops == ()
     assert read.repositories == (
-        RepositoryLine(name="docs", url="https://github.com/example/docs", boards=()),
         RepositoryLine(
+            id="repo-docs", name="docs", url="https://github.com/example/docs", boards=()
+        ),
+        RepositoryLine(
+            id="repo-api",
             name="shop-api",
             url="https://github.com/example/shop-api",
             boards=("Billing", "Shop"),
@@ -355,8 +361,8 @@ def test_the_roles_prompt_carries_the_overview_in_place_of_the_board(settings: S
     thread_id = str(ask(w)["id"])
     (run,) = w.boards[GLOBAL].state.runs.values()
     w.agents.scripts = {
-        "agent-coord": [answer("Billing owns it.", "yes")],
-        "agent-arch": [answer("Both call shop-api.", "yes")],
+        "agent-coord": [answer("Billing owns it.", "yes", guidance="Ask the billing team.")],
+        "agent-arch": [answer("Both call shop-api.", "yes", guidance="Ask the shop team.")],
     }
     w.engine.run_round(GLOBAL, thread_id, run_id=run.id, round_number=1, token_budget=None)
     assert w.agents.calls == ["agent-arch", "agent-coord"]
@@ -442,7 +448,9 @@ def test_a_round_with_an_answer_says_the_roles_answered(settings: Settings) -> N
     w = world(settings)
     w.discussions.runs = None
     thread_id = str(ask(w)["id"])
-    w.agents.scripts = {"agent-arch": [answer("Both call shop-api.", "yes")]}
+    w.agents.scripts = {
+        "agent-arch": [answer("Both call shop-api.", "yes", guidance="Ask the shop team.")]
+    }
     w.runs.start(OPENER, GLOBAL, thread_id, rounds=1, background=False)
     assert w.discussions.get(GLOBAL, thread_id)["roles"] == {
         "state": "answered",

@@ -21,7 +21,12 @@ from ..db.generated.board import (
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.discussions import NO_REPLIES, Replies, ThreadState
 from ..repositories.registry import RegistryUnitOfWork
-from ..schemas.discussions import DiscussionCreate, DiscussionMessageCreate, DiscussionScope
+from ..schemas.discussions import (
+    DiscussionCreate,
+    DiscussionMessageCreate,
+    DiscussionRouteSet,
+    DiscussionScope,
+)
 from .activity import discussion_activity
 from .agents import RoleSnapshot
 from .boards import GLOBAL_BOARD_MISSING
@@ -29,11 +34,25 @@ from .discussion_answers import read_answer
 from .discussion_closing import CLOSED, close_thread, reopen_thread
 from .discussion_inbox import InboxPage, decided_by, last_reply_by, read_inbox, replies_of
 from .discussion_notices import Notices, global_board_id, read_global_notices, read_notices
+from .discussion_routes import (
+    RouteNames,
+    checked_or_refused,
+    ensure_global,
+    ensure_may_route,
+    joining,
+    participant_row,
+    reachable_agents,
+    read_routing,
+    route_json,
+    route_view,
+    source_of,
+)
 from .discussion_synthesis import latest_answers, positions, read_synthesis
 from .events import HUMAN_REVIEW_COMPLETED, MESSAGE_CREATED, STATUS_CHANGED, Event, EventService
 from .global_roles import RolesView, not_started, organisation_agent_ids, read_roles
 from .loops import ensure_ticket_writable
 from .mentions import extract_mentions
+from .organisation_overview import OrganisationOverview
 from .runs import CLOSED_THREAD_STATUSES, RunEntry, RunService, recent_runs
 
 logger = logging.getLogger("tralala.discussions")
@@ -48,7 +67,8 @@ DiscussionEntry = dict[str, object]
 wrote (``reply_count``, ``last_reply_by``), its ticket and, in detail, its
 participants, messages (each with its structured ``answer``), the newest round's ``synthesis``,
 each participant's current ``positions``, the votes and the runs. A thread on the global board
-also says where the organisation's roles stand (``roles``, a ``global_roles.RolesView``)."""
+also says where the organisation's roles stand (``roles``, a ``global_roles.RolesView``) and where
+it is routed (``route``, a ``discussion_routes.RouteView``)."""
 
 
 class ReadMarker(TypedDict):
@@ -104,12 +124,15 @@ def ref_ticket(card: CardsRow | None) -> dict[str, object] | None:
 
 
 def message_entry(row: DiscussionMessagesRow, ref: CardsRow | None = None) -> dict[str, object]:
-    """A message as the API answers it: its columns, with the stored answer read as ``answer``,
-    ``after_closed`` as a boolean and the Ticket it points at (``ref``) as ``ref_ticket``."""
+    """A message as the API answers it: its columns, with the stored answer read as ``answer``
+    (and, for an organisation role's answer on a global thread, its guidance and checked route as
+    ``routing``), ``after_closed`` as a boolean and the Ticket it points at (``ref``) as
+    ``ref_ticket``."""
     entry: dict[str, object] = dict(asdict(row))
     entry.pop("answer_json", None)
     entry.pop("ref_card_id", None)
     entry["answer"] = read_answer(row.answer_json)
+    entry["routing"] = read_routing(row.answer_json)
     entry["after_closed"] = bool(row.after_closed)
     entry["ref_ticket"] = ref_ticket(ref)
     return entry
@@ -193,6 +216,9 @@ def serialize(
     elif replies is None:
         replies = repos.messages.replies([thread.id]).get(thread.id, NO_REPLIES)
     entry: DiscussionEntry = dict(asdict(thread))
+    # The route is a global thread's and is answered as ``route`` there (``on_global``).
+    for column in ("route_json", "route_source", "route_changed_at"):
+        entry.pop(column, None)
     entry["unread"] = unread
     entry["opened_by_me"] = opened_by(reader, thread)
     entry["participant_count"] = repos.participants.count(thread.id)
@@ -240,6 +266,8 @@ class DiscussionService:
         self._new_id = new_id
         self.runs: RunService | None = None
         self.events: EventService | None = None
+        # The installation's overview a route is checked against (``organisation_overview``).
+        self.overview: Callable[[], OrganisationOverview] | None = None
 
     def _record(
         self,
@@ -387,6 +415,68 @@ class DiscussionService:
         self._publish(board_id, event)
         return self.get(board_id, discussion_id, reader=actor)
 
+    def set_route(
+        self, actor: ActorContext, board_id: str, discussion_id: str, payload: DiscussionRouteSet
+    ) -> DiscussionEntry:
+        """The opener or a signed-in person points a global thread at project boards, code
+        repositories and registered agents, by name or id (``discussion_routes``); no name at all
+        clears the route, so the thread stays global, and the roles' answers no longer set it.
+        Anyone else is ``403 not_opener``, a thread elsewhere ``409 route_not_global`` and a name
+        the overview does not hold ``422 route_unknown``. A routed agent with an address of its own
+        joins the thread, so the next round asks it."""
+        actor.require("discussions:write")
+        self.board_service.ensure_active(board_id)
+        ensure_global(self._is_global(board_id), discussion_id)
+        with self.store.reader(board_id) as repos:
+            ensure_may_route(actor, _thread(repos, discussion_id))
+            present = [row.participant_id for row in repos.participants.for_thread(discussion_id)]
+        overview = self.overview() if self.overview is not None else OrganisationOverview((), (), 0)
+        names: RouteNames = {
+            "boards": list(payload.boards),
+            "repositories": list(payload.repositories),
+            "agents": list(payload.agents),
+        }
+        route = checked_or_refused(names, overview)
+        snapshots = joining(reachable_agents(route, overview), present, self.agent.role_snapshot)
+        now = self._clock()
+        with self.store.writer(board_id) as repos:
+            thread = _thread(repos, discussion_id)
+            ensure_may_route(actor, thread)
+            source = source_of(actor)
+            stored = route_json(route)
+            repos.threads.set_route(discussion_id, route_json=stored, source=source, now=now)
+            taken = {row.participant_id for row in repos.participants.for_thread(discussion_id)}
+            for snapshot in snapshots:
+                if snapshot["agent_id"] not in taken:
+                    repos.participants.add(
+                        participant_row(snapshot, discussion_id, row_id=self._new_id(), now=now)
+                    )
+            view = route_view(
+                thread.__replace__(route_json=stored, route_source=source, route_changed_at=now)
+            )
+            self._log(
+                repos,
+                actor,
+                "discussion.routed",
+                thread,
+                {
+                    "discussion_id": discussion_id,
+                    "boards": [point["name"] for point in route["boards"]],
+                    "repositories": [point["name"] for point in route["repositories"]],
+                    "agents": [point["name"] for point in route["agents"]],
+                },
+                now,
+            )
+            event = self._record(
+                repos,
+                discussion_id,
+                STATUS_CHANGED,
+                {"status": thread.status, "run_state": thread.run_state or "idle", "route": view},
+                actor,
+            )
+        self._publish(board_id, event)
+        return self.get(board_id, discussion_id, reader=actor)
+
     # --- queries -------------------------------------------------------------
 
     def list(
@@ -428,6 +518,7 @@ class DiscussionService:
                 )
                 if on_global:
                     entry["roles"] = read_roles(repos, thread.id)
+                    entry["route"] = route_view(thread)
                 entries.append(entry)
             return entries
 
@@ -443,6 +534,7 @@ class DiscussionService:
             entry = serialize(repos, thread, with_detail=True, reader=reader, unread=unread)
             if on_global:
                 entry["roles"] = read_roles(repos, thread.id)
+                entry["route"] = route_view(thread)
             return entry
 
     def _is_global(self, board_id: str) -> bool:
@@ -563,6 +655,9 @@ class DiscussionService:
                 elapsed_ms=0,
                 closed_at=None,
                 closed_by_actor_id=None,
+                route_json="{}",
+                route_source=None,
+                route_changed_at=None,
             )
             repos.threads.add(thread)
             for snapshot in snapshots:

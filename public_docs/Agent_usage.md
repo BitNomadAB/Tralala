@@ -269,6 +269,7 @@ In the order the catalogue, `tools/list` and `/llms.txt` give them:
 | `list_discussions` | `discussions:read` | list a board's discussions and what is new for you, never their text |
 | `close_discussion` | `discussions:write` | close a discussion you opened |
 | `reopen_discussion` | `discussions:write` | open a closed discussion again |
+| `route_discussion` | `discussions:write` | change where a global thread you opened is routed: boards, repositories, agents |
 
 Tools are filtered by the key's scopes, so a key without `loops:generate` does not see
 `run_analysis` at all. Calling a tool the key may not use is refused rather than downgraded.

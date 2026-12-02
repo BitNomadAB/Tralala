@@ -1,3 +1,5 @@
+import type { DiscussionRoles, DiscussionRoute, DiscussionRouting } from "./discussionRoute";
+
 export interface DiscussionParticipant {
   id: string;
   participant_id: string;
@@ -83,6 +85,8 @@ export interface DiscussionMessage {
   after_closed: boolean;
   /** The Ticket on the board the message points at, or null. */
   ref_ticket: DiscussionTicketRef | null;
+  /** An organisation role's guidance and checked route on a global thread; null otherwise. */
+  routing?: DiscussionRouting | null;
 }
 
 /** A Ticket a message points at: its id, key, title and the Loop that holds it. */
@@ -293,4 +297,8 @@ export interface Discussion {
     round_number: number;
     created_at: string;
   }[];
+  /** A global thread's: where the organisation's roles stand. Absent on any other board. */
+  roles?: DiscussionRoles;
+  /** A global thread's: where it is routed. Absent on any other board. */
+  route?: DiscussionRoute;
 }

@@ -40,6 +40,7 @@ from .agent_tools_board_discussions import (
     list_discussions,
     open_discussion,
     reopen_discussion,
+    route_discussion,
 )
 from .agent_tools_decisions import ask_person, ask_person_with_input, decision_tools
 from .agent_tools_discussions import OTHERS_WORDS, ask_agents, read_discussion, reply_discussion
@@ -779,6 +780,7 @@ __all__ = [
     "reopen_discussion",
     "reply_discussion",
     "report_missing",
+    "route_discussion",
     "run_tool",
     "run_tool_with_input",
     "search_tickets",

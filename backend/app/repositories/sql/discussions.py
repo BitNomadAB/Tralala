@@ -114,6 +114,10 @@ _NOTE_MESSAGE = text(
 _SET_RUN_STATE = text(
     "UPDATE discussion_threads SET run_state = :state, updated_at = :now WHERE id = :id"
 )
+_SET_ROUTE = text(
+    "UPDATE discussion_threads SET route_json = :route, route_source = :source,"
+    " route_changed_at = :now, updated_at = :now WHERE id = :id"
+)
 _THREAD_ROUND = text(
     "UPDATE discussion_threads SET round_count = round_count + 1, status = :status,"
     " tokens_used = tokens_used + :tokens, elapsed_ms = elapsed_ms + :elapsed,"
@@ -203,6 +207,11 @@ class SqlDiscussionThreadRepository:
     def set_run_state(self, discussion_id: str, run_state: str, *, now: str) -> None:
         self._connection.execute(
             _SET_RUN_STATE, {"state": run_state, "now": now, "id": discussion_id}
+        )
+
+    def set_route(self, discussion_id: str, *, route_json: str, source: str, now: str) -> None:
+        self._connection.execute(
+            _SET_ROUTE, {"route": route_json, "source": source, "now": now, "id": discussion_id}
         )
 
     def record_round(

@@ -128,6 +128,10 @@ class DiscussionThreadRepository(Protocol):
 
     def set_run_state(self, discussion_id: str, run_state: str, *, now: str) -> None: ...
 
+    def set_route(self, discussion_id: str, *, route_json: str, source: str, now: str) -> None:
+        """The thread's route is route_json, set by source now."""
+        ...
+
     def record_round(
         self, discussion_id: str, *, status: str, tokens: int, elapsed_ms: int, now: str
     ) -> None:

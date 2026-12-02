@@ -235,12 +235,15 @@ class Services:
             self.registry_store,
             self.event,
             overview=self.organisation_overview.read,
+            role_snapshot=self.agent.role_snapshot,
         )
         self.run = RunService(
             settings, self.board, self.orchestrator, self.board_store, self.event
         )
         self.discussion.runs = self.run
         self.discussion.events = self.event
+        # A route on a global thread is checked against the same overview the roles are given.
+        self.discussion.overview = self.organisation_overview.read
         self.mention = MentionService(
             settings,
             self.board,

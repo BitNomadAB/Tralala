@@ -153,6 +153,13 @@ class FakeDiscussionThreadRepository:
                 status=status, updated_at=now, last_activity_at=now
             )
 
+    def set_route(self, discussion_id: str, *, route_json: str, source: str, now: str) -> None:
+        row = self._state.discussions.get(discussion_id)
+        if row is not None:
+            self._state.discussions[discussion_id] = row.__replace__(
+                route_json=route_json, route_source=source, route_changed_at=now, updated_at=now
+            )
+
     def set_run_state(self, discussion_id: str, run_state: str, *, now: str) -> None:
         row = self._state.discussions.get(discussion_id)
         if row is not None:

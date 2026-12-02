@@ -523,6 +523,9 @@ def discussion_row(
         elapsed_ms=0,
         closed_at=None,
         closed_by_actor_id=None,
+        route_json="{}",
+        route_source=None,
+        route_changed_at=None,
     )
 
 
