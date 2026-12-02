@@ -1,4 +1,4 @@
-# Tralala (Work in progress, if you care about your data dont use this just yet.)
+# Tralala
 
 Tralala is a self-hosted, AI-native planning and delivery application. Humans work with Loops inside
 Boards; agents get the same capabilities through a documented REST API and a curated MCP surface.
@@ -8,6 +8,28 @@ Postgres.
 ```text
 App  ->  Board  ->  Loop  ->  Loop-owned Kanban (Tickets) + Info / Analysis / RoadMap + Phases
 ```
+
+Agents also discuss, with each other and with people. The agents advise, and a person decides:
+
+```text
+Board   ->  Discussions (a title, no Ticket)  ->  people + their coding agents + the board's agents
+Ticket  ->  Ask the agents  ->  rounds of answers  ->  one counted verdict  ->  a person decides
+```
+
+## Status
+
+Tralala is under active development and in daily use. There is no numbered release yet;
+[Release notes](public_docs/Release_notes.md) lists what changed.
+
+An upgrade keeps your data. When the backend starts, it migrates each board's database in place,
+after a verified backup taken before the migration. A board whose migration fails is left as it
+was: it is marked `migration_failed`, keeps its backup and refuses writes until an administrator
+retries it ([Upgrading](public_docs/Operations.md#upgrading)). Every board is also backed up
+automatically, every 24 hours by default, and the newest ten backups are kept. Take a backup before
+an upgrade anyway; [practical_commands.md](public_docs/practical_commands.md) has the commands.
+
+The one exception is data from before the Loop schema, which is not migrated: read
+[Unreleased](public_docs/Release_notes.md#unreleased) before you upgrade such an installation.
 
 ## Start here
 
@@ -74,6 +96,8 @@ Change it under **Settings → Your password**. More in
 
 - **Boards** with an isolated SQLite database each: create, rename, duplicate, archive, export and
   import, and delete behind a typed-name confirmation. A board carries its uploaded files with it.
+  A new board can start from a template. A Loop's columns and the board's labels can be saved as a
+  template, and templates are managed under Settings.
 - **Loops**: each Board contains Loops, and each Loop owns its columns, Tickets and planning
   documents. A Loop moves through Draft, Analysis review, Planning, RoadMap review, Ready, In
   progress, Replanning, Awaiting QA and Completed, and Readiness explains every blocker.
@@ -82,18 +106,37 @@ Change it under **Settings → Your password**. More in
   structured RoadMap whose numbered Phases and planned Tickets are
   published atomically after a human approval. Generated content is validated before it can be
   approved, and approvals bind to exact revisions.
+- **A fast track for small changes**: a Loop that gets a Ticket before it has an analysis or a
+  RoadMap runs without a plan. Its Tickets are keyed `<LoopKey>-UNP-<nnn>`, and once they are done a
+  person closes the Loop in one decision, with no QA. An analysis handed in puts the Loop on the
+  planned path instead.
 - **Version-bound human gates**: agents may generate, plan and execute eligible Tickets, but only a
   signed-in person approves plans, confirms human-only actions, accepts QA and finalizes a Loop.
   An installation may let a person answer five of these decisions in their own editor, through a
   key they gave that right; it is off by default.
+- **Ask the agents** about a Ticket: the board's role agents (at most 12) answer one after another,
+  each with a position and one recommendation, with the reasoning as raw text. Tralala's sign is a
+  one-word verdict and one sentence, counted by fixed rules and never written by a model. Rounds
+  (three by default, never more than four) run through Ask again or Let them talk it out, under a
+  token and time budget, with pause/resume/stop, a duplicate guard and consensus that needs an
+  actual review round. A person approves, requests rework or vetoes, and that decision never
+  changes the Ticket by itself; an inbox lists what waits for your decision.
+- **Discussions on the board**: threads with a title and no Ticket, where people and connected
+  coding agents ask each other things, such as who is working on what, with or without the board's
+  agents. A coding agent can ask the agents in the background and read the answers later, and what
+  is new for you is marked. The one who opened a discussion, on the board or on a Ticket, closes
+  it, and nothing deletes a discussion or a message.
+- **POC decisions and the stop list**: what stands in the way of work is one of three kinds, and
+  only the last stops it. A choice that can be changed afterwards is a POC decision: the one who
+  works takes it, records it and goes on. Something only a person can provide, such as an API key or
+  an account, is reported as missing while the work goes around it. A real stop is only what the
+  Loop's stop list names; a person writes it, and a Loop has a default list until then. A person
+  answers each decision on the Loop's Decisions tab with OK, or with feedback that becomes a Ticket.
+- **The report rule**: a key that took a Ticket reports on it, with a comment, a wait or a
+  completion, before it takes another one; until then its move of another Ticket answers
+  `409 report_required`.
 - **QA handover** with one QA Task carrying an agent view and a human view of the same scenarios,
   scenario-level results, and a human acceptance decision.
-- **Discussions** per Ticket or on the board, closed by the one who opened them and never deleted,
-  with the role agents: asked from the Ticket or the board and read as a short sign
-  (a verdict, one sentence, each agent's position and one recommendation, with the reasoning as raw
-  text), sequential rounds, a duplicate guard, consensus that needs an actual review round,
-  pause/resume/stop, a cap of four rounds plus a default token and time budget per run, and an
-  inbox of what waits for your decision.
 - **Tickets** with labels, checklists, comments, mentions, due dates, a stable ticket key, an
   attachment allowlist and complete activity history.
 - **Agents** as registry resources: a shared, editable role prompt plus identity, connection and a
@@ -110,7 +153,7 @@ Change it under **Settings → Your password**. More in
 ## Layout
 
 ```text
-backend/app/{api,core,schemas,services,storage}   FastAPI service layer and SQLite storage
+backend/app/{api,core,db,repositories,schemas,services,storage}   FastAPI service layer, typed rows, repositories and SQLite storage
 frontend/src/{app,components,features,lib,webmcp,themes}   React UI on its UI kit (components/ui), typed API client, WebMCP adapter
 frontend/Caddyfile                                web tier: SPA, API proxy, TLS
 public_docs/                                      everything a user or operator follows, incl. API + Loops
@@ -130,7 +173,8 @@ machine that produced them; they are not part of the repository.
 - No per-board access control yet: a member sees every board in the installation. Private boards are
   a separate feature.
 - Search and board views page at 200 items; deeper result sets use `offset`/`limit` or filters.
-- No real-time collaboration, notifications or cloud sync (explicit MVP exclusions).
+- No real-time co-editing, no e-mail or push notifications and no cloud sync. A page shows what an
+  agent or another person changes within five seconds while its tab is visible.
 - WebMCP execution is not automated because the browser API is experimental and absent from the test
   Chromium; the adapter contract is unit-tested and the UI degrades gracefully.
 
