@@ -8,7 +8,7 @@ import { AuthContext } from "@/features/auth/useAuth";
 import { TicketPage } from "@/features/cards/TicketPage";
 import { DiscussionPage } from "@/features/discussions/DiscussionPage";
 import { LoopPage } from "@/features/loops/LoopPage";
-import type { AskableAgent, Discussion, DiscussionEvent } from "@/lib/types";
+import type { AskableAgent, Board, Discussion, DiscussionEvent } from "@/lib/types";
 import { LocationProbe } from "./LocationProbe";
 import { ticketCard } from "./msw/cards";
 import { runHandlers } from "./msw/discussionRuns";
@@ -34,6 +34,7 @@ export const BOARD_PAGE_URL = `${BOARD_URL}/discussions/${DISCUSSION_ID}`;
  * as the member with the CSRF cookie set. The Ticket, its page and the Loop page are answered too,
  * so Back to the Ticket and Close can be followed; `events` is what the event history replays.
  * `ticket.agents` are the agents the board may ask; creating a discussion answers `thread` too.
+ * `ticket.board`, when given, is what the board answers in place of the fixture's "Platform".
  * Resolves once the question (the title on the board, or `ticket.heading` when the URL opens the
  * Ticket) is on screen.
  */
@@ -41,12 +42,14 @@ export async function renderDiscussion(
   thread: Discussion = discussion(),
   url = MODAL_URL,
   events: DiscussionEvent[] = [],
-  ticket: { agents?: AskableAgent[]; heading?: string } = {},
+  ticket: { agents?: AskableAgent[]; heading?: string; board?: Board } = {},
 ) {
   const api = discussionHandlers(thread);
   api.state.events = events;
   const view = ticketViewHandlers(ticketCard(), { agents: ticket.agents ?? [] });
+  const shown = ticket.board;
   server.use(
+    ...(shown ? [http.get(apiPath(`/boards/${BOARD_ID}`), () => ok(shown))] : []),
     createHandler(api.state),
     ...api.handlers,
     ...runHandlers(api.state),

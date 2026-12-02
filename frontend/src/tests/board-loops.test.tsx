@@ -224,6 +224,25 @@ describe("the board page", () => {
   });
 });
 
+describe("the global board's page", () => {
+  it("offers nothing the server refuses on it: no Loops, no New Loop, only its history", async () => {
+    const user = renderBoard(board("board-1", "Global threads", { is_global: true }), [], []);
+
+    expect(await screen.findByRole("heading", { name: "Global threads", level: 1 })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Discussions", level: 2 })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: /Current Loops/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New Loop" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Board actions" }));
+    const menu = screen.getByRole("menu", { name: "Board actions" });
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Board history"]);
+  });
+});
+
 describe("archiving a board from its page", () => {
   it("offers Undo, which restores it and gives focus back to the board's menu", async () => {
     const shown = { ...PLATFORM };
