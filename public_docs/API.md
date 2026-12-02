@@ -211,6 +211,10 @@ an interrupted delete leaves a board that can be deleted again. When the host wi
 `409 board_files_busy`, naming the leftover directory in `details.leftover` together with `errno`,
 `winerror` and `platform_profile`; the board and its data are untouched.
 
+In the web UI, **Delete board** in a board's menu stays off until the board is archived ("Archive the
+board first"), and the dialog **Delete board permanently** deletes it only once the board's name is
+typed in its field (`Type "<name>" to confirm`).
+
 `POST /boards/import` judges the archive's `board.sqlite` before anything uses it. The file is opened
 read only as a file of unknown origin, so nothing stored in it runs; SQLite's `integrity_check` runs
 first, then the board's tables and its schema revision must be ones this release can migrate. A file
@@ -442,6 +446,9 @@ takes, is described under [Role templates](#role-templates) and in
 Templates live in `registry.sqlite`, not in a board database: they are selected before the board
 exists. Names are unique (case-insensitive); duplicates return `409 template_name_taken`. Empty
 `lists` fall back to the configured default lists when a board is created.
+
+In the web UI every signed-in person manages them under **Settings → Board templates**, with
+**New template**, **Edit** and **Delete template**.
 
 ### Role templates
 

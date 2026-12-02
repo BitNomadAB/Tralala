@@ -94,61 +94,21 @@ Change it under **Settings → Your password**. More in
 
 ## Features
 
-- **Boards** with an isolated SQLite database each: create, rename, duplicate, archive, export and
-  import, and delete behind a typed-name confirmation. A board carries its uploaded files with it.
-  A new board can start from a template. A Loop's columns and the board's labels can be saved as a
-  template, and templates are managed under Settings.
-- **Loops**: each Board contains Loops, and each Loop owns its columns, Tickets and planning
-  documents. A Loop moves through Draft, Analysis review, Planning, RoadMap review, Ready, In
-  progress, Replanning, Awaiting QA and Completed, and Readiness explains every blocker.
-- **Revisioned planning documents**: the Info a person writes (or their coding agent, while the
-  Loop is still a draft), a technical analysis with a brief for the person who decides, and a
-  structured RoadMap whose numbered Phases and planned Tickets are
-  published atomically after a human approval. Generated content is validated before it can be
-  approved, and approvals bind to exact revisions.
-- **A fast track for small changes**: a Loop that gets a Ticket before it has an analysis or a
-  RoadMap runs without a plan. Its Tickets are keyed `<LoopKey>-UNP-<nnn>`, and once they are done a
-  person closes the Loop in one decision, with no QA. An analysis handed in puts the Loop on the
-  planned path instead.
-- **Version-bound human gates**: agents may generate, plan and execute eligible Tickets, but only a
-  signed-in person approves plans, confirms human-only actions, accepts QA and finalizes a Loop.
-  An installation may let a person answer five of these decisions in their own editor, through a
-  key they gave that right; it is off by default.
-- **Ask the agents** about a Ticket: the board's role agents (at most 12) answer one after another,
-  each with a position and one recommendation, with the reasoning as raw text. Tralala's sign is a
-  one-word verdict and one sentence, counted by fixed rules and never written by a model. Rounds
-  (three by default, never more than four) run through Ask again or Let them talk it out, under a
-  token and time budget, with pause/resume/stop, a duplicate guard and consensus that needs an
-  actual review round. A person approves, requests rework or vetoes, and that decision never
-  changes the Ticket by itself; an inbox lists what waits for your decision.
-- **Discussions on the board**: threads with a title and no Ticket, where people and connected
-  coding agents ask each other things, such as who is working on what, with or without the board's
-  agents. A coding agent can ask the agents in the background and read the answers later, and what
-  is new for you is marked. The one who opened a discussion, on the board or on a Ticket, closes
-  it, and nothing deletes a discussion or a message.
-- **POC decisions and the stop list**: what stands in the way of work is one of three kinds, and
-  only the last stops it. A choice that can be changed afterwards is a POC decision: the one who
-  works takes it, records it and goes on. Something only a person can provide, such as an API key or
-  an account, is reported as missing while the work goes around it. A real stop is only what the
-  Loop's stop list names; a person writes it, and a Loop has a default list until then. A person
-  answers each decision on the Loop's Decisions tab with OK, or with feedback that becomes a Ticket.
-- **The report rule**: a key that took a Ticket reports on it, with a comment, a wait or a
-  completion, before it takes another one; until then its move of another Ticket answers
-  `409 report_required`.
-- **QA handover** with one QA Task carrying an agent view and a human view of the same scenarios,
-  scenario-level results, and a human acceptance decision.
-- **Tickets** with labels, checklists, comments, mentions, due dates, a stable ticket key, an
-  attachment allowlist and complete activity history.
-- **Agents** as registry resources: a shared, editable role prompt plus identity, connection and a
-  sealed credential; OpenAI-compatible and A2A transports.
-- **People**: `admin`/`member` roles, invitation links instead of email, sessions that revoke on a
-  password change, and self-service "interaction agent access" keys.
-- **One worker surface**: a curated tool catalogue behind `/mcp`, which speaks MCP revisions
-  2026-07-28 and 2025-06-18 on the one address, for a coding agent in a person's session (reading,
-  planning a Loop, working its Tickets, notes and discussions), with a public `/llms.txt` bootstrap
-  generated from it so a URL and a token are enough to start working for an agent that speaks
-  either revision. The Loop is the
-  plan: nothing the agent plans or logs is a file in a repository.
+- **Boards**: plan your projects in Loops and get answers a person can read.
+- **Loops**: take one change from an idea through Info, analysis and RoadMap to Tickets on a Kanban.
+- **AI-native**: connect local LLMs in roles that analyse and advise, and let your frontier model work
+  from the CLI.
+- **Discussions**: let your own agents talk to each other and to your team, over MCP and A2A.
+- **You decide**: agents draft plans and work Tickets; only you approve a plan and close a Loop.
+- **No waiting**: an agent makes a reversible choice, notes it and goes on; you review it later.
+- **Self-hosted**: one SQLite database per Board; no cloud service or external AI provider required.
+
+**Next**: discussions for the whole organisation. The Coordinator and Architect roles will route a
+question to the right project, repository or agent, in global, project or private threads.
+
+The detail is in the guides: [the Loop workflow](public_docs/Loops.md),
+[connecting a coding agent](public_docs/Agent_usage.md) and
+[security defaults](public_docs/Security_defaults.md).
 
 ## Layout
 
