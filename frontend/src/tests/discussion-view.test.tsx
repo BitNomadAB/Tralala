@@ -38,7 +38,15 @@ describe("the discussion view", () => {
 
   it("says No answer yet before the first round, and keeps the decision until there is one", async () => {
     await renderDiscussion(
-      discussion({ synthesis: null, positions: [], round_count: 0, runs: [], messages: [] }),
+      discussion({
+        synthesis: null,
+        positions: [],
+        round_count: 0,
+        runs: [],
+        messages: [],
+        reply_count: 0,
+        last_reply_by: null,
+      }),
     );
     const sign = screen.getByRole("region", { name: "Tralala's suggestion" });
     expect(sign).toHaveTextContent("No answer yet");

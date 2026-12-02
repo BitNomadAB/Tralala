@@ -17,9 +17,10 @@ then sees what the first committed, instead of failing with `database is locked`
 
 | Table | Purpose |
 | --- | --- |
-| `boards` | Global board metadata: id, name, description, status (`active`, `archived`, `maintenance`, `error`, `migration_failed`), timestamps, `archived_at`, `schema_version`, `schema_revision` |
+| `boards` | Global board metadata: id, name, description, status (`active`, `archived`, `maintenance`, `error`, `migration_failed`), timestamps, `archived_at`, `schema_version`, `schema_revision`, `is_global` (0/1: the installation's board for global threads, which is not a project board; the partial unique index `ux_boards_global` holds at most one at 1) |
 | `board_stats` | Last measured Loop, list and Ticket counters per board, with `measured_at`. A cache of numbers that live in the board database, not their source of truth: a row is dropped whenever the board is written to and re-measured after `TRALALA_BOARD_COUNTS_CACHE_SECONDS` |
 | `actors` | Human, agent and service identities (`type`, `name`, `created_at`, `disabled_at`) |
+| `board_work` (STRICT) | Which key has worked with which board: `actor_id` → actors (CASCADE), `board_id` → boards (CASCADE), `worked_at` (PK `actor_id`, `board_id`; index `board_id, worked_at`). Written by a tool call that names a board, at most once a minute per pair and never for the global board; a key counts as working with the board for `TRALALA_BOARD_WORK_WINDOW_DAYS` (14) after its last call |
 | `user_credentials` | Password hashes (scrypt), role (`admin`, `member`) and the per-account appearance (`theme_mode`, `theme_kit`) |
 | `sessions` | Server-side sessions: hash of the session id, actor, expiry, last seen and revocation |
 | `api_credentials` | Hashed agent tokens with scopes, expiry, last use and revocation |
@@ -35,9 +36,20 @@ board with `template_id` stores those column names as the board's Loop defaults
 columns. Creating a Loop copies the defaults into Loop-owned columns, and template edits affect
 future Loops only.
 
+Role templates follow the seed (`backend/app/seeds/role_seeds.json`, where `{{discussion}}` expands
+to `discussion_preamble`). At every start `RoleTemplateService.seed_defaults` adds a missing
+built-in and, for each built-in whose `system_prompt` still equals its `default_system_prompt` (an
+installed, unchanged template), writes the new factory text into both and moves `updated_at`, so a
+changed seed reaches the installation on its next start with nothing else to do. A built-in a person
+edited keeps its own `system_prompt`; only its `default_system_prompt` moves, so "restore defaults"
+gives the new text. `scope` always follows the seed. An agent already in a discussion keeps the
+role snapshot it joined with (`discussion_participants.system_prompt`); the new text applies from
+its next thread.
+
 Indexes: `boards(status)`, `api_credentials(actor_id)`.
 
-`board_stats` rows cascade from `boards`, so deleting a board removes its counters.
+`board_stats` and `board_work` rows cascade from `boards`, so deleting a board removes its counters
+and who worked with it.
 
 ## boards/{uuid}/board.sqlite
 
@@ -55,7 +67,7 @@ Indexes: `boards(status)`, `api_credentials(actor_id)`.
 | `comment_mention_jobs` | id, card_id → cards, comment_id → comments, agent_id, agent_name, status (`queued`, `running`, `completed`, `failed`), attempts, error, response_comment_id → comments, role_snapshot_json, tokens_used, requested_by_*, created_at, started_at, finished_at |
 | `card_events` | seq (autoincrement), id, card_id → cards, type, payload_json, actor_*, created_at |
 | `activity_log` | id, actor_id, actor_type, action, entity_type, entity_id, request_id, timestamp, changes_json |
-| `discussion_threads` | id, card_id → cards, title, goal, mode, status, run_state, round_count, tokens_used, elapsed_ms, created_by_*, max_rounds, origin_comment_id, escalation_depth, created_at, updated_at, last_activity_at, closed_at, closed_by_actor_id (status `closed`: who closed it and when) |
+| `discussion_threads` | id, card_id → cards, title, goal, mode, status, run_state, round_count, tokens_used, elapsed_ms, created_by_*, max_rounds, origin_comment_id, escalation_depth, created_at, updated_at, last_activity_at, closed_at, closed_by_actor_id (status `closed`: who closed it and when), route_json (a global thread's route: boards, repositories and agents as `{id, name}` lists, `{}` for none), route_source (`role`, `opener`, `person`), route_changed_at |
 | `discussion_participants` | id, discussion_id → discussion_threads, participant_id, participant_type, display_name, role_template_*, role_source, system_prompt, system_prompt_sha256, snapshot_at, joined_at |
 | `discussion_messages` | id, discussion_id → discussion_threads, parent_message_id, author_*, content, status, model, round_number, content_sha256, answer_json (the structured answer, `{}` for none), created_at, deleted_at, after_closed (0/1: written after the thread was closed), ref_card_id → cards (SET NULL: the Ticket the message points at) |
 | `discussion_reads` (STRICT) | discussion_id → discussion_threads, actor_id, last_read_at (PK discussion_id, actor_id: when the actor last read the thread) |

@@ -17,6 +17,7 @@ from app.db.generated.registry import (
     BoardsRow,
     BoardStatsRow,
     BoardTemplatesRow,
+    BoardWorkRow,
     IdempotencyRecordsRow,
     RepositoriesRow,
     RoleTemplatesRow,
@@ -49,6 +50,7 @@ from app.repositories.board_rows import (
     BoardRowRepository,
     BoardStatsRepository,
 )
+from app.repositories.board_work import BoardWorkRepository
 from app.repositories.code_repositories import (
     CodeRepositoryRepository,
     LinkedBoard,
@@ -95,7 +97,8 @@ class RegistryState:
 
     Dictionaries keep insertion order, which stands in for SQLite's row order where a statement has
     no ``ORDER BY``. A board link is keyed by ``(board_id, agent_id | repository_id)``, an
-    idempotency record by ``(actor_id, idempotency_key)``.
+    idempotency record by ``(actor_id, idempotency_key)``, a key's work on a board by
+    ``(actor_id, board_id)``.
     """
 
     actors: dict[str, ActorsRow] = field(default_factory=dict[str, ActorsRow])
@@ -126,6 +129,7 @@ class RegistryState:
     idempotency: dict[LinkKey, IdempotencyRecordsRow] = field(
         default_factory=dict[LinkKey, IdempotencyRecordsRow]
     )
+    board_work: dict[LinkKey, BoardWorkRow] = field(default_factory=dict[LinkKey, BoardWorkRow])
 
     def snapshot(self) -> RegistryState:
         return RegistryState(
@@ -143,6 +147,7 @@ class RegistryState:
             dict(self.code_repositories),
             dict(self.repository_links),
             dict(self.idempotency),
+            dict(self.board_work),
         )
 
     def restore(self, snapshot: RegistryState) -> None:
@@ -160,6 +165,7 @@ class RegistryState:
         self.code_repositories = snapshot.code_repositories
         self.repository_links = snapshot.repository_links
         self.idempotency = snapshot.idempotency
+        self.board_work = snapshot.board_work
 
 
 def _require_actor(state: RegistryState, actor_id: str) -> None:
@@ -272,7 +278,9 @@ def invite_row(
     )
 
 
-def board_row(board_id: str, *, name: str = "", status: str = "active") -> BoardsRow:
+def board_row(
+    board_id: str, *, name: str = "", status: str = "active", is_global: bool = False
+) -> BoardsRow:
     return BoardsRow(
         id=board_id,
         name=name or f"Board {board_id}",
@@ -283,6 +291,7 @@ def board_row(board_id: str, *, name: str = "", status: str = "active") -> Board
         archived_at=None,
         schema_version=1,
         schema_revision=None,
+        is_global=int(is_global),
     )
 
 
@@ -718,19 +727,23 @@ class FakeBoardRowRepository:
     def get(self, board_id: str) -> BoardsRow | None:
         return self._state.boards.get(board_id)
 
+    def get_global(self) -> BoardsRow | None:
+        return next((row for row in self._state.boards.values() if row.is_global == 1), None)
+
     def _matching(self, status: str | None, contains: str | None) -> list[BoardsRow]:
         pattern = None if contains is None else f"%{contains}%"
         return [
             row
             for row in self._state.boards.values()
-            if (status is None or row.status == status)
+            if row.is_global == 0
+            and (status is None or row.status == status)
             and (pattern is None or like(row.name, pattern) or like(row.description, pattern))
         ]
 
-    def count(self, *, status: str | None, contains: str | None) -> int:
+    def count_projects(self, *, status: str | None, contains: str | None) -> int:
         return len(self._matching(status, contains))
 
-    def page(
+    def page_projects(
         self,
         *,
         status: str | None,
@@ -755,16 +768,14 @@ class FakeBoardRowRepository:
     def with_status(self, status: str) -> list[BoardsRow]:
         return [row for row in self._state.boards.values() if row.status == status]
 
-    def most_recent(self, *, status: str, limit: int) -> list[BoardsRow]:
-        # ORDER BY updated_at DESC: a stable sort, so equal times keep the table's own order.
-        rows = sorted(
-            self.with_status(status), key=lambda row: row.updated_at, reverse=True
-        )
-        return rows[:limit]
-
     def add(self, row: BoardsRow) -> None:
         if row.id in self._state.boards:
             raise ConstraintError(f"boards.id {row.id} exists")
+        if row.is_global not in (0, 1):
+            raise ConstraintError("ck_boards_is_global")
+        if row.is_global == 1 and self.get_global() is not None:
+            # ux_boards_global: at most one board is the global one.
+            raise ConstraintError("boards.is_global: a global board exists")
         self._state.boards[row.id] = row
 
     def update(self, board_id: str, changes: BoardChanges, *, now: str) -> None:
@@ -784,6 +795,9 @@ class FakeBoardRowRepository:
         self._state.repository_links = {
             key: link for key, link in self._state.repository_links.items() if key[0] != board_id
         }
+        self._state.board_work = {
+            key: work for key, work in self._state.board_work.items() if key[1] != board_id
+        }
 
 
 class FakeBoardStatsRepository:
@@ -801,6 +815,37 @@ class FakeBoardStatsRepository:
 
     def forget(self, board_id: str) -> None:
         self._state.board_stats.pop(board_id, None)
+
+
+class FakeBoardWorkRepository:
+    def __init__(self, state: RegistryState) -> None:
+        self._state = state
+
+    def record(self, row: BoardWorkRow) -> None:
+        # The foreign keys on actors and boards.
+        _require_actor(self._state, row.actor_id)
+        if row.board_id not in self._state.boards:
+            raise ConstraintError(f"boards.id {row.board_id} does not exist")
+        key = (row.actor_id, row.board_id)
+        stored = self._state.board_work.get(key)
+        # ON CONFLICT DO UPDATE SET worked_at = max(stored, new).
+        if stored is None or row.worked_at > stored.worked_at:
+            self._state.board_work[key] = row
+
+    @staticmethod
+    def _newest_first(rows: list[BoardWorkRow]) -> list[BoardWorkRow]:
+        ordered = sorted(rows, key=lambda row: (row.board_id, row.actor_id))
+        return sorted(ordered, key=lambda row: row.worked_at, reverse=True)
+
+    def on_board(self, board_id: str, *, since: str) -> list[BoardWorkRow]:
+        rows = self._state.board_work.values()
+        return self._newest_first(
+            [row for row in rows if row.board_id == board_id and row.worked_at >= since]
+        )
+
+    def everywhere(self, *, since: str) -> list[BoardWorkRow]:
+        rows = self._state.board_work.values()
+        return self._newest_first([row for row in rows if row.worked_at >= since])
 
 
 class FakeBoardTemplateRepository:
@@ -1214,6 +1259,7 @@ class FakeRegistryRepositories:
         self.credentials: CredentialRepository = FakeCredentialRepository(state)
         self.boards: BoardRowRepository = FakeBoardRowRepository(state)
         self.board_stats: BoardStatsRepository = FakeBoardStatsRepository(state)
+        self.board_work: BoardWorkRepository = FakeBoardWorkRepository(state)
         self.board_templates: BoardTemplateRepository = FakeBoardTemplateRepository(state)
         self.role_templates: RoleTemplateRepository = FakeRoleTemplateRepository(state)
         self.agents: AgentRepository = FakeAgentRepository(state)

@@ -16,7 +16,8 @@ a person still approves the analysis and the RoadMap, confirms human work and ac
 The handlers live beside this module, in ``agent_tools_read``, ``agent_tools_write``,
 ``agent_tools_tickets``, ``agent_tools_work``, ``agent_tools_plan`` and
 ``agent_tools_discussions``, among others (``agent_tools_attachments`` reads a Ticket's files,
-``agent_tools_board_discussions`` opens, lists, closes and reopens discussions on the board,
+``agent_tools_board_discussions`` opens, lists, closes and reopens discussions on the board
+and asks in the global threads,
 ``agent_tools_decisions`` asks a person for a decision and reports it,
 ``agent_tools_poc_decisions`` records a POC decision or something missing from a person and lists
 what the person answered), and the argument schemas
@@ -33,11 +34,13 @@ from ..core.context import ActorContext
 from ..core.errors import Forbidden, NotFound
 from .agent_tools_attachments import attachment_tools, list_attachments, read_attachment
 from .agent_tools_board_discussions import (
+    ask_globally,
     board_discussion_tools,
     close_discussion,
     list_discussions,
     open_discussion,
     reopen_discussion,
+    route_discussion,
 )
 from .agent_tools_decisions import ask_person, ask_person_with_input, decision_tools
 from .agent_tools_discussions import OTHERS_WORDS, ask_agents, read_discussion, reply_discussion
@@ -100,11 +103,13 @@ from .agent_tools_write import (
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
     from . import Services
+    from .board_work import BoardWorkService
     from .discussions import DiscussionService
 
 logger = logging.getLogger("tralala.agent_tools")
 
-# The tools without a board_id whose answer carries the notices of every board.
+# The tools without a board_id whose answer carries the notices of every board; any other call
+# without one carries those of the global board.
 EVERY_BOARD_TOOLS: Final = frozenset({"whoami", "list_boards"})
 
 _BOARD_ID = _string("Board identifier from list_boards")
@@ -158,8 +163,10 @@ def tool_catalog() -> dict[str, AgentTool]:
         AgentTool(
             name="list_boards",
             description=(
-                "List the boards you may read, by name, with their status and Loop count. Start "
-                "here: a board id comes from this list, never from a prompt or a guess."
+                "List the project boards you may read, by name, with their status and Loop "
+                "count. Start here: a board id comes from this list, never from a prompt or a "
+                "guess. global_board names the board of global threads (threads that belong to no "
+                "project), which is not in the list and never holds a Loop."
             ),
             scopes=("boards:read",),
             input_schema=_object(
@@ -531,11 +538,13 @@ def tool_catalog() -> dict[str, AgentTool]:
             name="read_discussion",
             description=(
                 "Read one discussion thread: its title, state (open or closed) and when it was "
-                "closed, Tralala's synthesis of the newest round (a suggestion, never a "
-                "decision), each agent's current position and the messages with their structured "
-                "answers, each saying whether it came after the close (after_closed) and which "
-                "Ticket it points at (ref_ticket). Reading marks the thread read for you. Use it "
-                "after ask_agents, or before replying. " + NOTICES_RULE + " " + OTHERS_WORDS
+                "closed, how many messages anyone but the opener wrote (reply_count) and who "
+                "wrote the newest (last_reply_by: name and type, null before any), Tralala's "
+                "synthesis of the newest round (a suggestion, never a decision), each agent's "
+                "current position and the messages with their structured answers, each saying "
+                "whether it came after the close (after_closed) and which Ticket it points at "
+                "(ref_ticket). Reading marks the thread read for you. Use it after ask_agents, or "
+                "before replying. " + NOTICES_RULE + " " + OTHERS_WORDS
             ),
             scopes=("discussions:read",),
             input_schema=_object(
@@ -603,11 +612,14 @@ def _runnable(name: str, actor: ActorContext) -> AgentTool:
 def run_tool(
     services: Services, actor: ActorContext, name: str, args: ToolArguments
 ) -> ToolResult:
-    """Run one catalogue entry as the calling actor; its answer carries the notices that wait
-    for the actor (``with_notices``)."""
+    """Run one catalogue entry as the calling actor; a call that names a board is remembered as
+    the key's work there (``note_board_work``), and its answer carries the notices that wait for
+    the actor (``with_notices``)."""
     tool = _runnable(name, actor)
     arguments = args or {}
-    return with_notices(services, actor, name, arguments, tool.handler(services, actor, arguments))
+    result = tool.handler(services, actor, arguments)
+    note_board_work(services, actor, name, arguments)
+    return with_notices(services, actor, name, arguments, result)
 
 
 def run_tool_with_input(
@@ -620,13 +632,15 @@ def run_tool_with_input(
     """Run one catalogue entry with what its MCP 2026-07-28 call brought (``given``): a tool
     that asks for input (``AgentTool.asks``, only ``ask_person``) is handed it and may answer
     ``InputRequired``; any other tool runs as ``run_tool`` runs it. A complete answer carries the
-    notices as every tool's does (``answer_with_notices``)."""
+    notices as every tool's does (``answer_with_notices``), and the call is remembered as
+    ``run_tool`` remembers it (``note_board_work``)."""
     tool = _runnable(name, actor)
     arguments = args or {}
     if tool.asks is None:
         answer: ToolResult | InputRequired = tool.handler(services, actor, arguments)
     else:
         answer = tool.asks(services, actor, arguments, given)
+    note_board_work(services, actor, name, arguments)
     return answer_with_notices(services, actor, name, arguments, answer)
 
 
@@ -644,6 +658,32 @@ def answer_with_notices(
     return with_notices(services, actor, name, args, answer)
 
 
+class WorkRecording(Protocol):
+    """What ``note_board_work`` uses of the composition root."""
+
+    @property
+    def board_work(self) -> BoardWorkService: ...
+
+
+def note_board_work(
+    services: WorkRecording, actor: ActorContext, name: str, args: ToolArguments
+) -> None:
+    """Remember that the key worked with the board its call named (``BoardWorkService.record``:
+    at most once a minute per key and board, never the global board). Only a call that came
+    through a key and names a ``board_id`` is remembered, after its handler answered. A failure
+    to write never fails the tool: it is logged with the error's type."""
+    board_id = _text(args.get("board_id"))
+    if board_id is None or actor.credential_id is None:
+        return
+    try:
+        services.board_work.record(actor.actor_id, board_id)
+    except Exception as error:  # noqa: BLE001 - remembering the work never fails the tool
+        logger.warning(
+            "tool_board_work_failed",
+            extra={"tool": name, "board_id": board_id, "error": type(error).__name__},
+        )
+
+
 class NoticeReading(Protocol):
     """What ``with_notices`` uses of the composition root."""
 
@@ -659,17 +699,20 @@ def with_notices(
     result: ToolResult,
 ) -> ToolResult:
     """The tool's answer with ``notices`` when a discussion waits for the actor (NOTICES_RULE),
-    otherwise the answer untouched. The board is the call's ``board_id``; without one only
-    ``EVERY_BOARD_TOOLS`` read every board, for a key that may list them. It needs
-    ``discussions:read``. Reading notices never fails the tool: a failure is logged and the
-    answer goes out without them."""
+    otherwise the answer untouched. The boards read are the call's ``board_id`` and the global
+    board, which holds the threads of no project; without one only ``EVERY_BOARD_TOOLS`` read
+    every board, for a key that may list them, and any other call reads the global board alone.
+    It needs ``discussions:read``. Reading notices never fails the tool: a failure is logged and
+    the answer goes out without them."""
     if not actor.has_scope("discussions:read"):
         return result
     board_id = _text(args.get("board_id"))
-    if board_id is None and (name not in EVERY_BOARD_TOOLS or not actor.has_scope("boards:read")):
-        return result
+    every_board = name in EVERY_BOARD_TOOLS and actor.has_scope("boards:read")
     try:
-        found = services.discussion.notices(actor, board_id)
+        if board_id is None and not every_board:
+            found = services.discussion.global_notices(actor)
+        else:
+            found = services.discussion.notices(actor, board_id)
     except Exception as error:  # noqa: BLE001 - a notice is a courtesy and never fails the tool
         logger.warning(
             "tool_notices_failed",
@@ -697,6 +740,7 @@ __all__ = [
     "ToolArguments",
     "ToolInput",
     "ToolResult",
+    "WorkRecording",
     "_assign_ticket",
     "_create_loop",
     "_move_ticket",
@@ -708,6 +752,7 @@ __all__ = [
     "allowed_actions",
     "answer_with_notices",
     "ask_agents",
+    "ask_globally",
     "ask_person",
     "ask_person_with_input",
     "close_discussion",
@@ -723,6 +768,7 @@ __all__ = [
     "loop_summaries",
     "map_plan_ids",
     "missing_scopes",
+    "note_board_work",
     "open_discussion",
     "read_attachment",
     "read_discussion",
@@ -734,6 +780,7 @@ __all__ = [
     "reopen_discussion",
     "reply_discussion",
     "report_missing",
+    "route_discussion",
     "run_tool",
     "run_tool_with_input",
     "search_tickets",

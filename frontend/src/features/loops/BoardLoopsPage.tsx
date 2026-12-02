@@ -26,7 +26,8 @@ import { useBoardEditing } from "./useBoardEditing";
 /**
  * A board's Loops: what each waits for and the person's next action first, as rows; completed and
  * cancelled Loops folded away under "Completed (N)"; the board's own discussions, the ones on no
- * Ticket, after the Loops; the board's agents and repositories under their own expander.
+ * Ticket, after the Loops; the board's agents and repositories under their own expander. The
+ * global board has no Loops and takes none, so its page shows its threads without the Loops.
  */
 export function BoardLoopsPage() {
   const { boardId = "" } = useParams();
@@ -91,36 +92,38 @@ export function BoardLoopsPage() {
       <BoardStatusNotice board={board} />
 
       {/* Under the board's h1, so an h2: a heading level is never skipped. */}
-      <Section
-        title="Current Loops"
-        count={loopsQuery.isSuccess ? active.length : undefined}
-        level={2}
-      >
-        {loopsQuery.isLoading ? (
-          <p className="text-sm text-[var(--muted-foreground)]">Loading Loops…</p>
-        ) : loopsQuery.error ? (
-          <p role="alert" className="text-sm text-[var(--destructive)]">
-            {describeError(loopsQuery.error, "Could not load the Loops.")}
-          </p>
-        ) : empty ? (
-          <div className="card-surface flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
-            <EmptyState message="No Loops yet. A Loop starts with its Info: what you want and why." />
-            <Button onClick={() => setCreating(true)} disabled={readOnly}>
-              <Plus size={15} /> New Loop
-            </Button>
-          </div>
-        ) : active.length === 0 ? (
-          <EmptyState className="card-surface px-4 py-3.5" message="No Loop is open right now." />
-        ) : (
-          <LoopList
-            label="Current Loops"
-            loops={active}
-            summaries={summaries}
-            boardId={boardId}
-            readOnly={readOnly}
-          />
-        )}
-      </Section>
+      {board.is_global ? null : (
+        <Section
+          title="Current Loops"
+          count={loopsQuery.isSuccess ? active.length : undefined}
+          level={2}
+        >
+          {loopsQuery.isLoading ? (
+            <p className="text-sm text-[var(--muted-foreground)]">Loading Loops…</p>
+          ) : loopsQuery.error ? (
+            <p role="alert" className="text-sm text-[var(--destructive)]">
+              {describeError(loopsQuery.error, "Could not load the Loops.")}
+            </p>
+          ) : empty ? (
+            <div className="card-surface flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+              <EmptyState message="No Loops yet. A Loop starts with its Info: what you want and why." />
+              <Button onClick={() => setCreating(true)} disabled={readOnly}>
+                <Plus size={15} /> New Loop
+              </Button>
+            </div>
+          ) : active.length === 0 ? (
+            <EmptyState className="card-surface px-4 py-3.5" message="No Loop is open right now." />
+          ) : (
+            <LoopList
+              label="Current Loops"
+              loops={active}
+              summaries={summaries}
+              boardId={boardId}
+              readOnly={readOnly}
+            />
+          )}
+        </Section>
+      )}
 
       {finished.length > 0 ? (
         <Expander title={`Completed (${finished.length})`}>
@@ -148,7 +151,9 @@ export function BoardLoopsPage() {
 
       <EditBoardDialog {...editing.dialog} />
       <DeleteBoardDialog {...lifecycle.deleteDialog} />
-      <NewLoopDialog boardId={boardId} open={creating} onOpenChange={setCreating} />
+      {board.is_global ? null : (
+        <NewLoopDialog boardId={boardId} open={creating} onOpenChange={setCreating} />
+      )}
     </section>
   );
 }

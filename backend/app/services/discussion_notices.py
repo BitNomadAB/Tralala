@@ -18,14 +18,20 @@ open question also once it is closed. Notices name a thread by its id, its board
 to ``TITLE_CHARS``, never with a message's text; at most ``NOTICE_THREADS`` of them, newest
 activity first, with ``more`` counting the rest. The rows come from one statement per board
 (``repos.reads.notices``); the reasons, the order and the cap are pure functions of them.
+
+The global board (the threads that belong to no project) is read beside the board a call names,
+once (``read_notices``), and on its own for a call that names none (``read_global_notices``), so a
+global thread reaches a key whatever board it works on. Its database that cannot be read now is
+left out, as ``each_board`` leaves out a board, so it never takes the named board's notices along.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import Final, TypedDict
 
 from ..core.context import ActorContext
+from ..core.errors import NotFound, ServiceUnavailable
 from ..core.identifiers import canonical_board_id
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.discussions import NoticeThread
@@ -107,24 +113,61 @@ def collect(found: Iterable[tuple[str, Sequence[NoticeThread]]]) -> Notices | No
     }
 
 
+def global_board_id(registry: RegistryUnitOfWork) -> str | None:
+    """The id of the global board; ``None`` before a start made it."""
+    with registry.reader() as repos:
+        row = repos.boards.get_global()
+    return None if row is None else row.id
+
+
+def _readable(
+    store: BoardUnitOfWork, board_id: str, read: Callable[[BoardRepositories], list[NoticeThread]]
+) -> list[tuple[str, Sequence[NoticeThread]]]:
+    """``read`` on one board, or nothing when its database cannot be read now."""
+    try:
+        with store.reader(board_id) as repos:
+            return [(board_id, read(repos))]
+    except (NotFound, ServiceUnavailable):
+        return []
+
+
+def _reading(actor: ActorContext) -> Callable[[BoardRepositories], list[NoticeThread]]:
+    def board_notices(repos: BoardRepositories) -> list[NoticeThread]:
+        return repos.reads.notices(actor.actor_id, limit=BOARD_NOTICE_LIMIT)
+
+    return board_notices
+
+
 def read_notices(
     registry: RegistryUnitOfWork,
     store: BoardUnitOfWork,
     actor: ActorContext,
     board_id: str | None,
 ) -> Notices | None:
-    """What waits for ``actor`` on one board, or without ``board_id`` on every board that is not
-    archived, read the way the inbox reads them (``each_board``)."""
-
-    def board_notices(repos: BoardRepositories) -> list[NoticeThread]:
-        return repos.reads.notices(actor.actor_id, limit=BOARD_NOTICE_LIMIT)
-
+    """What waits for ``actor`` on one board and on the global board (read once, also when it is
+    the board named), or without ``board_id`` on every board that is not archived, read the way
+    the inbox reads them (``each_board``)."""
+    board_notices = _reading(actor)
     if board_id is not None:
         canonical = canonical_board_id(board_id)
         with store.reader(canonical) as repos:
-            return collect([(canonical, board_notices(repos))])
-    found = each_board(registry, store, board_notices)
-    return collect((board.id, entries) for board, entries in found)
+            found: list[tuple[str, Sequence[NoticeThread]]] = [(canonical, board_notices(repos))]
+        global_id = global_board_id(registry)
+        if global_id is not None and global_id != canonical:
+            found.extend(_readable(store, global_id, board_notices))
+        return collect(found)
+    every = each_board(registry, store, board_notices)
+    return collect((board.id, entries) for board, entries in every)
+
+
+def read_global_notices(
+    registry: RegistryUnitOfWork, store: BoardUnitOfWork, actor: ActorContext
+) -> Notices | None:
+    """What waits for ``actor`` on the global board alone; ``None`` also before it exists."""
+    global_id = global_board_id(registry)
+    if global_id is None:
+        return None
+    return collect(_readable(store, global_id, _reading(actor)))
 
 
 __all__ = [
@@ -134,6 +177,8 @@ __all__ = [
     "NoticeEntry",
     "Notices",
     "collect",
+    "global_board_id",
+    "read_global_notices",
     "read_notices",
     "reason_of",
     "short_title",

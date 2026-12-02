@@ -3,7 +3,14 @@ import { Avatar } from "@/components/ui/avatar";
 import { ToneMark } from "@/components/ui/chip";
 import type { DiscussionAnswer } from "@/lib/types";
 import type { StanceRow } from "./discussionData";
-import { confidenceText, failedLine, positionLabel, positionTone } from "./discussionRules";
+import {
+  confidenceText,
+  failedLine,
+  noAgentsLine,
+  positionLabel,
+  positionTone,
+  type ReplyFacts,
+} from "./discussionRules";
 
 const TOGGLE =
   "rounded border-0 bg-transparent p-0 text-[13px] text-[var(--muted-foreground)] hover:text-[var(--primary)] focus-visible:outline-2 focus-visible:outline-[var(--ring)]";
@@ -162,20 +169,21 @@ function Stance({ row, failed, level }: { row: StanceRow; failed: boolean; level
  * confidence; Details opens what it said for and against, its conditions and its open questions.
  * An agent with no answer, or with an answer outside the standard, says so; its prose is in Raw
  * text. An agent the latest round could not reach (`failed`, by agent id) says so under its row.
+ * Without agents it says how many answers anyone but the opener wrote, and from whom (`replies`).
  */
 export function StanceRows({
   rows,
   failed,
   level,
+  replies,
 }: {
   rows: readonly StanceRow[];
   failed: ReadonlyMap<string, string>;
   level: PointLevel;
+  replies: ReplyFacts;
 }) {
   if (rows.length === 0) {
-    return (
-      <p className="m-0 text-sm text-[var(--foreground-faint)]">No agents in this discussion.</p>
-    );
+    return <p className="m-0 text-sm text-[var(--foreground-faint)]">{noAgentsLine(replies)}</p>;
   }
   return (
     <ul aria-label="Answers" className="m-0 grid list-none p-0">

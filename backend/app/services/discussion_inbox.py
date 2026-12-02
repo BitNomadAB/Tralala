@@ -9,17 +9,17 @@ reads the answer.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import TypedDict, TypeIs
 
 from pydantic import JsonValue
 
 from ..core.context import ActorContext
 from ..core.errors import NotFound, ServiceUnavailable
-from ..db.generated.board import DiscussionOutcomesRow
+from ..db.generated.board import DiscussionMessagesRow, DiscussionOutcomesRow
 from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
-from ..repositories.discussions import InboxThread
+from ..repositories.discussions import NO_REPLIES, InboxThread, Replies
 from ..repositories.registry import RegistryUnitOfWork
 from .discussion_synthesis import read_synthesis
 
@@ -43,6 +43,14 @@ class InboxCounts(TypedDict):
     missing: int
 
 
+class ReplyAuthor(TypedDict):
+    """Who wrote a thread's newest reply: their name and their actor type (``user`` for a person
+    and a person's key, ``agent`` for a local agent, ``service``)."""
+
+    name: str
+    type: str
+
+
 class InboxRow(TypedDict):
     discussion_id: str
     board_id: str
@@ -59,6 +67,9 @@ class InboxRow(TypedDict):
     verdict: str | None
     counts: InboxCounts
     participant_count: int
+    # What anyone but the opener wrote: how many messages, and who wrote the newest (``replies``).
+    reply_count: int
+    last_reply_by: ReplyAuthor | None
     round_count: int
     max_rounds: int
     asked_by_name: str
@@ -122,6 +133,31 @@ def counts_of(synthesis: Mapping[str, JsonValue] | None, participant_count: int)
     }
 
 
+def replies_of(opener_actor_id: str, messages: Sequence[DiscussionMessagesRow]) -> Replies:
+    """What anyone but the opener wrote, from a thread's messages oldest first: how many are not
+    deleted, and who wrote the newest (latest ``created_at``, the later one in ``messages`` on a
+    tie). A participating agent's answer counts like anyone else's message; the structured side
+    (positions, synthesis) is read elsewhere and is not touched here."""
+    count = 0
+    newest: DiscussionMessagesRow | None = None
+    for message in messages:
+        if message.deleted_at is not None or message.author_actor_id == opener_actor_id:
+            continue
+        count += 1
+        if newest is None or message.created_at >= newest.created_at:
+            newest = message
+    if newest is None:
+        return NO_REPLIES
+    return Replies(count=count, last_by_name=newest.author_name, last_by_type=newest.author_type)
+
+
+def last_reply_by(replies: Replies) -> ReplyAuthor | None:
+    """Who wrote the newest reply, as the API names them; ``None`` before any reply."""
+    if replies.last_by_name is None or replies.last_by_type is None:
+        return None
+    return {"name": replies.last_by_name, "type": replies.last_by_type}
+
+
 def decided_by(outcome: DiscussionOutcomesRow | None) -> str | None:
     """The name of the person who recorded the outcome.
 
@@ -179,6 +215,8 @@ def inbox_row(
         "verdict": verdict_of(synthesis),
         "counts": counts_of(synthesis, entry.participant_count),
         "participant_count": entry.participant_count,
+        "reply_count": entry.replies.count,
+        "last_reply_by": last_reply_by(entry.replies),
         "round_count": thread.round_count,
         "max_rounds": thread.max_rounds,
         "asked_by_name": thread.created_by_name,

@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TypedDict, TypeIs
 
@@ -335,12 +335,15 @@ def read_object(payload: dict[str, JsonValue]) -> tuple[DiscussionAnswer, str]:
     return answer, reasoning
 
 
-def parse_answer(text: str) -> tuple[DiscussionAnswer, str]:
-    """The structured answer in a provider's text and the prose to store as ``content``.
-
-    The prose is ``reasoning``, else the text around the object, else the recommendation, so a
-    message is never empty. ``AnswerShapeError`` carries every finding of the best candidate.
-    """
+def parse_object[Read](
+    text: str,
+    read: Callable[[dict[str, JsonValue]], tuple[Read, str]],
+    fallback: Callable[[Read], str],
+) -> tuple[Read, str]:
+    """What ``read`` makes of the object in a provider's text, and the prose to store as
+    ``content``: the reasoning ``read`` returns, else the text around the object, else
+    ``fallback`` of what was read, so a message is never empty. ``AnswerShapeError`` carries every
+    finding of the best candidate."""
     if len(text) > SEARCH_CHARS:
         raise shape_error("answer", "chars", f"{len(text)} characters; at most {SEARCH_CHARS}")
     candidates = _candidates(text)
@@ -349,12 +352,25 @@ def parse_answer(text: str) -> tuple[DiscussionAnswer, str]:
     first: AnswerShapeError | None = None
     for payload, rest in candidates:
         try:
-            answer, reasoning = read_object(payload)
+            value, reasoning = read(payload)
         except AnswerShapeError as problem:
             first = first or problem
             continue
-        return answer, reasoning or rest or answer["recommendation"]
+        return value, reasoning or rest or fallback(value)
     raise first or shape_error("answer", "no_object", "holds no JSON object")
+
+
+def _recommendation(answer: DiscussionAnswer) -> str:
+    return answer["recommendation"]
+
+
+def parse_answer(text: str) -> tuple[DiscussionAnswer, str]:
+    """The structured answer in a provider's text and the prose to store as ``content``.
+
+    The prose is ``reasoning``, else the text around the object, else the recommendation, so a
+    message is never empty. ``AnswerShapeError`` carries every finding of the best candidate.
+    """
+    return parse_object(text, read_object, _recommendation)
 
 
 def prose_answer(problem: str) -> DiscussionAnswer:

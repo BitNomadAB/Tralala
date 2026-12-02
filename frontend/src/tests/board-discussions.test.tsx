@@ -89,6 +89,31 @@ describe("the board's discussions", () => {
     expect(query?.get("state")).toBe("open");
   });
 
+  it("marks a question without agents by its answers, and Open while nobody answered", async () => {
+    const people = { synthesis: null, participant_count: 0 };
+    renderBoard([
+      thread("d-key", "Key answered", 9, {
+        ...people,
+        reply_count: 1,
+        last_reply_by: { name: "codex-desktop", type: "user" },
+      }),
+      thread("d-many", "Many answered", 5, {
+        ...people,
+        reply_count: 3,
+        last_reply_by: { name: "Mike", type: "user" },
+      }),
+      thread("d-none", "Nobody answered", 1, { ...people, reply_count: 0, last_reply_by: null }),
+    ]);
+    const part = within(await discussions());
+    expect(await part.findByRole("link", { name: /Key answered/ })).toHaveTextContent(
+      "1 answer from codex-desktop",
+    );
+    const many = part.getByRole("link", { name: /Many answered/ });
+    expect(many).toHaveTextContent("3 answers, latest from Mike");
+    const none = part.getByRole("link", { name: /Nobody answered/ });
+    expect(none).toHaveTextContent(/^OpenNobody answered/);
+  });
+
   it("shows the closed discussions under Closed, and says so when a filter has none", async () => {
     const { list, user } = renderBoard([
       thread("d-shut", "Shut question", 3, { status: "closed" }),

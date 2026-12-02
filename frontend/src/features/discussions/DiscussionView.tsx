@@ -11,7 +11,9 @@ import { DiscussionForYou } from "./DiscussionForYou";
 import { DiscussionHead } from "./DiscussionHead";
 import { DiscussionRail } from "./DiscussionRail";
 import { DiscussionRaw } from "./DiscussionRaw";
+import { DiscussionRouteLine } from "./DiscussionRoute";
 import {
+  answersWord,
   isTalking,
   outcomeLine,
   progressLine,
@@ -173,10 +175,12 @@ function DiscussionLayout({
         onOpenPage={host !== "page" ? links.openPage : undefined}
         onClose={modal ? onClose : undefined}
       >
+        <DiscussionRouteLine boardId={boardId} discussion={discussion} />
         <DiscussionSign
           synthesis={synthesis}
           activity={activity}
           outcome={talking ? null : outcomeLine(run?.run ?? null, stoppedBy)}
+          answers={answersWord(discussion)}
         />
         <DiscussionActions
           discussion={discussion}

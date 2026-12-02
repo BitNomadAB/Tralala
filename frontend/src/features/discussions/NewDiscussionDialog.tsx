@@ -9,10 +9,27 @@ import { describeError } from "@/lib/describeError";
 import { fieldProblems, problemAt } from "@/lib/fieldProblems";
 import { useAskableAgents } from "@/lib/queries";
 import { NEW_DISCUSSION_SENTENCE, NO_QUESTION, NO_TITLE } from "./boardDiscussionRules";
+import { ASK_GLOBALLY, ASK_GLOBALLY_SENTENCE } from "./globalThreadRules";
 import { MOST_ASKED } from "./inboxRules";
 import { useNewDiscussion } from "./useBoardDiscussions";
 
 const LEGEND = "text-xs font-medium uppercase tracking-wide text-[var(--muted-foreground)]";
+
+/** The words of the two forms: "New discussion" on a board, "Ask globally" on the global board. */
+const WORDS = {
+  board: {
+    title: "New discussion",
+    sentence: NEW_DISCUSSION_SENTENCE,
+    submit: "Start discussion",
+    pending: "Starting the discussion…",
+  },
+  global: {
+    title: ASK_GLOBALLY,
+    sentence: ASK_GLOBALLY_SENTENCE,
+    submit: "Ask",
+    pending: "Asking…",
+  },
+} as const;
 
 /**
  * "New discussion" on the board: a title and the question, both required, and the board's agents
@@ -20,17 +37,21 @@ const LEGEND = "text-xs font-medium uppercase tracking-wide text-[var(--muted-fo
  * particular; with agents one round starts in the background. "Start discussion" with a field left
  * empty says so under it and puts focus there, as does a field the server refuses; afterwards the
  * new discussion opens (`onCreated`). Mount it with a `key` per opening so it starts fresh.
+ * With `global`, the same form is "Ask globally" on the global board: the title and the question
+ * only, with no agents to choose, and "Ask" sends it.
  */
 export function NewDiscussionDialog({
   open,
   boardId,
   onClose,
   onCreated,
+  global = false,
 }: {
   open: boolean;
   boardId: string;
   onClose: () => void;
   onCreated: (discussionId: string) => void;
+  global?: boolean | undefined;
 }) {
   const titleId = useId();
   const questionId = useId();
@@ -38,12 +59,13 @@ export function NewDiscussionDialog({
   const [question, setQuestion] = useState("");
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const errors = useFieldErrors();
-  const agents = useAskableAgents(boardId, open);
+  const words = global ? WORDS.global : WORDS.board;
+  const agents = useAskableAgents(boardId, open && !global);
   const create = useNewDiscussion(boardId, onCreated);
   const all = agents.data ?? [];
   const participantIds = all.filter((agent) => chosen.has(agent.id)).map((agent) => agent.id);
   const reason = create.isPending
-    ? "Starting the discussion…"
+    ? words.pending
     : participantIds.length > MOST_ASKED
       ? `Choose at most ${String(MOST_ASKED)} agents`
       : null;
@@ -80,7 +102,7 @@ export function NewDiscussionDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent title="New discussion" description={NEW_DISCUSSION_SENTENCE}>
+      <DialogContent title={words.title} description={words.sentence}>
         <form
           noValidate
           className="flex flex-col gap-4"
@@ -112,32 +134,34 @@ export function NewDiscussionDialog({
               }}
             />
           </Field>
-          <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-            <legend className={`mb-2 ${LEGEND}`}>Agents (optional)</legend>
-            {agents.isLoading ? (
-              <p className="m-0 text-sm text-[var(--muted-foreground)]">Reading the agents…</p>
-            ) : agents.error ? (
-              <p role="alert" className="m-0 text-sm text-[var(--destructive)]">
-                {describeError(agents.error, "Could not read the agents.")}
-              </p>
-            ) : all.length === 0 ? (
-              <p className="m-0 text-sm text-[var(--muted-foreground)]">
-                No agent can answer on this board. The question goes to the people on the board.
-              </p>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {all.map((agent) => (
-                  <CheckChip
-                    key={agent.id}
-                    checked={chosen.has(agent.id)}
-                    onChange={(checked) => toggle(agent.id, checked)}
-                    label={agent.name}
-                    detail={agent.role_template_name ?? undefined}
-                  />
-                ))}
-              </div>
-            )}
-          </fieldset>
+          {global ? null : (
+            <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+              <legend className={`mb-2 ${LEGEND}`}>Agents (optional)</legend>
+              {agents.isLoading ? (
+                <p className="m-0 text-sm text-[var(--muted-foreground)]">Reading the agents…</p>
+              ) : agents.error ? (
+                <p role="alert" className="m-0 text-sm text-[var(--destructive)]">
+                  {describeError(agents.error, "Could not read the agents.")}
+                </p>
+              ) : all.length === 0 ? (
+                <p className="m-0 text-sm text-[var(--muted-foreground)]">
+                  No agent can answer on this board. The question goes to the people on the board.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {all.map((agent) => (
+                    <CheckChip
+                      key={agent.id}
+                      checked={chosen.has(agent.id)}
+                      onChange={(checked) => toggle(agent.id, checked)}
+                      label={agent.name}
+                      detail={agent.role_template_name ?? undefined}
+                    />
+                  ))}
+                </div>
+              )}
+            </fieldset>
+          )}
           {create.error && refused.length === 0 ? (
             <p role="alert" className="m-0 text-sm text-[var(--destructive)]">
               {describeError(create.error, "Could not start the discussion.")}
@@ -148,7 +172,7 @@ export function NewDiscussionDialog({
               Cancel
             </Button>
             <ReasonButton type="submit" disabledReason={reason}>
-              Start discussion
+              {words.submit}
             </ReasonButton>
           </div>
         </form>

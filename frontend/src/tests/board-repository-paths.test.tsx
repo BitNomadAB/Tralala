@@ -52,6 +52,7 @@ const BOARD: Board = {
   repository_ids: ["repo-app"],
   agent_ids: [],
   repository_paths: { "repo-app": { focus_paths: ["docs/**", "src/*.py"], exclude_paths: [] } },
+  is_global: false,
 };
 
 function renderAt(path: string, routePath: string, element: ReactNode) {

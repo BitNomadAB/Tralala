@@ -1,3 +1,5 @@
+import type { DiscussionRoles, DiscussionRoute, DiscussionRouting } from "./discussionRoute";
+
 export interface DiscussionParticipant {
   id: string;
   participant_id: string;
@@ -83,6 +85,8 @@ export interface DiscussionMessage {
   after_closed: boolean;
   /** The Ticket on the board the message points at, or null. */
   ref_ticket: DiscussionTicketRef | null;
+  /** An organisation role's guidance and checked route on a global thread; null otherwise. */
+  routing?: DiscussionRouting | null;
 }
 
 /** A Ticket a message points at: its id, key, title and the Loop that holds it. */
@@ -188,6 +192,12 @@ export interface DiscussionEvent {
   created_at: string;
 }
 
+/** Who wrote a thread's newest reply: a name and an actor type (`user`, `agent`, `service`). */
+export interface DiscussionReplyAuthor {
+  name: string;
+  type: string;
+}
+
 /** Who an inbox row waits for: the person's decision, the agents talking, or nobody (decided). */
 export type DiscussionWaitsFor = "your_decision" | "agents" | "nobody";
 
@@ -211,6 +221,10 @@ export interface DiscussionInboxRow {
   /** For going ahead, against, cannot tell, not answered, after the newest round. */
   counts: { go: number; stop: number; unclear: number; missing: number };
   participant_count: number;
+  /** Messages anyone but the opener wrote (an agent's answer too), not deleted. */
+  reply_count: number;
+  /** Who wrote the newest of them; null before any. */
+  last_reply_by: DiscussionReplyAuthor | null;
   round_count: number;
   max_rounds: number;
   asked_by_name: string;
@@ -253,6 +267,10 @@ export interface Discussion {
   last_activity_at: string;
   participant_count: number;
   message_count: number;
+  /** Messages anyone but the opener wrote (an agent's answer too), not deleted. */
+  reply_count: number;
+  /** Who wrote the newest of them; null before any. */
+  last_reply_by: DiscussionReplyAuthor | null;
   /** When the opener closed the thread; null while it is open. */
   closed_at: string | null;
   /** Something in the thread is new for the signed-in reader. */
@@ -279,4 +297,8 @@ export interface Discussion {
     round_number: number;
     created_at: string;
   }[];
+  /** A global thread's: where the organisation's roles stand. Absent on any other board. */
+  roles?: DiscussionRoles;
+  /** A global thread's: where it is routed. Absent on any other board. */
+  route?: DiscussionRoute;
 }

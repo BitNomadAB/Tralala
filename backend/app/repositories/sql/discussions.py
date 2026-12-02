@@ -32,7 +32,7 @@ from ...db.generated.board import (
     DiscussionVotesRow,
     LoopsRow,
 )
-from ..discussions import InboxThread, NamedVote, NoticeThread, ThreadState
+from ..discussions import InboxThread, NamedVote, NoticeThread, Replies, ThreadState
 
 _THREADS = sql.column_list(DISCUSSION_THREADS_COLUMNS)
 _MESSAGES = sql.column_list(DISCUSSION_MESSAGES_COLUMNS)
@@ -67,7 +67,11 @@ _INBOX = text(
     f" {sql.column_list(DISCUSSION_ROUNDS_COLUMNS, 'r', _ROUND)},"
     f" {sql.column_list(DISCUSSION_OUTCOMES_COLUMNS, 'o', _OUTCOME)},"
     " (SELECT COUNT(*) FROM discussion_participants p WHERE p.discussion_id = t.id)"
-    " AS participant_count"
+    " AS participant_count,"
+    " (SELECT COUNT(*) FROM discussion_messages rc WHERE rc.discussion_id = t.id"
+    "   AND rc.deleted_at IS NULL AND rc.author_actor_id != t.created_by_actor_id)"
+    " AS reply_count,"
+    " rm.author_name AS last_reply_name, rm.author_type AS last_reply_type"
     " FROM discussion_threads t"
     " LEFT JOIN cards c ON c.id = t.card_id"
     " LEFT JOIN loops l ON l.id = c.loop_id"
@@ -75,6 +79,10 @@ _INBOX = text(
     "   WHERE lr.discussion_id = t.id ORDER BY lr.created_at DESC, lr.rowid DESC LIMIT 1)"
     " LEFT JOIN discussion_outcomes o ON o.id = (SELECT lo.id FROM discussion_outcomes lo"
     "   WHERE lo.discussion_id = t.id ORDER BY lo.created_at DESC, lo.rowid DESC LIMIT 1)"
+    " LEFT JOIN discussion_messages rm ON rm.id = (SELECT nr.id FROM discussion_messages nr"
+    "   WHERE nr.discussion_id = t.id AND nr.deleted_at IS NULL"
+    "   AND nr.author_actor_id != t.created_by_actor_id"
+    "   ORDER BY nr.created_at DESC, nr.rowid DESC LIMIT 1)"
     " WHERE t.status != 'cancelled' ORDER BY t.last_activity_at DESC, t.id LIMIT :limit"
 )
 _ADD_THREAD = text(
@@ -106,6 +114,10 @@ _NOTE_MESSAGE = text(
 _SET_RUN_STATE = text(
     "UPDATE discussion_threads SET run_state = :state, updated_at = :now WHERE id = :id"
 )
+_SET_ROUTE = text(
+    "UPDATE discussion_threads SET route_json = :route, route_source = :source,"
+    " route_changed_at = :now, updated_at = :now WHERE id = :id"
+)
 _THREAD_ROUND = text(
     "UPDATE discussion_threads SET round_count = round_count + 1, status = :status,"
     " tokens_used = tokens_used + :tokens, elapsed_ms = elapsed_ms + :elapsed,"
@@ -133,6 +145,16 @@ def _inbox_thread(row: values.ColumnValues) -> InboxThread:
         latest_round=None if latest is None else DiscussionRoundsRow.from_mapping(latest),
         outcome=None if outcome is None else DiscussionOutcomesRow.from_mapping(outcome),
         participant_count=values.integer(row, "participant_count"),
+        replies=_replies(row),
+    )
+
+
+def _replies(row: values.ColumnValues) -> Replies:
+    """A result row's ``reply_count``, ``last_reply_name`` and ``last_reply_type``."""
+    return Replies(
+        count=values.integer(row, "reply_count"),
+        last_by_name=values.text_or_none(row, "last_reply_name"),
+        last_by_type=values.text_or_none(row, "last_reply_type"),
     )
 
 
@@ -187,6 +209,11 @@ class SqlDiscussionThreadRepository:
             _SET_RUN_STATE, {"state": run_state, "now": now, "id": discussion_id}
         )
 
+    def set_route(self, discussion_id: str, *, route_json: str, source: str, now: str) -> None:
+        self._connection.execute(
+            _SET_ROUTE, {"route": route_json, "source": source, "now": now, "id": discussion_id}
+        )
+
     def record_round(
         self, discussion_id: str, *, status: str, tokens: int, elapsed_ms: int, now: str
     ) -> None:
@@ -220,6 +247,21 @@ _COUNT_MESSAGES = text(f"SELECT COUNT(*) FROM discussion_messages WHERE {_LIVE}"
 _AGENT_ANSWERS = text(
     f"SELECT COUNT(*) FROM discussion_messages WHERE {_LIVE} AND author_type = 'agent'"  # noqa: S608
 )
+# Each thread's replies in one statement: what anyone but its opener wrote, not deleted, and the
+# author of the newest such message.
+_REPLIES = text(
+    "SELECT t.id AS discussion_id,"
+    " (SELECT COUNT(*) FROM discussion_messages rc WHERE rc.discussion_id = t.id"
+    "   AND rc.deleted_at IS NULL AND rc.author_actor_id != t.created_by_actor_id)"
+    " AS reply_count,"
+    " rm.author_name AS last_reply_name, rm.author_type AS last_reply_type"
+    " FROM discussion_threads t"
+    " LEFT JOIN discussion_messages rm ON rm.id = (SELECT nr.id FROM discussion_messages nr"
+    "   WHERE nr.discussion_id = t.id AND nr.deleted_at IS NULL"
+    "   AND nr.author_actor_id != t.created_by_actor_id"
+    "   ORDER BY nr.created_at DESC, nr.rowid DESC LIMIT 1)"
+    " WHERE t.id IN :ids"
+).bindparams(bindparam("ids", expanding=True))
 _LAST_DIGEST = text(
     "SELECT content_sha256 FROM discussion_messages"
     " WHERE discussion_id = :id AND author_actor_id = :actor AND deleted_at IS NULL"
@@ -254,6 +296,12 @@ class SqlDiscussionMessageRepository:
 
     def agent_answers(self, discussion_id: str) -> int:
         return int(self._connection.execute(_AGENT_ANSWERS, {"id": discussion_id}).scalar_one())
+
+    def replies(self, discussion_ids: Sequence[str]) -> dict[str, Replies]:
+        if not discussion_ids:
+            return {}
+        result = self._connection.execute(_REPLIES, {"ids": list(discussion_ids)}).mappings()
+        return {values.text(row, "discussion_id"): _replies(row) for row in result}
 
     def last_digest(self, discussion_id: str, author_actor_id: str) -> str | None:
         parameters = {"id": discussion_id, "actor": author_actor_id}
@@ -476,8 +524,8 @@ _PAUSE = text(
 )
 _RESUME = text("UPDATE discussion_runs SET status = 'running', stop_reason = NULL WHERE id = :id")
 _END = text(
-    "UPDATE discussion_runs SET status = :status, stop_reason = :reason, finished_at = :now"
-    " WHERE id = :id AND status = 'running'"
+    "UPDATE discussion_runs SET status = :status, stop_reason = :reason, error = :error,"
+    " finished_at = :now WHERE id = :id AND status = 'running'"
 )
 _STOP = text(
     "UPDATE discussion_runs SET status = 'stopped', stop_reason = 'human_stop',"
@@ -550,8 +598,16 @@ class SqlDiscussionRunRepository:
     def resume(self, run_id: str) -> None:
         self._connection.execute(_RESUME, {"id": run_id})
 
-    def end(self, run_id: str, *, status: str, reason: str | None, now: str) -> None:
-        parameters = {"status": status, "reason": reason, "now": now, "id": run_id}
+    def end(
+        self, run_id: str, *, status: str, reason: str | None, now: str, error: str | None = None
+    ) -> None:
+        parameters = {
+            "status": status,
+            "reason": reason,
+            "error": error,
+            "now": now,
+            "id": run_id,
+        }
         self._connection.execute(_END, parameters)
 
     def stop(self, run_id: str, *, now: str) -> None:

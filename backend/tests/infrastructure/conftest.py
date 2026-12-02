@@ -99,6 +99,7 @@ def first_migration(
                 archived_at=None,
                 schema_version=runner.revision_count("board"),
                 schema_revision=None,
+                is_global=0,
             )
         )
     boards.create_database(BOARD_ID)

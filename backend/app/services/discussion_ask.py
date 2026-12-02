@@ -8,14 +8,18 @@ participant said is never dropped. Both calls' tokens count. A repair logs
 ``discussion_answer_repair`` and a give-up ``discussion_answer_prose`` on ``tralala.discussions``,
 each with the thread, the participant, the round and the findings (field and rule, never the
 text).
+
+The form decides what is asked and read (``AnswerForm``): the standard (``STANDARD``) for every
+participant but the organisation's roles on a global thread, which answer in their own form beside
+it (``role_answers.ROLE_FORM``: guidance and a route, ``claim`` in what comes back).
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Protocol, TypedDict, TypeGuard
+from typing import NamedTuple, Protocol, TypedDict, TypeGuard
 
 from .discussion_answers import (
     ITEM_CHARS,
@@ -27,6 +31,7 @@ from .discussion_answers import (
     parse_answer,
     prose_answer,
 )
+from .discussion_routes import RoleClaim
 from .runtime import Completion, ResponseSchema
 from .runtime_tools import Message
 
@@ -41,6 +46,34 @@ ANSWER_REPAIR = (
     f"of at most {ITEM_CHARS} characters, in plain words with no file name, code or id; put the "
     "technical detail in reasoning."
 )
+
+
+class Parsed(NamedTuple):
+    """What a form reads from an answer: the standard answer, the prose to keep and, for a role's
+    form, what it said about the route."""
+
+    answer: DiscussionAnswer
+    content: str
+    claim: RoleClaim | None
+
+
+@dataclass(frozen=True, slots=True)
+class AnswerForm:
+    """What a participant is asked to answer in: the schema a provider may enforce, the parser
+    (``AnswerShapeError`` with every finding) and the sentence a repair ends with."""
+
+    name: str
+    schema: Callable[[], ResponseSchema]
+    parse: Callable[[str], Parsed]
+    repair: str
+
+
+def _standard(text: str) -> Parsed:
+    answer, content = parse_answer(text)
+    return Parsed(answer, content, None)
+
+
+STANDARD = AnswerForm("standard", answer_schema, _standard, ANSWER_REPAIR)
 
 
 class AnswerCall(Protocol):
@@ -77,6 +110,7 @@ class Asked(TypedDict):
     model: str | None
     tokens: int
     repairs: int
+    claim: RoleClaim | None
 
 
 def _is_counts(value: object) -> TypeGuard[Mapping[str, object]]:
@@ -103,10 +137,10 @@ def _model(result: Completion) -> str | None:
     return model if isinstance(model, str) else None
 
 
-def repair_message(problem: AnswerShapeError) -> str:
-    """What the participant is told about an answer that broke the standard: every finding, one
-    per line, then what to do."""
-    return f"{problem.lines()}\n{ANSWER_REPAIR}"
+def repair_message(problem: AnswerShapeError, form: AnswerForm | None = None) -> str:
+    """What the participant is told about an answer that broke its form: every finding, one per
+    line, then what to do."""
+    return f"{problem.lines()}\n{(form or STANDARD).repair}"
 
 
 def _log(event: str, about: AnswerFor, problem: AnswerShapeError) -> None:
@@ -129,9 +163,10 @@ def ask_participant(
     system_prompt: str,
     messages: Sequence[Message],
     about: AnswerFor,
+    form: AnswerForm = STANDARD,
 ) -> Asked:
-    """One participant's answer in the standard shape, repaired once, else kept as prose."""
-    schema = answer_schema()
+    """One participant's answer in its form, repaired once, else kept as prose."""
+    schema = form.schema()
     row = dict(agent_row)
     first = call(
         settings, row, system_prompt=system_prompt, messages=messages, response_schema=schema
@@ -145,12 +180,13 @@ def ask_participant(
             "model": None,
             "tokens": 0,
             "repairs": 0,
+            "claim": None,
         }
     tokens = usage_tokens(first)
     model = _model(first)
     text = first["text"]
     try:
-        answer, content = parse_answer(text)
+        answer, content, claim = form.parse(text)
     except AnswerShapeError as problem:
         shape = problem
         last = str(problem)
@@ -163,13 +199,14 @@ def ask_participant(
             "model": model,
             "tokens": tokens,
             "repairs": 0,
+            "claim": claim,
         }
     repairs = 0
     attempt = text
     while repairs < MAX_REPAIRS:
         repairs += 1
         _log("discussion_answer_repair", about, shape)
-        repair: Message = {"role": "user", "content": repair_message(shape)}
+        repair: Message = {"role": "user", "content": repair_message(shape, form)}
         again = call(
             settings,
             row,
@@ -184,7 +221,7 @@ def ask_participant(
         model = _model(again) or model
         attempt = again["text"]
         try:
-            answer, content = parse_answer(attempt)
+            answer, content, claim = form.parse(attempt)
         except AnswerShapeError as problem:
             shape = problem
             last = str(problem)
@@ -198,6 +235,7 @@ def ask_participant(
             "model": model,
             "tokens": tokens,
             "repairs": repairs,
+            "claim": claim,
         }
     _log("discussion_answer_prose", about, shape)
     # The first answer is what the participant meant to say; a failed repair is not kept over it.
@@ -209,4 +247,5 @@ def ask_participant(
         "model": model,
         "tokens": tokens,
         "repairs": repairs,
+        "claim": None,
     }

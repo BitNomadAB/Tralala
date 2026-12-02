@@ -7,7 +7,7 @@ checks and stage computation from here so REST, the UI and WebMCP cannot disagre
 The rules are module functions over typed rows and the board repositories (``require_loop``,
 ``ensure_writable``, ``ensure_execution_allowed``, ``refresh_stage`` and the pure stage functions),
 so ``CardService`` and the Loop workflow services share them; ``LoopService`` reaches the board
-database only through the board unit of work, the registry only through ``BoardChecks`` and the
+database only through the board unit of work, the registry only through ``LoopBoards`` and the
 plan only through ``PlanViews``, and takes the clock and the id source as arguments, so every rule
 here runs in a unit test without a database.
 
@@ -111,6 +111,13 @@ if TYPE_CHECKING:
 # --- the service ---------------------------------------------------------------------------------
 
 
+class LoopBoards(BoardChecks, Protocol):
+    """What LoopService needs from BoardService: the board checks, and that a new Loop goes on a
+    project board (the global board holds threads, never a Loop)."""
+
+    def require_project_board(self, board_id: str, action: str) -> object: ...
+
+
 class TicketReader(Protocol):
     """What LoopService needs from CardService: a Ticket as the API returns it."""
 
@@ -148,7 +155,7 @@ class LoopService:
     def __init__(
         self,
         settings: Settings,
-        boards: BoardChecks,
+        boards: LoopBoards,
         store: BoardUnitOfWork,
         *,
         plans: PlanViews,
@@ -235,6 +242,7 @@ class LoopService:
         """The new Loop and False, or the answer stored for a replayed key and True."""
         actor.require("loops:write")
         self.boards.ensure_active(board_id)
+        self.boards.require_project_board(board_id, "new_loop")
         fingerprint = idempotency.request_fingerprint(
             {"op": "loop.create", "board_id": board_id, "payload": payload.model_dump()}
         )
