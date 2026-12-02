@@ -31,6 +31,7 @@ from app.services.agent_tools import (
 from app.services.agent_tools_board_discussions import GLOBAL_PLACE
 from app.services.agent_tools_discussions import OTHERS_WORDS
 from app.services.discussions import DiscussionService
+from app.services.global_roles import no_roles
 from tests.unit.fakes.board import BOARD_ID, BoardState, FakeBoardUnitOfWork
 from tests.unit.fakes.registry import board_row
 from tests.unit.log_lines import events
@@ -128,7 +129,17 @@ def noticed(result: ToolResult) -> list[tuple[object, object, object]]:
 def test_ask_globally_opens_a_thread_on_the_global_board_and_names_it() -> None:
     w = global_world()
     result = asked(w)
-    assert set(result) == {"discussion_id", "board_id", "title", "status", "state", "next_step"}
+    assert set(result) == {
+        "discussion_id",
+        "board_id",
+        "title",
+        "status",
+        "state",
+        "roles",
+        "next_step",
+    }
+    # No organisation role is set up here: the thread says so and stays open for everyone.
+    assert result["roles"] == no_roles()
     assert (result["board_id"], result["title"], result["state"]) == (
         GLOBAL,
         "Is the build server free?",

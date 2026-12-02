@@ -235,11 +235,17 @@ class AgentService:
         ]
 
     def askable_agents(self, board_id: str) -> list[AskableAgent]:
-        """Enabled board profiles a worker may ask, honouring the board's selection.
+        """Enabled agents a worker may ask on the board, honouring the board's selection: board
+        profiles on a project board, and on the global board (threads that belong to no project)
+        the other way round, only organisation-wide profiles, as ``validate_ids`` holds a
+        selection to.
 
-        A board that lists no agents keeps the documented "any board profile" behaviour, so an
+        A board that lists no agents keeps the documented "any profile that fits" behaviour, so an
         older board still answers.
         """
+        with self.store.reader() as repos:
+            board = repos.boards.get(board_id)
+        global_board = board is not None and board.is_global == 1
         selected = set(self.agent_ids(board_id))
         return [
             {
@@ -248,7 +254,7 @@ class AgentService:
                 "role_template_name": entry["role_template_name"],
             }
             for entry in self.directory()
-            if entry["role_template_scope"] != "organisation"
+            if (entry["role_template_scope"] == "organisation") == global_board
             and (not selected or entry["id"] in selected)
         ]
 

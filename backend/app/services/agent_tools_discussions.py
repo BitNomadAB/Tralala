@@ -125,8 +125,9 @@ def _message(message: Mapping[str, object], *, include_prose: bool) -> ToolResul
 
 
 def thread_view(thread: DiscussionEntry, *, include_prose: bool = False) -> ToolResult:
-    """A thread as a worker reads it: decision support and positions first, then the messages."""
-    return {
+    """A thread as a worker reads it: decision support and positions first, then the messages;
+    a global thread also says where the organisation's roles stand (``roles``)."""
+    view: ToolResult = {
         "discussion_id": thread["id"],
         "title": thread["title"],
         "status": thread["status"],
@@ -157,6 +158,9 @@ def thread_view(thread: DiscussionEntry, *, include_prose: bool = False) -> Tool
             for message in _rows(thread.get("messages", []))
         ],
     }
+    if "roles" in thread:
+        view["roles"] = thread["roles"]
+    return view
 
 
 def flag(args: ToolArguments, key: str) -> bool | None:
@@ -341,7 +345,8 @@ def ask_agents(services: DiscussionAsking, actor: ActorContext, args: ToolArgume
         },
         {"goal": "question", "participant_ids": "agent_ids"},
     )
-    created = services.discussion.create(actor, board_id, payload)
+    # The round is this tool's own, so a thread on the global board starts no second one.
+    created = services.discussion.create(actor, board_id, payload, start_roles=False)
     discussion_id = str(created["id"])
     run = services.run.start(
         actor, board_id, discussion_id, rounds=1, autonomous=False, background=background

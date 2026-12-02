@@ -40,6 +40,7 @@ from .events import (
     Event,
     EventService,
 )
+from .organisation_overview import OrganisationOverview, organisation_briefing
 
 
 class AgentCall(Protocol):
@@ -194,8 +195,12 @@ class Orchestrator:
         clock: Callable[[], str] = utcnow,
         new_id: Callable[[], str] = _new_id,
         monotonic: Callable[[], float] = time.monotonic,
+        overview: Callable[[], OrganisationOverview] | None = None,
     ) -> None:
         self.settings = settings
+        # What a thread on the global board is told in place of one board: the installation's
+        # boards, Loops, repositories and who worked where (``organisation_overview``).
+        self.overview = overview
         self.store = store
         self.registry = registry
         self.events = events
@@ -222,6 +227,15 @@ class Orchestrator:
             return None
         return self.events.record(repos, discussion_id=discussion_id, type=type, payload=payload)
 
+    def _place_briefing(self, board_id: str, title: str) -> str:
+        """What a thread on no Ticket is about: on the global board the organisation's overview
+        (when one is wired in), on any other board the board itself."""
+        with self.registry.reader() as registry:
+            board = registry.boards.get(board_id)
+        if board is not None and board.is_global == 1 and self.overview is not None:
+            return organisation_briefing(self.overview(), title)
+        return board_briefing(board, title)
+
     def run_round(
         self,
         board_id: str,
@@ -246,8 +260,7 @@ class Orchestrator:
             # produced answers, otherwise a unanimous first round means everyone guessed alike.
             prior_answers = repos.messages.agent_answers(discussion_id)
         if ticket is None:
-            with self.registry.reader() as registry:
-                ticket = board_briefing(registry.boards.get(board_id), thread.title)
+            ticket = self._place_briefing(board_id, thread.title)
 
         _, tokens_before = self._run_state(board_id, run_id)
         answers = 0

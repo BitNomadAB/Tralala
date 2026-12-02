@@ -36,6 +36,16 @@ board with `template_id` stores those column names as the board's Loop defaults
 columns. Creating a Loop copies the defaults into Loop-owned columns, and template edits affect
 future Loops only.
 
+Role templates follow the seed (`backend/app/seeds/role_seeds.json`, where `{{discussion}}` expands
+to `discussion_preamble`). At every start `RoleTemplateService.seed_defaults` adds a missing
+built-in and, for each built-in whose `system_prompt` still equals its `default_system_prompt` (an
+installed, unchanged template), writes the new factory text into both and moves `updated_at`, so a
+changed seed reaches the installation on its next start with nothing else to do. A built-in a person
+edited keeps its own `system_prompt`; only its `default_system_prompt` moves, so "restore defaults"
+gives the new text. `scope` always follows the seed. An agent already in a discussion keeps the
+role snapshot it joined with (`discussion_participants.system_prompt`); the new text applies from
+its next thread.
+
 Indexes: `boards(status)`, `api_credentials(actor_id)`.
 
 `board_stats` and `board_work` rows cascade from `boards`, so deleting a board removes its counters

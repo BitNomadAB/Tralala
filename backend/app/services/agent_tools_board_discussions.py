@@ -10,6 +10,8 @@ opened a thread closes it (``close_discussion``); the opener or a signed-in pers
 
 A question that belongs to no project goes to the global threads (``ask_globally``): the same kind
 of discussion, on the one global board, whose id the answer gives, so the other tools work on it.
+The organisation's roles (Coordinator, Architect) are started on it at once with one round when any
+is set up (``DiscussionService.create``), and the answer says where they stand (``roles``).
 Every key with ``discussions:read`` sees it among the notices of its next tool answer, whatever
 board that call names, and its opener sees there when someone has answered.
 
@@ -77,8 +79,9 @@ def _choice[Value](args: ToolArguments, key: str, choices: Mapping[str, Value]) 
 
 
 def listed_row(entry: Mapping[str, object]) -> ToolResult:
-    """One thread as list_discussions names it: where it lives and stands, never what was said."""
-    return {
+    """One thread as list_discussions names it: where it lives and stands, never what was said;
+    a global thread also says where the organisation's roles stand (``roles``)."""
+    row: ToolResult = {
         "discussion_id": entry["id"],
         "title": entry["title"],
         "status": entry["status"],
@@ -93,6 +96,9 @@ def listed_row(entry: Mapping[str, object]) -> ToolResult:
         "last_reply_by": entry.get("last_reply_by"),
         "unread": bool(entry.get("unread")),
     }
+    if "roles" in entry:
+        row["roles"] = entry["roles"]
+    return row
 
 
 def open_discussion(
@@ -131,6 +137,7 @@ def ask_globally(services: BoardDiscussing, actor: ActorContext, args: ToolArgum
         "title": created["title"],
         "status": created["status"],
         "state": thread_state(created["status"]),
+        "roles": created.get("roles"),
         "next_step": GLOBAL_NEXT_STEP,
     }
 
@@ -217,8 +224,12 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
             name="ask_globally",
             description=(
                 "Ask a question that belongs to no project, under a title, in the global threads: "
-                "a discussion on the global board, which list_boards names as global_board, with "
-                "no local agent and no round. " + GLOBAL_PLACE + " The answer gives discussion_id "
+                "a discussion on the global board, which list_boards names as global_board. The "
+                "organisation's roles (Coordinator, Architect) answer it with one round when any "
+                "is set up; roles in the answer says whether they are answering, none is set up "
+                "(no_roles: people and other keys answer) or they could not start. "
+                + GLOBAL_PLACE
+                + " The answer gives discussion_id "
                 "and board_id, and the discussion tools work on that board as on any other. Every "
                 "other key that reads discussions sees the thread in the notices of its next tool "
                 "answer, and your own next answer after a reply names it there; you close it with "

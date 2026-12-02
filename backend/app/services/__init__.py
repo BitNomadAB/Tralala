@@ -45,6 +45,7 @@ from .loop_stops import LoopStopService
 from .loops import LoopService
 from .mentions import MentionService
 from .orchestrator import Orchestrator
+from .organisation_overview import OrganisationOverviewService
 from .poc_decisions import PocDecisionService
 from .repo_archive_cache import ArchiveCache, ArchiveFilesOnDisk
 from .repo_mirror import MirrorService
@@ -224,8 +225,16 @@ class Services:
         )
         self.event = EventService(self.board, self.board_store)
         self.card_note = CardNoteService(self.board, self.board_store, self.event)
+        # The overview the organisation's roles answer a global thread from.
+        self.organisation_overview = OrganisationOverviewService(
+            self.registry_store, self.board_store, self.board_work
+        )
         self.orchestrator = Orchestrator(
-            settings, self.board_store, self.registry_store, self.event
+            settings,
+            self.board_store,
+            self.registry_store,
+            self.event,
+            overview=self.organisation_overview.read,
         )
         self.run = RunService(
             settings, self.board, self.orchestrator, self.board_store, self.event

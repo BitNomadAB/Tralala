@@ -28,6 +28,7 @@ from .events import RUN_FINISHED, RUN_STARTED, STATUS_CHANGED, Event, EventServi
 from .orchestrator import Failure, RoundOutcome
 from .runs_rounds import (
     classify,
+    failed_calls,
     finish_run,
     log_run_activity,
     record_event,
@@ -442,7 +443,14 @@ class RunService:
                 status, reason = classify(run, outcome)
                 self._record_round(board_id, discussion_id, run, outcome, status)
                 if status != "completed" or reason == "consensus":
-                    self._finish(board_id, discussion_id, run_id, status, reason)
+                    # A run whose every call failed keeps each agent's error, so the thread can
+                    # say why nobody answered.
+                    error = (
+                        failed_calls(outcome["failures"])
+                        if reason == "all_participants_failed"
+                        else None
+                    )
+                    self._finish(board_id, discussion_id, run_id, status, reason, error=error)
                     break
         except Exception as exc:  # noqa: BLE001 - recorded on the run, surfaced to the caller
             # Exception text can carry SQL values from the board database; keep only the type.
@@ -481,6 +489,8 @@ class RunService:
         run_id: str,
         status: str,
         reason: str | None,
+        *,
+        error: str | None = None,
     ) -> None:
         now = self._clock()
         with self.store.writer(board_id) as repos:
@@ -494,6 +504,7 @@ class RunService:
                 new_id=self._new_id,
                 events=self.events,
                 run_states=self.RUN_STATES,
+                error=error,
             )
         self._publish(board_id, *published)
 
