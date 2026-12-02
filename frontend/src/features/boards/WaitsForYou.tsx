@@ -1,11 +1,26 @@
-import { ButtonLink } from "@/components/ui/button-link";
+import { ChevronRight } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import { EmptyState } from "@/components/ui/empty-state";
+import { HeldButton } from "@/components/ui/held-button";
 import { Section } from "@/components/ui/section";
-import { inboxPath, WAITS_ON_DISCUSSION } from "@/features/discussions/inboxRules";
-import { loopHref } from "@/features/loops/loopNextAction";
-import { WithoutPlanChip } from "@/features/loops/WithoutPlanChip";
 import type { DiscussionInboxRow } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import type { WaitingRow } from "./boardSummaries";
+import { useAnnounceResults } from "./resultAnnouncements";
+import { useWaitsCollapsed } from "./waitsCollapsed";
+import { WaitingDiscussionItem, WaitingLoopItem } from "./WaitsForYouRows";
+import { pageItems, pageWindow, rangeText, type PageWindow } from "./waitsPaging";
+
+/** One row of the section: a Loop's decision, or a discussion that waits for one. */
+type WaitsItem =
+  { kind: "loop"; row: WaitingRow } | { kind: "discussion"; row: DiscussionInboxRow };
+
+/**
+ * About five rows and the top of a sixth, so it shows there is more: the list scrolls inside this
+ * height. With more than one page the list keeps it on every page, so the controls under it stay put.
+ */
+const CAPPED_HEIGHT = "max-h-[27rem]";
+const FULL_HEIGHT = "h-[27rem]";
 
 /**
  * What waits for the person, first: one row per Loop, across their boards, whose next step is a
@@ -15,6 +30,10 @@ import type { WaitingRow } from "./boardSummaries";
  * person, has a row of its own leading to its Decisions tab. After the Loops come the discussions that wait for the person's decision,
  * each opening the discussion on its Ticket or on its board. Rows appear as each board answers;
  * `pending` says some have not answered yet.
+ *
+ * The list scrolls inside a capped height and is paged ten rows at a time. The heading's button
+ * collapses the section, and this browser remembers it, so the boards are near the top for a person
+ * who only wants to reach them; the count stays in the heading.
  */
 export function WaitsForYou({
   rows,
@@ -28,80 +47,133 @@ export function WaitsForYou({
   pending: boolean;
   failed: number;
 }) {
-  const count = rows.length + discussions.length;
+  const bodyId = useId();
+  const [collapsed, toggle] = useWaitsCollapsed();
+  const items: WaitsItem[] = [
+    ...rows.map((row) => ({ kind: "loop" as const, row })),
+    ...discussions.map((row) => ({ kind: "discussion" as const, row })),
+  ];
+  const count = items.length;
+  const title = (
+    <button
+      type="button"
+      aria-expanded={!collapsed}
+      aria-controls={bodyId}
+      onClick={toggle}
+      className="inline-flex items-center gap-1.5 rounded-sm hover:text-[var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+    >
+      <ChevronRight
+        size={15}
+        aria-hidden="true"
+        className={cn(
+          "shrink-0 text-[var(--foreground-faint)] transition-transform duration-150 motion-reduce:transition-none",
+          !collapsed && "rotate-90",
+        )}
+      />
+      Waits for you
+    </button>
+  );
   return (
-    <Section title="Waits for you" count={count > 0 ? count : undefined} size="lg" level={2}>
-      {count === 0 ? (
-        <EmptyState
-          message={pending ? "Looking through your boards…" : "Nothing waits for you."}
-          className="card-surface px-4 py-3.5"
-        />
-      ) : (
-        <ul
-          aria-label="Waits for you"
-          className="card-surface divide-y divide-[var(--border-soft)] overflow-hidden"
-        >
-          {rows.map(({ board, loop, action, kind }) => (
-            <li
-              key={`${loop.id}/${kind}`}
-              className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3"
-            >
-              <div className="min-w-0 flex-1">
-                <p className="m-0 text-xs text-[var(--foreground-faint)]">{board.name}</p>
-                <p className="m-0 flex flex-wrap items-baseline gap-x-2 text-[15px]">
-                  <span className="font-semibold text-[var(--foreground)]">{loop.name}</span>
-                  <span className="font-mono text-xs text-[var(--foreground-faint)]">
-                    {loop.key}
-                  </span>
-                  {loop.without_plan ? <WithoutPlanChip /> : null}
-                </p>
-                <p className="m-0 text-sm text-[var(--muted-foreground)]">{action.waiting}</p>
-              </div>
-              <ButtonLink
-                to={loopHref(board.id, loop.id, action.tab)}
-                size="sm"
-                variant="secondary"
-                aria-label={`${action.label ?? "Open Loop"}: ${loop.name}`}
-              >
-                {action.label ?? "Open Loop"}
-              </ButtonLink>
-            </li>
-          ))}
-          {discussions.map((discussion) => (
-            <li
-              key={`${discussion.board_id}/${discussion.discussion_id}`}
-              className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3"
-            >
-              <div className="min-w-0 flex-1">
-                <p className="m-0 text-xs text-[var(--foreground-faint)]">
-                  {discussion.board_name}
-                  {discussion.ticket_key ? (
-                    <span className="font-mono"> · {discussion.ticket_key}</span>
-                  ) : null}
-                </p>
-                <p className="m-0 text-[15px] font-semibold text-[var(--foreground)]">
-                  {discussion.question}
-                </p>
-                <p className="m-0 text-sm text-[var(--muted-foreground)]">{WAITS_ON_DISCUSSION}</p>
-              </div>
-              <ButtonLink
-                to={inboxPath(discussion)}
-                size="sm"
-                variant="secondary"
-                aria-label={`Open discussion: ${discussion.question}`}
-              >
-                Open discussion
-              </ButtonLink>
-            </li>
-          ))}
-        </ul>
-      )}
-      {failed > 0 ? (
-        <p className="mt-2 text-xs text-[var(--foreground-faint)]">
-          {failed === 1 ? "1 board" : `${failed} boards`} could not be read; their Loops are not
-          listed.
-        </p>
-      ) : null}
+    <Section title={title} count={count > 0 ? count : undefined} size="lg" level={2}>
+      <div id={bodyId} hidden={collapsed}>
+        {count === 0 ? (
+          <EmptyState
+            message={pending ? "Looking through your boards…" : "Nothing waits for you."}
+            className="card-surface px-4 py-3.5"
+          />
+        ) : (
+          <PagedList items={items} />
+        )}
+        {failed > 0 ? (
+          <p className="mt-2 text-xs text-[var(--foreground-faint)]">
+            {failed === 1 ? "1 board" : `${failed} boards`} could not be read; their Loops are not
+            listed.
+          </p>
+        ) : null}
+      </div>
     </Section>
+  );
+}
+
+/**
+ * The rows of one page in a list that scrolls inside its capped height, with the range and
+ * Previous and Next under it when there is more than one page. The list needs no tab stop of its
+ * own to be scrolled by a keyboard: every row holds a link, and the browser scrolls the row whose
+ * link takes the focus into view.
+ */
+function PagedList({ items }: { items: readonly WaitsItem[] }) {
+  const [page, setPage] = useState(0);
+  const shown = pageWindow(page, items.length);
+  // The list shrank below the page shown: the last page stands in for it from now on.
+  if (shown.page !== page) setPage(shown.page);
+  const paged = shown.pages > 1;
+  const range = rangeText(shown, items.length);
+  useAnnounceResults(String(shown.page), true, `Showing ${range}.`);
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (list.current) list.current.scrollTop = 0;
+  }, [shown.page]);
+
+  return (
+    <>
+      <ul
+        ref={list}
+        aria-label="Waits for you"
+        className={cn(
+          "card-surface scrollbar-thin divide-y divide-[var(--border-soft)] overflow-y-auto",
+          paged ? FULL_HEIGHT : CAPPED_HEIGHT,
+        )}
+      >
+        {pageItems(items, shown).map((item) =>
+          item.kind === "loop" ? (
+            <WaitingLoopItem key={`${item.row.loop.id}/${item.row.kind}`} row={item.row} />
+          ) : (
+            <WaitingDiscussionItem
+              key={`${item.row.board_id}/${item.row.discussion_id}`}
+              discussion={item.row}
+            />
+          ),
+        )}
+      </ul>
+      {paged ? <Pager shown={shown} range={range} onPage={setPage} /> : null}
+    </>
+  );
+}
+
+/**
+ * Which rows are shown, and Previous and Next. On the first and the last page the button that
+ * leads nowhere stays where it is, unavailable (`aria-disabled`), so it keeps the focus.
+ */
+function Pager({
+  shown,
+  range,
+  onPage,
+}: {
+  shown: PageWindow;
+  range: string;
+  onPage: (page: number) => void;
+}) {
+  return (
+    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+      <p className="m-0 text-xs tabular-nums text-[var(--foreground-faint)]">{range}</p>
+      <div className="flex gap-1.5">
+        <HeldButton
+          size="sm"
+          variant="secondary"
+          held={shown.page === 0}
+          onClick={() => onPage(shown.page - 1)}
+        >
+          Previous
+        </HeldButton>
+        <HeldButton
+          size="sm"
+          variant="secondary"
+          held={shown.page === shown.pages - 1}
+          onClick={() => onPage(shown.page + 1)}
+        >
+          Next
+        </HeldButton>
+      </div>
+    </div>
   );
 }
