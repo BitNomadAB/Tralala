@@ -111,6 +111,11 @@ def test_read_discussion_answers_the_synthesis_positions_and_the_structure(
         {"board_id": BOARD_ID, "discussion_id": THREAD, "include_prose": True},
     )
     assert rows(full, "messages")[0]["content"] == "Small change."
+    # Both agents wrote, so the thread has two replies besides keeping their positions.
+    assert (result["reply_count"], result["last_reply_by"]) == (
+        2,
+        {"name": "Beta", "type": "agent"},
+    )
 
 
 def test_read_discussion_needs_its_scope_and_a_boolean_for_the_prose(settings: Settings) -> None:

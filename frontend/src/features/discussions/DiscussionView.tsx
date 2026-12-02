@@ -12,6 +12,7 @@ import { DiscussionHead } from "./DiscussionHead";
 import { DiscussionRail } from "./DiscussionRail";
 import { DiscussionRaw } from "./DiscussionRaw";
 import {
+  answersWord,
   isTalking,
   outcomeLine,
   progressLine,
@@ -177,6 +178,7 @@ function DiscussionLayout({
           synthesis={synthesis}
           activity={activity}
           outcome={talking ? null : outcomeLine(run?.run ?? null, stoppedBy)}
+          answers={answersWord(discussion)}
         />
         <DiscussionActions
           discussion={discussion}

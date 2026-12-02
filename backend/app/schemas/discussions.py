@@ -232,6 +232,14 @@ class DiscussionEventListOut(OutModel):
     total: int
 
 
+class DiscussionReplyAuthorOut(OutModel):
+    """Who wrote a thread's newest reply: a name and an actor type (``user`` for a person and a
+    person's key, ``agent`` for a local agent, ``service``)."""
+
+    name: str
+    type: str
+
+
 class DiscussionOut(OutModel):
     id: str
     # Null for a thread on the board itself.
@@ -263,6 +271,10 @@ class DiscussionOut(OutModel):
     opened_by_me: bool = False
     participant_count: int = 0
     message_count: int = 0
+    # What anyone but the opener wrote, not deleted (an agent's answer too), and who wrote the
+    # newest of it; null before any reply.
+    reply_count: int = 0
+    last_reply_by: DiscussionReplyAuthorOut | None = None
     # Who recorded the newest outcome (approve, veto or rework); null before any decision.
     decided_by_name: str | None = None
     # Set on a message response: started, already_running, thread_closed or no_participants.
@@ -327,6 +339,8 @@ class DiscussionInboxRowOut(OutModel):
     verdict: str | None = None
     counts: DiscussionInboxCountsOut
     participant_count: int = 0
+    reply_count: int = 0
+    last_reply_by: DiscussionReplyAuthorOut | None = None
     round_count: int = 0
     max_rounds: int
     asked_by_name: str

@@ -188,6 +188,12 @@ export interface DiscussionEvent {
   created_at: string;
 }
 
+/** Who wrote a thread's newest reply: a name and an actor type (`user`, `agent`, `service`). */
+export interface DiscussionReplyAuthor {
+  name: string;
+  type: string;
+}
+
 /** Who an inbox row waits for: the person's decision, the agents talking, or nobody (decided). */
 export type DiscussionWaitsFor = "your_decision" | "agents" | "nobody";
 
@@ -211,6 +217,10 @@ export interface DiscussionInboxRow {
   /** For going ahead, against, cannot tell, not answered, after the newest round. */
   counts: { go: number; stop: number; unclear: number; missing: number };
   participant_count: number;
+  /** Messages anyone but the opener wrote (an agent's answer too), not deleted. */
+  reply_count: number;
+  /** Who wrote the newest of them; null before any. */
+  last_reply_by: DiscussionReplyAuthor | null;
   round_count: number;
   max_rounds: number;
   asked_by_name: string;
@@ -253,6 +263,10 @@ export interface Discussion {
   last_activity_at: string;
   participant_count: number;
   message_count: number;
+  /** Messages anyone but the opener wrote (an agent's answer too), not deleted. */
+  reply_count: number;
+  /** Who wrote the newest of them; null before any. */
+  last_reply_by: DiscussionReplyAuthor | null;
   /** When the opener closed the thread; null while it is open. */
   closed_at: string | null;
   /** Something in the thread is new for the signed-in reader. */

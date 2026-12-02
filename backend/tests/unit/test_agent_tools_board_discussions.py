@@ -159,6 +159,8 @@ def test_list_discussions_names_each_thread_and_never_what_was_said() -> None:
         "opened_by_me": True,
         "last_activity_at": "2026-11-04",
         "message_count": 1,
+        "reply_count": 1,
+        "last_reply_by": {"name": "Codex", "type": "agent"},
         "unread": True,
     }
     assert "Not me." not in str(listing(w))

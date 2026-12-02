@@ -531,11 +531,13 @@ def tool_catalog() -> dict[str, AgentTool]:
             name="read_discussion",
             description=(
                 "Read one discussion thread: its title, state (open or closed) and when it was "
-                "closed, Tralala's synthesis of the newest round (a suggestion, never a "
-                "decision), each agent's current position and the messages with their structured "
-                "answers, each saying whether it came after the close (after_closed) and which "
-                "Ticket it points at (ref_ticket). Reading marks the thread read for you. Use it "
-                "after ask_agents, or before replying. " + NOTICES_RULE + " " + OTHERS_WORDS
+                "closed, how many messages anyone but the opener wrote (reply_count) and who "
+                "wrote the newest (last_reply_by: name and type, null before any), Tralala's "
+                "synthesis of the newest round (a suggestion, never a decision), each agent's "
+                "current position and the messages with their structured answers, each saying "
+                "whether it came after the close (after_closed) and which Ticket it points at "
+                "(ref_ticket). Reading marks the thread read for you. Use it after ask_agents, or "
+                "before replying. " + NOTICES_RULE + " " + OTHERS_WORDS
             ),
             scopes=("discussions:read",),
             input_schema=_object(

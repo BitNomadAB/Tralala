@@ -18,14 +18,14 @@ from ..db.generated.board import (
     DiscussionThreadsRow,
 )
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
-from ..repositories.discussions import ThreadState
+from ..repositories.discussions import NO_REPLIES, Replies, ThreadState
 from ..repositories.registry import RegistryUnitOfWork
 from ..schemas.discussions import DiscussionCreate, DiscussionMessageCreate, DiscussionScope
 from .activity import discussion_activity
 from .agents import RoleSnapshot
 from .discussion_answers import read_answer
 from .discussion_closing import CLOSED, close_thread, reopen_thread
-from .discussion_inbox import InboxPage, decided_by, read_inbox
+from .discussion_inbox import InboxPage, decided_by, last_reply_by, read_inbox, replies_of
 from .discussion_notices import Notices, read_notices
 from .discussion_synthesis import latest_answers, positions, read_synthesis
 from .events import HUMAN_REVIEW_COMPLETED, MESSAGE_CREATED, STATUS_CHANGED, Event, EventService
@@ -39,7 +39,8 @@ AUTO_RUN_MODES = frozenset({"roundtable", "autonomous"})
 AGENT_TRIGGER = re.compile(r"(?<![\w.-])@agents?\b", re.IGNORECASE)
 
 DiscussionEntry = dict[str, object]
-"""A thread as the API answers it: its columns plus counts, its ticket and, in detail, its
+"""A thread as the API answers it: its columns plus counts, the replies anyone but its opener
+wrote (``reply_count``, ``last_reply_by``), its ticket and, in detail, its
 participants, messages (each with its structured ``answer``), the newest round's ``synthesis``,
 each participant's current ``positions``, the votes and the runs."""
 
@@ -119,11 +120,15 @@ def resolve_ticket(repos: BoardRepositories, reference: str) -> CardsRow:
     return card
 
 
-def detail(repos: BoardRepositories, thread: DiscussionThreadsRow) -> DiscussionEntry:
-    """What a thread's detail adds to its columns: who takes part, what was said and where each
-    participant stands, the decision support of the newest round, and the runs."""
+def detail(
+    repos: BoardRepositories,
+    thread: DiscussionThreadsRow,
+    messages: Sequence[DiscussionMessagesRow],
+) -> DiscussionEntry:
+    """What a thread's detail adds to its columns: who takes part, what was said (``messages``,
+    the thread's own, oldest first) and where each participant stands, the decision support of
+    the newest round, and the runs."""
     participants = repos.participants.for_thread(thread.id)
-    messages = repos.messages.for_thread(thread.id)
     newest = repos.rounds.newest_for_thread(thread.id)
     synthesis: dict[str, object] | None = None
     if newest is not None:
@@ -170,14 +175,24 @@ def serialize(
     with_detail: bool = False,
     reader: ActorContext | None = None,
     unread: bool = False,
+    replies: Replies | None = None,
 ) -> DiscussionEntry:
     """A thread as the API answers it; ``unread`` (from ``unread_for``) and ``opened_by_me`` are
-    the reader's."""
+    the reader's. ``reply_count`` and ``last_reply_by`` say what anyone but the opener wrote:
+    from ``replies`` when a list read them for all its threads at once, from the messages the
+    detail loads, else read for this thread."""
+    messages = repos.messages.for_thread(thread.id) if with_detail else None
+    if messages is not None:
+        replies = replies_of(thread.created_by_actor_id, messages)
+    elif replies is None:
+        replies = repos.messages.replies([thread.id]).get(thread.id, NO_REPLIES)
     entry: DiscussionEntry = dict(asdict(thread))
     entry["unread"] = unread
     entry["opened_by_me"] = opened_by(reader, thread)
     entry["participant_count"] = repos.participants.count(thread.id)
     entry["message_count"] = repos.messages.count(thread.id)
+    entry["reply_count"] = replies.count
+    entry["last_reply_by"] = last_reply_by(replies)
     card = repos.cards.get(thread.card_id) if thread.card_id is not None else None
     loop = repos.loops.get(card.loop_id) if card is not None and card.loop_id else None
     # The ticket is read with its Loop joined, so a card without a Loop reads as no ticket.
@@ -192,8 +207,8 @@ def serialize(
     entry["elapsed_ms"] = thread.elapsed_ms
     entry["run_state"] = thread.run_state or "idle"
     entry["decided_by_name"] = decided_by(repos.outcomes.newest(thread.id))
-    if with_detail:
-        entry.update(detail(repos, thread))
+    if messages is not None:
+        entry.update(detail(repos, thread, messages))
     return entry
 
 
@@ -394,8 +409,15 @@ class DiscussionService:
                 state=state,
             )
             unread = unread_for(repos, reader, threads)
+            replies = repos.messages.replies([thread.id for thread in threads]) if threads else {}
             return [
-                serialize(repos, thread, reader=reader, unread=thread.id in unread)
+                serialize(
+                    repos,
+                    thread,
+                    reader=reader,
+                    unread=thread.id in unread,
+                    replies=replies.get(thread.id, NO_REPLIES),
+                )
                 for thread in threads
             ]
 

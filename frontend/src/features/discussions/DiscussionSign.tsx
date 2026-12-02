@@ -12,18 +12,21 @@ export interface SignActivity {
 /**
  * The sign, first under the question: Tralala's verdict as a word with its mark and the one
  * sentence of its reason (which counts the sides and names nobody), who cannot tell or has not
- * answered by name, and the faint line that says it is a suggestion after round r. Before the
- * first answer it says so. While the agents answer it starts with where they are; under it, the
- * latest run's outcome in plain words when there is one worth telling.
+ * answered by name, and the faint line that says it is a suggestion after round r. Before a
+ * round it says how many answers anyone but the opener wrote and from whom, or "No answer yet"
+ * (`answers`, from `answersWord`). While the agents answer it starts with where they are; under
+ * it, the latest run's outcome in plain words when there is one worth telling.
  */
 export function DiscussionSign({
   synthesis,
   activity,
   outcome,
+  answers,
 }: {
   synthesis: DiscussionSynthesis | null;
   activity: SignActivity | null;
   outcome: string | null;
+  answers: string;
 }) {
   const holdOuts = synthesis ? holdOutsLine(synthesis) : null;
   return (
@@ -64,7 +67,7 @@ export function DiscussionSign({
             </p>
           </>
         ) : activity ? null : (
-          <ToneMark tone="neutral" word="No answer yet" />
+          <ToneMark tone="neutral" word={answers} />
         )}
       </section>
       {outcome ? (

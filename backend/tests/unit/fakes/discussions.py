@@ -17,7 +17,13 @@ from app.db.generated.board import (
     DiscussionThreadsRow,
     DiscussionVotesRow,
 )
-from app.repositories.discussions import InboxThread, NamedVote, NoticeThread, ThreadState
+from app.repositories.discussions import (
+    InboxThread,
+    NamedVote,
+    NoticeThread,
+    Replies,
+    ThreadState,
+)
 from tests.unit.fakes.registry import ConstraintError
 
 if TYPE_CHECKING:
@@ -26,6 +32,24 @@ if TYPE_CHECKING:
 ACTIVE = ("running", "paused")
 # A thread on the board in one of these is no open question any more.
 OPEN_QUESTION_ENDS = frozenset({"closed", "cancelled", "approved", "vetoed"})
+
+
+def replies_in(state: BoardState, thread: DiscussionThreadsRow) -> Replies:
+    """The SQL's replies of one thread: the messages that are not deleted and not the opener's,
+    and the author of the newest by ``created_at``, then by insertion order (SQLite's rowid)."""
+    mine = [
+        (row.created_at, position, row)
+        for position, row in enumerate(state.discussion_messages)
+        if row.discussion_id == thread.id
+        and row.deleted_at is None
+        and row.author_actor_id != thread.created_by_actor_id
+    ]
+    if not mine:
+        return Replies(count=0, last_by_name=None, last_by_type=None)
+    newest = max(mine, key=lambda entry: (entry[0], entry[1]))[2]
+    return Replies(
+        count=len(mine), last_by_name=newest.author_name, last_by_type=newest.author_type
+    )
 
 
 class FakeDiscussionThreadRepository:
@@ -80,6 +104,7 @@ class FakeDiscussionThreadRepository:
                     participant_count=sum(
                         1 for p in self._state.participants if p.discussion_id == row.id
                     ),
+                    replies=replies_in(self._state, row),
                 )
             )
         return entries
@@ -180,6 +205,10 @@ class FakeDiscussionMessageRepository:
 
     def agent_answers(self, discussion_id: str) -> int:
         return sum(1 for row in self._live(discussion_id) if row.author_type == "agent")
+
+    def replies(self, discussion_ids: Sequence[str]) -> dict[str, Replies]:
+        threads = (self._state.discussions.get(discussion_id) for discussion_id in discussion_ids)
+        return {thread.id: replies_in(self._state, thread) for thread in threads if thread}
 
     def last_digest(self, discussion_id: str, author_actor_id: str) -> str | None:
         mine = [

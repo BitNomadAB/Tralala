@@ -102,6 +102,31 @@ describe("the Discussions inbox", () => {
     expect(screen.getByRole("status", { name: "Location" })).toHaveTextContent(ROUTE);
   });
 
+  it("marks a row without agents by its plain answers, and No answer yet while nobody answered", async () => {
+    const people = { participant_count: 0, verdict: null, round_count: 0 };
+    renderInbox([
+      inboxRow("key-1", {
+        ...people,
+        waits_for: "nobody",
+        question: "Who touches the login routes?",
+        reply_count: 1,
+        last_reply_by: { name: "codex-desktop", type: "user" },
+      }),
+      inboxRow("none-1", {
+        ...people,
+        waits_for: "nobody",
+        question: "Which week suits the release?",
+        reply_count: 0,
+        last_reply_by: null,
+      }),
+    ]);
+    const decided = within(await screen.findByRole("list", { name: "Decided" }));
+    expect(decided.getByRole("link", { name: /login routes/ })).toHaveTextContent(
+      "1 answer from codex-desktop",
+    );
+    expect(decided.getByRole("link", { name: /release/ })).toHaveTextContent("No answer yet");
+  });
+
   it("marks a row with something new for the person Unread, and opens a board's discussion", async () => {
     const onBoard = inboxRow("board-d", {
       question: "Where should the export live?",

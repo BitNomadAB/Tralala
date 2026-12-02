@@ -3,6 +3,7 @@ import { loopPagePath } from "@/features/cards/ticketRules";
 import type { Discussion, DiscussionInboxRow, DiscussionWaitsFor } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import {
+  answersWord,
   by,
   countText,
   discussionAddress,
@@ -62,7 +63,8 @@ export function inboxSection(
 
 /**
  * The mark in front of an inbox row: the round while the agents talk ("Round 2 of 3"), the
- * suggested verdict once there is one, and "No answer yet" before the first round.
+ * suggested verdict once there is one, else the answers anyone but the opener wrote ("1 answer
+ * from codex-desktop"), and "No answer yet" while nobody but the opener wrote.
  */
 export function inboxMark(row: DiscussionInboxRow): { word: string; tone: MarkTone } {
   if (row.waits_for === "agents") {
@@ -70,7 +72,7 @@ export function inboxMark(row: DiscussionInboxRow): { word: string; tone: MarkTo
     return { word: `Round ${String(round)} of ${String(row.max_rounds)}`, tone: "neutral" };
   }
   if (row.verdict) return { word: positionLabel(row.verdict), tone: positionTone(row.verdict) };
-  return { word: "No answer yet", tone: "neutral" };
+  return { word: answersWord(row), tone: "neutral" };
 }
 
 const DECIDED: Record<string, string> = {
@@ -158,8 +160,9 @@ export function ticketDiscussionsInOrder(discussions: readonly Discussion[]): Di
 
 /**
  * The mark in front of a row of a Ticket's Discussions tab: Closed, the state while the agents
- * answer ("Agents are answering", "Paused"), the suggested verdict once there is one, "No answer
- * yet" before it.
+ * answer ("Agents are answering", "Paused"), the suggested verdict once there is one, else the
+ * answers anyone but the opener wrote ("2 answers, latest from Grace"), "No answer yet" while
+ * nobody but the opener wrote.
  */
 export function ticketDiscussionMark(discussion: Discussion): { word: string; tone: MarkTone } {
   if (discussion.status === "closed") return { word: "Closed", tone: "neutral" };
@@ -169,7 +172,7 @@ export function ticketDiscussionMark(discussion: Discussion): { word: string; to
   }
   const verdict = discussion.synthesis?.suggestion.verdict;
   if (verdict) return { word: positionLabel(verdict), tone: positionTone(verdict) };
-  return { word: "No answer yet", tone: "neutral" };
+  return { word: answersWord(discussion), tone: "neutral" };
 }
 
 /**

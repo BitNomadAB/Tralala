@@ -230,6 +230,8 @@ def row(discussion_id: str, waits: str, at: str, *, unread: bool = False) -> Inb
         "verdict": None,
         "counts": {"go": 0, "stop": 0, "unclear": 0, "missing": 0},
         "participant_count": 0,
+        "reply_count": 0,
+        "last_reply_by": None,
         "round_count": 0,
         "max_rounds": 3,
         "asked_by_name": "Ada",
