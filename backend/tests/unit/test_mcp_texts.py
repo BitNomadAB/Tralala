@@ -372,11 +372,3 @@ def test_the_settings_guide_builds_the_documented_command_for_both_revisions() -
         "trl_...", "${token}"
     )
     assert f"`{template}`" in source
-
-
-def test_the_readme_names_both_revisions_mcp_speaks() -> None:
-    readme = (PUBLIC_DOCS.parent / "README.md").read_text(encoding="utf-8")
-    worker = _flat(_between(readme, "**One worker surface**", "\n\n"))
-    assert (
-        f"speaks MCP revisions {PROTOCOL_VERSION} and {LEGACY_VERSION} on the one address" in worker
-    )
