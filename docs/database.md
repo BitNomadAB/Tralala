@@ -20,6 +20,7 @@ then sees what the first committed, instead of failing with `database is locked`
 | `boards` | Global board metadata: id, name, description, status (`active`, `archived`, `maintenance`, `error`, `migration_failed`), timestamps, `archived_at`, `schema_version`, `schema_revision`, `is_global` (0/1: the installation's board for global threads, which is not a project board; the partial unique index `ux_boards_global` holds at most one at 1) |
 | `board_stats` | Last measured Loop, list and Ticket counters per board, with `measured_at`. A cache of numbers that live in the board database, not their source of truth: a row is dropped whenever the board is written to and re-measured after `TRALALA_BOARD_COUNTS_CACHE_SECONDS` |
 | `actors` | Human, agent and service identities (`type`, `name`, `created_at`, `disabled_at`) |
+| `board_work` (STRICT) | Which key has worked with which board: `actor_id` → actors (CASCADE), `board_id` → boards (CASCADE), `worked_at` (PK `actor_id`, `board_id`; index `board_id, worked_at`). Written by a tool call that names a board, at most once a minute per pair and never for the global board; a key counts as working with the board for `TRALALA_BOARD_WORK_WINDOW_DAYS` (14) after its last call |
 | `user_credentials` | Password hashes (scrypt), role (`admin`, `member`) and the per-account appearance (`theme_mode`, `theme_kit`) |
 | `sessions` | Server-side sessions: hash of the session id, actor, expiry, last seen and revocation |
 | `api_credentials` | Hashed agent tokens with scopes, expiry, last use and revocation |
@@ -37,7 +38,8 @@ future Loops only.
 
 Indexes: `boards(status)`, `api_credentials(actor_id)`.
 
-`board_stats` rows cascade from `boards`, so deleting a board removes its counters.
+`board_stats` and `board_work` rows cascade from `boards`, so deleting a board removes its counters
+and who worked with it.
 
 ## boards/{uuid}/board.sqlite
 

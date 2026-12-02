@@ -24,6 +24,7 @@ from .auth import AuthService
 from .backup_scheduler import BackupScheduler
 from .backups import BackupService
 from .board_stats import BoardStatsCache
+from .board_work import BoardWorkService
 from .boards import BoardSchema, BoardService
 from .card_notes import CardNoteService
 from .cards import CardService
@@ -78,6 +79,10 @@ class Services:
         # asking every service to remember to invalidate.
         self.boards.on_write = self.board_stats.invalidate
         self.migrations = MigrationManager(settings, self.registry, self.boards)
+        # Which key has worked with which board: written by every tool call that names a board.
+        self.board_work = BoardWorkService(
+            self.registry_store, window_days=settings.board_work_window_days
+        )
         self.role_templates = RoleTemplateService(self.registry_store)
         self.agent = AgentService(settings, self.registry_store)
         # The Git mirrors of the ``git_https`` repositories: the real git program and the real

@@ -89,6 +89,9 @@ class Settings(BaseSettings):
     # board drops its row immediately; this only bounds a file changed outside the app. 0 disables
     # the cache and measures on every list.
     board_counts_cache_seconds: int = 60
+    # How many days a key counts as working with a board after its last tool call that named it
+    # (TRALALA_BOARD_WORK_WINDOW_DAYS); the organisation's roles read who works where from it.
+    board_work_window_days: int = 14
     default_lists: str = "Backlog,Todo,In Progress,Review,Done"
     # The area labels a board created without a template starts with (a template brings its own);
     # a board created before this setting keeps the labels it has. Empty for none.
