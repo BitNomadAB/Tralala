@@ -102,6 +102,7 @@ from .agent_tools_write import (
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
     from . import Services
+    from .board_work import BoardWorkService
     from .discussions import DiscussionService
 
 logger = logging.getLogger("tralala.agent_tools")
@@ -610,11 +611,14 @@ def _runnable(name: str, actor: ActorContext) -> AgentTool:
 def run_tool(
     services: Services, actor: ActorContext, name: str, args: ToolArguments
 ) -> ToolResult:
-    """Run one catalogue entry as the calling actor; its answer carries the notices that wait
-    for the actor (``with_notices``)."""
+    """Run one catalogue entry as the calling actor; a call that names a board is remembered as
+    the key's work there (``note_board_work``), and its answer carries the notices that wait for
+    the actor (``with_notices``)."""
     tool = _runnable(name, actor)
     arguments = args or {}
-    return with_notices(services, actor, name, arguments, tool.handler(services, actor, arguments))
+    result = tool.handler(services, actor, arguments)
+    note_board_work(services, actor, name, arguments)
+    return with_notices(services, actor, name, arguments, result)
 
 
 def run_tool_with_input(
@@ -627,13 +631,15 @@ def run_tool_with_input(
     """Run one catalogue entry with what its MCP 2026-07-28 call brought (``given``): a tool
     that asks for input (``AgentTool.asks``, only ``ask_person``) is handed it and may answer
     ``InputRequired``; any other tool runs as ``run_tool`` runs it. A complete answer carries the
-    notices as every tool's does (``answer_with_notices``)."""
+    notices as every tool's does (``answer_with_notices``), and the call is remembered as
+    ``run_tool`` remembers it (``note_board_work``)."""
     tool = _runnable(name, actor)
     arguments = args or {}
     if tool.asks is None:
         answer: ToolResult | InputRequired = tool.handler(services, actor, arguments)
     else:
         answer = tool.asks(services, actor, arguments, given)
+    note_board_work(services, actor, name, arguments)
     return answer_with_notices(services, actor, name, arguments, answer)
 
 
@@ -649,6 +655,32 @@ def answer_with_notices(
     if isinstance(answer, InputRequired):
         return answer
     return with_notices(services, actor, name, args, answer)
+
+
+class WorkRecording(Protocol):
+    """What ``note_board_work`` uses of the composition root."""
+
+    @property
+    def board_work(self) -> BoardWorkService: ...
+
+
+def note_board_work(
+    services: WorkRecording, actor: ActorContext, name: str, args: ToolArguments
+) -> None:
+    """Remember that the key worked with the board its call named (``BoardWorkService.record``:
+    at most once a minute per key and board, never the global board). Only a call that came
+    through a key and names a ``board_id`` is remembered, after its handler answered. A failure
+    to write never fails the tool: it is logged with the error's type."""
+    board_id = _text(args.get("board_id"))
+    if board_id is None or actor.credential_id is None:
+        return
+    try:
+        services.board_work.record(actor.actor_id, board_id)
+    except Exception as error:  # noqa: BLE001 - remembering the work never fails the tool
+        logger.warning(
+            "tool_board_work_failed",
+            extra={"tool": name, "board_id": board_id, "error": type(error).__name__},
+        )
 
 
 class NoticeReading(Protocol):
@@ -707,6 +739,7 @@ __all__ = [
     "ToolArguments",
     "ToolInput",
     "ToolResult",
+    "WorkRecording",
     "_assign_ticket",
     "_create_loop",
     "_move_ticket",
@@ -734,6 +767,7 @@ __all__ = [
     "loop_summaries",
     "map_plan_ids",
     "missing_scopes",
+    "note_board_work",
     "open_discussion",
     "read_attachment",
     "read_discussion",

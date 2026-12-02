@@ -17,6 +17,7 @@ from app.db.generated.registry import (
     BoardsRow,
     BoardStatsRow,
     BoardTemplatesRow,
+    BoardWorkRow,
     IdempotencyRecordsRow,
     RepositoriesRow,
     RoleTemplatesRow,
@@ -49,6 +50,7 @@ from app.repositories.board_rows import (
     BoardRowRepository,
     BoardStatsRepository,
 )
+from app.repositories.board_work import BoardWorkRepository
 from app.repositories.code_repositories import (
     CodeRepositoryRepository,
     LinkedBoard,
@@ -95,7 +97,8 @@ class RegistryState:
 
     Dictionaries keep insertion order, which stands in for SQLite's row order where a statement has
     no ``ORDER BY``. A board link is keyed by ``(board_id, agent_id | repository_id)``, an
-    idempotency record by ``(actor_id, idempotency_key)``.
+    idempotency record by ``(actor_id, idempotency_key)``, a key's work on a board by
+    ``(actor_id, board_id)``.
     """
 
     actors: dict[str, ActorsRow] = field(default_factory=dict[str, ActorsRow])
@@ -126,6 +129,7 @@ class RegistryState:
     idempotency: dict[LinkKey, IdempotencyRecordsRow] = field(
         default_factory=dict[LinkKey, IdempotencyRecordsRow]
     )
+    board_work: dict[LinkKey, BoardWorkRow] = field(default_factory=dict[LinkKey, BoardWorkRow])
 
     def snapshot(self) -> RegistryState:
         return RegistryState(
@@ -143,6 +147,7 @@ class RegistryState:
             dict(self.code_repositories),
             dict(self.repository_links),
             dict(self.idempotency),
+            dict(self.board_work),
         )
 
     def restore(self, snapshot: RegistryState) -> None:
@@ -160,6 +165,7 @@ class RegistryState:
         self.code_repositories = snapshot.code_repositories
         self.repository_links = snapshot.repository_links
         self.idempotency = snapshot.idempotency
+        self.board_work = snapshot.board_work
 
 
 def _require_actor(state: RegistryState, actor_id: str) -> None:
@@ -789,6 +795,9 @@ class FakeBoardRowRepository:
         self._state.repository_links = {
             key: link for key, link in self._state.repository_links.items() if key[0] != board_id
         }
+        self._state.board_work = {
+            key: work for key, work in self._state.board_work.items() if key[1] != board_id
+        }
 
 
 class FakeBoardStatsRepository:
@@ -806,6 +815,37 @@ class FakeBoardStatsRepository:
 
     def forget(self, board_id: str) -> None:
         self._state.board_stats.pop(board_id, None)
+
+
+class FakeBoardWorkRepository:
+    def __init__(self, state: RegistryState) -> None:
+        self._state = state
+
+    def record(self, row: BoardWorkRow) -> None:
+        # The foreign keys on actors and boards.
+        _require_actor(self._state, row.actor_id)
+        if row.board_id not in self._state.boards:
+            raise ConstraintError(f"boards.id {row.board_id} does not exist")
+        key = (row.actor_id, row.board_id)
+        stored = self._state.board_work.get(key)
+        # ON CONFLICT DO UPDATE SET worked_at = max(stored, new).
+        if stored is None or row.worked_at > stored.worked_at:
+            self._state.board_work[key] = row
+
+    @staticmethod
+    def _newest_first(rows: list[BoardWorkRow]) -> list[BoardWorkRow]:
+        ordered = sorted(rows, key=lambda row: (row.board_id, row.actor_id))
+        return sorted(ordered, key=lambda row: row.worked_at, reverse=True)
+
+    def on_board(self, board_id: str, *, since: str) -> list[BoardWorkRow]:
+        rows = self._state.board_work.values()
+        return self._newest_first(
+            [row for row in rows if row.board_id == board_id and row.worked_at >= since]
+        )
+
+    def everywhere(self, *, since: str) -> list[BoardWorkRow]:
+        rows = self._state.board_work.values()
+        return self._newest_first([row for row in rows if row.worked_at >= since])
 
 
 class FakeBoardTemplateRepository:
@@ -1219,6 +1259,7 @@ class FakeRegistryRepositories:
         self.credentials: CredentialRepository = FakeCredentialRepository(state)
         self.boards: BoardRowRepository = FakeBoardRowRepository(state)
         self.board_stats: BoardStatsRepository = FakeBoardStatsRepository(state)
+        self.board_work: BoardWorkRepository = FakeBoardWorkRepository(state)
         self.board_templates: BoardTemplateRepository = FakeBoardTemplateRepository(state)
         self.role_templates: RoleTemplateRepository = FakeRoleTemplateRepository(state)
         self.agents: AgentRepository = FakeAgentRepository(state)

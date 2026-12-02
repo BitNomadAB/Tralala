@@ -1,0 +1,127 @@
+"""Which key has worked with which board, remembered in the registry (``board_work``).
+
+Every tool call of a key that names a board records the time for that key's actor and board
+(``record``), at most once a minute per pair and never for the global board, which holds no
+project. A key counts as working with a board for ``window_days`` after its last call there
+(``workers``, ``recent``); the organisation's roles read it to say who works where.
+
+The minute is kept in memory, per process (AGENTS.md rule 8), behind a lock because requests run
+in parallel. The clock is passed in, so the minute and the window are decided in a unit test
+without a database or a wait.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from threading import Lock
+from typing import Final, TypedDict
+
+from ..core.dates import iso_utc
+from ..db.generated.registry import BoardWorkRow
+from ..repositories.registry import RegistryUnitOfWork
+
+WRITE_INTERVAL: Final = timedelta(minutes=1)
+"""The least time between two writes for the same key and board."""
+
+DEFAULT_WINDOW_DAYS: Final = 14
+
+
+class BoardWorker(TypedDict):
+    """A key that has worked with a board: its actor, the actor's name and its last call there."""
+
+    actor_id: str
+    name: str
+    worked_at: str
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+class BoardWorkService:
+    """Records and answers which key has worked with which board."""
+
+    def __init__(
+        self,
+        store: RegistryUnitOfWork,
+        *,
+        window_days: int = DEFAULT_WINDOW_DAYS,
+        clock: Callable[[], datetime] = _now,
+    ) -> None:
+        self.store = store
+        self.window_days = window_days
+        self._clock = clock
+        self._written: dict[tuple[str, str], datetime] = {}
+        self._lock = Lock()
+
+    def _claim(self, key: tuple[str, str], now: datetime) -> bool:
+        """Whether this call may write the pair: none did within the last minute. A claim taken
+        is the pair's minute, so a parallel call for the same pair does not write too."""
+        with self._lock:
+            last = self._written.get(key)
+            if last is not None and now - last < WRITE_INTERVAL:
+                return False
+            self._written[key] = now
+            return True
+
+    def _release(self, key: tuple[str, str], now: datetime) -> None:
+        """A write that failed gives its minute back, so the next call tries again."""
+        with self._lock:
+            if self._written.get(key) == now:
+                del self._written[key]
+
+    def record(self, actor_id: str, board_id: str) -> bool:
+        """The key's actor worked with the board now; whether a row was written. Nothing is
+        written within a minute of the pair's last write, for the global board or for a board
+        the registry does not know. A failure to write raises, and the next call tries again."""
+        key = (actor_id, board_id)
+        now = self._clock()
+        if not self._claim(key, now):
+            return False
+        try:
+            with self.store.writer() as repos:
+                board = repos.boards.get(board_id)
+                if board is None or board.is_global == 1:
+                    return False
+                repos.board_work.record(
+                    BoardWorkRow(actor_id=actor_id, board_id=board_id, worked_at=iso_utc(now))
+                )
+        except Exception:
+            self._release(key, now)
+            raise
+        return True
+
+    def _since(self, days: int | None) -> str:
+        window = self.window_days if days is None else days
+        return iso_utc(self._clock() - timedelta(days=max(0, window)))
+
+    def workers(self, board_id: str, *, days: int | None = None) -> list[BoardWorker]:
+        """The keys that worked with the board within ``days`` (the window when None), newest
+        first; a key whose actor is disabled no longer counts."""
+        since = self._since(days)
+        with self.store.reader() as repos:
+            rows = repos.board_work.on_board(board_id, since=since)
+            actors = repos.actors.many([row.actor_id for row in rows])
+        return [
+            {"actor_id": row.actor_id, "name": actor.name, "worked_at": row.worked_at}
+            for row in rows
+            if (actor := actors.get(row.actor_id)) is not None and actor.disabled_at is None
+        ]
+
+    def recent(self, *, days: int | None = None) -> dict[str, list[BoardWorker]]:
+        """``workers`` for every board at once, by board id; a board nobody worked with within
+        the window is absent."""
+        since = self._since(days)
+        with self.store.reader() as repos:
+            rows = repos.board_work.everywhere(since=since)
+            actors = repos.actors.many({row.actor_id for row in rows})
+        found: dict[str, list[BoardWorker]] = {}
+        for row in rows:
+            actor = actors.get(row.actor_id)
+            if actor is None or actor.disabled_at is not None:
+                continue
+            found.setdefault(row.board_id, []).append(
+                {"actor_id": row.actor_id, "name": actor.name, "worked_at": row.worked_at}
+            )
+        return found

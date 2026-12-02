@@ -17,6 +17,7 @@ from ..accounts import (
 )
 from ..agents import AgentLinkRepository, AgentRepository, RoleTemplateRepository
 from ..board_rows import BoardRowRepository, BoardStatsRepository
+from ..board_work import BoardWorkRepository
 from ..code_repositories import CodeRepositoryRepository, RepositoryLinkRepository
 from ..idempotency import RegistryIdempotencyRepository
 from ..registry import RegistryUnitOfWork
@@ -30,6 +31,7 @@ from .accounts import (
 )
 from .agents import SqlAgentLinkRepository, SqlAgentRepository, SqlRoleTemplateRepository
 from .board_rows import SqlBoardRowRepository, SqlBoardStatsRepository
+from .board_work import SqlBoardWorkRepository
 from .code_repositories import SqlCodeRepositoryRepository, SqlRepositoryLinkRepository
 from .idempotency import SqlRegistryIdempotencyRepository
 from .templates import SqlBoardTemplateRepository
@@ -48,6 +50,7 @@ class SqlRegistryRepositories:
         self.credentials: CredentialRepository = SqlCredentialRepository(connection)
         self.boards: BoardRowRepository = SqlBoardRowRepository(connection)
         self.board_stats: BoardStatsRepository = SqlBoardStatsRepository(connection)
+        self.board_work: BoardWorkRepository = SqlBoardWorkRepository(connection)
         self.board_templates: BoardTemplateRepository = SqlBoardTemplateRepository(connection)
         self.role_templates: RoleTemplateRepository = SqlRoleTemplateRepository(connection)
         self.agents: AgentRepository = SqlAgentRepository(connection)
