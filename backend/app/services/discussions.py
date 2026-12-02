@@ -23,10 +23,11 @@ from ..repositories.registry import RegistryUnitOfWork
 from ..schemas.discussions import DiscussionCreate, DiscussionMessageCreate, DiscussionScope
 from .activity import discussion_activity
 from .agents import RoleSnapshot
+from .boards import GLOBAL_BOARD_MISSING
 from .discussion_answers import read_answer
 from .discussion_closing import CLOSED, close_thread, reopen_thread
 from .discussion_inbox import InboxPage, decided_by, last_reply_by, read_inbox, replies_of
-from .discussion_notices import Notices, read_notices
+from .discussion_notices import Notices, global_board_id, read_global_notices, read_notices
 from .discussion_synthesis import latest_answers, positions, read_synthesis
 from .events import HUMAN_REVIEW_COMPLETED, MESSAGE_CREATED, STATUS_CHANGED, Event, EventService
 from .loops import ensure_ticket_writable
@@ -441,13 +442,20 @@ class DiscussionService:
         return read_inbox(self.registry, self.store, actor)
 
     def notices(self, actor: ActorContext, board_id: str | None) -> Notices | None:
-        """What waits for the actor in the discussions of one board, or without ``board_id`` of
-        every board that is not archived, which names the boards and so needs ``boards:read``
-        beside ``discussions:read``; ``None`` when nothing waits (``discussion_notices``)."""
+        """What waits for the actor in the discussions of one board and of the global board, or
+        without ``board_id`` of every board that is not archived, which names the boards and so
+        needs ``boards:read`` beside ``discussions:read``; ``None`` when nothing waits
+        (``discussion_notices``)."""
         actor.require("discussions:read")
         if board_id is None:
             actor.require("boards:read")
         return read_notices(self.registry, self.store, actor, board_id)
+
+    def global_notices(self, actor: ActorContext) -> Notices | None:
+        """What waits for the actor in the global threads alone, for a call that names no board;
+        ``None`` when nothing waits or the global board does not exist yet."""
+        actor.require("discussions:read")
+        return read_global_notices(self.registry, self.store, actor)
 
     def mark_read(self, actor: ActorContext, board_id: str, discussion_id: str) -> ReadMarker:
         """The actor has read the thread now: its marker moves to now (made if it is new), so
@@ -473,6 +481,18 @@ class DiscussionService:
         return {"discussion_id": discussion_id, "actor_id": actor.actor_id, "last_read_at": now}
 
     # --- commands ------------------------------------------------------------
+
+    def create_global(
+        self, actor: ActorContext, payload: DiscussionCreate
+    ) -> tuple[str, DiscussionEntry]:
+        """Open a thread on the global board, the home of threads that belong to no project, as
+        ``create`` opens one; the board's id with the thread. Before a start made the board it is
+        ``404 global_board_missing``."""
+        actor.require("discussions:write")
+        board_id = global_board_id(self.registry)
+        if board_id is None:
+            raise NotFound("The global board does not exist yet", code=GLOBAL_BOARD_MISSING)
+        return board_id, self.create(actor, board_id, payload)
 
     def create(
         self,

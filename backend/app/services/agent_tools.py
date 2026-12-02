@@ -16,7 +16,8 @@ a person still approves the analysis and the RoadMap, confirms human work and ac
 The handlers live beside this module, in ``agent_tools_read``, ``agent_tools_write``,
 ``agent_tools_tickets``, ``agent_tools_work``, ``agent_tools_plan`` and
 ``agent_tools_discussions``, among others (``agent_tools_attachments`` reads a Ticket's files,
-``agent_tools_board_discussions`` opens, lists, closes and reopens discussions on the board,
+``agent_tools_board_discussions`` opens, lists, closes and reopens discussions on the board
+and asks in the global threads,
 ``agent_tools_decisions`` asks a person for a decision and reports it,
 ``agent_tools_poc_decisions`` records a POC decision or something missing from a person and lists
 what the person answered), and the argument schemas
@@ -33,6 +34,7 @@ from ..core.context import ActorContext
 from ..core.errors import Forbidden, NotFound
 from .agent_tools_attachments import attachment_tools, list_attachments, read_attachment
 from .agent_tools_board_discussions import (
+    ask_globally,
     board_discussion_tools,
     close_discussion,
     list_discussions,
@@ -104,7 +106,8 @@ if TYPE_CHECKING:  # the composition root imports this module lazily, so keep th
 
 logger = logging.getLogger("tralala.agent_tools")
 
-# The tools without a board_id whose answer carries the notices of every board.
+# The tools without a board_id whose answer carries the notices of every board; any other call
+# without one carries those of the global board.
 EVERY_BOARD_TOOLS: Final = frozenset({"whoami", "list_boards"})
 
 _BOARD_ID = _string("Board identifier from list_boards")
@@ -663,17 +666,20 @@ def with_notices(
     result: ToolResult,
 ) -> ToolResult:
     """The tool's answer with ``notices`` when a discussion waits for the actor (NOTICES_RULE),
-    otherwise the answer untouched. The board is the call's ``board_id``; without one only
-    ``EVERY_BOARD_TOOLS`` read every board, for a key that may list them. It needs
-    ``discussions:read``. Reading notices never fails the tool: a failure is logged and the
-    answer goes out without them."""
+    otherwise the answer untouched. The boards read are the call's ``board_id`` and the global
+    board, which holds the threads of no project; without one only ``EVERY_BOARD_TOOLS`` read
+    every board, for a key that may list them, and any other call reads the global board alone.
+    It needs ``discussions:read``. Reading notices never fails the tool: a failure is logged and
+    the answer goes out without them."""
     if not actor.has_scope("discussions:read"):
         return result
     board_id = _text(args.get("board_id"))
-    if board_id is None and (name not in EVERY_BOARD_TOOLS or not actor.has_scope("boards:read")):
-        return result
+    every_board = name in EVERY_BOARD_TOOLS and actor.has_scope("boards:read")
     try:
-        found = services.discussion.notices(actor, board_id)
+        if board_id is None and not every_board:
+            found = services.discussion.global_notices(actor)
+        else:
+            found = services.discussion.notices(actor, board_id)
     except Exception as error:  # noqa: BLE001 - a notice is a courtesy and never fails the tool
         logger.warning(
             "tool_notices_failed",
@@ -712,6 +718,7 @@ __all__ = [
     "allowed_actions",
     "answer_with_notices",
     "ask_agents",
+    "ask_globally",
     "ask_person",
     "ask_person_with_input",
     "close_discussion",

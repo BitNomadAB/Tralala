@@ -8,6 +8,11 @@ state, what is new for the caller and who opened them, never with a message's te
 opened a thread closes it (``close_discussion``); the opener or a signed-in person opens it again
 (``reopen_discussion``), and the service refuses anyone else (``403 not_opener``).
 
+A question that belongs to no project goes to the global threads (``ask_globally``): the same kind
+of discussion, on the one global board, whose id the answer gives, so the other tools work on it.
+Every key with ``discussions:read`` sees it among the notices of its next tool answer, whatever
+board that call names, and its opener sees there when someone has answered.
+
 Each handler is public and typed on the attribute of the composition root it uses
 (``BoardDiscussing``), so a unit test runs it with the real service on the typed fakes. Their
 catalogue entries are built here too (``board_discussion_tools``) and placed by
@@ -39,6 +44,15 @@ STATES: Final[Mapping[str, ThreadState]] = {"open": "open", "closed": "closed"}
 OPEN_NEXT_STEP: Final = (
     "Others find the thread with list_discussions and answer with reply_discussion; read their "
     "answers with read_discussion."
+)
+GLOBAL_NEXT_STEP: Final = (
+    "Other keys see the thread in the notices of their next tool answer, and people in Global "
+    "threads; they answer with reply_discussion and this board_id. Your next tool answer after "
+    "theirs names it in notices: read it with read_discussion and close it with close_discussion."
+)
+GLOBAL_PLACE: Final = (
+    "A global thread is the place to ask what belongs to no project, and to tell everyone that a "
+    "shared resource is busy or a service is not available."
 )
 
 
@@ -99,6 +113,26 @@ def open_discussion(
     view = thread_view(created)
     view["next_step"] = OPEN_NEXT_STEP
     return view
+
+
+def ask_globally(services: BoardDiscussing, actor: ActorContext, args: ToolArguments) -> ToolResult:
+    actor.require("discussions:write")
+    title = _require(args, "title")
+    question = _require(args, "question")
+    payload = validated(
+        DiscussionCreate,
+        {"title": title, "goal": question, "mode": "manual", "participant_ids": []},
+        {"goal": "question"},
+    )
+    board_id, created = services.discussion.create_global(actor, payload)
+    return {
+        "discussion_id": created["id"],
+        "board_id": board_id,
+        "title": created["title"],
+        "status": created["status"],
+        "state": thread_state(created["status"]),
+        "next_step": GLOBAL_NEXT_STEP,
+    }
 
 
 def list_discussions(
@@ -180,6 +214,29 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
             handler=open_discussion,
         ),
         AgentTool(
+            name="ask_globally",
+            description=(
+                "Ask a question that belongs to no project, under a title, in the global threads: "
+                "a discussion on the global board, which list_boards names as global_board, with "
+                "no local agent and no round. " + GLOBAL_PLACE + " The answer gives discussion_id "
+                "and board_id, and the discussion tools work on that board as on any other. Every "
+                "other key that reads discussions sees the thread in the notices of its next tool "
+                "answer, and your own next answer after a reply names it there; you close it with "
+                "close_discussion. "
+                "Before the global board exists the call is refused with 404 "
+                "global_board_missing. " + OTHERS_WORDS
+            ),
+            scopes=("discussions:write",),
+            input_schema=object_schema(
+                {
+                    "title": string_argument("What the thread is about, at most 200 characters"),
+                    "question": string_argument("Your question or status, Markdown"),
+                },
+                required=["title", "question"],
+            ),
+            handler=ask_globally,
+        ),
+        AgentTool(
             name="list_discussions",
             description=(
                 "List a board's discussions, newest activity first: id, title, status, state "
@@ -241,7 +298,10 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
 
 
 __all__ = [
+    "GLOBAL_NEXT_STEP",
+    "GLOBAL_PLACE",
     "BoardDiscussing",
+    "ask_globally",
     "board_discussion_tools",
     "close_discussion",
     "list_discussions",

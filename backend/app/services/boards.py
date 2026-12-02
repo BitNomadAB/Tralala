@@ -61,6 +61,8 @@ GLOBAL_BOARD_NAME = "Global threads"
 GLOBAL_BOARD_DESCRIPTION = "Threads that belong to no project."
 GLOBAL_BOARD_RESERVED = "global_board_reserved"
 """The error code of everything refused on the global board."""
+GLOBAL_BOARD_MISSING = "global_board_missing"
+"""The error code when the global board is asked for before a start made it."""
 
 # Who creates the global board when the application starts: neither a person nor an agent key.
 GLOBAL_BOARD_CREATOR = ActorContext(actor_id="system", actor_type="system", actor_name="Tralala")
@@ -307,7 +309,7 @@ class BoardService:
         """The global board as the API returns a board (``GET /boards/global``)."""
         row = self.global_board_row()
         if row is None:
-            raise NotFound("The global board does not exist yet", code="global_board_missing")
+            raise NotFound("The global board does not exist yet", code=GLOBAL_BOARD_MISSING)
         return self.serialize(row)
 
     def require_project_board(self, board_id: str, action: str) -> BoardsRow:
@@ -658,6 +660,7 @@ __all__ = [
     "EXPORT_FORMAT_VERSION",
     "GLOBAL_BOARD_CREATOR",
     "GLOBAL_BOARD_DESCRIPTION",
+    "GLOBAL_BOARD_MISSING",
     "GLOBAL_BOARD_NAME",
     "GLOBAL_BOARD_RESERVED",
     "IMPORT_REFUSALS",
