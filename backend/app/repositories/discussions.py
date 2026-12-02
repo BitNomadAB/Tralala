@@ -24,6 +24,21 @@ from ..db.generated.board import (
 # A thread is closed when its status is ``closed``; every other status is open.
 ThreadState = Literal["open", "closed"]
 
+# Why a thread was found for a Ticket or a text, the first that holds in this order: a message in it
+# points at the Ticket, the thread is on the Ticket, or its title, its question or a message holds
+# the text.
+type MentionReason = Literal["refers_to_ticket", "on_ticket", "mentions_text"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MentioningThread:
+    """A thread found for a Ticket or a text, with the Ticket it is on (``None`` for a thread on
+    the board) and why it was found."""
+
+    thread: DiscussionThreadsRow
+    card: CardsRow | None
+    reason: MentionReason
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class InboxThread:
@@ -95,6 +110,15 @@ class DiscussionThreadRepository(Protocol):
         """Every thread that is not cancelled, by most recent activity, read in one statement
         with its Ticket, its Loop, its newest round, its newest outcome and its participant
         count."""
+        ...
+
+    def mentioning(self, text: str, *, card_id: str | None, limit: int) -> list[MentioningThread]:
+        """The threads that are not cancelled (closed ones included) where a message that is not
+        deleted points at ``card_id`` (``ref_card_id``), that are on ``card_id``, or whose title,
+        question (``goal``) or a message that is not deleted holds ``text`` as it is written
+        (ASCII letters ignore case), read in one statement with the Ticket each is on: one row
+        per thread with the first reason that holds (``MentionReason``), by most recent activity,
+        then by id, at most ``limit``. ``card_id`` ``None`` looks for the text alone."""
         ...
 
     def add(self, row: DiscussionThreadsRow) -> None: ...

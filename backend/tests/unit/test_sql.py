@@ -124,6 +124,23 @@ def test_where_refuses_a_filter_it_does_not_know_rather_than_dropping_it() -> No
         sql.where(FILTERS, ["a", "archived"])
 
 
+@pytest.mark.parametrize(
+    ("text", "pattern"),
+    [
+        ("GL014-ET01-001", "%GL014-ET01-001%"),
+        ("50%", "%50\\%%"),
+        ("a_b", "%a\\_b%"),
+        ("C:\\temp", "%C:\\\\temp%"),
+        ("\\%_", "%\\\\\\%\\_%"),
+    ],
+)
+def test_a_contains_pattern_takes_the_wildcards_and_the_escape_character_literally(
+    text: str, pattern: str
+) -> None:
+    assert sql.LIKE_ESCAPE == "\\"
+    assert sql.contains_pattern(text) == pattern
+
+
 # --- the allowlists ----------------------------------------------------------------------------
 
 

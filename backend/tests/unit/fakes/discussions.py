@@ -17,8 +17,15 @@ from app.db.generated.board import (
     DiscussionThreadsRow,
     DiscussionVotesRow,
 )
-from app.repositories.discussions import InboxThread, NamedVote, NoticeThread, ThreadState
-from tests.unit.fakes.registry import ConstraintError
+from app.repositories.discussions import (
+    InboxThread,
+    MentioningThread,
+    MentionReason,
+    NamedVote,
+    NoticeThread,
+    ThreadState,
+)
+from tests.unit.fakes.registry import ConstraintError, nocase
 
 if TYPE_CHECKING:
     from tests.unit.fakes.board import BoardState
@@ -87,6 +94,38 @@ class FakeDiscussionThreadRepository:
                 )
             )
         return entries
+
+    def _reason(
+        self, thread: DiscussionThreadsRow, needle: str, card_id: str | None
+    ) -> MentionReason | None:
+        live = [
+            message
+            for message in self._state.discussion_messages
+            if message.discussion_id == thread.id and message.deleted_at is None
+        ]
+        if card_id is not None and any(message.ref_card_id == card_id for message in live):
+            return "refers_to_ticket"
+        if card_id is not None and thread.card_id == card_id:
+            return "on_ticket"
+        texts = [thread.title, thread.goal, *(message.content for message in live)]
+        if any(needle in nocase(text) for text in texts):
+            return "mentions_text"
+        return None
+
+    def mentioning(self, text: str, *, card_id: str | None, limit: int) -> list[MentioningThread]:
+        needle = nocase(text)
+        found: list[MentioningThread] = []
+        for thread in self._state.discussions.values():
+            if thread.status == "cancelled":
+                continue
+            reason = self._reason(thread, needle, card_id)
+            if reason is None:
+                continue
+            card = self._state.cards.get(thread.card_id) if thread.card_id is not None else None
+            found.append(MentioningThread(thread=thread, card=card, reason=reason))
+        found.sort(key=lambda entry: entry.thread.id)
+        found.sort(key=lambda entry: entry.thread.last_activity_at, reverse=True)
+        return found[:limit]
 
     def add(self, row: DiscussionThreadsRow) -> None:
         if row.id in self._state.discussions:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import asdict
+from typing import Final
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Connection
@@ -32,7 +33,14 @@ from ...db.generated.board import (
     DiscussionVotesRow,
     LoopsRow,
 )
-from ..discussions import InboxThread, NamedVote, NoticeThread, ThreadState
+from ..discussions import (
+    InboxThread,
+    MentioningThread,
+    MentionReason,
+    NamedVote,
+    NoticeThread,
+    ThreadState,
+)
 
 _THREADS = sql.column_list(DISCUSSION_THREADS_COLUMNS)
 _MESSAGES = sql.column_list(DISCUSSION_MESSAGES_COLUMNS)
@@ -81,6 +89,32 @@ _INBOX = text(
     "   WHERE lo.discussion_id = t.id ORDER BY lo.created_at DESC, lo.rowid DESC LIMIT 1)"
     " WHERE t.status != 'cancelled' ORDER BY t.last_activity_at DESC, t.id LIMIT :limit"
 )
+# The threads found for a Ticket or a text, in one statement: the CTE gives each thread that is not
+# cancelled the first reason that holds (a message that is not deleted points at the Ticket, the
+# thread is on it, or the title, the question or a message holds the text), NULL when none does;
+# the Ticket a thread is on is joined under its prefix. ``:card_id`` NULL compares as unknown, so
+# then only the text is looked for. ``:pattern`` is ``sql.contains_pattern``'s, escaped with ``\``.
+_MENTIONING = text(
+    "WITH found AS ("  # noqa: S608 - generated
+    f" SELECT {sql.column_list(DISCUSSION_THREADS_COLUMNS, 't')}, CASE"
+    "  WHEN EXISTS (SELECT 1 FROM discussion_messages r WHERE r.discussion_id = t.id"
+    "   AND r.deleted_at IS NULL AND r.ref_card_id = :card_id) THEN 'refers_to_ticket'"
+    "  WHEN t.card_id = :card_id THEN 'on_ticket'"
+    "  WHEN t.title LIKE :pattern ESCAPE '\\' OR t.goal LIKE :pattern ESCAPE '\\'"
+    "   OR EXISTS (SELECT 1 FROM discussion_messages m WHERE m.discussion_id = t.id"
+    "   AND m.deleted_at IS NULL AND m.content LIKE :pattern ESCAPE '\\') THEN 'mentions_text'"
+    " END AS reason"
+    " FROM discussion_threads t WHERE t.status != 'cancelled')"
+    f" SELECT {sql.column_list(DISCUSSION_THREADS_COLUMNS, 'f')},"
+    f" {sql.column_list(CARDS_COLUMNS, 'c', _CARD)}, f.reason"
+    " FROM found f LEFT JOIN cards c ON c.id = f.card_id"
+    " WHERE f.reason IS NOT NULL ORDER BY f.last_activity_at DESC, f.id LIMIT :limit"
+)
+_REASONS: Final[dict[str, MentionReason]] = {
+    "refers_to_ticket": "refers_to_ticket",
+    "on_ticket": "on_ticket",
+    "mentions_text": "mentions_text",
+}
 _ADD_THREAD = text(
     "INSERT INTO discussion_threads (id, card_id, title, goal, mode, status, "
     "created_by_actor_id, created_by_type, created_by_name, max_rounds, origin_comment_id, "
@@ -140,6 +174,19 @@ def _inbox_thread(row: values.ColumnValues) -> InboxThread:
     )
 
 
+def _mentioning_thread(row: values.ColumnValues) -> MentioningThread:
+    """One found thread as its rows; the Ticket is ``None`` for a thread on the board."""
+    reason = values.text(row, "reason")
+    if reason not in _REASONS:
+        raise ValueError(f"reason: {reason!r} is not a reason a thread is found for")
+    card = None if row[f"{_CARD}id"] is None else values.prefixed(row, _CARD)
+    return MentioningThread(
+        thread=DiscussionThreadsRow.from_mapping(row),
+        card=None if card is None else CardsRow.from_mapping(card),
+        reason=_REASONS[reason],
+    )
+
+
 class SqlDiscussionThreadRepository:
     def __init__(self, connection: Connection) -> None:
         self._connection = connection
@@ -174,6 +221,11 @@ class SqlDiscussionThreadRepository:
     def inbox(self, *, limit: int) -> list[InboxThread]:
         result = self._connection.execute(_INBOX, {"limit": limit})
         return [_inbox_thread(row) for row in result.mappings()]
+
+    def mentioning(self, text: str, *, card_id: str | None, limit: int) -> list[MentioningThread]:
+        parameters = {"card_id": card_id, "pattern": sql.contains_pattern(text), "limit": limit}
+        result = self._connection.execute(_MENTIONING, parameters)
+        return [_mentioning_thread(row) for row in result.mappings()]
 
     def add(self, row: DiscussionThreadsRow) -> None:
         self._connection.execute(_ADD_THREAD, asdict(row))

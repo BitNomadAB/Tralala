@@ -15,7 +15,12 @@ import pytest
 
 from app.core.context import ActorContext
 from app.core.errors import Forbidden, ValidationFailure
-from app.db.generated.board import CardsRow, PocDecisionsRow
+from app.db.generated.board import (
+    CardsRow,
+    DiscussionMessagesRow,
+    DiscussionThreadsRow,
+    PocDecisionsRow,
+)
 from app.services.find import FindService, ReadingKind, read_text, searchable_boards
 from app.services.loop_identifiers import (
     format_loop_key,
@@ -366,4 +371,203 @@ def test_without_the_right_to_read_discussions_they_are_left_out_and_nothing_els
     everything = w.service.find(actor(), CARD[:8])
     narrowed = w.service.find(tickets_only, CARD[:8])
     assert [hit["type"] for hit in everything["direct"]] == ["ticket", "discussion"]
-    assert narrowed == {**everything, "direct": everything["direct"][:1]}
+    # The thread on the Ticket is in the discussions group, which also needs the right.
+    assert [hit["discussion_id"] for hit in everything["discussions"]] == [THREAD]
+    assert narrowed == {**everything, "direct": everything["direct"][:1], "discussions": []}
+
+
+# --- the discussions that point at the Ticket or mention the text ---------------------------------
+
+
+def message(
+    message_id: str,
+    discussion_id: str,
+    *,
+    content: str = "words",
+    ref_card_id: str | None = None,
+    deleted: bool = False,
+) -> DiscussionMessagesRow:
+    return DiscussionMessagesRow(
+        id=message_id,
+        discussion_id=discussion_id,
+        parent_message_id=None,
+        author_actor_id="u-1",
+        author_type="user",
+        author_name="Ada",
+        author_role=None,
+        content=content,
+        status="posted",
+        model=None,
+        created_at=CREATED,
+        deleted_at=CREATED if deleted else None,
+        round_number=0,
+        content_sha256=None,
+        answer_json="{}",
+        after_closed=0,
+        ref_card_id=ref_card_id,
+    )
+
+
+def thread(
+    discussion_id: str,
+    active: str,
+    *,
+    card_id: str | None = None,
+    status: str = "open",
+    title: str = "",
+    goal: str = "",
+) -> DiscussionThreadsRow:
+    return discussion_row(discussion_id, card_id=card_id, status=status).__replace__(
+        title=title or f"Thread {discussion_id}", goal=goal, last_activity_at=active
+    )
+
+
+def threads_on(state: BoardState, *threads: DiscussionThreadsRow) -> None:
+    for row in threads:
+        state.discussions[row.id] = row
+
+
+def test_a_thread_points_at_the_ticket_is_on_it_or_mentions_its_key_and_closed_ones_count(
+    tmp_path: Path,
+) -> None:
+    w = world(tmp_path)
+    first = w.databases.states[FIRST]
+    threads_on(
+        first,
+        thread("t-ref", "2026-11-09T00:00:00Z"),
+        thread("t-on", "2026-11-08T00:00:00Z", card_id=CARD, status="closed"),
+        thread("t-text", "2026-11-07T00:00:00Z", card_id=OTHER_CARD),
+        thread("t-title", "2026-11-06T00:00:00Z", title="Follow up on gl014-et01-001"),
+        thread("t-goal", "2026-11-05T00:00:00Z", goal="Is GL014-ET01-001 done?"),
+        # Pointing at the Ticket comes before being on it.
+        thread("t-both", "2026-11-04T00:00:00Z", card_id=CARD),
+        thread("t-cancelled", "2026-11-10T00:00:00Z", card_id=CARD, status="cancelled"),
+        thread("t-deleted", "2026-11-10T00:00:00Z"),
+        thread("t-other", "2026-11-10T00:00:00Z", card_id=OTHER_CARD),
+    )
+    first.discussion_messages += [
+        message("m1", "t-ref", ref_card_id=CARD),
+        message("m2", "t-text", content="Replaced by GL014-ET01-001."),
+        message("m3", "t-both", ref_card_id=CARD),
+        message("m4", "t-deleted", content="GL014-ET01-001", ref_card_id=CARD, deleted=True),
+        message("m5", "t-other", ref_card_id=OTHER_CARD, content="Not this one."),
+    ]
+    # The same key on the second board is that board's own Ticket.
+    threads_on(w.databases.states[SECOND], thread("t-second", "2026-11-03T00:00:00Z", card_id="c2"))
+    result = w.service.find(actor(), "GL014-ET01-001")
+    assert [(hit["discussion_id"], hit["reason"]) for hit in result["discussions"]] == [
+        ("t-ref", "refers_to_ticket"),
+        ("t-on", "on_ticket"),
+        ("t-text", "mentions_text"),
+        ("t-title", "mentions_text"),
+        ("t-goal", "mentions_text"),
+        ("t-both", "refers_to_ticket"),
+        ("t-second", "on_ticket"),
+    ]
+    assert result["discussions_truncated"] is False
+    assert result["discussions"][1] == {
+        "board_id": FIRST,
+        "board_name": "First",
+        "discussion_id": "t-on",
+        "title": "Thread t-on",
+        "status": "closed",
+        "card_id": CARD,
+        "ticket_key": "GL014-ET01-001",
+        "loop_id": "l1",
+        "last_activity_at": "2026-11-08T00:00:00Z",
+        "reason": "on_ticket",
+    }
+    ref = result["discussions"][0]
+    assert (ref["status"], ref["card_id"], ref["ticket_key"], ref["loop_id"]) == (
+        "open",
+        None,
+        None,
+        None,
+    )
+    # The Ticket's id finds the same threads on its board: the pointers, and its key as text.
+    by_id = w.service.find(actor(), CARD)["discussions"]
+    assert [hit["discussion_id"] for hit in by_id] == [
+        "t-ref",
+        "t-on",
+        "t-text",
+        "t-title",
+        "t-goal",
+        "t-both",
+    ]
+
+
+def test_words_find_the_threads_whose_title_question_or_messages_hold_them_literally(
+    tmp_path: Path,
+) -> None:
+    w = world(tmp_path)
+    first = w.databases.states[FIRST]
+    threads_on(
+        first,
+        thread("t-title", "2026-11-09T00:00:00Z", title="The LOGIN page"),
+        thread("t-goal", "2026-11-08T00:00:00Z", goal="Why does login fail?"),
+        thread("t-message", "2026-11-07T00:00:00Z", card_id=CARD),
+        thread("t-none", "2026-11-06T00:00:00Z"),
+        thread("t-percent", "2026-11-05T00:00:00Z", title="Raise it by 50% now"),
+        thread("t-digits", "2026-11-04T00:00:00Z", title="Raise it by 500 now"),
+    )
+    first.discussion_messages.append(message("m1", "t-message", content="See the login form."))
+    first.discussion_messages.append(message("m2", "t-none", content="Nothing here."))
+    words = w.service.find(actor(), "login")
+    assert words["kind"] == "words"
+    assert [(hit["discussion_id"], hit["reason"]) for hit in words["discussions"]] == [
+        ("t-title", "mentions_text"),
+        ("t-goal", "mentions_text"),
+        ("t-message", "mentions_text"),
+    ]
+    # A Ticket's own thread is found by the words, not because it is on a Ticket.
+    assert words["discussions"][2]["ticket_key"] == "GL014-ET01-001"
+    # % and _ are the text, not wildcards.
+    percent = w.service.find(actor(), "by 50%")["discussions"]
+    assert [hit["discussion_id"] for hit in percent] == ["t-percent"]
+    assert w.service.find(actor(), "by_50")["discussions"] == []
+
+
+def test_without_the_right_to_read_discussions_the_group_is_empty_and_not_truncated(
+    tmp_path: Path,
+) -> None:
+    w = world(tmp_path)
+    threads_on(
+        w.databases.states[FIRST],
+        *(thread(f"t-{n}", f"2026-11-0{n}T00:00:00Z", card_id=CARD) for n in range(1, 10)),
+    )
+    everything = w.service.find(actor(), "GL014-ET01-001")
+    assert (len(everything["discussions"]), everything["discussions_truncated"]) == (8, True)
+    narrowed = w.service.find(actor(frozenset({"cards:read"})), "GL014-ET01-001")
+    assert (narrowed["discussions"], narrowed["discussions_truncated"]) == ([], False)
+
+
+def test_the_discussions_are_cut_to_eight_newest_first_over_every_board(tmp_path: Path) -> None:
+    w = world(tmp_path)
+    first, second = w.databases.states[FIRST], w.databases.states[SECOND]
+    threads_on(
+        first,
+        *(thread(f"a-{n}", f"2026-11-0{n}T00:00:00Z", title="cap") for n in range(1, 6)),
+    )
+    threads_on(
+        second,
+        *(thread(f"b-{n}", f"2026-11-0{n}T12:00:00Z", title="cap") for n in range(1, 5)),
+    )
+    nine = w.service.find(actor(), "cap")
+    assert [hit["discussion_id"] for hit in nine["discussions"]] == [
+        "a-5",
+        "b-4",
+        "a-4",
+        "b-3",
+        "a-3",
+        "b-2",
+        "a-2",
+        "b-1",
+    ]
+    assert nine["discussions_truncated"] is True
+    del second.discussions["b-1"]
+    eight = w.service.find(actor(), "cap")
+    assert (len(eight["discussions"]), eight["discussions_truncated"]) == (8, False)
+    # Equal activity is ordered by id.
+    threads_on(second, thread("a-0", "2026-11-05T00:00:00Z", title="cap"))
+    tied = w.service.find(actor(), "cap")["discussions"]
+    assert [hit["discussion_id"] for hit in tied[:2]] == ["a-0", "a-5"]

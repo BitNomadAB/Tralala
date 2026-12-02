@@ -8,8 +8,13 @@ handful of exact statements per board and no readiness computed, and answers in 
 - ``direct``: the thing an id names, on every board that has it (the same key may exist on two
   boards, and then each row names its own board): a Ticket by its key or its id, a Loop by its key,
   a POC decision by its key, and a discussion by its id when the actor may read discussions;
-- ``discussions`` and ``tickets``: what the text is mentioned in, filled by a later change
-  (``discussion_group`` and ``ticket_group``).
+- ``discussions``: the threads that point at the Ticket the id names, are on it, or mention the
+  text (``discussion_group``), for an actor who may read discussions;
+- ``tickets``: what the text is mentioned in, filled by a later change (``ticket_group``).
+
+What a group looks for on a board is its ``Subject`` (``mention_subject``): the Ticket the id
+names there, when it names exactly one, and its key, else the text as read. A group holds at most
+``GROUP_LIMIT`` rows over all boards, the newest first, and says when there were more.
 
 A Loop that is completed or cancelled is read like any other; an archived board is never read.
 """
@@ -25,6 +30,7 @@ from ..core.errors import NotFound, ValidationFailure
 from ..db.generated.board import CardsRow, DiscussionThreadsRow, LoopsRow, PocDecisionsRow
 from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
+from ..repositories.discussions import MentioningThread, MentionReason, ThreadState
 from ..repositories.registry import RegistryUnitOfWork
 from .loop_identifiers import LOOP_KEY_PATTERN, POC_KEY_PATTERN, TICKET_KEY_PATTERN
 
@@ -151,12 +157,20 @@ class DirectHit(TypedDict):
 
 
 class DiscussionHit(TypedDict):
-    """A discussion the text is mentioned in; the group is filled by a later change."""
+    """A discussion that points at the Ticket, is on it or mentions the text: its board, whether
+    it is open or closed, the Ticket it is on (``card_id``, ``ticket_key`` and ``loop_id``, all
+    ``None`` for a thread on the board), its latest activity and why it was found."""
 
     board_id: str
     board_name: str
     discussion_id: str
     title: str
+    status: ThreadState
+    card_id: str | None
+    ticket_key: str | None
+    loop_id: str | None
+    last_activity_at: str
+    reason: MentionReason
 
 
 class TicketHit(TypedDict):
@@ -177,6 +191,7 @@ class FindResult(TypedDict):
     kind: AnswerKind
     direct: list[DirectHit]
     discussions: list[DiscussionHit]
+    discussions_truncated: bool
     tickets: list[TicketHit]
     board_count: int
     truncated: bool
@@ -282,18 +297,99 @@ def direct_hits(
             return []
 
 
+# --- what the text is mentioned in ---------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Subject:
+    """What the groups look for on one board. ``bearers`` are the Tickets the id names there (a
+    Ticket key names at most one, the start of an id may name several); ``card`` is the Ticket
+    when they are exactly one, and then ``text`` is its key, else the text as read."""
+
+    text: str
+    card: CardsRow | None
+    bearers: tuple[CardsRow, ...]
+
+
+def mention_subject(repos: BoardRepositories, reading: Reading) -> Subject:
+    """What the groups look for on the board ``repos`` reads. A Ticket key, an id or the start of
+    one that names exactly one Ticket there makes that Ticket the subject: the groups look for
+    what points at it and for its key (not its id, which people do not write). The same key on
+    another board is that board's own subject. A Loop key, a POC key, an id that names no Ticket
+    or several, and words are looked for as text alone."""
+    bearers: list[CardsRow]
+    match reading.kind:
+        case "ticket_key":
+            card = repos.cards.by_key_any_case(reading.value)
+            bearers = [] if card is None else [card]
+        case "uuid" | "id_prefix":
+            bearers = repos.cards.by_id_prefix(reading.value)
+        case "loop_key" | "poc_key" | "words":
+            bearers = []
+    card = bearers[0] if len(bearers) == 1 else None
+    text = card.ticket_key if card is not None and card.ticket_key else reading.value
+    return Subject(text=text, card=card, bearers=tuple(bearers))
+
+
+GROUP_LIMIT: Final = 8
+"""The most rows a group of what the text is mentioned in holds, over all boards."""
+
+_PER_BOARD: Final = GROUP_LIMIT + 1
+"""What a group reads of one board: one more than it shows, so a board alone can say there was
+more."""
+
+
+@dataclass(frozen=True, slots=True)
+class Ranked[H]:
+    """A group's row with what orders it: a moment (newest first), then an id."""
+
+    at: str
+    id: str
+    hit: H
+
+
+def _cut[H](found: list[Ranked[H]]) -> tuple[list[H], bool]:
+    """The newest ``GROUP_LIMIT`` rows over all boards (ties by id), and whether there were
+    more."""
+    found.sort(key=lambda entry: entry.id)
+    found.sort(key=lambda entry: entry.at, reverse=True)
+    return [entry.hit for entry in found[:GROUP_LIMIT]], len(found) > GROUP_LIMIT
+
+
+def _discussion_mention(board: BoardsRow, found: MentioningThread) -> Ranked[DiscussionHit]:
+    thread, card = found.thread, found.card
+    hit: DiscussionHit = {
+        "board_id": board.id,
+        "board_name": board.name,
+        "discussion_id": thread.id,
+        "title": thread.title,
+        "status": "closed" if thread.status == "closed" else "open",
+        "card_id": card.id if card is not None else None,
+        "ticket_key": card.ticket_key if card is not None else None,
+        "loop_id": card.loop_id if card is not None else None,
+        "last_activity_at": thread.last_activity_at,
+        "reason": found.reason,
+    }
+    return Ranked(thread.last_activity_at, thread.id, hit)
+
+
 def discussion_group(
-    repos: BoardRepositories, board: BoardsRow, reading: Reading, *, discussions: bool
-) -> list[DiscussionHit]:
-    """The discussions on one board that mention the text; ``discussions`` says whether the actor
-    may read discussions. Filled by a later change."""
-    del repos, board, reading, discussions
-    return []
+    repos: BoardRepositories, board: BoardsRow, subject: Subject, *, discussions: bool
+) -> list[Ranked[DiscussionHit]]:
+    """The threads on one board that point at the subject's Ticket, are on it or mention its text,
+    closed ones included and cancelled ones not, at most ``_PER_BOARD`` (one statement).
+    ``discussions`` says whether the actor may read discussions; without it there are none, and no
+    error."""
+    if not discussions:
+        return []
+    card_id = subject.card.id if subject.card is not None else None
+    found = repos.threads.mentioning(subject.text, card_id=card_id, limit=_PER_BOARD)
+    return [_discussion_mention(board, entry) for entry in found]
 
 
-def ticket_group(repos: BoardRepositories, board: BoardsRow, reading: Reading) -> list[TicketHit]:
+def ticket_group(repos: BoardRepositories, board: BoardsRow, subject: Subject) -> list[TicketHit]:
     """The Tickets on one board that mention the text. Filled by a later change."""
-    del repos, board, reading
+    del repos, board, subject
     return []
 
 
@@ -312,25 +408,26 @@ class FindService:
         reading = read_text(q)
         discussions = actor.has_scope("discussions:read")
         selection = searchable_boards(self.accounts, limit=max_boards)
-        result: FindResult = {
-            "query": reading.text,
-            "kind": reading.answer_kind,
-            "direct": [],
-            "discussions": [],
-            "tickets": [],
-            "board_count": len(selection.boards),
-            "truncated": selection.truncated,
-        }
+        direct: list[DirectHit] = []
+        threads: list[Ranked[DiscussionHit]] = []
+        tickets: list[TicketHit] = []
         for board in selection.boards:
             try:
                 with self.store.reader(board.id) as repos:
-                    result["direct"] += direct_hits(
-                        repos, board, reading, discussions=discussions
-                    )
-                    result["discussions"] += discussion_group(
-                        repos, board, reading, discussions=discussions
-                    )
-                    result["tickets"] += ticket_group(repos, board, reading)
+                    direct += direct_hits(repos, board, reading, discussions=discussions)
+                    subject = mention_subject(repos, reading)
+                    threads += discussion_group(repos, board, subject, discussions=discussions)
+                    tickets += ticket_group(repos, board, subject)
             except NotFound:
                 continue
-        return result
+        shown_threads, more_threads = _cut(threads)
+        return {
+            "query": reading.text,
+            "kind": reading.answer_kind,
+            "direct": direct,
+            "discussions": shown_threads,
+            "discussions_truncated": more_threads,
+            "tickets": tickets,
+            "board_count": len(selection.boards),
+            "truncated": selection.truncated,
+        }
