@@ -1,5 +1,6 @@
 """FindService on in-memory boards: how the text is read (a Ticket, Loop or POC decision key, a UUID
-or its start, else words), which boards are read, and the direct hit an id gives on each board.
+or its start, else words), which boards are read, and the direct hit an id gives on each board: a
+Ticket, a Loop, a POC decision or a discussion, the last only for an actor who may read discussions.
 
 The service runs its real code; the board databases and the registry are the typed fakes in
 ``tests/unit/fakes``.
@@ -14,7 +15,7 @@ import pytest
 
 from app.core.context import ActorContext
 from app.core.errors import Forbidden, ValidationFailure
-from app.db.generated.board import CardsRow
+from app.db.generated.board import CardsRow, PocDecisionsRow
 from app.services.find import FindService, ReadingKind, read_text, searchable_boards
 from app.services.loop_identifiers import (
     format_loop_key,
@@ -22,7 +23,7 @@ from app.services.loop_identifiers import (
     format_ticket_key,
     format_unplanned_key,
 )
-from tests.unit.fakes.board import CREATED, BoardState, card_row, loop_row
+from tests.unit.fakes.board import CREATED, BoardState, card_row, discussion_row, loop_row
 from tests.unit.fakes.board_files import FakeBoardDatabases
 from tests.unit.fakes.registry import FakeRegistryUnitOfWork, RegistryState, board_row
 
@@ -246,3 +247,123 @@ def test_blank_text_is_refused_and_reading_tickets_needs_its_scope(tmp_path: Pat
         assert (raised.value.status_code, raised.value.code) == (422, "validation_failed")
     with pytest.raises(Forbidden, match="cards:read"):
         w.service.find(actor(frozenset({"discussions:read"})), "GL014-ET01-001")
+
+
+# --- the direct hit of a Loop, a POC decision and a discussion -----------------------------------
+
+THREAD = "d1e2f3a4-0000-4000-8000-000000000000"
+BOARD_THREAD = "d1e2f3a4-1111-4000-8000-000000000000"
+
+
+def poc(card_id: str | None) -> PocDecisionsRow:
+    return PocDecisionsRow(
+        id="poc-1",
+        loop_id="l1",
+        card_id=card_id,
+        sequence=1,
+        key="GL014-POC-001",
+        kind="decision",
+        title="Links copied by hand",
+        chosen="This one.",
+        reason="Because.",
+        alternative="That one.",
+        change_path="Change it later.",
+        missing="",
+        builds_on="",
+        details="",
+        status="ok",
+        feedback="",
+        feedback_card_id=None,
+        created_by_actor_id="agent-1",
+        created_by_type="agent",
+        created_by_name="Worker",
+        created_at=CREATED,
+        answered_by_actor_id="u-1",
+        answered_by_name="Ada",
+        answered_at=CREATED,
+    )
+
+
+def test_a_loop_key_in_any_case_gives_the_loop_on_every_board_that_has_it(tmp_path: Path) -> None:
+    w = world(tmp_path)
+    result = w.service.find(actor(), "gl014")
+    assert result["kind"] == "id"
+    assert [
+        (hit["type"], hit["board_name"], hit["loop_id"], hit["loop_key"], hit["title"])
+        for hit in result["direct"]
+    ] == [
+        ("loop", "First", "l1", "GL014", "Global search"),
+        ("loop", "Second", "l2", "GL014", "Another"),
+    ]
+    assert all(hit["card_id"] is None and hit["poc_key"] is None for hit in result["direct"])
+    assert w.service.find(actor(), "GL015")["direct"] == []
+
+
+def test_a_poc_key_gives_the_decision_with_its_loop_for_the_decisions_tab(tmp_path: Path) -> None:
+    w = world(tmp_path)
+    w.databases.states[FIRST].poc_decisions.append(poc(CARD))
+    assert w.service.find(actor(), "gl014-poc-001")["direct"] == [
+        {
+            "type": "poc_decision",
+            "board_id": FIRST,
+            "board_name": "First",
+            "loop_id": "l1",
+            "loop_key": "GL014",
+            "loop_name": "Global search",
+            "card_id": CARD,
+            "ticket_key": "GL014-ET01-001",
+            "poc_decision_id": "poc-1",
+            "poc_key": "GL014-POC-001",
+            "discussion_id": None,
+            "title": "Links copied by hand",
+        }
+    ]
+    w.databases.states[FIRST].poc_decisions[0] = poc(None)
+    [hit] = w.service.find(actor(), "GL014-POC-001")["direct"]
+    assert (hit["loop_id"], hit["card_id"], hit["ticket_key"]) == ("l1", None, None)
+
+
+def test_a_discussion_id_or_its_first_eight_characters_gives_the_discussion(tmp_path: Path) -> None:
+    w = world(tmp_path)
+    state = w.databases.states[FIRST]
+    state.discussions[THREAD] = discussion_row(THREAD, card_id=CARD, status="closed")
+    state.discussions[BOARD_THREAD] = discussion_row(BOARD_THREAD)
+    whole = w.service.find(actor(), THREAD.upper())["direct"]
+    assert whole == [
+        {
+            "type": "discussion",
+            "board_id": FIRST,
+            "board_name": "First",
+            "loop_id": "l1",
+            "loop_key": "GL014",
+            "loop_name": "Global search",
+            "card_id": CARD,
+            "ticket_key": "GL014-ET01-001",
+            "poc_decision_id": None,
+            "poc_key": None,
+            "discussion_id": THREAD,
+            "title": f"Discussion {THREAD}",
+        }
+    ]
+    start = w.service.find(actor(), THREAD[:8])["direct"]
+    assert [(hit["discussion_id"], hit["loop_id"], hit["card_id"]) for hit in start] == [
+        (THREAD, "l1", CARD),
+        (BOARD_THREAD, None, None),
+    ]
+
+
+def test_without_the_right_to_read_discussions_they_are_left_out_and_nothing_else_changes(
+    tmp_path: Path,
+) -> None:
+    w = world(tmp_path)
+    state = w.databases.states[FIRST]
+    state.discussions[THREAD] = discussion_row(THREAD, card_id=CARD)
+    # A discussion whose id starts as a Ticket's does: only the discussion depends on the right.
+    shared = CARD[:8] + "-9999-4000-8000-000000000000"
+    state.discussions[shared] = discussion_row(shared)
+    tickets_only = actor(frozenset({"cards:read"}))
+    assert w.service.find(tickets_only, THREAD)["direct"] == []
+    everything = w.service.find(actor(), CARD[:8])
+    narrowed = w.service.find(tickets_only, CARD[:8])
+    assert [hit["type"] for hit in everything["direct"]] == ["ticket", "discussion"]
+    assert narrowed == {**everything, "direct": everything["direct"][:1]}

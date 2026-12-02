@@ -706,6 +706,12 @@ class FakeLoopRepository:
     def get(self, loop_id: str) -> LoopsRow | None:
         return self._state.loops.get(loop_id)
 
+    def by_key_any_case(self, key: str) -> LoopsRow | None:
+        # COLLATE NOCASE folds ASCII letters only, as ``lower`` does for the ASCII keys there are.
+        wanted = key.lower()
+        loops = self._state.loops.values()
+        return next((loop for loop in loops if loop.key.lower() == wanted), None)
+
     def listing(
         self, *, include_archived: bool, include_completed: bool, stage: str | None
     ) -> list[LoopsRow]:

@@ -6,7 +6,8 @@ case never matters. ``FindService.find`` then reads every board ``searchable_boa
 handful of exact statements per board and no readiness computed, and answers in three groups:
 
 - ``direct``: the thing an id names, on every board that has it (the same key may exist on two
-  boards, and then each row names its own board);
+  boards, and then each row names its own board): a Ticket by its key or its id, a Loop by its key,
+  a POC decision by its key, and a discussion by its id when the actor may read discussions;
 - ``discussions`` and ``tickets``: what the text is mentioned in, filled by a later change
   (``discussion_group`` and ``ticket_group``).
 
@@ -21,7 +22,7 @@ from typing import Final, Literal, TypedDict
 
 from ..core.context import ActorContext
 from ..core.errors import NotFound, ValidationFailure
-from ..db.generated.board import CardsRow, LoopsRow
+from ..db.generated.board import CardsRow, DiscussionThreadsRow, LoopsRow, PocDecisionsRow
 from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.registry import RegistryUnitOfWork
@@ -188,6 +189,8 @@ def _hit(
     title: str,
     loop: LoopsRow | None = None,
     card: CardsRow | None = None,
+    poc: PocDecisionsRow | None = None,
+    discussion: DiscussionThreadsRow | None = None,
 ) -> DirectHit:
     return {
         "type": type_,
@@ -198,40 +201,85 @@ def _hit(
         "loop_name": loop.name if loop is not None else None,
         "card_id": card.id if card is not None else None,
         "ticket_key": card.ticket_key if card is not None else None,
-        "poc_decision_id": None,
-        "poc_key": None,
-        "discussion_id": None,
+        "poc_decision_id": poc.id if poc is not None else None,
+        "poc_key": poc.key if poc is not None else None,
+        "discussion_id": discussion.id if discussion is not None else None,
         "title": title,
     }
 
 
-class _Loops:
-    """The Loops of one board as the hits on it name them, each read once."""
+class _Named:
+    """The Loops and Tickets of one board as the hits on it name them, each read once."""
 
     def __init__(self, repos: BoardRepositories) -> None:
         self._repos = repos
-        self._read: dict[str, LoopsRow | None] = {}
+        self._loops: dict[str, LoopsRow | None] = {}
+        self._cards: dict[str, CardsRow | None] = {}
 
-    def get(self, loop_id: str) -> LoopsRow | None:
-        if loop_id not in self._read:
-            self._read[loop_id] = self._repos.loops.get(loop_id)
-        return self._read[loop_id]
+    def loop(self, loop_id: str) -> LoopsRow | None:
+        if loop_id not in self._loops:
+            self._loops[loop_id] = self._repos.loops.get(loop_id)
+        return self._loops[loop_id]
+
+    def card(self, card_id: str | None) -> CardsRow | None:
+        if card_id is None:
+            return None
+        if card_id not in self._cards:
+            self._cards[card_id] = self._repos.cards.get(card_id)
+        return self._cards[card_id]
 
 
-def _ticket_hit(board: BoardsRow, loops: _Loops, card: CardsRow) -> DirectHit:
-    return _hit("ticket", board, title=card.title, loop=loops.get(card.loop_id), card=card)
+def _ticket_hit(board: BoardsRow, named: _Named, card: CardsRow) -> DirectHit:
+    return _hit("ticket", board, title=card.title, loop=named.loop(card.loop_id), card=card)
 
 
-def direct_hits(repos: BoardRepositories, board: BoardsRow, reading: Reading) -> list[DirectHit]:
-    """What the id in ``reading`` names on one board: a Ticket by its key, or every Ticket whose
-    id starts with it, archived ones included."""
-    loops = _Loops(repos)
-    if reading.kind == "ticket_key":
-        card = repos.cards.by_key_any_case(reading.value)
-        return [] if card is None else [_ticket_hit(board, loops, card)]
-    if reading.kind in ("uuid", "id_prefix"):
-        return [_ticket_hit(board, loops, card) for card in repos.cards.by_id_prefix(reading.value)]
-    return []
+def _poc_hit(board: BoardsRow, named: _Named, poc: PocDecisionsRow) -> DirectHit:
+    """A POC decision has no page of its own: its Loop's Decisions tab opens it, so the row names
+    the Loop, and the Ticket it was taken on when there is one."""
+    return _hit(
+        "poc_decision",
+        board,
+        title=poc.title,
+        loop=named.loop(poc.loop_id),
+        card=named.card(poc.card_id),
+        poc=poc,
+    )
+
+
+def _discussion_hit(board: BoardsRow, named: _Named, thread: DiscussionThreadsRow) -> DirectHit:
+    """A discussion on a Ticket names the Ticket and its Loop; one on the board names neither."""
+    card = named.card(thread.card_id)
+    loop = named.loop(card.loop_id) if card is not None else None
+    return _hit("discussion", board, title=thread.title, loop=loop, card=card, discussion=thread)
+
+
+def direct_hits(
+    repos: BoardRepositories, board: BoardsRow, reading: Reading, *, discussions: bool
+) -> list[DirectHit]:
+    """What the id in ``reading`` names on one board: a Ticket by its key, a Loop by its key, a
+    POC decision by its key, or every Ticket and every discussion whose id starts with it, archived
+    and closed ones included. ``discussions`` says whether the actor may read discussions; without
+    it a discussion is left out, silently."""
+    named = _Named(repos)
+    match reading.kind:
+        case "ticket_key":
+            card = repos.cards.by_key_any_case(reading.value)
+            return [] if card is None else [_ticket_hit(board, named, card)]
+        case "loop_key":
+            loop = repos.loops.by_key_any_case(reading.value)
+            return [] if loop is None else [_hit("loop", board, title=loop.name, loop=loop)]
+        case "poc_key":
+            poc = repos.poc_decisions.by_key_any_case(reading.value)
+            return [] if poc is None else [_poc_hit(board, named, poc)]
+        case "uuid" | "id_prefix":
+            cards = repos.cards.by_id_prefix(reading.value)
+            hits = [_ticket_hit(board, named, card) for card in cards]
+            if discussions:
+                threads = repos.threads.by_id_prefix(reading.value)
+                hits += [_discussion_hit(board, named, thread) for thread in threads]
+            return hits
+        case "words":
+            return []
 
 
 def discussion_group(
@@ -276,7 +324,9 @@ class FindService:
         for board in selection.boards:
             try:
                 with self.store.reader(board.id) as repos:
-                    result["direct"] += direct_hits(repos, board, reading)
+                    result["direct"] += direct_hits(
+                        repos, board, reading, discussions=discussions
+                    )
                     result["discussions"] += discussion_group(
                         repos, board, reading, discussions=discussions
                     )

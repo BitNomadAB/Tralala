@@ -35,6 +35,10 @@ class FakeDiscussionThreadRepository:
     def get(self, discussion_id: str) -> DiscussionThreadsRow | None:
         return self._state.discussions.get(discussion_id)
 
+    def by_id_prefix(self, prefix: str) -> list[DiscussionThreadsRow]:
+        found = (row for row in self._state.discussions.values() if row.id.startswith(prefix))
+        return sorted(found, key=lambda row: row.id)
+
     def newest(
         self,
         *,

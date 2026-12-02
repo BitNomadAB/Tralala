@@ -47,6 +47,11 @@ class FakePocDecisionRepository:
         index = self._index(decision_id)
         return None if index is None else self._state.poc_decisions[index]
 
+    def by_key_any_case(self, key: str) -> PocDecisionsRow | None:
+        # COLLATE NOCASE folds ASCII letters only, as ``lower`` does for the ASCII keys there are.
+        wanted = key.lower()
+        return next((row for row in self._state.poc_decisions if row.key.lower() == wanted), None)
+
     def for_loop(self, loop_id: str) -> list[PocDecisionsRow]:
         rows = (row for row in self._state.poc_decisions if row.loop_id == loop_id)
         return sorted(rows, key=lambda row: row.sequence)

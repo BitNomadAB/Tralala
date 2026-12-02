@@ -51,6 +51,10 @@ _OUTCOME = "outcome__"
 # --- threads -------------------------------------------------------------------------------------
 
 _THREAD = text(f"SELECT {_THREADS} FROM discussion_threads WHERE id = :id")  # noqa: S608 - generated
+_THREADS_BY_ID_PREFIX = text(
+    f"SELECT {_THREADS} FROM discussion_threads"  # noqa: S608 - generated
+    " WHERE substr(id, 1, length(:prefix)) = :prefix ORDER BY id"
+)
 _NEWEST_THREADS = text(
     f"SELECT {_THREADS} FROM discussion_threads"  # noqa: S608 - generated
     " WHERE (:status IS NULL OR status = :status) AND (:card_id IS NULL OR card_id = :card_id)"
@@ -143,6 +147,10 @@ class SqlDiscussionThreadRepository:
     def get(self, discussion_id: str) -> DiscussionThreadsRow | None:
         row = self._connection.execute(_THREAD, {"id": discussion_id}).mappings().first()
         return None if row is None else DiscussionThreadsRow.from_mapping(row)
+
+    def by_id_prefix(self, prefix: str) -> list[DiscussionThreadsRow]:
+        result = self._connection.execute(_THREADS_BY_ID_PREFIX, {"prefix": prefix}).mappings()
+        return [DiscussionThreadsRow.from_mapping(row) for row in result]
 
     def newest(
         self,

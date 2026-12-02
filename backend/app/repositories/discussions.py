@@ -70,6 +70,11 @@ class NamedVote(TypedDict):
 class DiscussionThreadRepository(Protocol):
     def get(self, discussion_id: str) -> DiscussionThreadsRow | None: ...
 
+    def by_id_prefix(self, prefix: str) -> list[DiscussionThreadsRow]:
+        """The threads whose id starts with ``prefix`` (a whole id is its own start), every status
+        included, by id."""
+        ...
+
     def newest(
         self,
         *,
