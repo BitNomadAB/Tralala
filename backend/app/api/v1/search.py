@@ -86,7 +86,7 @@ def find(
     return ok(request, ctx.services.find.find(ctx.actor, q))
 
 
-@router.get("/boards/{board_id}/activity",response_model=Envelope[list[ActivityOut]])
+@router.get("/boards/{board_id}/activity", response_model=Envelope[list[ActivityOut]])
 def activity(
     board_id: str,
     ctx: Annotated[RequestContext, Depends(get_context)],
