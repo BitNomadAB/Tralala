@@ -21,6 +21,7 @@ export function board(id: string, name: string, extra: Partial<Board> = {}): Boa
     repository_ids: [],
     agent_ids: [],
     repository_paths: {},
+    is_global: false,
     ...extra,
   };
 }

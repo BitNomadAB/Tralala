@@ -36,6 +36,11 @@ export const boardsApi = {
     return json(await request<Board>(`/boards/${boardId}`));
   },
 
+  /** The board of global threads; `404 global_board_missing` before the server has created it. */
+  async getGlobalBoard(): Promise<Board> {
+    return json(await request<Board>("/boards/global"));
+  },
+
   /**
    * The board's change marker: how many entries its activity log holds, and the newest one's id.
    * Every write to a board adds an entry and none is ever removed, so a marker that differs from
