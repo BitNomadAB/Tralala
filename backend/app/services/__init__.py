@@ -258,6 +258,8 @@ class Services:
             logger.info("repository_mirrors_swept", extra={"items": len(swept)})
         self.board.recover()
         self.migration_reports = self.migrations.migrate_all_boards()
+        # The home of threads that belong to no project: created on the first start, found after.
+        self.board.ensure_global_board()
         self.recover_async_work()
         self.backup_scheduler.start()
 

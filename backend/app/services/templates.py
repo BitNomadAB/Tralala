@@ -27,9 +27,10 @@ DEFAULT_LABEL_COLOR = "#64748b"
 
 
 class BoardLookup(Protocol):
-    """What TemplateService needs from BoardService: the board is registered."""
+    """What TemplateService needs from BoardService: the board is registered, and it is a project
+    board (a template never comes from the global board)."""
 
-    def require_row(self, board_id: str) -> object: ...
+    def require_project_board(self, board_id: str, action: str) -> object: ...
 
 
 class TemplateLabel(TypedDict):
@@ -279,7 +280,7 @@ class TemplateService:
     ) -> TemplateEntry:
         """A layout snapshot comes from one Loop, never from merged Board-wide columns."""
         actor.require("boards:write")
-        self.board_service.require_row(board_id)
+        self.board_service.require_project_board(board_id, "save_as_template")
         with self.boards.reader(board_id) as repos:
             if repos.loops.get(loop_id) is None:
                 raise NotFound("Loop not found", code="loop_not_found")

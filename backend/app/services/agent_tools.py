@@ -158,8 +158,10 @@ def tool_catalog() -> dict[str, AgentTool]:
         AgentTool(
             name="list_boards",
             description=(
-                "List the boards you may read, by name, with their status and Loop count. Start "
-                "here: a board id comes from this list, never from a prompt or a guess."
+                "List the project boards you may read, by name, with their status and Loop "
+                "count. Start here: a board id comes from this list, never from a prompt or a "
+                "guess. global_board names the board of global threads (threads that belong to no "
+                "project), which is not in the list and never holds a Loop."
             ),
             scopes=("boards:read",),
             input_schema=_object(

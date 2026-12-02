@@ -17,7 +17,7 @@ from pydantic import JsonValue
 from ..core.context import ActorContext
 from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories
-from ..repositories.board_rows import BoardChanges
+from ..repositories.board_rows import BOARD_SORTS, BoardChanges, BoardRowRepository
 from ..repositories.registry import RegistryUnitOfWork
 from .activity import activity_entry
 from .repository_links import LinkPaths
@@ -47,6 +47,8 @@ class BoardEntry(TypedDict):
     agent_ids: list[str]
     repository_paths: dict[str, LinkPaths]
     """The focus and exclude globs of each linked repository that has any."""
+    is_global: bool
+    """The installation's board for global threads, which is not a project (``project_boards``)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -71,6 +73,33 @@ def json_object(value: object, what: str) -> JsonObject:
     return value
 
 
+def project_boards(
+    boards: BoardRowRepository,
+    *,
+    status: str | None = None,
+    contains: str | None = None,
+    sort: str = "updated_at",
+    descending: bool = True,
+    limit: int = 50,
+    offset: int = 0,
+) -> tuple[list[BoardsRow], int]:
+    """The project boards: every board that is not the global one, one page of them and how many
+    there are. Every list of boards as projects reads them here (the board list, and through it
+    the dashboard and ``list_boards``, and the App-wide search); what reads discussions, backups
+    and recovery reads every board (``all``, ``with_status``), the global one included."""
+    chosen = sort if sort in BOARD_SORTS else "updated_at"
+    total = boards.count_projects(status=status, contains=contains)
+    page = boards.page_projects(
+        status=status,
+        contains=contains,
+        sort=chosen,
+        descending=descending,
+        limit=limit,
+        offset=offset,
+    )
+    return page, total
+
+
 def add_row(
     store: RegistryUnitOfWork,
     schema: BoardSchema,
@@ -79,8 +108,10 @@ def add_row(
     description: str,
     *,
     now: Callable[[], str],
+    is_global: bool = False,
 ) -> None:
-    """A new board's registry row, in maintenance until its database is ready."""
+    """A new board's registry row, in maintenance until its database is ready; only the start of
+    the application adds the global one (``BoardService.ensure_global_board``)."""
     stamp = now()
     with store.writer() as repos:
         repos.boards.add(
@@ -94,6 +125,7 @@ def add_row(
                 archived_at=None,
                 schema_version=schema.version,
                 schema_revision=None,
+                is_global=int(is_global),
             )
         )
 

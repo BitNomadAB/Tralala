@@ -20,6 +20,7 @@ from ..repositories.cards import CardCounts
 from ..repositories.registry import RegistryUnitOfWork
 from ..repositories.search import CardSearch, FullTextIndex
 from .activity import activity_feed
+from .boards_registry import project_boards
 from .cards import CardRecord, card_record
 from .lists import BoardChecks
 from .loops import require_loop
@@ -191,13 +192,16 @@ class SearchService:
     def global_search(
         self, *, q: str, limit_per_loop: int = 10, max_boards: int = 25
     ) -> GlobalSearch:
-        """Every open Loop of the most recently updated active boards; a board or Loop that is
-        gone by the time it is searched is skipped. Blank text is refused, as an empty ``q`` is at
-        the route: a Loop's search would read it as no filter and answer every Ticket."""
+        """Every open Loop of the most recently updated active project boards (the global board
+        holds threads, not Loops, so it is never one of them); a board or Loop that is gone by the
+        time it is searched is skipped. Blank text is refused, as an empty ``q`` is at the route:
+        a Loop's search would read it as no filter and answer every Ticket."""
         if not q.strip():
             raise ValidationFailure("Search text must not be blank")
         with self.accounts.reader() as registry:
-            boards = registry.boards.most_recent(status="active", limit=max_boards)
+            boards, _ = project_boards(
+                registry.boards, status="active", sort="updated_at", limit=max_boards
+            )
         results: list[SearchHit] = []
         engines: list[str] = []
         loop_count = 0

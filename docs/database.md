@@ -17,7 +17,7 @@ then sees what the first committed, instead of failing with `database is locked`
 
 | Table | Purpose |
 | --- | --- |
-| `boards` | Global board metadata: id, name, description, status (`active`, `archived`, `maintenance`, `error`, `migration_failed`), timestamps, `archived_at`, `schema_version`, `schema_revision` |
+| `boards` | Global board metadata: id, name, description, status (`active`, `archived`, `maintenance`, `error`, `migration_failed`), timestamps, `archived_at`, `schema_version`, `schema_revision`, `is_global` (0/1: the installation's board for global threads, which is not a project board; the partial unique index `ux_boards_global` holds at most one at 1) |
 | `board_stats` | Last measured Loop, list and Ticket counters per board, with `measured_at`. A cache of numbers that live in the board database, not their source of truth: a row is dropped whenever the board is written to and re-measured after `TRALALA_BOARD_COUNTS_CACHE_SECONDS` |
 | `actors` | Human, agent and service identities (`type`, `name`, `created_at`, `disabled_at`) |
 | `user_credentials` | Password hashes (scrypt), role (`admin`, `member`) and the per-account appearance (`theme_mode`, `theme_kit`) |

@@ -13,6 +13,7 @@ import io
 import json
 import logging
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -33,14 +34,19 @@ from app.db.generated.board import BoardLoopDefaultsRow, LabelsRow
 from app.db.generated.registry import BoardRepositoriesRow, IdempotencyRecordsRow
 from app.repositories.board_files import DatabaseProblem, ProblemReason
 from app.schemas.boards import BoardCreate, BoardUpdate, RepositoryPaths
+from app.schemas.templates import TemplateFromBoard
 from app.services.agents import AgentService
 from app.services.board_stats import BoardStatsCache
 from app.services.boards import (
+    GLOBAL_BOARD_DESCRIPTION,
+    GLOBAL_BOARD_NAME,
+    GLOBAL_BOARD_RESERVED,
     IMPORT_REFUSALS,
     BoardCounters,
     BoardSchema,
     BoardService,
     Counts,
+    project_boards,
 )
 from app.services.lists import BoardChecks
 from app.services.repo_mirror import MirrorService
@@ -88,6 +94,7 @@ KEYS = [
     "repository_ids",
     "agent_ids",
     "repository_paths",
+    "is_global",
 ]
 ADMIN = ActorContext(
     actor_id="admin-1",
@@ -268,6 +275,7 @@ def test_an_entry_is_the_row_its_counters_and_its_selections_in_the_former_key_o
         # Chosen at the same moment, so by id.
         "agent_ids": ["agent-a", "agent-b"],
         "repository_paths": {},
+        "is_global": False,
     }
     assert boards.counters.singles == [SOURCE]
 
@@ -391,6 +399,7 @@ def test_a_new_board_gets_its_database_columns_labels_and_links_and_then_turns_a
         "repository_ids": ["repo-a"],
         "agent_ids": ["agent-a"],
         "repository_paths": {},
+        "is_global": False,
     }
     state = boards.databases.states[board_id]
     assert state.metadata is not None and state.metadata.description == "Sprint work"
@@ -522,8 +531,8 @@ def test_links_are_written_before_the_board_turns_active(boards: Boards) -> None
     original = service.agents
 
     class Failing:
-        def validate_ids(self, agent_ids: list[str]) -> None:
-            calls.append(f"validate {agent_ids}")
+        def validate_ids(self, agent_ids: list[str], *, global_board: bool = False) -> None:
+            calls.append(f"validate {agent_ids} global={global_board}")
 
         def set_board_agents(self, board_id: str, agent_ids: list[str]) -> None:
             calls.append(f"{boards.registry.boards[board_id].status} {agent_ids}")
@@ -542,7 +551,7 @@ def test_links_are_written_before_the_board_turns_active(boards: Boards) -> None
     with pytest.raises(RuntimeError, match="link failed"):
         service.create(ADMIN, BoardCreate(name="B", agent_ids=["agent-a"]), idempotency_key="key-1")
     assert calls == [
-        "validate ['agent-a']",
+        "validate ['agent-a'] global=False",
         "maintenance ['agent-a']",
         json.dumps({"_pending": True, "board_id": uuid(1)}),
     ]
@@ -1243,4 +1252,181 @@ def test_recovery_activates_an_interrupted_board_with_a_database_and_fails_one_w
     statuses = {board_id: row.status for board_id, row in boards.registry.boards.items()}
     assert statuses == {SOURCE: "active", uuid(8): "error", uuid(9): "error"}
     assert boards.registry.boards[SOURCE].updated_at == NOW
+
+
+# --- the global board ----------------------------------------------------------------------------
+
+
+def test_the_global_board_is_created_on_the_first_start_and_found_on_every_later_one(
+    boards: Boards,
+) -> None:
+    assert boards.service.global_board_row() is None
+    with pytest.raises(NotFound) as missing:
+        boards.service.global_board()
+    assert missing.value.code == "global_board_missing"
+    row = boards.service.ensure_global_board()
+    board_id = uuid(1)
+    assert (row.id, row.name, row.description, row.status, row.is_global) == (
+        board_id,
+        "Global threads",
+        GLOBAL_BOARD_DESCRIPTION,
+        "active",
+        1,
+    )
+    assert (row.schema_version, row.schema_revision) == (10, HEAD)
+    state = boards.databases.states[board_id]
+    assert state.metadata is not None and state.metadata.description == GLOBAL_BOARD_DESCRIPTION
+    assert (state.loops, state.labels) == ({}, {})
+    [logged] = state.activity
+    assert (logged.action, logged.entity_id, logged.actor_id, logged.actor_type) == (
+        "board.created",
+        board_id,
+        "system",
+        "system",
+    )
+    assert json.loads(logged.changes_json) == {"name": GLOBAL_BOARD_NAME, "global": True}
+    # A second start finds it: no row, no database and no activity more.
+    assert boards.service.ensure_global_board() == boards.registry.boards[board_id]
+    assert set(boards.registry.boards) == {SOURCE, board_id}
+    assert set(boards.databases.states) == {SOURCE, board_id}
+    assert len(boards.databases.states[board_id].activity) == 1
+    entry = boards.service.global_board()
+    assert (entry["id"], entry["name"], entry["is_global"]) == (board_id, GLOBAL_BOARD_NAME, True)
+    assert boards.service.global_board_row() == boards.registry.boards[board_id]
+
+
+def test_a_global_board_whose_database_was_never_written_is_repaired_not_doubled(
+    boards: Boards,
+) -> None:
+    broken = uuid(5)
+    boards.registry.boards[broken] = board_row(
+        broken, name=GLOBAL_BOARD_NAME, status="error", is_global=True
+    )
+    row = boards.service.ensure_global_board()
+    assert (row.id, row.status, row.schema_revision) == (broken, "active", HEAD)
+    assert set(boards.registry.boards) == {SOURCE, broken}
+    actions = [entry.action for entry in boards.databases.states[broken].activity]
+    assert actions == ["board.repaired"]
+    # One whose database is there is left as it is, whatever its status: nothing is created.
+    boards.registry.boards[broken] = boards.registry.boards[broken].__replace__(
+        status="migration_failed"
+    )
+    assert boards.service.ensure_global_board().status == "migration_failed"
+    assert len(boards.databases.states[broken].activity) == 1
+
+
+def test_the_schema_holds_at_most_one_global_board(boards: Boards) -> None:
+    boards.service.ensure_global_board()
+    with pytest.raises(ConstraintError), boards.store.writer() as repos:
+        repos.boards.add(board_row(uuid(9), is_global=True))
+    assert uuid(9) not in boards.registry.boards
+
+
+def test_the_board_list_and_its_total_hold_the_project_boards_only(boards: Boards) -> None:
+    global_id = boards.service.ensure_global_board().id
+    entries, total = boards.service.list()
+    assert ([entry["id"] for entry in entries], total) == ([SOURCE], 1)
+    assert boards.service.list(q="Global") == ([], 0)
+    assert boards.service.list(status="active", sort="name", order="asc")[1] == 1
+    # What reads every board (discussions, backups, recovery) still reads the global one.
+    with boards.store.reader() as repos:
+        assert {row.id for row in repos.boards.all()} == {SOURCE, global_id}
+        assert {row.id for row in repos.boards.with_status("active")} == {SOURCE, global_id}
+        assert repos.boards.get_global() == boards.registry.boards[global_id]
+
+
+def test_project_boards_pages_and_counts_every_board_but_the_global_one(boards: Boards) -> None:
+    boards.registry.boards[uuid(5)] = board_row(uuid(5), name="A global", is_global=True)
+    boards.registry.boards[uuid(6)] = board_row(uuid(6), name="Beta").__replace__(
+        updated_at="2026-11-05T00:00:00Z"
+    )
+    boards.registry.boards[uuid(7)] = board_row(uuid(7), name="Gamma", status="archived")
+    with boards.store.reader() as repos:
+        newest, total = project_boards(repos.boards)
+        assert ([row.id for row in newest], total) == ([uuid(6), uuid(7), SOURCE], 3)
+        by_name, total = project_boards(repos.boards, sort="name", descending=False, limit=2)
+        assert ([row.name for row in by_name], total) == (["Beta", "Gamma"], 3)
+        assert [row.id for row in project_boards(repos.boards, status="active")[0]] == [
+            uuid(6),
+            SOURCE,
+        ]
+        assert project_boards(repos.boards, contains="global") == ([], 0)
+        # An unknown sort column falls back to the newest first, as the board list always did.
+        assert project_boards(repos.boards, sort="nothing")[0] == newest
+
+
+def test_what_would_make_the_global_board_a_project_or_remove_it_is_refused(
+    boards: Boards,
+) -> None:
+    board_id = boards.service.ensure_global_board().id
+    templates = TemplateService(boards.store, as_unit_of_work(boards.databases), boards.service)
+    attempts: dict[str, Callable[[], object]] = {
+        "archive": lambda: boards.service.archive(ADMIN, board_id),
+        "delete": lambda: boards.service.delete(ADMIN, board_id, GLOBAL_BOARD_NAME),
+        "export": lambda: boards.service.export_archive(ADMIN, board_id),
+        "duplicate": lambda: boards.service.duplicate(ADMIN, board_id, "Mine"),
+        "rename": lambda: boards.service.update(ADMIN, board_id, BoardUpdate(name="Mine")),
+        "save_as_template": lambda: templates.create_from_loop(
+            ADMIN, board_id, "loop", TemplateFromBoard(name="T")
+        ),
+    }
+    for action, attempt in attempts.items():
+        with pytest.raises(Conflict) as refused:
+            attempt()
+        assert (refused.value.status_code, refused.value.code, refused.value.details) == (
+            409,
+            GLOBAL_BOARD_RESERVED,
+            {"board_id": board_id, "action": action},
+        )
+    row = boards.registry.boards[board_id]
+    assert (row.name, row.status, row.archived_at) == (GLOBAL_BOARD_NAME, "active", None)
+    assert set(boards.registry.boards) == {SOURCE, board_id}
+    assert boards.registry.board_templates.keys() == {"scrum"}
+    assert [entry.action for entry in boards.databases.states[board_id].activity] == [
+        "board.created"
+    ]
+    # Its description is still an edit, and so is a payload that repeats its name.
+    entry = boards.service.update(
+        ADMIN, board_id, BoardUpdate(name=GLOBAL_BOARD_NAME, description="Questions for all")
+    )
+    assert (entry["name"], entry["description"]) == (GLOBAL_BOARD_NAME, "Questions for all")
+    # A project board is renamed as before.
+    assert boards.service.update(ADMIN, SOURCE, BoardUpdate(name="Renamed"))["name"] == "Renamed"
+
+
+def test_an_import_is_always_a_new_project_board(boards: Boards) -> None:
+    boards.service.ensure_global_board()
+    boards.service.export_archive(ADMIN, SOURCE)
+    entry = boards.service.import_archive(ADMIN, _archive({"format_version": 2}))
+    assert entry["is_global"] is False
+    assert [row.id for row in boards.registry.boards.values() if row.is_global] == [uuid(1)]
+
+
+def test_the_global_board_takes_organisation_profiles_and_a_project_board_board_profiles(
+    boards: Boards,
+) -> None:
+    board_id = boards.service.ensure_global_board().id
+    boards.registry.agents["plain"] = agent_row("plain", role_prompt_override="Answer briefly")
+    for agent_id in ("agent-a", "plain"):
+        with pytest.raises(ValidationFailure) as board_profile:
+            boards.service.update(ADMIN, board_id, BoardUpdate(agent_ids=[agent_id]))
+        assert (board_profile.value.code, board_profile.value.details) == (
+            "agent_scope_board",
+            {"agent_id": agent_id},
+        )
+    entry = boards.service.update(ADMIN, board_id, BoardUpdate(agent_ids=["planner"]))
+    assert entry["agent_ids"] == ["planner"]
+    # The selection reads the board's kind itself, so no caller can pass the wrong one.
+    with pytest.raises(ValidationFailure) as direct:
+        boards.service.agents.set_board_agents(board_id, ["agent-b"])
+    assert direct.value.code == "agent_scope_board"
+    # A project board keeps today's rule: board profiles, and an agent without a role.
+    with pytest.raises(ValidationFailure) as organisation:
+        boards.service.update(ADMIN, SOURCE, BoardUpdate(agent_ids=["planner"]))
+    assert organisation.value.code == "agent_scope_organisation"
+    entry = boards.service.update(ADMIN, SOURCE, BoardUpdate(agent_ids=["agent-a", "plain"]))
+    assert entry["agent_ids"] == ["agent-a", "plain"]
+    with pytest.raises(ValidationFailure) as created:
+        boards.service.create(ADMIN, BoardCreate(name="New", agent_ids=["planner"]))
+    assert created.value.code == "agent_scope_organisation"
 

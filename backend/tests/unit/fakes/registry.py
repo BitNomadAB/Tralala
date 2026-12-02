@@ -272,7 +272,9 @@ def invite_row(
     )
 
 
-def board_row(board_id: str, *, name: str = "", status: str = "active") -> BoardsRow:
+def board_row(
+    board_id: str, *, name: str = "", status: str = "active", is_global: bool = False
+) -> BoardsRow:
     return BoardsRow(
         id=board_id,
         name=name or f"Board {board_id}",
@@ -283,6 +285,7 @@ def board_row(board_id: str, *, name: str = "", status: str = "active") -> Board
         archived_at=None,
         schema_version=1,
         schema_revision=None,
+        is_global=int(is_global),
     )
 
 
@@ -718,19 +721,23 @@ class FakeBoardRowRepository:
     def get(self, board_id: str) -> BoardsRow | None:
         return self._state.boards.get(board_id)
 
+    def get_global(self) -> BoardsRow | None:
+        return next((row for row in self._state.boards.values() if row.is_global == 1), None)
+
     def _matching(self, status: str | None, contains: str | None) -> list[BoardsRow]:
         pattern = None if contains is None else f"%{contains}%"
         return [
             row
             for row in self._state.boards.values()
-            if (status is None or row.status == status)
+            if row.is_global == 0
+            and (status is None or row.status == status)
             and (pattern is None or like(row.name, pattern) or like(row.description, pattern))
         ]
 
-    def count(self, *, status: str | None, contains: str | None) -> int:
+    def count_projects(self, *, status: str | None, contains: str | None) -> int:
         return len(self._matching(status, contains))
 
-    def page(
+    def page_projects(
         self,
         *,
         status: str | None,
@@ -755,16 +762,14 @@ class FakeBoardRowRepository:
     def with_status(self, status: str) -> list[BoardsRow]:
         return [row for row in self._state.boards.values() if row.status == status]
 
-    def most_recent(self, *, status: str, limit: int) -> list[BoardsRow]:
-        # ORDER BY updated_at DESC: a stable sort, so equal times keep the table's own order.
-        rows = sorted(
-            self.with_status(status), key=lambda row: row.updated_at, reverse=True
-        )
-        return rows[:limit]
-
     def add(self, row: BoardsRow) -> None:
         if row.id in self._state.boards:
             raise ConstraintError(f"boards.id {row.id} exists")
+        if row.is_global not in (0, 1):
+            raise ConstraintError("ck_boards_is_global")
+        if row.is_global == 1 and self.get_global() is not None:
+            # ux_boards_global: at most one board is the global one.
+            raise ConstraintError("boards.is_global: a global board exists")
         self._state.boards[row.id] = row
 
     def update(self, board_id: str, changes: BoardChanges, *, now: str) -> None:
