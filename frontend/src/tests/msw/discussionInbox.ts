@@ -20,6 +20,8 @@ export function inboxRow(id: string, extra: Partial<DiscussionInboxRow> = {}): D
     verdict: "yes_with_conditions",
     counts: { go: 3, stop: 0, unclear: 0, missing: 0 },
     participant_count: 3,
+    reply_count: 3,
+    last_reply_by: { name: "Alpha", type: "agent" },
     round_count: 2,
     max_rounds: 4,
     asked_by_name: "Ada Member",

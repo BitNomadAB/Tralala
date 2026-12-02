@@ -75,6 +75,8 @@ def listed_row(entry: Mapping[str, object]) -> ToolResult:
         "opened_by_me": bool(entry.get("opened_by_me")),
         "last_activity_at": entry.get("last_activity_at"),
         "message_count": entry.get("message_count"),
+        "reply_count": entry.get("reply_count", 0),
+        "last_reply_by": entry.get("last_reply_by"),
         "unread": bool(entry.get("unread")),
     }
 
@@ -182,7 +184,9 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
             description=(
                 "List a board's discussions, newest activity first: id, title, status, state "
                 "(open or closed), the Ticket if any, who opened it and whether you did, the "
-                "last activity, the message count and whether something is new for you (unread). "
+                "last activity, the message count, how many messages anyone but the opener wrote "
+                "(reply_count) and who wrote the newest (last_reply_by: name and type, null "
+                "before any) and whether something is new for you (unread). "
                 "Never a message's text; read one with read_discussion. " + OTHERS_WORDS
             ),
             scopes=("discussions:read",),

@@ -137,6 +137,8 @@ def thread_view(thread: DiscussionEntry, *, include_prose: bool = False) -> Tool
         "ticket_key": thread.get("ticket_key"),
         "opened_by": thread.get("created_by_name"),
         "opened_by_me": bool(thread.get("opened_by_me")),
+        "reply_count": thread.get("reply_count", 0),
+        "last_reply_by": thread.get("last_reply_by"),
         "run_state": thread.get("run_state"),
         "synthesis": thread.get("synthesis"),
         "positions": [

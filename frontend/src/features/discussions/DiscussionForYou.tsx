@@ -35,6 +35,7 @@ export function DiscussionForYou({
         rows={stanceRows(discussion)}
         failed={view.run?.failed ?? new Map()}
         level={level}
+        replies={discussion}
       />
       <DiscussionExpanders
         conditions={synthesis?.conditions ?? []}
