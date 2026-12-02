@@ -53,6 +53,14 @@ _BY_KEY = text(
     f"SELECT {sql.column_list(CARDS_COLUMNS)} FROM cards"  # noqa: S608 - from CARDS_COLUMNS
     " WHERE ticket_key = :key"
 )
+_BY_KEY_ANY_CASE = text(
+    f"SELECT {sql.column_list(CARDS_COLUMNS)} FROM cards"  # noqa: S608 - from CARDS_COLUMNS
+    " WHERE ticket_key = :key COLLATE NOCASE"
+)
+_BY_ID_PREFIX = text(
+    f"SELECT {sql.column_list(CARDS_COLUMNS)} FROM cards"  # noqa: S608 - from CARDS_COLUMNS
+    " WHERE substr(id, 1, length(:prefix)) = :prefix ORDER BY id"
+)
 _POSITIONS = text(
     "SELECT id, position FROM cards WHERE list_id = :list_id AND archived_at IS NULL"
     " ORDER BY position, id"
@@ -267,6 +275,14 @@ class SqlCardRepository:
     def by_key(self, ticket_key: str) -> CardsRow | None:
         row = self._connection.execute(_BY_KEY, {"key": ticket_key}).mappings().first()
         return None if row is None else CardsRow.from_mapping(row)
+
+    def by_key_any_case(self, ticket_key: str) -> CardsRow | None:
+        row = self._connection.execute(_BY_KEY_ANY_CASE, {"key": ticket_key}).mappings().first()
+        return None if row is None else CardsRow.from_mapping(row)
+
+    def by_id_prefix(self, prefix: str) -> list[CardsRow]:
+        result = self._connection.execute(_BY_ID_PREFIX, {"prefix": prefix}).mappings()
+        return [CardsRow.from_mapping(row) for row in result]
 
     def count(self, query: CardQuery) -> int:
         filters, parameters = _query_filters(query)

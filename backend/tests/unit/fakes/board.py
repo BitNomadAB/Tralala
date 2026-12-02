@@ -1478,6 +1478,22 @@ class FakeCardRepository:
             (card for card in self._state.cards.values() if card.ticket_key == ticket_key), None
         )
 
+    def by_key_any_case(self, ticket_key: str) -> CardsRow | None:
+        # COLLATE NOCASE folds ASCII letters only, as ``lower`` does for the ASCII keys there are.
+        wanted = ticket_key.lower()
+        return next(
+            (
+                card
+                for card in self._state.cards.values()
+                if card.ticket_key is not None and card.ticket_key.lower() == wanted
+            ),
+            None,
+        )
+
+    def by_id_prefix(self, prefix: str) -> list[CardsRow]:
+        found = (card for card in self._state.cards.values() if card.id.startswith(prefix))
+        return sorted(found, key=lambda card: card.id)
+
     def _label_matches(self, card_id: str, label: str) -> bool:
         for link in self._state.card_labels:
             row = self._state.labels.get(link.label_id)

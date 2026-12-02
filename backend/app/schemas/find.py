@@ -1,0 +1,53 @@
+"""What ``GET /api/v1/find`` answers: the text, how it was read, and the groups of what it found
+(``services/find.py``)."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from .common import OutModel
+
+
+class DirectHitOut(OutModel):
+    """The thing an id names, with what the web needs to open it."""
+
+    type: Literal["ticket", "loop", "poc_decision", "discussion"]
+    board_id: str
+    board_name: str
+    loop_id: str | None
+    loop_key: str | None
+    loop_name: str | None
+    card_id: str | None
+    ticket_key: str | None
+    poc_decision_id: str | None
+    poc_key: str | None
+    discussion_id: str | None
+    title: str
+
+
+class DiscussionHitOut(OutModel):
+    board_id: str
+    board_name: str
+    discussion_id: str
+    title: str
+
+
+class TicketHitOut(OutModel):
+    board_id: str
+    board_name: str
+    loop_id: str
+    loop_key: str
+    loop_name: str
+    card_id: str
+    ticket_key: str | None
+    title: str
+
+
+class FindOut(OutModel):
+    query: str
+    kind: Literal["id", "words"]
+    direct: list[DirectHitOut]
+    discussions: list[DiscussionHitOut]
+    tickets: list[TicketHitOut]
+    board_count: int
+    truncated: bool
