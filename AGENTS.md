@@ -152,7 +152,7 @@ scripts/         run-playwright.mjs, the isolated Playwright runner
 # Untracked working documents, ignored by git and never linked from a public document:
 #   docs/decisions/   why the code looks the way it does
 #   analysis/         the review reports
-#   .ralph/           progress.txt (the running log) and the Loop implementation specification
+#   .ralph/           progress.txt (the running log up to 2026-12-02) and the Loop implementation specification
 ```
 
 `repositories/` holds the repository Protocols, shaped by what the services need, and `db/` the
@@ -372,8 +372,10 @@ A story is complete only when:
 - user-journey changes extend `frontend/e2e/*.spec.ts`,
 - no existing test regressed.
 
-Never mark work complete because code was written. Append what you did and anything still open to
-`.ralph/progress.txt` (untracked, local); an open item stays open until a test proves it closed.
+Never mark work complete because code was written. Record what you did and anything still open on
+the Tralala board in Tralala itself: on the Ticket (a comment, or the completion with its evidence)
+and as a note on the Loop (Mike 2026-12-02). An open item stays open until a test proves it closed.
+`.ralph/progress.txt` is the running log up to that date and gets no new entries.
 
 A public document must never link into `docs/decisions/`, `analysis/` or `.ralph/`: those folders are
 not shipped, so a link from `public_docs/`, `README.md` or `CONTRIBUTING.md` is broken for everyone
