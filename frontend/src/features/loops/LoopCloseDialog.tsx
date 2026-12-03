@@ -3,13 +3,16 @@ import { useId, useState } from "react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { HeldButton } from "@/components/ui/held-button";
 import { Field, Input } from "@/components/ui/input";
+import { WhenAnswered } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
-import { keys, useReadiness } from "@/lib/queries";
+import { keys } from "@/lib/queries";
 import type { Loop } from "@/lib/types";
+import { ClosingShape } from "./ClosingShape";
 import { OpenDelivery } from "./OpenDelivery";
 import { PocUnanswered } from "./PocUnanswered";
+import { useClosingFacts } from "./useClosingFacts";
 import { useUnfinishedChoice } from "./useUnfinishedChoice";
 
 /** What the completion dialog is given, for a Loop with a plan and for one without. */
@@ -20,8 +23,6 @@ export interface CompletionDialogProps {
   isHuman: boolean;
   onClose: () => void;
   onChanged: () => void;
-  /** The Loop's POC decisions not answered yet; a line says so, holding nothing up. */
-  openDecisions?: number | undefined;
 }
 
 /**
@@ -30,7 +31,9 @@ export interface CompletionDialogProps {
  * a plan, since every Ticket of such a Loop is its work. The Tickets still open (`open_delivery`)
  * hold "Close the Loop" up until the person closes it without the ones shown; each one left then
  * reads Not done. The server reads only the version, the acceptance, the note and that choice with
- * the Tickets it was made for.
+ * the Tickets it was made for. The body waits, under one placeholder, for the Tickets still open and
+ * the POC decisions not answered, so Close is never offered before the list it decides on has come
+ * and no warning comes in above it later.
  */
 export function LoopCloseDialog({
   boardId,
@@ -39,12 +42,12 @@ export function LoopCloseDialog({
   isHuman,
   onClose,
   onChanged,
-  openDecisions = 0,
 }: CompletionDialogProps) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [note, setNote] = useState("");
-  const unfinished = useReadiness(boardId, loop.id).data?.open_delivery ?? [];
+  const facts = useClosingFacts(boardId, loop.id);
+  const { unfinished } = facts;
   const choice = useUnfinishedChoice(unfinished);
   const heldByUnfinished = isHuman && unfinished.length > 0 && !choice.accepted;
   const unfinishedId = useId();
@@ -90,44 +93,53 @@ export function LoopCloseDialog({
             The Loop is closed and read-only. Board history shows it as closed without a plan.
           </p>
         ) : (
-          <div className="flex flex-col gap-3">
-            <PocUnanswered
-              boardId={boardId}
-              loopId={loop.id}
-              open={openDecisions}
-              onLeave={onClose}
-            />
-            <OpenDelivery
-              tickets={unfinished}
-              accepted={choice.accepted}
-              onAcceptedChange={choice.setAccepted}
-              reasonId={unfinishedId}
-              disabled={!isHuman}
-            />
-            <Field label="Note (optional)" htmlFor="close-note">
-              <Input
-                id="close-note"
-                value={note}
-                onChange={(event) => setNote(event.target.value)}
-                disabled={!isHuman}
-              />
-            </Field>
-            <div className="flex justify-end">
-              <HeldButton
-                held={close.isPending || heldByUnfinished}
-                reasonId={heldByUnfinished ? unfinishedId : undefined}
-                disabled={!isHuman}
-                onClick={() => close.mutate()}
-              >
-                Close the Loop
-              </HeldButton>
-            </div>
-            {!isHuman ? (
-              <p className="text-xs text-[var(--warning)]">
-                Only a signed-in person can close a Loop.
-              </p>
-            ) : null}
-          </div>
+          <WhenAnswered queries={facts.queries} what="what is still open" shape={<ClosingShape />}>
+            {() => (
+              <div className="flex flex-col gap-3">
+                <PocUnanswered
+                  boardId={boardId}
+                  loopId={loop.id}
+                  open={facts.openDecisions}
+                  onLeave={onClose}
+                />
+                {facts.unread ? (
+                  <p role="alert" className="m-0 text-xs text-[var(--destructive)]">
+                    {facts.unread}
+                  </p>
+                ) : null}
+                <OpenDelivery
+                  tickets={unfinished}
+                  accepted={choice.accepted}
+                  onAcceptedChange={choice.setAccepted}
+                  reasonId={unfinishedId}
+                  disabled={!isHuman}
+                />
+                <Field label="Note (optional)" htmlFor="close-note">
+                  <Input
+                    id="close-note"
+                    value={note}
+                    onChange={(event) => setNote(event.target.value)}
+                    disabled={!isHuman}
+                  />
+                </Field>
+                <div className="flex justify-end">
+                  <HeldButton
+                    held={close.isPending || heldByUnfinished}
+                    reasonId={heldByUnfinished ? unfinishedId : undefined}
+                    disabled={!isHuman}
+                    onClick={() => close.mutate()}
+                  >
+                    Close the Loop
+                  </HeldButton>
+                </div>
+                {!isHuman ? (
+                  <p className="text-xs text-[var(--warning)]">
+                    Only a signed-in person can close a Loop.
+                  </p>
+                ) : null}
+              </div>
+            )}
+          </WhenAnswered>
         )}
       </DialogContent>
     </Dialog>

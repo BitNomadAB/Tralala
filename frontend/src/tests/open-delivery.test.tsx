@@ -138,7 +138,8 @@ describe("accepting the implementation with delivery Tickets that are not done",
 
   it("asks for nothing when every delivery Ticket is done", async () => {
     const { sent, user } = renderDialog([]);
-    await user.click(accept());
+    // Offered once the readiness has answered, never on a list that has not come.
+    await user.click(await screen.findByRole("button", { name: "Accept implementation" }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ accept_unfinished: false });
     expect(screen.queryByText(/not done\.$/)).not.toBeInTheDocument();
@@ -153,6 +154,7 @@ describe("accepting the implementation with delivery Tickets that are not done",
 
   it("shows the Tickets a refusal names when they were not known to be open", async () => {
     const { user } = renderDialog([]);
+    await screen.findByRole("button", { name: "Accept implementation" });
     let asked = 0;
     server.use(
       http.get(apiPath(`${LOOP_PATH}/readiness`), () => {
@@ -239,8 +241,7 @@ describe("closing a Loop without a plan", () => {
 
   it("closes at once when every Ticket is done", async () => {
     const { sent, user } = renderDialog([], { withoutPlan: true });
-    await screen.findByRole("dialog", { name: "Close SES-1" });
-    await user.click(close());
+    await user.click(await screen.findByRole("button", { name: "Close the Loop" }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ accepted: true, accept_unfinished: false });
     expect(screen.queryByText(/not done\.$/)).toBeNull();
@@ -268,7 +269,7 @@ describe("closing a Loop without a plan", () => {
   it("keeps the dialog of a Loop with a plan as it is", async () => {
     renderDialog(OPEN);
     expect(await screen.findByRole("dialog", { name: "SES-1 completion and QA" })).toBeVisible();
-    expect(screen.getByText("Was QA performed?")).toBeInTheDocument();
+    expect(await screen.findByText("Was QA performed?")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Close the Loop" })).toBeNull();
   });
 });

@@ -3,23 +3,29 @@ import { useId, useState } from "react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { HeldButton } from "@/components/ui/held-button";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
+import { WhenAnswered } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { decidedByText } from "@/features/history/askedThrough";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
-import { keys, useLoopDocuments, useReadiness } from "@/lib/queries";
+import { keys, useLoopDocuments, useQaCycle } from "@/lib/queries";
+import { ClosingShape } from "./ClosingShape";
 import { LoopCloseDialog, type CompletionDialogProps } from "./LoopCloseDialog";
 import { OpenDelivery } from "./OpenDelivery";
 import { PocUnanswered } from "./PocUnanswered";
 import { QaDecision } from "./QaDecision";
 import { UnplannedWarning } from "./Unplanned";
+import { useClosingFacts } from "./useClosingFacts";
 import { useUnfinishedChoice } from "./useUnfinishedChoice";
 
 type QaStatus = "not_tested" | "tested_with_issues" | "passed";
 
 /**
  * The dialog that completes a Loop: for a Loop without a plan the one decision that closes it
- * (`LoopCloseDialog`), else the acceptance of the implementation and the QA below.
+ * (`LoopCloseDialog`), else the acceptance of the implementation and the QA below. Its body waits,
+ * under one placeholder, for everything it decides on and warns about: the readiness, the POC
+ * decisions not answered, who accepted the implementation and, in QA, the QA cycle. So Accept and
+ * the QA decision are never offered on what has not come, and no warning comes in above them later.
  */
 export function LoopCompletionDialog(props: CompletionDialogProps) {
   return props.loop.without_plan ? (
@@ -36,7 +42,6 @@ function PlannedCompletionDialog({
   isHuman,
   onClose,
   onChanged,
-  openDecisions = 0,
 }: CompletionDialogProps) {
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -46,9 +51,14 @@ function PlannedCompletionDialog({
   const [note, setNote] = useState("");
   // Delivery Tickets that are not done hold the acceptance up until the person accepts without the
   // ones shown; the choice lapses when the list changes.
-  const unfinished = useReadiness(boardId, loop.id).data?.open_delivery ?? [];
+  const facts = useClosingFacts(boardId, loop.id);
+  const { unfinished } = facts;
   // Who accepted the implementation and how, once someone has.
-  const accepted = decidedByText(useLoopDocuments(boardId, loop.id).data?.approvals.implementation);
+  const documents = useLoopDocuments(boardId, loop.id);
+  const accepted = decidedByText(documents.data?.approvals.implementation);
+  // A query switched off stays pending, so the cycle is waited for only where there is one.
+  const cycle = useQaCycle(boardId, loop.id, loop.qa !== null);
+  const queries = [...facts.queries, documents, ...(loop.qa ? [cycle] : [])];
   const choice = useUnfinishedChoice(unfinished);
   const heldByUnfinished = isHuman && unfinished.length > 0 && !choice.accepted;
   const unfinishedId = useId();
@@ -103,96 +113,113 @@ function PlannedCompletionDialog({
             history.
           </p>
         ) : (
-          <div className="flex flex-col gap-4">
-            <PocUnanswered
-              boardId={boardId}
-              loopId={loop.id}
-              open={openDecisions}
-              onLeave={onClose}
-            />
-            <section className="flex flex-col gap-2">
-              <h2 className="text-sm font-medium">1. Accept the implementation</h2>
-              {accepted ? <p className="text-xs text-[var(--foreground)]">{accepted}</p> : null}
-              <OpenDelivery
-                tickets={unfinished}
-                accepted={choice.accepted}
-                onAcceptedChange={choice.setAccepted}
-                reasonId={unfinishedId}
-                disabled={!isHuman}
-              />
-              <UnplannedWarning boardId={boardId} loopId={loop.id} />
-              <fieldset className="flex flex-col gap-2">
-                <legend className="text-xs text-[var(--muted-foreground)]">
-                  Was QA performed?
-                </legend>
-                <Select
-                  aria-label="QA status"
-                  value={qaStatus}
-                  onChange={(event) => setQaStatus(event.target.value as QaStatus)}
-                  disabled={!isHuman}
-                >
-                  <option value="not_tested">Not tested yet</option>
-                  <option value="tested_with_issues">Tested with failures or gaps</option>
-                  <option value="passed">Tested and passed outside Tralala</option>
-                </Select>
-              </fieldset>
-              {qaStatus === "passed" ? (
-                <>
-                  <Field label="What was tested" htmlFor="qa-scope">
-                    <Input
-                      id="qa-scope"
-                      value={scope}
-                      onChange={(event) => setScope(event.target.value)}
-                      disabled={!isHuman}
-                    />
-                  </Field>
-                  <Field label="Results" htmlFor="qa-attestation-results">
-                    <Textarea
-                      id="qa-attestation-results"
-                      rows={2}
-                      value={results}
-                      onChange={(event) => setResults(event.target.value)}
-                      disabled={!isHuman}
-                    />
-                  </Field>
-                </>
-              ) : null}
-              <Field label="Note (optional)" htmlFor="qa-note">
-                <Input
-                  id="qa-note"
-                  value={note}
-                  onChange={(event) => setNote(event.target.value)}
-                  disabled={!isHuman}
+          <WhenAnswered
+            queries={queries}
+            what={loop.qa ? "what is still open and the QA cycle" : "what is still open"}
+            shape={<ClosingShape withQa={loop.qa !== null} />}
+          >
+            {() => (
+              <div className="flex flex-col gap-4">
+                <PocUnanswered
+                  boardId={boardId}
+                  loopId={loop.id}
+                  open={facts.openDecisions}
+                  onLeave={onClose}
                 />
-              </Field>
-              <div className="flex justify-end">
-                <HeldButton
-                  held={accept.isPending || heldByUnfinished}
-                  reasonId={heldByUnfinished ? unfinishedId : undefined}
-                  disabled={!isHuman}
-                  onClick={() => accept.mutate()}
-                >
-                  {qaStatus === "passed" ? "Accept and complete the Loop" : "Accept implementation"}
-                </HeldButton>
-              </div>
-              {!isHuman ? (
-                <p className="text-xs text-[var(--warning)]">
-                  Only a signed-in person can accept implementation or QA.
-                </p>
-              ) : null}
-            </section>
+                <section className="flex flex-col gap-2">
+                  <h2 className="text-sm font-medium">1. Accept the implementation</h2>
+                  {accepted ? <p className="text-xs text-[var(--foreground)]">{accepted}</p> : null}
+                  {facts.unread ? (
+                    <p role="alert" className="m-0 text-xs text-[var(--destructive)]">
+                      {facts.unread}
+                    </p>
+                  ) : null}
+                  <OpenDelivery
+                    tickets={unfinished}
+                    accepted={choice.accepted}
+                    onAcceptedChange={choice.setAccepted}
+                    reasonId={unfinishedId}
+                    disabled={!isHuman}
+                  />
+                  <UnplannedWarning tickets={facts.unplanned} />
+                  <fieldset className="flex flex-col gap-2">
+                    <legend className="text-xs text-[var(--muted-foreground)]">
+                      Was QA performed?
+                    </legend>
+                    <Select
+                      aria-label="QA status"
+                      value={qaStatus}
+                      onChange={(event) => setQaStatus(event.target.value as QaStatus)}
+                      disabled={!isHuman}
+                    >
+                      <option value="not_tested">Not tested yet</option>
+                      <option value="tested_with_issues">Tested with failures or gaps</option>
+                      <option value="passed">Tested and passed outside Tralala</option>
+                    </Select>
+                  </fieldset>
+                  {qaStatus === "passed" ? (
+                    <>
+                      <Field label="What was tested" htmlFor="qa-scope">
+                        <Input
+                          id="qa-scope"
+                          value={scope}
+                          onChange={(event) => setScope(event.target.value)}
+                          disabled={!isHuman}
+                        />
+                      </Field>
+                      <Field label="Results" htmlFor="qa-attestation-results">
+                        <Textarea
+                          id="qa-attestation-results"
+                          rows={2}
+                          value={results}
+                          onChange={(event) => setResults(event.target.value)}
+                          disabled={!isHuman}
+                        />
+                      </Field>
+                    </>
+                  ) : null}
+                  <Field label="Note (optional)" htmlFor="qa-note">
+                    <Input
+                      id="qa-note"
+                      value={note}
+                      onChange={(event) => setNote(event.target.value)}
+                      disabled={!isHuman}
+                    />
+                  </Field>
+                  <div className="flex justify-end">
+                    <HeldButton
+                      held={accept.isPending || heldByUnfinished}
+                      reasonId={heldByUnfinished ? unfinishedId : undefined}
+                      disabled={!isHuman}
+                      onClick={() => accept.mutate()}
+                    >
+                      {qaStatus === "passed"
+                        ? "Accept and complete the Loop"
+                        : "Accept implementation"}
+                    </HeldButton>
+                  </div>
+                  {!isHuman ? (
+                    <p className="text-xs text-[var(--warning)]">
+                      Only a signed-in person can accept implementation or QA.
+                    </p>
+                  ) : null}
+                </section>
 
-            {loop.qa ? (
-              <QaDecision
-                boardId={boardId}
-                loop={loop}
-                qa={loop.qa}
-                isHuman={isHuman}
-                note={note}
-                onChanged={invalidate}
-              />
-            ) : null}
-          </div>
+                {loop.qa ? (
+                  <QaDecision
+                    boardId={boardId}
+                    loop={loop}
+                    qa={loop.qa}
+                    cycle={cycle.data}
+                    cycleError={cycle.error}
+                    isHuman={isHuman}
+                    note={note}
+                    onChanged={invalidate}
+                  />
+                ) : null}
+              </div>
+            )}
+          </WhenAnswered>
         )}
       </DialogContent>
     </Dialog>

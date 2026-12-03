@@ -7,50 +7,88 @@ import { Select } from "@/components/ui/input";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
-import { useQaCycle } from "@/lib/queries";
-import type { Loop } from "@/lib/types";
+import type { Loop, QaCycle } from "@/lib/types";
 import { NO_SCENARIOS, qaRefusal } from "./qaRefusal";
 import { QaScenarioResults, type ResultStatus } from "./QaScenarioResults";
+
+interface CycleProps {
+  boardId: string;
+  loop: Loop;
+  isHuman: boolean;
+  /** The dialog's optional note, recorded with the decision. */
+  note: string;
+  onChanged: () => void;
+}
 
 /**
  * "2. Quality assurance" of the completion dialog: the cycle's scenarios with the result a person
  * records for each, the waiver for one that does not apply, and the person's decision on QA.
  *
- * A decision the server will refuse is not left to a toast. A cycle without scenarios can never be
- * accepted, so Accept QA and complete is held and the sentence beside the scenarios says why and
- * names the way to close the Loop without them. A refusal for unresolved scenarios is listed in the
- * section, one line a scenario, and stays until the next attempt.
+ * The dialog draws it once the QA cycle has answered (`LoopCompletionDialog`), so the decision is
+ * always for the cycle on screen: `cycle` is the cycle read, undefined when it could not be read,
+ * and then the section says so and offers no decision, since there is no cycle to bind it to.
  */
 export function QaDecision({
+  qa,
+  cycle,
+  cycleError,
+  ...props
+}: CycleProps & {
+  qa: NonNullable<Loop["qa"]>;
+  cycle: QaCycle | undefined;
+  /** Why the cycle could not be read. */
+  cycleError: Error | null;
+}) {
+  return (
+    <section className="flex flex-col gap-2 border-t border-[var(--border)] pt-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-sm font-medium">2. Quality assurance</h2>
+        <Badge tone={qa.status === "accepted" ? "success" : "warning"}>
+          cycle {qa.cycle_number} · {qa.status.replace("_", " ")}
+        </Badge>
+      </div>
+      <p className="text-xs text-[var(--muted-foreground)]">
+        One QA Task in the Kanban carries both an agent view and a human view built from the same
+        scenario ids.
+      </p>
+      {cycle ? (
+        <CycleDecision {...props} cycle={cycle} />
+      ) : (
+        <p role="alert" className="m-0 text-xs text-[var(--destructive)]">
+          {describeError(cycleError, "The QA cycle could not be read.")}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The scenarios, the waiver and the decision on one cycle. A decision the server will refuse is
+ * not left to a toast. A cycle without scenarios can never be accepted, so Accept QA and complete
+ * is held and the sentence beside the scenarios says why and names the way to close the Loop
+ * without them. A refusal for unresolved scenarios is listed in the section, one line a scenario,
+ * and stays until the next attempt.
+ */
+function CycleDecision({
   boardId,
   loop,
-  qa,
+  cycle,
   isHuman,
   note,
   onChanged,
-}: {
-  boardId: string;
-  loop: Loop;
-  qa: NonNullable<Loop["qa"]>;
-  isHuman: boolean;
-  /** The dialog's optional note, recorded with the decision. */
-  note: string;
-  onChanged: () => void;
-}) {
+}: CycleProps & { cycle: QaCycle }) {
   const toast = useToast();
-  const qaQuery = useQaCycle(boardId, loop.id);
   const [draftResults, setDraftResults] = useState<Record<string, ResultStatus>>({});
   const [notApplicable, setNotApplicable] = useState<string[]>([]);
   const [refusal, setRefusal] = useState<string[] | null>(null);
   const noScenariosId = useId();
 
   const scenarios = useMemo(() => {
-    const instructions = qaQuery.data?.human_instructions as
+    const instructions = cycle.human_instructions as
       { scenarios?: { id: string; title: string }[] } | undefined;
     return instructions?.scenarios ?? [];
-  }, [qaQuery.data]);
-  // Known to have none, not merely still being read.
-  const noScenarios = qaQuery.data !== undefined && scenarios.length === 0;
+  }, [cycle]);
+  const noScenarios = scenarios.length === 0;
 
   const submitResults = useMutation({
     mutationFn: () =>
@@ -79,7 +117,7 @@ export function QaDecision({
     mutationFn: (decision: "accepted" | "rejected") =>
       api.decideQa(boardId, loop.id, {
         version: loop.version,
-        cycle_id: qaQuery.data?.id ?? "",
+        cycle_id: cycle.id,
         decision,
         not_applicable_approvals: notApplicable,
         note,
@@ -107,17 +145,7 @@ export function QaDecision({
   });
 
   return (
-    <section className="flex flex-col gap-2 border-t border-[var(--border)] pt-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-sm font-medium">2. Quality assurance</h2>
-        <Badge tone={qa.status === "accepted" ? "success" : "warning"}>
-          cycle {qa.cycle_number} · {qa.status.replace("_", " ")}
-        </Badge>
-      </div>
-      <p className="text-xs text-[var(--muted-foreground)]">
-        One QA Task in the Kanban carries both an agent view and a human view built from the same
-        scenario ids.
-      </p>
+    <>
       <QaScenarioResults
         scenarios={scenarios}
         results={draftResults}
@@ -182,6 +210,6 @@ export function QaDecision({
           <CheckCircle2 size={14} /> Accept QA and complete
         </HeldButton>
       </div>
-    </section>
+    </>
   );
 }
