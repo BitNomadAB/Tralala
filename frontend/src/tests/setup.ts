@@ -30,16 +30,31 @@ function sendFileBodiesAsBytes(): void {
       : send(input, init);
 }
 
+/** Every request no handler answered during the test, as "METHOD url". */
+const unanswered: string[] = [];
+
 // The documented Node integration of MSW: one server per test file, a request no handler answers
 // fails the test's fetch, and the handlers a test added are dropped once it has unmounted.
+// A failed fetch alone does not fail a test: a view takes a failed query as answered, and a query
+// client that retries waits seconds first. So the test fails too, naming each request, and the
+// handler goes where the next test finds it (the shared handlers in ./msw or the test's helper).
 beforeAll(() => {
-  server.listen({ onUnhandledRequest: "error" });
+  server.listen({
+    onUnhandledRequest: (request, print) => {
+      unanswered.push(`${request.method} ${request.url}`);
+      print.error();
+    },
+  });
   sendFileBodiesAsBytes();
 });
 
 afterEach(() => {
   cleanup();
   server.resetHandlers();
+  const missed = unanswered.splice(0);
+  if (missed.length > 0) {
+    throw new Error(`No handler answered ${missed.join(", ")}; the test needs one for each.`);
+  }
 });
 
 afterAll(() => {

@@ -101,6 +101,7 @@ describe("the dashboard while its answers are on their way", () => {
     const kept = screen.getByRole("list", { name: "Boards" });
     expect(within(kept).getByRole("link", { name: "Website" })).toBeInTheDocument();
     expect(kept).toHaveAttribute("aria-busy", "true");
+    expect(kept.closest("[data-stale]")).toHaveAttribute("inert");
     expect(screen.queryByText("Loading your boards…")).toBeNull();
     expect(announcer()).not.toHaveTextContent(/match/);
 
@@ -110,6 +111,7 @@ describe("the dashboard while its answers are on their way", () => {
     );
     expect(within(kept).getByRole("link", { name: "Platform" })).toBeInTheDocument();
     expect(kept).not.toHaveAttribute("aria-busy");
+    expect(kept.closest("[data-stale]")).toBeNull();
     await waitFor(() => expect(announcer()).toHaveTextContent("1 board matches."));
   });
 });

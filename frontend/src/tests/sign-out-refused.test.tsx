@@ -1,8 +1,9 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { addressOf } from "@/features/auth/returnPath";
+import { loadAppModules } from "./loadAppModules";
 import { dashboardHandlers } from "./msw/boards";
 import { apiPath, failure } from "./msw/envelope";
 import { server } from "./msw/server";
@@ -21,6 +22,8 @@ describe("Sign out in the header when the server does not end the session", () =
   const observe = (reason: unknown) => {
     unhandled.push(reason);
   };
+
+  beforeAll(loadAppModules);
 
   beforeEach(() => {
     // App.tsx owns a module-level QueryClient: a fresh module graph gives each test a fresh cache.
@@ -45,6 +48,10 @@ describe("Sign out in the header when the server does not end the session", () =
     expect(
       await screen.findByRole("heading", { name: "Settings" }, { timeout: 10_000 }),
     ).toBeInTheDocument();
+    // The heading stands at once and the cards come together once every query the page reads has
+    // answered. A session that ends before then fails those reads with a 401, which signs the
+    // person out by itself before Sign out is pressed, so the test waits for the cards.
+    await screen.findByLabelText("Current password");
     return userEvent.setup();
   }
 
@@ -78,27 +85,23 @@ describe("Sign out in the header when the server does not end the session", () =
     ).toBeInTheDocument();
     expect(addressOf(window.location)).toBe("/");
     expect(unhandled).toEqual([]);
-  }, 30_000);
+  });
 
   it.each([
     ["the server fails the logout", () => failure(500, "internal_error", "Internal server error")],
     ["the network is down", () => HttpResponse.error()],
-  ])(
-    "signs the person out in the tab when %s",
-    async (_case, answer) => {
-      let asked = false;
-      server.use(
-        http.post(apiPath("/auth/logout"), () => {
-          asked = true;
-          return answer();
-        }),
-      );
-      const user = await openSettings();
+  ])("signs the person out in the tab when %s", async (_case, answer) => {
+    let asked = false;
+    server.use(
+      http.post(apiPath("/auth/logout"), () => {
+        asked = true;
+        return answer();
+      }),
+    );
+    const user = await openSettings();
 
-      await signOut(user);
-      expect(asked).toBe(true);
-      expect(unhandled).toEqual([]);
-    },
-    30_000,
-  );
+    await signOut(user);
+    expect(asked).toBe(true);
+    expect(unhandled).toEqual([]);
+  });
 });

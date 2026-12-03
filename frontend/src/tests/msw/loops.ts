@@ -127,3 +127,20 @@ export function planningDialogHandlers(runs: GenerationRun[] = []) {
   ];
   return { state, handlers };
 }
+
+/**
+ * What the dialogs that close a Loop read besides its readiness, which each test answers itself:
+ * the board's Loop summaries (no open POC decisions) and the Loop's documents (nothing approved
+ * yet). Put them after a test's own handlers in the same `server.use(...)`, so an answer of the
+ * test's own comes first.
+ */
+export function closingDialogReads() {
+  return [
+    http.get(apiPath(`/boards/${BOARD_ID}/loop-summaries`), () =>
+      ok({ board_id: BOARD_ID, loops: [], count: 0 }),
+    ),
+    http.get(apiPath(`${LOOP_PATH}/documents`), () =>
+      ok({ loop_id: LOOP_ID, loop_version: 1, documents: DOCUMENTS, approvals: {} }),
+    ),
+  ];
+}

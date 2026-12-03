@@ -136,7 +136,9 @@ describe("Ask the agents", () => {
       description: "Write the question first",
     });
     expect(ask).toHaveAttribute("aria-disabled", "true");
-    await user.type(within(dialog).getByLabelText("Question"), `  ${QUESTION}  `);
+    // Pasted, as the dialog reads the text and not the keys; typing it draws the Ticket 60 times.
+    await user.click(within(dialog).getByLabelText("Question"));
+    await user.paste(`  ${QUESTION}  `);
     await user.click(within(dialog).getByRole("checkbox", { name: "Bravo Backend Developer" }));
     await user.click(ask);
 
@@ -169,7 +171,8 @@ describe("Ask the agents", () => {
       "href",
       "/settings",
     );
-    await user.type(within(dialog).getByLabelText("Question"), QUESTION);
+    await user.click(within(dialog).getByLabelText("Question"));
+    await user.paste(QUESTION);
     const ask = within(dialog).getByRole("button", {
       name: "Ask",
       description: "No agent can answer on this board",

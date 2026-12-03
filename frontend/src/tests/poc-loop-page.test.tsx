@@ -155,7 +155,8 @@ describe("the stop list under Info", () => {
     await user.click(within(stops).getByRole("button", { name: "Edit stops" }));
     const field = within(stops).getByLabelText("Stops, one a line");
     await user.clear(field);
-    await user.type(field, "x".repeat(141));
+    // Pasted: the refusal is the server's, and typing 141 keys only makes the test slow.
+    await user.paste("x".repeat(141));
     await user.click(within(stops).getByRole("button", { name: "Save stops" }));
     expect(await within(stops).findByRole("alert")).toHaveTextContent(
       "Line 1 has more than 140 characters.",

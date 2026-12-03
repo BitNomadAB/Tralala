@@ -1,7 +1,7 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   awaitingHandover,
   draftReady,
@@ -46,6 +46,29 @@ function openWithList(list: () => GenerationRun[]) {
   );
   renderDocuments("analysis");
 }
+
+/**
+ * Fake time that also moves on its own, so the page loads as usual; `aPollLater` then jumps one
+ * poll of the runs list instead of waiting for it. The user-event clicks move the same clock.
+ */
+function pollingClock() {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  return userEvent.setup({
+    advanceTimers: (delay) => {
+      vi.advanceTimersByTime(delay);
+    },
+  });
+}
+
+async function aPollLater() {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(RUNS_POLL_MS);
+  });
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const ANALYSIS_LINE = "Generating the AI-based analysis…";
 const ROADMAP_LINE = "Generating the AI-based RoadMap…";
@@ -251,6 +274,7 @@ describe("the locked document", () => {
   });
 
   it("stays locked through a read of the list that falls between the two runs", async () => {
+    pollingClock();
     let reads = 0;
     openWithList(() => {
       reads += 1;
@@ -261,15 +285,18 @@ describe("the locked document", () => {
       return [run("analysis_human", "running"), run("analysis", "completed")];
     });
     expect(await screen.findByText(ANALYSIS_LINE)).toBeInTheDocument();
-    await waitFor(() => expect(reads).toBeGreaterThanOrEqual(3), { timeout: 4000 });
+    await aPollLater();
+    await waitFor(() => expect(reads).toBeGreaterThanOrEqual(3));
     expect(screen.getByText(ANALYSIS_LINE)).toBeInTheDocument();
     expect(screen.queryByText("Yes, with conditions")).not.toBeInTheDocument();
     // The list is read again a poll later, and the run for people takes the lock over.
-    expect(await screen.findByText(FOR_PEOPLE_LINE, {}, { timeout: 4000 })).toBeInTheDocument();
+    await aPollLater();
+    expect(await screen.findByText(FOR_PEOPLE_LINE)).toBeInTheDocument();
     expect(screen.queryByText("Yes, with conditions")).not.toBeInTheDocument();
-  }, 15_000);
+  });
 
   it("says the draft is ready once, when the brief for people is in, not when the run ends", async () => {
+    const user = pollingClock();
     let stage: "writing" | "rewriting" | "done" = "writing";
     let runReads = 0;
     openWithList(() => {
@@ -287,22 +314,21 @@ describe("the locked document", () => {
         return ok(generationRun(status, null, { purpose: "analysis" }));
       }),
     );
-    const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: /Generate analysis/ }));
     expect(await screen.findByText(ANALYSIS_LINE)).toBeInTheDocument();
     stage = "rewriting";
     // The run for AI has ended and the run for people writes: nothing to review yet.
-    expect(await screen.findByText(FOR_PEOPLE_LINE, {}, { timeout: 4000 })).toBeInTheDocument();
+    await aPollLater();
+    expect(await screen.findByText(FOR_PEOPLE_LINE)).toBeInTheDocument();
     await waitFor(() => expect(runReads).toBeGreaterThanOrEqual(2));
     expect(screen.queryByText("Draft ready for review")).not.toBeInTheDocument();
     // The person opens the RoadMap meanwhile; the analysis's draft is still announced, once.
     await user.click(screen.getByRole("button", { name: "RoadMap" }));
     stage = "done";
-    expect(
-      await screen.findByText("Draft ready for review", {}, { timeout: 5000 }),
-    ).toBeInTheDocument();
+    await aPollLater();
+    expect(await screen.findByText("Draft ready for review")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Analysis" }));
     expect(await screen.findByText("Yes, with conditions")).toBeInTheDocument();
     expect(screen.getAllByText("Draft ready for review")).toHaveLength(1);
-  }, 20_000);
+  });
 });

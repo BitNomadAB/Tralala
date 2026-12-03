@@ -10,7 +10,16 @@ import { LoopCompletionDialog } from "@/features/loops/LoopCompletionDialog";
 import { PlanDocumentPanel } from "@/features/loops/PlanDocumentPanel";
 import type { ActivityEntry } from "@/lib/types";
 import { apiPath, ok } from "./msw/envelope";
-import { BOARD_ID, DOCUMENTS, LOOP, LOOP_ID, LOOP_PATH, NOW, emptyDocument } from "./msw/loops";
+import {
+  BOARD_ID,
+  closingDialogReads,
+  DOCUMENTS,
+  LOOP,
+  LOOP_ID,
+  LOOP_PATH,
+  NOW,
+  emptyDocument,
+} from "./msw/loops";
 import { server } from "./msw/server";
 import { READINESS } from "./msw/ticketView";
 
@@ -143,6 +152,7 @@ describe("who took a Loop's decision, and how", () => {
           approvals: { implementation: approval("implementation") },
         }),
       ),
+      ...closingDialogReads(),
     );
     withClient(
       <LoopCompletionDialog

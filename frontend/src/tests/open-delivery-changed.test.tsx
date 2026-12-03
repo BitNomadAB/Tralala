@@ -8,7 +8,7 @@ import { LoopCompletionDialog } from "@/features/loops/LoopCompletionDialog";
 import type { OpenDeliveryTicket } from "@/lib/types";
 import { isRecord } from "./msw/cards";
 import { apiPath, failure, ok } from "./msw/envelope";
-import { BOARD_ID, LOOP, LOOP_PATH } from "./msw/loops";
+import { BOARD_ID, closingDialogReads, LOOP, LOOP_PATH } from "./msw/loops";
 import { server } from "./msw/server";
 import { READINESS } from "./msw/ticketView";
 
@@ -41,6 +41,7 @@ function renderDialog({ withoutPlan = false } = {}) {
         { open: NOW_OPEN },
       );
     }),
+    ...closingDialogReads(),
   );
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },

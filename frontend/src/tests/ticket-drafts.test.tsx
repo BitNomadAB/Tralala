@@ -37,8 +37,10 @@ const OTHER_FACE: TicketFace = {
   cons: ["People sign in more often."],
   steps: ["End a session after an hour without a request."],
 };
-const DRAFT = " Written for the first Ticket.";
-const COMMENT = "A comment meant for the first Ticket";
+// Short on purpose: every key typed draws the whole Ticket again, and the test is about where a
+// draft goes, not about how long it is.
+const DRAFT = " First.";
+const COMMENT = "For one";
 
 /**
  * The first Ticket over `ticketViewHandlers` and a second one, its read, its notes and mentions,

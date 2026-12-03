@@ -59,6 +59,11 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/tests/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
+    // Half the logical processors, not vitest's default of all but one. On a processor with
+    // hyperthreads or efficiency cores the extra workers share cores, so the suite takes no less
+    // time and every test takes up to twice as long, which puts a test with many steps past its
+    // 5 s. Measured on 24 logical processors: 23 workers 81 s, 12 workers 77 s, 8 workers 84 s.
+    maxWorkers: "50%",
     // `pnpm test:coverage` (CI): every source file counts, tested or not, and the floors are the
     // measured values, so coverage can only go up. Raise them when it does.
     coverage: {

@@ -8,7 +8,7 @@ import { LoopCompletionDialog } from "@/features/loops/LoopCompletionDialog";
 import type { LoopReadiness, OpenDeliveryTicket, UnplannedTicket } from "@/lib/types";
 import { isRecord } from "./msw/cards";
 import { apiPath, failure, ok } from "./msw/envelope";
-import { BOARD_ID, LOOP, LOOP_PATH, NOW } from "./msw/loops";
+import { BOARD_ID, closingDialogReads, LOOP, LOOP_PATH, NOW } from "./msw/loops";
 import { server } from "./msw/server";
 import { READINESS } from "./msw/ticketView";
 
@@ -61,6 +61,7 @@ function renderDialog(open: OpenDeliveryTicket[], { isHuman = true, withoutPlan 
       if (isRecord(body)) sent.push(body);
       return ok({});
     }),
+    ...closingDialogReads(),
   );
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },

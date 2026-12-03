@@ -129,7 +129,9 @@ describe("the focus when the Ticket's dialog swaps its view", () => {
     api.state.next.start = askedThread({ run_state: "running" });
     await user.click(screen.getByRole("button", { name: "Ask the agents" }));
     const dialog = await screen.findByRole("dialog", { name: "Ask the agents" });
-    await user.type(within(dialog).getByLabelText("Question"), QUESTION);
+    // Pasted, as the dialog reads the text and not the keys; typing it draws the Ticket 60 times.
+    await user.click(within(dialog).getByLabelText("Question"));
+    await user.paste(QUESTION);
     await user.click(within(dialog).getByRole("button", { name: "Ask" }));
     const question = await screen.findByRole("heading", { level: 2, name: QUESTION });
     await waitFor(() => expect(question).toHaveFocus());
