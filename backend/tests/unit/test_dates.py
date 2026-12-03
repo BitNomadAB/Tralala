@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from app.core.dates import iso_utc, normalize_timestamp, parse_due_filter
+from app.core.dates import (
+    is_date,
+    iso_utc,
+    normalize_timestamp,
+    parse_due_filter,
+    parse_moment,
+    parse_moment_filter,
+)
 from app.core.errors import ValidationFailure
 
 
@@ -59,3 +66,20 @@ def test_a_valid_due_filter_passes_normalized() -> None:
 def test_a_moment_is_written_in_utc_to_the_whole_second() -> None:
     moment = datetime(2027, 1, 15, 10, 30, 0, 987654, tzinfo=timezone(timedelta(hours=2)))
     assert iso_utc(moment) == "2027-01-15T08:30:00Z"
+
+
+def test_a_moment_keeps_the_precision_it_was_given() -> None:
+    assert parse_moment("2026-11-30T22:59:59.999Z") == datetime(
+        2026, 11, 30, 22, 59, 59, 999000, tzinfo=UTC
+    )
+    assert parse_moment("2026-12-03") == datetime(2026, 12, 3, tzinfo=UTC)
+    assert parse_moment(" ") is None
+    assert is_date("2026-12-03")
+    assert not is_date("2026-12-03T00:00:00Z")
+
+
+def test_a_moment_filter_names_its_parameter_when_it_refuses() -> None:
+    with pytest.raises(ValidationFailure) as refused:
+        parse_moment_filter("from", "yesterday")
+    assert refused.value.details == {"from": "yesterday"}
+    assert refused.value.message == "from must be an ISO 8601 date or timestamp"

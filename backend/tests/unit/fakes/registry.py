@@ -8,6 +8,8 @@ from collections.abc import Collection, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
+from app.core import sql
+from app.core.sql import LIKE_ESCAPE
 from app.db.generated.registry import (
     ActorsRow,
     AgentsRow,
@@ -62,7 +64,13 @@ from app.repositories.code_repositories import (
 )
 from app.repositories.errors import ConstraintViolationError
 from app.repositories.idempotency import RegistryIdempotencyRepository
-from app.repositories.log_entries import LOG_SETTINGS_ID, LogRepository, NewLogEntry
+from app.repositories.log_entries import (
+    LOG_SETTINGS_ID,
+    LOG_SORTS,
+    LogQuery,
+    LogRepository,
+    NewLogEntry,
+)
 from app.repositories.registry import RegistryUnitOfWork
 from app.repositories.templates import BoardTemplateRepository
 
@@ -83,11 +91,19 @@ def nocase(text: str) -> str:
     return text.translate(_ASCII_FOLD)
 
 
-def like(value: str, pattern: str) -> bool:
-    """SQLite's ``LIKE``: ``%`` is any run, ``_`` one character, ASCII letters ignore case."""
-    parts = [
-        ".*" if char == "%" else "." if char == "_" else re.escape(char) for char in nocase(pattern)
-    ]
+def like(value: str, pattern: str, escape: str | None = None) -> bool:
+    """SQLite's ``LIKE``: ``%`` is any run, ``_`` one character, ASCII letters ignore case. With
+    ``escape`` (``LIKE ... ESCAPE``), the character after it is taken literally."""
+    parts: list[str] = []
+    escaped = False
+    for char in nocase(pattern):
+        if escaped:
+            parts.append(re.escape(char))
+            escaped = False
+        elif escape is not None and char == escape:
+            escaped = True
+        else:
+            parts.append(".*" if char == "%" else "." if char == "_" else re.escape(char))
     return re.fullmatch("".join(parts), nocase(value), flags=re.DOTALL) is not None
 
 
@@ -1321,6 +1337,61 @@ class FakeLogRepository:
         if excess <= 0:
             return 0
         return self._delete(_oldest_first(self._state.log_entries.values())[:excess])
+
+    def _matching(self, query: LogQuery) -> list[LogEntriesRow]:
+        pattern = None if query.contains is None else sql.like_contains(query.contains)
+
+        def found(text: str | None) -> bool:
+            # LIKE on NULL is NULL, which WHERE takes as false.
+            return pattern is not None and text is not None and like(text, pattern, LIKE_ESCAPE)
+
+        return [
+            row
+            for row in self._state.log_entries.values()
+            if (query.since is None or row.ts >= query.since)
+            and (query.until is None or row.ts <= query.until)
+            and (query.outcome is None or row.outcome == query.outcome)
+            and (query.status is None or row.status == query.status)
+            and (
+                pattern is None
+                or any(
+                    found(text)
+                    for text in (
+                        row.event,
+                        row.path,
+                        row.level,
+                        row.error_code,
+                        row.error_message,
+                        row.error_type,
+                        row.tool,
+                        row.request_id,
+                    )
+                )
+            )
+        ]
+
+    def count_matching(self, query: LogQuery) -> int:
+        return len(self._matching(query))
+
+    def page(
+        self, query: LogQuery, *, sort: str, descending: bool, limit: int, offset: int
+    ) -> list[LogEntriesRow]:
+        column = sql.identifier(sort, LOG_SORTS)
+
+        def key(row: LogEntriesRow) -> tuple[tuple[int, str | int | float], str, int]:
+            columns: dict[str, str | int | float | None] = {
+                "ts": row.ts,
+                "status": row.status,
+                "duration_ms": row.duration_ms,
+                "outcome": row.outcome,
+            }
+            value = columns[column]
+            # SQLite sorts NULL before every value; ``reverse`` then puts it last, as DESC does.
+            chosen: tuple[int, str | int | float] = (0, 0) if value is None else (1, value)
+            return chosen, row.ts, row.id
+
+        ordered = sorted(self._matching(query), key=key, reverse=descending)
+        return ordered[offset : offset + limit]
 
     def settings(self) -> LogSettingsRow | None:
         return self._state.log_settings

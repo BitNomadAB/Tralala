@@ -8,8 +8,14 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
 from ...core import sql
-from ...db.generated.registry import LOG_SETTINGS_COLUMNS, LogSettingsRow
-from ..log_entries import LOG_SETTINGS_ID, NewLogEntry
+from ...db import values
+from ...db.generated.registry import (
+    LOG_ENTRIES_COLUMNS,
+    LOG_SETTINGS_COLUMNS,
+    LogEntriesRow,
+    LogSettingsRow,
+)
+from ..log_entries import LOG_SETTINGS_ID, LOG_SORTS, LogQuery, NewLogEntry
 
 _APPEND = text(
     "INSERT INTO log_entries"
@@ -29,6 +35,26 @@ _DELETE_OLDER = text(
 _DELETE_OLDEST = text(
     "DELETE FROM log_entries WHERE id IN"
     " (SELECT id FROM log_entries ORDER BY ts, id LIMIT :limit)"
+)
+# What a page of the log formats into its SQL text (see core/sql.py). The free text is a pattern
+# from ``sql.like_contains``, whose wildcards are escaped with ``sql.LIKE_ESCAPE``.
+_LOG_FILTERS: sql.Filters = (
+    ("since", "ts >= :since"),
+    ("until", "ts <= :until"),
+    ("outcome", "outcome = :outcome"),
+    ("status", "status = :status"),
+    (
+        "contains",
+        "(event LIKE :contains ESCAPE '\\' OR path LIKE :contains ESCAPE '\\'"
+        " OR level LIKE :contains ESCAPE '\\' OR error_code LIKE :contains ESCAPE '\\'"
+        " OR error_message LIKE :contains ESCAPE '\\'"
+        " OR error_type LIKE :contains ESCAPE '\\' OR tool LIKE :contains ESCAPE '\\'"
+        " OR request_id LIKE :contains ESCAPE '\\')",
+    ),
+)
+_SELECT_ENTRIES = (
+    f"SELECT {sql.column_list(LOG_ENTRIES_COLUMNS)}"  # noqa: S608 - from LOG_ENTRIES_COLUMNS
+    " FROM log_entries"
 )
 _SETTINGS = text(
     f"SELECT {sql.column_list(LOG_SETTINGS_COLUMNS)}"  # noqa: S608 - from LOG_SETTINGS_COLUMNS
@@ -67,6 +93,22 @@ def _parameters(entry: NewLogEntry) -> dict[str, object]:
     }
 
 
+def _query_parameters(query: LogQuery) -> dict[str, str | int]:
+    """The bind parameters of the conditions ``query`` sets, named as in ``_LOG_FILTERS``."""
+    parameters: dict[str, str | int] = {}
+    if query.since is not None:
+        parameters["since"] = query.since
+    if query.until is not None:
+        parameters["until"] = query.until
+    if query.outcome is not None:
+        parameters["outcome"] = query.outcome
+    if query.status is not None:
+        parameters["status"] = query.status
+    if query.contains is not None:
+        parameters["contains"] = sql.like_contains(query.contains)
+    return parameters
+
+
 class SqlLogRepository:
     def __init__(self, connection: Connection) -> None:
         self._connection = connection
@@ -94,6 +136,34 @@ class SqlLogRepository:
             return 0
         result = self._connection.execute(_DELETE_OLDEST, {"limit": excess})
         return int(result.rowcount or 0)
+
+    def count_matching(self, query: LogQuery) -> int:
+        parameters = _query_parameters(query)
+        where = sql.where(_LOG_FILTERS, parameters)
+        statement = text(
+            f"SELECT count(*) AS total FROM log_entries{where}"  # noqa: S608 - from _LOG_FILTERS
+        )
+        row = self._connection.execute(statement, parameters).mappings().one()
+        return values.integer(row, "total")
+
+    def page(
+        self, query: LogQuery, *, sort: str, descending: bool, limit: int, offset: int
+    ) -> list[LogEntriesRow]:
+        parameters = _query_parameters(query)
+        where = sql.where(_LOG_FILTERS, parameters)
+        column = sql.identifier(sort, LOG_SORTS)
+        direction = "DESC" if descending else "ASC"
+        then_ts = "" if column == "ts" else f", ts {direction}"
+        # The filters come from _LOG_FILTERS and the column from LOG_SORTS (core/sql.py).
+        statement = text(
+            f"{_SELECT_ENTRIES}{where}"
+            f" ORDER BY {column} {direction}{then_ts}, id {direction}"
+            " LIMIT :limit OFFSET :offset"
+        )
+        result = self._connection.execute(
+            statement, {**parameters, "limit": limit, "offset": offset}
+        ).mappings()
+        return [LogEntriesRow.from_mapping(row) for row in result]
 
     def settings(self) -> LogSettingsRow | None:
         found = self._connection.execute(_SETTINGS, {"id": LOG_SETTINGS_ID}).mappings().first()

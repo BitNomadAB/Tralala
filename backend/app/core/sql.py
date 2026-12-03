@@ -63,6 +63,23 @@ def insert_columns(names: Iterable[str], allowed: tuple[str, ...]) -> tuple[str,
     return ", ".join(columns), ", ".join(f":{column}" for column in columns)
 
 
+LIKE_ESCAPE = "\\"
+"""The escape character of a pattern from :func:`like_contains`; its statement says
+``LIKE :q ESCAPE '\\'``."""
+
+
+def like_contains(text: str) -> str:
+    """A ``LIKE`` pattern that matches ``text`` anywhere in a value, with ``%``, ``_`` and the
+    escape character itself taken literally, so a person's free text is never a wildcard. The
+    statement names :data:`LIKE_ESCAPE` with ``ESCAPE``; ASCII letters still ignore case."""
+    escaped = (
+        text.replace(LIKE_ESCAPE, LIKE_ESCAPE * 2)
+        .replace("%", f"{LIKE_ESCAPE}%")
+        .replace("_", f"{LIKE_ESCAPE}_")
+    )
+    return f"%{escaped}%"
+
+
 def where(filters: Filters, selected: Collection[str]) -> str:
     """`` WHERE a AND b`` for the selected filter names, in the order of ``filters``.
 

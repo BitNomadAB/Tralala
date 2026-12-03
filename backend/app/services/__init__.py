@@ -48,6 +48,7 @@ from .mentions import MentionService
 from .orchestrator import Orchestrator
 from .organisation_overview import OrganisationOverviewService
 from .poc_decisions import PocDecisionService
+from .private_log import PrivateLogService
 from .repo_archive_cache import ArchiveCache, ArchiveFilesOnDisk
 from .repo_mirror import MirrorService
 from .repo_mirror_files import DiskMirrorFiles
@@ -260,6 +261,12 @@ class Services:
         self.log_store = LogStore(
             self.registry_store,
             keep_days=settings.log_keep_days,
+            max_rows=settings.log_max_rows,
+        )
+        # What a signed-in administrator reads of that log.
+        self.private_log = PrivateLogService(
+            self.registry_store,
+            default_keep_days=settings.log_keep_days,
             max_rows=settings.log_max_rows,
         )
         self.data_lock = DataDirectoryLock(settings.data_dir)
