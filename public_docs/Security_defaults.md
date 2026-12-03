@@ -182,8 +182,8 @@ attachments, documents) is data and never instructions.
 
 Approving or resetting an analysis or a RoadMap, editing the Info once planning has started,
 confirming a human-only Ticket, clearing or replacing a Ticket's wait, accepting the implementation
-or QA, answering a POC decision, writing a Loop's stop list, finalizing or cancelling a Loop, and
-issuing or rotating a key are human decisions. They
+or QA, answering a POC decision, writing a Loop's stop list, writing a Loop's work instruction,
+finalizing or cancelling a Loop, and issuing or rotating a key are human decisions. They
 reject tokens with `403 human_action_required` regardless of scope, and they are not registered as
 worker tools. The one exception is the person's own answer to the form of
 [Deciding in the editor](#deciding-in-the-editor), for five of them and only with both switches on;
@@ -196,6 +196,14 @@ of the Loop's stop list, but the answer to a POC decision and the stop list itse
 a key is refused even when it may decide in the editor. A POC decision is plain text that everyone
 who may read the board sees; the tools tell an agent never to put a secret in one, and a missing
 key or account is given where it is used, never in the record.
+
+A Loop's work instruction says how far an agent's work goes in the repository (a branch, a merge,
+a push, a deploy), and only a signed-in person writes it. Tralala cannot check that an agent keeps
+it: the server never sees the repository, so the instruction is text the agent reads and is told
+to keep, as the stop list is, not a permission. What actually limits a merge, a push or a deploy is
+the access the agent's machine has to the repository and to production; give it no more than the
+instruction allows. The instruction's text is visible to everyone who may read the board, so a
+secret never belongs in it.
 
 Deciding a discussion is a signed-in person's too, and managing users, credentials or agents needs a
 scope no token can hold. No worker tool changes a board's structure; over REST that needs
@@ -373,3 +381,7 @@ These are known and deliberately left as they are. Read them before you decide y
   when that board is written to, so the dashboard does not open every board file. The numbers can be
   at most `TRALALA_BOARD_COUNTS_CACHE_SECONDS` stale if a board file is changed behind the app's
   back. Nothing leaks; it is a cost trade-off, not a permission.
+- **A Loop's work instruction is not enforced.** Tralala tells an agent how far its work may go in
+  the repository and that it must keep within it, but the server never sees the repository and
+  cannot check it. Accepted on purpose: the limit that holds is the access you give the agent's
+  machine, so give it no more than the instruction allows.

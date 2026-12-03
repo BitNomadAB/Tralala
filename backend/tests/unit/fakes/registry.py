@@ -28,6 +28,7 @@ from app.db.generated.registry import (
     SessionsRow,
     UserCredentialsRow,
     UserInvitesRow,
+    WorkInstructionsRow,
 )
 from app.repositories.accounts import (
     ActorRepository,
@@ -73,6 +74,7 @@ from app.repositories.log_entries import (
 )
 from app.repositories.registry import RegistryUnitOfWork
 from app.repositories.templates import BoardTemplateRepository
+from app.repositories.work_instructions import WorkInstructionRepository
 
 CREATED = "2026-11-01T09:00:00Z"
 
@@ -151,6 +153,9 @@ class RegistryState:
     board_work: dict[LinkKey, BoardWorkRow] = field(default_factory=dict[LinkKey, BoardWorkRow])
     log_entries: dict[int, LogEntriesRow] = field(default_factory=dict[int, LogEntriesRow])
     log_settings: LogSettingsRow | None = None
+    work_instructions: dict[str, WorkInstructionsRow] = field(
+        default_factory=dict[str, WorkInstructionsRow]
+    )
 
     def snapshot(self) -> RegistryState:
         return RegistryState(
@@ -171,6 +176,7 @@ class RegistryState:
             dict(self.board_work),
             dict(self.log_entries),
             self.log_settings,
+            dict(self.work_instructions),
         )
 
     def restore(self, snapshot: RegistryState) -> None:
@@ -191,6 +197,7 @@ class RegistryState:
         self.board_work = snapshot.board_work
         self.log_entries = snapshot.log_entries
         self.log_settings = snapshot.log_settings
+        self.work_instructions = snapshot.work_instructions
 
 
 def _require_actor(state: RegistryState, actor_id: str) -> None:
@@ -1407,6 +1414,51 @@ class FakeLogRepository:
         self._state.log_settings = row
 
 
+class FakeWorkInstructionRepository:
+    def __init__(self, state: RegistryState) -> None:
+        self._state = state
+
+    def _name_taken(self, actor_id: str, name: str, *, other_than: str) -> bool:
+        # UNIQUE (actor_id, name) with name COLLATE NOCASE.
+        return any(
+            row.actor_id == actor_id and nocase(row.name) == nocase(name) and row.id != other_than
+            for row in self._state.work_instructions.values()
+        )
+
+    def of_actor(self, actor_id: str) -> list[WorkInstructionsRow]:
+        rows = [row for row in self._state.work_instructions.values() if row.actor_id == actor_id]
+        return sorted(rows, key=lambda row: (nocase(row.name), row.id))
+
+    def get(self, actor_id: str, instruction_id: str) -> WorkInstructionsRow | None:
+        row = self._state.work_instructions.get(instruction_id)
+        return row if row is not None and row.actor_id == actor_id else None
+
+    def count(self, actor_id: str) -> int:
+        return len(self.of_actor(actor_id))
+
+    def add(self, row: WorkInstructionsRow) -> None:
+        _require_actor(self._state, row.actor_id)
+        if row.id in self._state.work_instructions:
+            raise ConstraintError(f"work_instructions.id {row.id} exists")
+        if self._name_taken(row.actor_id, row.name, other_than=row.id):
+            raise ConstraintViolationError("work_instructions (actor_id, name) is unique")
+        self._state.work_instructions[row.id] = row
+
+    def update(self, row: WorkInstructionsRow) -> None:
+        current = self.get(row.actor_id, row.id)
+        if current is None:
+            return
+        if self._name_taken(row.actor_id, row.name, other_than=row.id):
+            raise ConstraintViolationError("work_instructions (actor_id, name) is unique")
+        self._state.work_instructions[row.id] = current.__replace__(
+            name=row.name, text=row.text, updated_at=row.updated_at
+        )
+
+    def delete(self, actor_id: str, instruction_id: str) -> None:
+        if self.get(actor_id, instruction_id) is not None:
+            del self._state.work_instructions[instruction_id]
+
+
 class FakeRegistryRepositories:
     def __init__(self, state: RegistryState) -> None:
         # Typed as the Protocols: pyright proves each fake implements its repository here.
@@ -1428,6 +1480,7 @@ class FakeRegistryRepositories:
             state
         )
         self.log: LogRepository = FakeLogRepository(state)
+        self.work_instructions: WorkInstructionRepository = FakeWorkInstructionRepository(state)
 
 
 class FakeRegistryUnitOfWork:

@@ -310,6 +310,7 @@ class LoopService:
                 cancelled_at=None,
                 completed_at=None,
                 stops_json=None,
+                work_instruction_json=None,
             )
         )
         names = payload.column_names or self._default_columns(repos)

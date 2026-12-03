@@ -318,6 +318,24 @@ most 12 lines of at most 140 characters each and no line twice; an empty list me
 this Loop's work. Writing it is a person's at every stage of a Loop that still takes writes, and
 every change is in the Loop's activity.
 
+### The work instruction
+
+The stop list says what stops the work; the Loop's **work instruction** says how far the work goes
+in the repository: a branch, a merge, a push, a deploy. Until you choose one, a Loop has the
+default: *Work on a branch of this Loop's own: build and commit there as far as you can, and do not
+merge it, push it or deploy it. Then go on with the other Loops that have Tickets assigned to you,
+each on a branch of its own.* You may instead give the Loop one of your own saved instructions, or
+a text for this Loop alone. You keep up to 20 saved instructions, each a name of at most 60
+characters on one line and a text of at most 1 000 characters; the text is written for an agent,
+so branch names, commands and paths are fine in it. The Loop keeps a copy of the text, so editing
+or deleting a saved instruction later changes no Loop, and everyone who reads the Loop reads the
+text. Choosing it is a person's at every stage of a Loop that still takes writes, and the Loop's
+activity names who chose which kind, never the text.
+
+An agent reads the work instruction with the Loop's overview and is told to keep within it.
+Tralala never sees the repository, so it cannot check that an agent does: like the stop list, it
+is an instruction. The stop list still stops what it names, whatever the work instruction says.
+
 A Ticket held up only by your confirmation of earlier work, a human-only Ticket before it that you
 have not confirmed yet, is ready: it can be worked and completed. It then shows as done, awaiting
 your confirmation (*Awaiting confirmation* on its card, and in its status the Ticket it waits for),
@@ -629,6 +647,7 @@ each with **Open discussion**.
 | Accept QA and finalize | Signed-in person | `POST …/qa/decision` |
 | Answer a POC decision (OK, or feedback that becomes a Ticket) | Signed-in person | `POST …/poc-decisions/{decision_id}/answer` |
 | Write the Loop's stop list | Signed-in person | `PUT …/stops` |
+| Choose the Loop's work instruction | Signed-in person | `PUT …/work-instruction` |
 
 Where the installation's setting `TRALALA_EDITOR_DECISIONS` is on and the person gave a key the
 right **Decide in the editor**, five of these may also be taken in the person's editor, as a form a

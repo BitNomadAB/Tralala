@@ -529,8 +529,8 @@ def test_the_instructions_say_the_three_kinds_and_only_the_last_stops() -> None:
         in OBSTACLE_RULE
     )
     assert (
-        "answering a POC decision and writing a Loop's stop list are human decisions that no "
-        "token can perform" in flat
+        "answering a POC decision, writing a Loop's stop list and writing its work instruction "
+        "are human decisions that no token can perform" in flat
     )
 
 
@@ -545,7 +545,10 @@ def test_llms_txt_works_a_ticket_with_the_three_kinds(settings: Settings) -> Non
     assert "`422 poc_decision_invalid`" in working
     assert "done, awaiting confirmation" in working
     rules = " ".join(text.split("\n## 4. ", 1)[1].split("\n## 5. ", 1)[0].split())
-    assert "answering a POC decision, writing a Loop's stop list, and finalizing a Loop" in rules
+    assert (
+        "answering a POC decision, writing a Loop's stop list, writing a Loop's work "
+        "instruction, and finalizing a Loop" in rules
+    )
     assert "Only what the Loop's stop list names stops work." in rules
 
 

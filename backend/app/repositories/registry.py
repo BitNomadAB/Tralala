@@ -25,6 +25,7 @@ from .code_repositories import CodeRepositoryRepository, RepositoryLinkRepositor
 from .idempotency import RegistryIdempotencyRepository
 from .log_entries import LogRepository
 from .templates import BoardTemplateRepository
+from .work_instructions import WorkInstructionRepository
 
 
 class RegistryRepositories(Protocol):
@@ -77,6 +78,9 @@ class RegistryRepositories(Protocol):
 
     @property
     def log(self) -> LogRepository: ...
+
+    @property
+    def work_instructions(self) -> WorkInstructionRepository: ...
 
 
 class RegistryUnitOfWork(Protocol):

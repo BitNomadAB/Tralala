@@ -9,8 +9,10 @@ read one at a time. Both take a Loop by its id or by its key. No answer carries 
 ``read_loop``'s ``decision_link`` is the address of the Loop's next decision when a person takes
 it, the one ``loop_summaries`` gives (``agent_tools_loops.loop_decision_link``), else null. It
 also answers the Loop's stop list (``stops``: the only things that stop work, and whether a person
-has written the list or it is still the default) and the counts of its POC decisions and what is
-missing from a person, as ``loop_summaries`` counts them (``agent_tools_loops.poc_summary``).
+has written the list or it is still the default), its work instruction (``work_instruction``: how
+far work goes in the repository, ``loop_work_instruction``) and the counts of its POC decisions
+and what is missing from a person, as ``loop_summaries`` counts them
+(``agent_tools_loops.poc_summary``).
 
 The handlers are public and typed on the attributes of the composition root they use, so a unit
 test runs them with the real services on the typed fakes. Their catalogue entries are built here
@@ -38,6 +40,7 @@ if TYPE_CHECKING:  # the composition root imports this module lazily, so keep th
     from .loop_documents_views import DocumentView
     from .loop_notes import LoopNoteService
     from .loop_stops import LoopStopService
+    from .loop_work_instruction import LoopWorkInstructionService
     from .loops import LoopService
     from .poc_decisions import PocDecisionService
 
@@ -79,6 +82,9 @@ class LoopReading(Protocol):
 
     @property
     def loop_stops(self) -> LoopStopService: ...
+
+    @property
+    def loop_work_instruction(self) -> LoopWorkInstructionService: ...
 
     @property
     def poc_decisions(self) -> PocDecisionService: ...
@@ -130,6 +136,7 @@ def read_loop(services: LoopReading, actor: ActorContext, args: ToolArguments) -
     # The Loop as loop_summaries reads it, so both answer the same decision.
     entry = services.loop.get(board_id, loop_id)
     stops = services.loop_stops.read(actor, board_id, loop_id)
+    work_instruction = services.loop_work_instruction.read(actor, board_id, loop_id)
     marks = services.poc_decisions.board_marks(actor, board_id).get(loop_id, [])
     return {
         "loop": {
@@ -175,6 +182,13 @@ def read_loop(services: LoopReading, actor: ActorContext, args: ToolArguments) -
         "note_count": notes["count"],
         # The only things that stop work in this Loop; a person writes the list.
         "stops": {"lines": stops["stops"], "is_default": stops["is_default"]},
+        # How far work on this Loop goes in the repository; a person writes it.
+        "work_instruction": {
+            "mode": work_instruction["mode"],
+            "name": work_instruction["name"],
+            "text": work_instruction["text"],
+            "is_default": work_instruction["is_default"],
+        },
         "poc_decisions": poc_summary(marks, readiness),
         "next_step": (
             "Read a document with read_document (kind info, analysis, analysis_ai, roadmap or "
@@ -339,8 +353,10 @@ def document_tools(board_id: ArgumentSchema, loop_id: ArgumentSchema) -> list[Ag
                 "Read one Loop as an overview: its goal and stage, whether execution is allowed, "
                 "each document's state and size (not its text), the Phases and the columns with "
                 "their Ticket counts, the newest notes, the Loop's stop list (stops: the only "
-                "things that stop work, which a person writes) and the counts of its POC "
-                "decisions and what is missing from a person. Read a document with "
+                "things that stop work, which a person writes), its work instruction "
+                "(work_instruction: how far your work goes in the repository, which a person "
+                "writes; keep within it) and the counts of its POC decisions and what is missing "
+                "from a person. Read a document with "
                 "read_document; list the Tickets with list_tickets."
             ),
             scopes=("loops:read",),

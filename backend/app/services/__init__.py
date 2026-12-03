@@ -46,6 +46,7 @@ from .loop_notes import LoopNoteService
 from .loop_plans import LoopPlanService
 from .loop_qa import LoopQaService
 from .loop_stops import LoopStopService
+from .loop_work_instruction import LoopWorkInstructionService
 from .loops import LoopService
 from .mentions import MentionService
 from .orchestrator import Orchestrator
@@ -65,6 +66,7 @@ from .subresources import ChecklistService, CommentService, LabelService
 from .templates import TemplateService
 from .ticket_work import TicketWorkService
 from .web_errors import WebErrorService
+from .work_instructions import WorkInstructionService
 
 logger = logging.getLogger("tralala")
 
@@ -150,6 +152,10 @@ class Services:
             self.board, self.board_store, self.card, plans=self.loop_plan
         )
         self.loop_stops = LoopStopService(self.board, self.board_store)
+        # How far an agent's work on a Loop goes in the repository; a person chooses it, and a
+        # person keeps their own saved instructions to choose from.
+        self.loop_work_instruction = LoopWorkInstructionService(self.board, self.board_store)
+        self.work_instructions = WorkInstructionService(self.registry_store)
         self.loop_history = LoopHistoryService(
             self.board, self.board_store, self.boards, self.boards
         )

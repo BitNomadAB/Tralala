@@ -104,8 +104,9 @@ class HumanDecision:
 
 # AGENTS.md rule 11a: "Approving analysis or a RoadMap, resetting a scope, editing Info,
 # confirming a human-only Ticket, clearing a Ticket's wait, accepting implementation or QA,
-# answering a POC decision, writing a Loop's stop list, and finalizing a Loop reject agent tokens
-# (`403 human_action_required`) regardless of scope, and are never registered as WebMCP tools."
+# answering a POC decision, writing a Loop's stop list, writing a Loop's work instruction, and
+# finalizing a Loop reject agent tokens (`403 human_action_required`) regardless of scope, and are
+# never registered as WebMCP tools."
 HUMAN_DECISIONS: tuple[HumanDecision, ...] = (
     HumanDecision(
         "approving analysis or a RoadMap", ("approv", "review"), ("LoopDocumentService.review",)
@@ -142,6 +143,12 @@ HUMAN_DECISIONS: tuple[HumanDecision, ...] = (
         "writing a Loop's stop list",
         ("stop_list", "write_stop", "set_stop", "edit_stop"),
         ("LoopStopService.write",),
+    ),
+    # read_loop reads the work instruction; choosing it is a person's at every stage of the Loop.
+    HumanDecision(
+        "writing a Loop's work instruction",
+        ("write_work_instruction", "set_work_instruction", "edit_work_instruction"),
+        ("LoopWorkInstructionService.write",),
     ),
     HumanDecision(
         "finalizing a Loop",

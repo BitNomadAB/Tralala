@@ -129,6 +129,10 @@ same way even when it could hold the scope.
 | GET | `/auth/scopes` | authenticated; the caller's effective scopes |
 | GET | `/auth/preferences` | signed-in account; `theme_mode` and `theme_kit` (null when unset) |
 | PUT | `/auth/preferences` | signed-in account; partial update of `theme_mode` / `theme_kit` |
+| GET | `/auth/work-instructions` | signed-in person, never a token (`403 human_action_required`); their own saved work instructions by name ([A Loop's work instruction](#a-loops-work-instruction)) |
+| POST | `/auth/work-instructions` (`{"name","text"}`) | signed-in person, never a token; saves one (`201`); `422 work_instruction_invalid`, `409 work_instruction_name_taken`, `409 work_instruction_limit` |
+| PATCH | `/auth/work-instructions/{id}` (`{"name"}`, `{"text"}` or both) | signed-in person, never a token; only their own (`404 work_instruction_not_found` otherwise) |
+| DELETE | `/auth/work-instructions/{id}` | signed-in person, never a token; only their own; a Loop that took its text keeps its copy |
 | GET | `/users` | `users:admin`; includes `agent_access_count` and `agent_access_last_used_at` per account |
 | POST | `/users` (`{"name","password","role"}`) | `users:admin` |
 | PATCH | `/users/{id}` (`{"role","disabled"}`) | `users:admin`; the last administrator is protected. `disabled: true` also revokes every token that account issued |
@@ -372,6 +376,8 @@ document slots; there is no Board-level Kanban.
 | POST | `/boards/{board_id}/loops/{loop_id}/poc-decisions/{decision_id}/answer` | Human-only: `ok`, or `feedback` that becomes a Ticket; `409 poc_decision_answered`, `404 poc_decision_not_found` |
 | GET | `/boards/{board_id}/loops/{loop_id}/stops` | The Loop's stop list (`loops:read`) |
 | PUT | `/boards/{board_id}/loops/{loop_id}/stops` | Human-only: replaces the stop list (`loops:write`); `422 stops_invalid` |
+| GET | `/boards/{board_id}/loops/{loop_id}/work-instruction` | The Loop's work instruction: how far work goes in the repository (`loops:read`) ([A Loop's work instruction](#a-loops-work-instruction)) |
+| PUT | `/boards/{board_id}/loops/{loop_id}/work-instruction` | Human-only: chooses the default, a saved instruction or a text for this Loop (`loops:write`); `422 work_instruction_invalid` |
 | GET | `/boards/{board_id}/tickets` | Explicit Board-level aggregate read; each row names its Loop |
 | GET | `/boards/{board_id}/history` | History search (`q`, `source_kind`, `loop_key`, `qa_status`, dates); each record says `without_plan`, and a Loop closed without a plan has `qa_status` `not_run` |
 | GET | `/boards/{board_id}/history/{history_id}` | Immutable record with its envelope and artifacts |
@@ -438,6 +444,36 @@ A Loop summary row (`GET .../loop-summaries`, `loop_summaries`) carries `poc_dec
 same five counts, and its `tickets` count `awaiting_confirmation`: the completed Tickets that are
 done while a human-only Ticket before them waits for a person's confirmation (they count in
 `completed` too).
+
+#### A Loop's work instruction
+
+The stop list says what stops work; the work instruction says how far work goes in the repository:
+a branch, a merge, a push, a deploy. Tralala never sees the repository, so it cannot check that an
+agent keeps the instruction: it is an instruction to the agent, as the stop list is, and the stop
+list still stops what it names whatever the work instruction says.
+
+`GET .../work-instruction` answers `{mode, name, text, is_default}`. `mode` is `default` while no
+person chose another (`name` null, `is_default: true`, and `text` the default: "Work on a branch of
+this Loop's own: build and commit there as far as you can, and do not merge it, push it or deploy
+it. Then go on with the other Loops that have Tickets assigned to you, each on a branch of its
+own."), `custom` for one of a person's saved instructions (its `name` and `text`) or `temporary`
+for a text written for this Loop alone (`name` null). `PUT .../work-instruction` takes
+`{"mode": "default"}`, `{"mode": "custom", "name", "text"}` or `{"mode": "temporary", "text"}` and
+answers the same shape. A name is 1 to 60 characters on one line and a text 1 to 1 000 characters,
+both once trimmed; the text is for an agent, so paths and code are fine in it. A breach, or a field
+the mode does not take, is `422 work_instruction_invalid` with `details.errors`,
+`details.error_count` and `details.fields`, each `{field, rule}` with the field `mode`, `name` or
+`text` and the rule `unknown`, `missing`, `not_allowed`, `lines` or `chars`. It is a signed-in
+person's at every stage of a Loop that still takes writes (`403 human_action_required` for a key,
+`409 loop_read_only`), and the activity entry names the mode, never the text. The Loop keeps a copy
+of the text: it never refers to a saved instruction, so editing or deleting one changes no Loop,
+and anyone who reads the Loop reads the text.
+
+A person keeps up to 20 saved instructions of their own under `/auth/work-instructions`, whatever
+their role: `{id, name, text, created_at, updated_at}`, listed by name. A name is theirs once,
+case-insensitive (`409 work_instruction_name_taken`), the 21st is `409 work_instruction_limit` with
+`details.limit` and `details.count`, another person's id is `404 work_instruction_not_found`, and a
+token is refused (`403 human_action_required`). `DELETE` answers `{id, deleted: true}`.
 
 #### A Loop without a plan
 
@@ -1271,7 +1307,7 @@ the handler runs.
 | `list_boards` | `boards:read` | The boards the token may read, by name, with status and Loop count; a board id comes from here |
 | `loop_summaries` | `loops:read` | One row per Loop of a board (open ones unless `include_completed`; `stage` narrows them): its goal cut to 280 characters, its stage, `without_plan`, `next` (what has to happen now, in one sentence) and `waiting_on` (`person`, `agent` for a document, `anyone` or `nobody`; a Ticket never waits on an agent), `execution_allowed`, its Tickets by state (`ready`, `needs_input`, `blocked`, `not_done`, `completed`, `total`, `needs_person`) and by column, each document's state and revision, `poc_decisions` (`open`, `built_on_open`, `missing_open`, `due`, `answered`; once every Ticket is done `next` also says how many wait for the person's review), and `decision_link`, the address of the decision a person takes next or `null` (below). Computed from what the Loop records, never written by anyone |
 | `read_board` | `boards:read`, `loops:read` | The board's Loops by id, key, name and stage, the people you may assign, the agents you may ask |
-| `read_loop` | `loops:read` | The Loop's overview, by its id or its key: goal and stage, `execution_allowed`, each document's state, revision, provenance and size (never its text), the Phases and the columns with their Ticket counts, the work outside the plan, the newest five notes cut to 500 characters, `stops` (`lines`, `is_default`: the Loop's stop list), `poc_decisions` (the counts `loop_summaries` gives) and the `decision_link` `loop_summaries` gives the Loop; the Tickets themselves are `list_tickets`' answer |
+| `read_loop` | `loops:read` | The Loop's overview, by its id or its key: goal and stage, `execution_allowed`, each document's state, revision, provenance and size (never its text), the Phases and the columns with their Ticket counts, the work outside the plan, the newest five notes cut to 500 characters, `stops` (`lines`, `is_default`: the Loop's stop list), `work_instruction` (`mode`, `name`, `text`, `is_default`: how far work goes in the repository, which a person writes), `poc_decisions` (the counts `loop_summaries` gives) and the `decision_link` `loop_summaries` gives the Loop; the Tickets themselves are `list_tickets`' answer |
 | `read_document` | `loops:read` | One document of a Loop named by its id or its key, by `kind` (`info`, `analysis`, `analysis_ai`, `roadmap`, `roadmap_ai`): as numbered lines, at most 60 000 characters, with `continue_from` for the rest; `analysis_ai` and `roadmap_ai` also as `view: structured`, an outline of the findings or the Phases and Tickets, and one of them in full with `item` |
 | `read_ticket` | `cards:read` | The Ticket's `face` (its summary, why, if skipped, for and against and steps; `null` without one), summary (with `summary_source` and `summary_stale`), `person_notes` (a person's notes, oldest first: `author`, `written_at`, `text`), description, acceptance criteria, evidence, checklist, comments, column, version, `state`, `workplace`, `wait` (what it waits for, the reason, who set it and when, `stop` when the wait names one, and `decision_link`, where the person who answers clears it; `null` without one), the plan's `blockers`, `awaiting_confirmation` and `confirmations`, `poc_decisions` (`count`, `open` and `keys` of the records taken on it), `needs_person`, `decision_link` (where a person confirms a person's task, else `null`), `attachments` (the newest 50 files, one row each: `id`, `filename`, `content_type`, `size_bytes`, `uploaded_at` and `text`) with `attachment_count`, and `allowed_actions` (only `comment_ticket` in a completed, archived or cancelled Loop) |
 | `list_attachments` | `cards:read` | Every live file of one Ticket, newest first, in the rows `read_ticket` shows; `text` is true for `.txt`, `.md` and `.json`. `next_step` names `read_attachment` for a text file and the download route for the rest |
