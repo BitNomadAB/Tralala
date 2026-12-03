@@ -1,14 +1,32 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useToast } from "@/components/ui/useToast";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import type { DocumentKind, Loop, LoopDocuments } from "@/lib/types";
 import type { PlanScope } from "./loopUi";
 
+/** Said when a save of Info is refused because someone else saved Info since the draft began. */
+export const INFO_STALE_TITLE = "Info changed since you started writing";
+export const INFO_STALE_TEXT =
+  "Nothing was saved. Your text is still in the field and the latest Info is shown above it; save again to replace it with yours.";
+
+/** The revision a `document_stale` refusal names as current: an id, null for none, else undefined. */
+function currentRevision(details: unknown): string | null | undefined {
+  if (typeof details !== "object" || details === null || !("current_revision_id" in details)) {
+    return undefined;
+  }
+  const current = details.current_revision_id;
+  return typeof current === "string" || current === null ? current : undefined;
+}
+
 /**
  * The human side of the planning documents: the Info draft, the review feedback, the reset
- * confirmation and the three mutations that record them.
+ * confirmation and the three mutations that record them. The Info draft remembers the revision it
+ * started from (at its first change) and is saved over that one, so a revision someone else saved
+ * meanwhile is refused (`document_stale`) instead of overwritten, also after "Show the latest" read
+ * it. The refusal keeps the draft, reads the latest Info and moves the draft onto it, so the next
+ * save is the person's choice to replace what they now see.
  */
 export function usePlanReview({
   boardId,
@@ -23,6 +41,7 @@ export function usePlanReview({
 }) {
   const toast = useToast();
   const [infoDraft, setInfoDraft] = useState<string | null>(null);
+  const [infoBase, setInfoBase] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
 
@@ -30,14 +49,22 @@ export function usePlanReview({
     mutationFn: () =>
       api.saveInfo(boardId, loop.id, {
         content: infoDraft ?? "",
-        expected_revision_id: documents?.info.current_revision_id ?? null,
+        expected_revision_id: infoBase,
       }),
     onSuccess: () => {
       setInfoDraft(null);
+      setInfoBase(null);
       invalidate();
       toast.push({ title: "Info saved as a new revision", variant: "success" });
     },
     onError: (error) => {
+      if (error instanceof ApiError && error.code === "document_stale") {
+        const current = currentRevision(error.details);
+        if (current !== undefined) setInfoBase(current);
+        invalidate();
+        toast.push({ title: INFO_STALE_TITLE, description: INFO_STALE_TEXT, variant: "error" });
+        return;
+      }
       toast.push({
         title: "Could not save Info",
         description: describeError(error),
@@ -104,9 +131,15 @@ export function usePlanReview({
     },
   });
 
+  /** A change of the Info field; the first one of a draft remembers the revision on screen. */
+  const changeInfo = (value: string) => {
+    if (infoDraft === null) setInfoBase(documents?.info.current_revision_id ?? null);
+    setInfoDraft(value);
+  };
+
   return {
     infoDraft,
-    setInfoDraft,
+    changeInfo,
     feedback,
     setFeedback,
     confirmWithdraw,

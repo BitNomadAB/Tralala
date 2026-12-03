@@ -159,7 +159,10 @@ PLAN = PlanPayload.model_validate(
 
 
 def info(w: World, content: str = "Users must confirm.", actor: ActorContext = HUMAN) -> None:
-    w.service.save_info(actor, BOARD_ID, LOOP, InfoRevisionWrite(content=content))
+    """Info saved by ``actor`` over the revision it read, as the Plan tab sends it."""
+    read = w.repos.documents.current(LOOP, "info")
+    write = InfoRevisionWrite(content=content, expected_revision_id=read.id if read else None)
+    w.service.save_info(actor, BOARD_ID, LOOP, write)
 
 
 def analysis(w: World, payload: AnalysisPayload = ANALYSIS) -> None:
@@ -361,6 +364,57 @@ def test_info_edited_from_an_older_revision_is_refused() -> None:
         HUMAN, BOARD_ID, LOOP, InfoRevisionWrite(content="y", expected_revision_id=first)
     )
     assert w.repos.documents.current(LOOP, "info") is not None
+
+
+def test_a_persons_first_info_needs_no_revision_to_start_from() -> None:
+    w = world()
+    w.service.save_info(HUMAN, BOARD_ID, LOOP, InfoRevisionWrite(content="First intent"))
+    saved = w.repos.documents.current(LOOP, "info")
+    assert saved is not None
+    assert saved.content == "First intent"
+
+
+def test_a_persons_save_that_names_no_revision_is_refused_once_info_has_one() -> None:
+    w = world()
+    info(w)
+    first = current(w, "info")
+    with pytest.raises(VersionConflict) as caught:
+        w.service.save_info(HUMAN, BOARD_ID, LOOP, InfoRevisionWrite(content="Unseen"))
+    assert caught.value.code == "document_stale"
+    assert caught.value.details == {"expected_revision_id": None, "current_revision_id": first}
+    assert current(w, "info") == first
+    assert [row.content for row in w.state.documents] == ["Users must confirm."]
+
+
+# A person's own key is the person's identity with the key's credential; a worker is an agent.
+PERSONS_KEY = ActorContext(
+    actor_id="actor-1", actor_type="user", actor_name="Ada", scopes=SCOPES, credential_id="key-1"
+)
+
+
+@pytest.mark.parametrize("key", [AGENT, PERSONS_KEY], ids=["agent", "persons-key"])
+def test_a_key_may_still_save_info_without_naming_a_revision(key: ActorContext) -> None:
+    w = world()
+    info(w)
+    first = current(w, "info")
+    w.service.save_info(key, BOARD_ID, LOOP, InfoRevisionWrite(content="From the key"))
+    assert current(w, "info") != first
+    # The check it names is still made.
+    with pytest.raises(VersionConflict) as caught:
+        w.service.save_info(
+            key, BOARD_ID, LOOP, InfoRevisionWrite(content="x", expected_revision_id=first)
+        )
+    assert caught.value.code == "document_stale"
+
+
+def test_a_save_naming_a_revision_before_info_has_any_is_refused() -> None:
+    w = world()
+    with pytest.raises(VersionConflict) as caught:
+        w.service.save_info(
+            HUMAN, BOARD_ID, LOOP, InfoRevisionWrite(content="x", expected_revision_id="old")
+        )
+    assert caught.value.details == {"expected_revision_id": "old", "current_revision_id": None}
+    assert w.state.documents == []
 
 
 def test_info_needs_the_write_scope_and_a_writable_loop() -> None:
