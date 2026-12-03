@@ -129,3 +129,19 @@ describe("the days the log keeps", () => {
     expect(log.state.saved).toEqual([]);
   });
 });
+
+describe("reporting a problem", () => {
+  it("links to the project's page for a new issue and says what goes with a report", async () => {
+    await openLog();
+    const section = screen.getByRole("region", { name: "Report a problem" });
+    const link = within(section).getByRole("link", { name: "Open a new issue" });
+    expect(link).toHaveAttribute("href", "https://github.com/BitNomadAB/Tralala/issues/new/choose");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noreferrer noopener");
+    expect(section).toHaveTextContent(
+      /what happened, what you expected, the request id, the build named above and the file Export makes for a public report/,
+    );
+    expect(section).toHaveTextContent(/Nothing is sent from here/);
+    expect(section).toHaveTextContent(/A security problem never goes in a public issue/);
+  });
+});

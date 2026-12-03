@@ -10,6 +10,7 @@ import { LogFilterBar } from "./LogFilterBar";
 import { factsText } from "./logFormat";
 import { LogKeepDays } from "./LogKeepDays";
 import { LogPager } from "./LogPager";
+import { LogReport } from "./LogReport";
 import {
   filteredBy,
   isFiltered,
@@ -48,7 +49,8 @@ function AdministratorsOnly() {
  * filtered over the table and sorted by a column header. The filters, the order and the page live
  * in the address, so a link (`/settings/log?q=<request id>`) opens the same rows; a changed filter
  * starts at the first page. The page shown stays on screen while the next one is fetched. Under
- * the table the selection is exported and the number of days the log keeps is set.
+ * the table the selection is exported and the number of days the log keeps is set, and Report a
+ * problem says where a fault is reported and what goes with it.
  */
 export function LogPage() {
   const { actor } = useAuth();
@@ -132,6 +134,8 @@ export function LogPage() {
         <LogExport filters={serverFilters(selection.filters)} total={total} />
         <LogKeepDays />
       </div>
+
+      <LogReport />
     </section>
   );
 }
