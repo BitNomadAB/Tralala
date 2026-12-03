@@ -14,7 +14,7 @@ import { addressQuery, renderLogPage } from "./renderLogPage";
 /** The page over `count` rows at `address`; `log` records what it asked. */
 async function openLog(address = "/settings/log", count = 120) {
   const log = logServer(logRows(count));
-  server.use(log.handler);
+  server.use(...log.handlers);
   const user = renderLogPage(address);
   await screen.findByRole("table", { name: "The installation's log" });
   return { log, user };
@@ -112,7 +112,7 @@ describe("the log's filters", () => {
   });
 
   it("says when no row matches", async () => {
-    server.use(logServer([]).handler);
+    server.use(...logServer([]).handlers);
     renderLogPage("/settings/log?q=nothing-like-this");
     expect(await screen.findByText("No rows match")).toBeInTheDocument();
     expect(screen.getByLabelText("Search")).toHaveValue("nothing-like-this");

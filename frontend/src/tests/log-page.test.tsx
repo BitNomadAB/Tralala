@@ -66,7 +66,7 @@ describe("the Log card under Settings", () => {
 describe("the log page", () => {
   it("tells a member in a plain sentence and never asks for the log", () => {
     const log = logServer(logRows(3));
-    server.use(log.handler);
+    server.use(...log.handlers);
     renderLogPage("/settings/log", MEMBER);
     expect(screen.getByRole("heading", { name: "Log", level: 1 })).toBeInTheDocument();
     expect(
@@ -77,7 +77,7 @@ describe("the log page", () => {
   });
 
   it("says the same when the server refuses the log", async () => {
-    server.use(logServer([], { refuse: true }).handler);
+    server.use(...logServer([], { refuse: true }).handlers);
     renderLogPage();
     expect(
       await screen.findByText("Only an administrator reads this installation's log."),
@@ -87,7 +87,7 @@ describe("the log page", () => {
 
   it("shows the newest first, fifty rows at a time, with each column", async () => {
     const log = logServer(logRows(3));
-    server.use(log.handler);
+    server.use(...log.handlers);
     renderLogPage();
     const table = await screen.findByRole("table", { name: "The installation's log" });
     expect(log.state.queries[0]?.toString()).toBe("sort=ts&order=desc&limit=50&offset=0");
@@ -125,7 +125,7 @@ describe("the log page", () => {
       duration_ms: null,
       request_id: null,
     });
-    server.use(logServer([start]).handler);
+    server.use(...logServer([start]).handlers);
     renderLogPage();
     await screen.findByText("app_started");
     expect(within(bodyRows()[0] ?? document.body).getAllByText("—")).toHaveLength(4);
@@ -133,7 +133,7 @@ describe("the log page", () => {
 
   it("sorts by a header, flips the order on a second click and keeps it in the address", async () => {
     const log = logServer(logRows(3));
-    server.use(log.handler);
+    server.use(...log.handlers);
     const user = renderLogPage();
     const table = await screen.findByRole("table", { name: "The installation's log" });
 
@@ -161,7 +161,7 @@ describe("the log page", () => {
 
   it("pages through the log and keeps the page shown while the next one loads", async () => {
     const log = logServer(logRows(120), { hold: [100] });
-    server.use(log.handler);
+    server.use(...log.handlers);
     const user = renderLogPage();
     expect(await screen.findByText("Rows 1–50 of 120")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Previous" })).toHaveAttribute(
@@ -184,7 +184,7 @@ describe("the log page", () => {
 
   it("opens on the page the address names and goes back from it", async () => {
     const log = logServer(logRows(120));
-    server.use(log.handler);
+    server.use(...log.handlers);
     const user = renderLogPage("/settings/log?page=3");
     expect(await screen.findByText("Rows 101–120 of 120")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Next" })).toHaveAttribute("aria-disabled", "true");
@@ -194,7 +194,7 @@ describe("the log page", () => {
   });
 
   it("goes to the last page when the address names one past it", async () => {
-    server.use(logServer(logRows(60)).handler);
+    server.use(...logServer(logRows(60)).handlers);
     renderLogPage("/settings/log?page=9");
     expect(await screen.findByText("Rows 51–60 of 60")).toBeInTheDocument();
     expect(addressQuery()).toBe("page=2");
@@ -211,7 +211,7 @@ describe("the log page", () => {
       trace: [{ file: "app/services/loops.py", line: 42, function: "save" }],
       extra: { board_id: "b-1" },
     });
-    server.use(logServer([failed]).handler);
+    server.use(...logServer([failed]).handlers);
     const user = renderLogPage();
     const time = await screen.findByRole("button", { name: formatTime(failed.ts) });
     expect(time).toHaveAttribute("aria-expanded", "false");
@@ -235,7 +235,7 @@ describe("the log page", () => {
   });
 
   it("says when the log holds nothing yet", async () => {
-    server.use(logServer([]).handler);
+    server.use(...logServer([]).handlers);
     renderLogPage();
     expect(await screen.findByText("The log holds no rows yet.")).toBeInTheDocument();
   });

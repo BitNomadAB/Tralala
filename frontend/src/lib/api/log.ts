@@ -1,5 +1,12 @@
-import type { LogFilters, LogPageData, LogQuery, PageMeta } from "../types";
-import { request, type QueryValue } from "./client";
+import type {
+  LogExportForm,
+  LogFilters,
+  LogPageData,
+  LogQuery,
+  LogSettings,
+  PageMeta,
+} from "../types";
+import { API_BASE, json, request, type QueryValue } from "./client";
 
 /** The query string of `pairs`, leaving out what is not set. */
 function search(pairs: readonly (readonly [string, QueryValue])[]): string {
@@ -41,5 +48,24 @@ export const logApi = {
     ]);
     const result = await request<LogPageData>(path);
     return { rows: result.data.rows, log: result.data.log, meta: result.meta };
+  },
+
+  /**
+   * The address of the export of the rows `filters` select, a JSON file the server sends as an
+   * attachment: for a link, so the browser downloads it with the session, as a board export is.
+   */
+  logExportUrl(filters: LogFilters, form: LogExportForm): string {
+    return `${API_BASE}${withSearch("/log/export", [...filterPairs(filters), ["form", form]])}`;
+  },
+
+  async getLogSettings(): Promise<LogSettings> {
+    return json(await request<LogSettings>("/log/settings"));
+  },
+
+  /** A number of days outside the limits is refused with 422. */
+  async saveLogSettings(keepDays: number): Promise<LogSettings> {
+    return json(
+      await request<LogSettings>("/log/settings", { method: "PUT", body: { keep_days: keepDays } }),
+    );
   },
 };

@@ -5,7 +5,10 @@ import { useAuth } from "@/features/auth/useAuth";
 import { useAnnounceResults } from "@/features/boards/resultAnnouncements";
 import { ApiError, api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
+import { LogExport } from "./LogExport";
 import { LogFilterBar } from "./LogFilterBar";
+import { factsText } from "./logFormat";
+import { LogKeepDays } from "./LogKeepDays";
 import { LogPager } from "./LogPager";
 import {
   filteredBy,
@@ -13,6 +16,7 @@ import {
   LOG_KEY,
   lastPage,
   selectionQuery,
+  serverFilters,
   sortedBy,
   type LogPageFilters,
 } from "./logSelection";
@@ -43,7 +47,8 @@ function AdministratorsOnly() {
  * The installation's own log for an administrator: one page of 50 lines at a time, newest first,
  * filtered over the table and sorted by a column header. The filters, the order and the page live
  * in the address, so a link (`/settings/log?q=<request id>`) opens the same rows; a changed filter
- * starts at the first page. The page shown stays on screen while the next one is fetched.
+ * starts at the first page. The page shown stays on screen while the next one is fetched. Under
+ * the table the selection is exported and the number of days the log keeps is set.
  */
 export function LogPage() {
   const { actor } = useAuth();
@@ -85,6 +90,9 @@ export function LogPage() {
           What this installation wrote down about its requests, refusals and errors, newest first.
           Open a row to see every field of the line.
         </p>
+        {data ? (
+          <p className="mt-1 text-xs text-[var(--muted-foreground)]">{factsText(data.log)}</p>
+        ) : null}
       </div>
 
       <LogFilterBar filters={selection.filters} onChange={changeFilters} />
@@ -119,6 +127,11 @@ export function LogPage() {
           />
         </>
       )}
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <LogExport filters={serverFilters(selection.filters)} total={total} />
+        <LogKeepDays />
+      </div>
     </section>
   );
 }

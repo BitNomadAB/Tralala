@@ -1,5 +1,5 @@
 import type { BadgeTone } from "@/components/ui/badge";
-import type { LogOutcome, LogRow } from "@/lib/types";
+import type { LogFacts, LogOutcome, LogRow } from "@/lib/types";
 
 /** What a cell shows for a field the line does not have. */
 export const NONE = "—";
@@ -28,4 +28,31 @@ export function formatDuration(ms: number | null): string {
 /** Where a request went, or what happened when the line is not a request. */
 export function placeOf(row: LogRow): string {
   return row.path ?? row.event;
+}
+
+/** A count with its thousands grouped, as the page's English text writes it: "12,345". */
+export function formatCount(count: number): string {
+  return count.toLocaleString("en-US");
+}
+
+/** A day in the reader's own locale: how far back the log reaches. */
+export function formatDay(ts: string): string {
+  const date = new Date(ts);
+  if (Number.isNaN(date.getTime())) return ts;
+  return date.toLocaleDateString(undefined, { dateStyle: "medium" });
+}
+
+/**
+ * What the log holds as a whole, in a line: how many rows, how far back, its ceiling, and the
+ * build that wrote it ("unknown" when the build carries no stamp).
+ */
+export function factsText(facts: LogFacts): string {
+  const ceiling = `at most ${formatCount(facts.max_rows)}`;
+  const holds =
+    facts.row_count === 0 || facts.oldest_ts === null
+      ? `The log holds no rows yet and keeps ${ceiling}.`
+      : `The log holds ${formatCount(facts.row_count)} ${facts.row_count === 1 ? "row" : "rows"}, back to ${formatDay(facts.oldest_ts)}, and keeps ${ceiling}.`;
+  const build =
+    facts.build === "unknown" ? "This build carries no stamp." : `Build ${facts.build}.`;
+  return `${holds} ${build}`;
 }
