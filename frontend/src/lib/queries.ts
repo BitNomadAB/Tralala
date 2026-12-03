@@ -21,6 +21,10 @@ export const keys = {
   qa: (boardId: string, loopId: string) => ["qa", boardId, loopId] as const,
   pocDecisions: (boardId: string, loopId: string) => ["poc-decisions", boardId, loopId] as const,
   loopStops: (boardId: string, loopId: string) => ["loop-stops", boardId, loopId] as const,
+  loopWorkInstruction: (boardId: string, loopId: string) =>
+    ["loop-work-instruction", boardId, loopId] as const,
+  /** The signed-in person's own saved work instructions. */
+  workInstructions: ["work-instructions"] as const,
   generationRuns: (boardId: string, loopId: string) =>
     ["generation-runs", boardId, loopId] as const,
   history: (boardId: string, params: Record<string, unknown>) =>
@@ -215,6 +219,24 @@ export function useLoopStops(boardId: string, loopId: string, enabled = true) {
     queryKey: keys.loopStops(boardId, loopId),
     queryFn: () => api.getLoopStops(boardId, loopId),
     enabled: enabled && Boolean(boardId && loopId),
+  });
+}
+
+/** The Loop's work instruction, read while `enabled`. */
+export function useLoopWorkInstruction(boardId: string, loopId: string, enabled = true) {
+  return useQuery({
+    queryKey: keys.loopWorkInstruction(boardId, loopId),
+    queryFn: () => api.getLoopWorkInstruction(boardId, loopId),
+    enabled: enabled && Boolean(boardId && loopId),
+  });
+}
+
+/** The signed-in person's own saved work instructions, by name; read while `enabled`. */
+export function useWorkInstructions(enabled = true) {
+  return useQuery({
+    queryKey: keys.workInstructions,
+    queryFn: () => api.listWorkInstructions(),
+    enabled,
   });
 }
 

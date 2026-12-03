@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { ToastProvider } from "@/components/ui/toast";
 import { AuthContext } from "@/features/auth/useAuth";
@@ -144,14 +145,17 @@ describe("the Plan tab when the documents change elsewhere", () => {
       <QueryClientProvider client={client}>
         <AuthContext.Provider value={auth}>
           <ToastProvider>
-            <LoopPlanTab
-              boardId={BOARD_ID}
-              loop={LOOP}
-              doc={doc}
-              onDocChange={() => undefined}
-              readOnly={false}
-              onChanged={onChanged}
-            />
+            {/* The work instruction under Info links to Settings. */}
+            <MemoryRouter>
+              <LoopPlanTab
+                boardId={BOARD_ID}
+                loop={LOOP}
+                doc={doc}
+                onDocChange={() => undefined}
+                readOnly={false}
+                onChanged={onChanged}
+              />
+            </MemoryRouter>
           </ToastProvider>
         </AuthContext.Provider>
       </QueryClientProvider>,

@@ -15,6 +15,7 @@ import { notesApi } from "./notes";
 import { pocApi } from "./poc";
 import { templatesApi } from "./templates";
 import { ticketWorkApi } from "./ticketWork";
+import { workInstructionsApi } from "./workInstructions";
 
 export { ApiError, type ApiResult } from "./client";
 export type { AgentPayload } from "./agents";
@@ -34,4 +35,5 @@ export const api = {
   ...discussionsApi,
   ...pocApi,
   ...logApi,
+  ...workInstructionsApi,
 };

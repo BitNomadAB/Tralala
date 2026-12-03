@@ -65,6 +65,7 @@ export function memberSession() {
     http.get(apiPath("/role-templates"), () => ok([])),
     http.get(apiPath("/agents"), () => ok([])),
     http.get(apiPath("/credentials/mine"), () => ok([])),
+    http.get(apiPath("/auth/work-instructions"), () => ok([])),
     http.get(apiPath("/boards"), () => ok([], EMPTY_PAGE)),
     http.post(apiPath("/auth/password"), async ({ request }) => {
       if ((await field(request.clone(), "current_password")) !== state.password) {

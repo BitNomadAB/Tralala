@@ -12,6 +12,7 @@ import { KeptCandidate } from "./KeptCandidate";
 import { LoopPlanTabs } from "./LoopPlanTabs";
 import { LoopStops } from "./LoopStops";
 import { FOR_PEOPLE_PURPOSE, rewriteBlockedReason, type PlanScope, type PlanTab } from "./loopUi";
+import { LoopWorkInstruction } from "./LoopWorkInstruction";
 import { PlanDocumentPanel } from "./PlanDocumentPanel";
 import { approvalLine, approveRoadmapLabel, reviewPlan, ticketCount } from "./roadmapPlan";
 import { RoadmapReview } from "./RoadmapReview";
@@ -275,6 +276,11 @@ export function LoopDocumentsPanel({
                     />
                   ) : undefined
                 }
+              />
+              <LoopWorkInstruction
+                boardId={boardId}
+                loopId={loop.id}
+                canEdit={isHuman && !readOnly}
               />
               <LoopStops boardId={boardId} loopId={loop.id} canEdit={isHuman && !readOnly} />
             </>
