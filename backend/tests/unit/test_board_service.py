@@ -325,10 +325,14 @@ def test_the_list_filters_by_status_and_by_text_in_the_name_or_description(
     assert ([entry["id"] for entry in entries], total) == ([uuid(1)], 1)
     entries, total = boards.service.list(q="ALPHA")
     assert sorted(entry["id"] for entry in entries) == [uuid(2), uuid(3)]
+    # The text is matched as written: a wildcard matches only itself.
     entries, total = boards.service.list(q="%")
-    assert total == 3
+    assert total == 0
     entries, total = boards.service.list(q="a_p")
-    assert total == 2
+    assert total == 0
+    boards.registry.boards[uuid(3)] = boards.registry.boards[uuid(3)].__replace__(name="alpha_p")
+    entries, total = boards.service.list(q="a_p")
+    assert [entry["id"] for entry in entries] == [uuid(3)]
     entries, total = boards.service.list(q="", status="")
     assert total == 3
 

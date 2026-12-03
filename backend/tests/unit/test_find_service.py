@@ -805,3 +805,21 @@ def test_a_ticket_key_no_board_holds_gives_no_boards_and_still_its_direct_hits(
     result = w.service.find(actor(), "GL014-ET01-001")
     assert (result["boards"], result["boards_truncated"]) == ([], False)
     assert [hit["board_id"] for hit in result["direct"]] == [FIRST, SECOND]
+
+
+SLASHED = "66666666-6666-4666-8666-666666666666"
+
+
+def test_the_wildcards_and_the_escape_character_find_only_a_board_that_holds_them(
+    tmp_path: Path,
+) -> None:
+    w = world(tmp_path)
+    w.registry.boards[PLATFORM] = board_row(PLATFORM, name="Under_score")
+    w.registry.boards[SHELVED] = board_row(SHELVED, name="Half 50% done")
+    w.registry.boards[SLASHED] = board_row(SLASHED, name="Back\\slash")
+    assert [hit["board_id"] for hit in w.service.find(actor(), "_")["boards"]] == [PLATFORM]
+    assert [hit["board_id"] for hit in w.service.find(actor(), "%")["boards"]] == [SHELVED]
+    assert [hit["board_id"] for hit in w.service.find(actor(), "\\")["boards"]] == [SLASHED]
+    # As wildcards these would match "Under_score" and "Half 50% done"; as text they match nothing.
+    assert w.service.find(actor(), "U_d")["boards"] == []
+    assert w.service.find(actor(), "H%done")["boards"] == []

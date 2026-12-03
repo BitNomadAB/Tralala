@@ -763,13 +763,17 @@ class FakeBoardRowRepository:
         return next((row for row in self._state.boards.values() if row.is_global == 1), None)
 
     def _matching(self, status: str | None, contains: str | None) -> list[BoardsRow]:
-        pattern = None if contains is None else f"%{contains}%"
+        pattern = None if contains is None else sql.like_contains(contains)
         return [
             row
             for row in self._state.boards.values()
             if row.is_global == 0
             and (status is None or row.status == status)
-            and (pattern is None or like(row.name, pattern) or like(row.description, pattern))
+            and (
+                pattern is None
+                or like(row.name, pattern, LIKE_ESCAPE)
+                or like(row.description, pattern, LIKE_ESCAPE)
+            )
         ]
 
     def count_projects(self, *, status: str | None, contains: str | None) -> int:

@@ -13,11 +13,15 @@ from ...db.generated.registry import BOARD_STATS_COLUMNS, BOARDS_COLUMNS, Boards
 from ..board_rows import BOARD_EDITABLE, BOARD_SORTS, BoardChanges
 
 # What the board list formats into its SQL text (see core/sql.py). ``projects`` is always chosen:
-# the list never sees the global board.
+# the list never sees the global board. The free text is a pattern from ``sql.like_contains``,
+# whose wildcards are escaped with ``sql.LIKE_ESCAPE``.
 _BOARD_FILTERS: sql.Filters = (
     ("projects", "is_global = :projects"),
     ("status", "status = :status"),
-    ("contains", "(name LIKE :contains OR description LIKE :contains)"),
+    (
+        "contains",
+        "(name LIKE :contains ESCAPE '\\' OR description LIKE :contains ESCAPE '\\')",
+    ),
 )
 
 _SELECT_BOARDS = (
@@ -71,7 +75,7 @@ class SqlBoardRowRepository:
         if status is not None:
             parameters["status"] = status
         if contains is not None:
-            parameters["contains"] = f"%{contains}%"
+            parameters["contains"] = sql.like_contains(contains)
         return parameters
 
     def count_projects(self, *, status: str | None, contains: str | None) -> int:
