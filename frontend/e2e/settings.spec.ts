@@ -1,10 +1,10 @@
 import { expect, test } from "playwright/test";
-import { ADMIN, login, uniqueName } from "./support";
+import { ADMIN, login, settingsLink, uniqueName } from "./support";
 
 test.describe("settings", () => {
   test("switches themes and persists the choice across reloads", async ({ page }) => {
     await login(page);
-    await page.getByRole("link", { name: "Settings" }).click();
+    await settingsLink(page).click();
 
     await expect(page.getByRole("radio", { name: /Dark/ })).toHaveAttribute("aria-checked", "true");
     await page.getByRole("radio", { name: /Light/ }).click();
@@ -40,7 +40,7 @@ test.describe("settings", () => {
 
   test("the appearance choice belongs to the account, not the browser", async ({ page }) => {
     await login(page);
-    await page.getByRole("link", { name: "Settings" }).click();
+    await settingsLink(page).click();
     await page.getByRole("radio", { name: /MatchMap/ }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme-kit", "matchmap");
 
@@ -69,14 +69,14 @@ test.describe("settings", () => {
     await expect(page.locator("html")).toHaveAttribute("data-theme-kit", "matchmap");
 
     // Leave the shared administrator account on its default for the other specs.
-    await page.getByRole("link", { name: "Settings" }).click();
+    await settingsLink(page).click();
     await page.getByRole("radio", { name: /CareNomad/ }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme-kit", "carenomad");
   });
 
   test("issues and revokes an interaction agent access", async ({ page }) => {
     await login(page);
-    await page.getByRole("link", { name: "Settings" }).click();
+    await settingsLink(page).click();
     const agentName = uniqueName("Agent");
 
     await page.getByRole("button", { name: "New access key" }).click();

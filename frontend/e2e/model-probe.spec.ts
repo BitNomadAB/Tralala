@@ -1,7 +1,7 @@
 import http from "node:http";
 import { expect, test, type Page } from "playwright/test";
 import { listeningPort } from "./ports";
-import { login, uniqueName } from "./support";
+import { login, settingsLink, uniqueName } from "./support";
 
 /**
  * A stand-in for an OpenAI-compatible endpoint. It answers `/models` with two names but refuses a
@@ -61,7 +61,7 @@ test.afterAll(async () => {
 });
 
 async function openSettings(page: Page) {
-  await page.getByRole("link", { name: "Settings" }).click();
+  await settingsLink(page).click();
   await expect(page.getByRole("heading", { name: "AI agents", level: 2 })).toBeVisible();
 }
 

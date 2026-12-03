@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "playwright/test";
-import { csrfToken, issueToken, login, uniqueName } from "./support";
+import { csrfToken, issueToken, login, settingsLink, uniqueName } from "./support";
 
 /** How long a row may take to reach the log: the background writer stores it within seconds. */
 const STORED_WITHIN = 15_000;
@@ -43,7 +43,7 @@ async function waitForRows(page: Page, query: Record<string, string>): Promise<v
 
 /** Opens the log as an administrator does: Settings, the card Log, Open the log. */
 async function openLogFromSettings(page: Page): Promise<void> {
-  await page.getByRole("link", { name: "Settings" }).click();
+  await settingsLink(page).click();
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Log", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Open the log" }).click();
@@ -146,7 +146,7 @@ test("a member does not see the log in Settings and does not reach it", async ({
   await memberPage.getByRole("button", { name: "Sign in" }).click();
   await expect(memberPage.getByRole("heading", { name: "Boards", level: 1 })).toBeVisible();
 
-  await memberPage.getByRole("link", { name: "Settings" }).click();
+  await settingsLink(memberPage).click();
   await expect(memberPage.getByRole("heading", { name: "Your password" })).toBeVisible();
   await expect(memberPage.getByRole("heading", { name: "Log", exact: true })).toHaveCount(0);
   await expect(memberPage.getByRole("link", { name: "Open the log" })).toHaveCount(0);
