@@ -30,7 +30,7 @@ export function FindField() {
   const fieldId = useId();
   const listId = useId();
   const listShown = state.kind === "rows";
-  const highlightedRow = listShown ? find.rows[find.highlighted] : undefined;
+  const highlightedRow = listShown ? find.highlightedRow : undefined;
   useAnnounceWhen(find.settled, resultAnnouncement(find.rows.length));
   useFindShortcut(find.focusField);
 
