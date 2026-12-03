@@ -172,20 +172,22 @@ describe("a link to a Ticket's decision on its page", () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const title = await renderPage(ticketCard(PERSON_TASK), "confirm", [
+    const shown = renderPage(ticketCard(PERSON_TASK), "confirm", [
       http.get(apiPath(LOOP_PATH), async () => {
         await held;
         return ok({ ...LOOP, stage: "completed", completed_at: NOW });
       }),
     ]);
-    // Drawn while the Loop is still on its way, but not focused: it may not stay.
-    expect(button("Confirm human action")).not.toHaveFocus();
+    // Not drawn while the Loop is still on its way: Confirm may not stay, so it is not offered.
+    expect(await screen.findByText("Loading the Ticket…")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirm human action" })).toBeNull();
     expect(query()).toHaveTextContent("?focus=confirm");
 
     await act(async () => {
       release();
       await Promise.resolve();
     });
+    const title = await shown;
     await waitFor(() => expect(title).toHaveFocus());
     expect(screen.queryByRole("button", { name: "Confirm human action" })).toBeNull();
   });

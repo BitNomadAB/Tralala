@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useAnnounce } from "@/components/ui/useAnnounce";
+import { answered } from "@/lib/answered";
 import { ApiError, api } from "@/lib/api";
 import { attachmentRefusal } from "@/lib/api/attachmentRules";
 import { describeError } from "@/lib/describeError";
@@ -145,7 +146,10 @@ export function useCardAttachments({
 
   return {
     attachments: list.data ?? [],
-    loading: list.isLoading,
+    /** Until the list has answered; then `attachments` is the list, or empty when it failed. */
+    loading: !answered(list),
+    /** How many files are attached; undefined while the list is not known. */
+    count: list.data?.length,
     listError: list.error ? attachmentErrorText(list.error) : null,
     uploads,
     busy,

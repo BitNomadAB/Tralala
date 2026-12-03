@@ -14,10 +14,12 @@ const MENTION_TONES: Record<MentionJob["status"], "neutral" | "brand" | "success
 };
 
 /**
- * The agent mention jobs, the comment thread and the composer with @-mention suggestions
- * (`CommentComposer`). The composer stays open on a Ticket of a
- * completed, archived or cancelled Loop: such a Loop takes comments on its Tickets (only an
- * archived board refuses one), and a comment written after the Loop was completed says so.
+ * The comment thread, the agent mention jobs and the composer with @-mention suggestions
+ * (`CommentComposer`). The thread comes with the Ticket; the "live" line keeps its place and the
+ * mention jobs, which come later, stand under the thread, so neither moves it. The composer stays
+ * open on a Ticket of a completed, archived or cancelled Loop: such a Loop takes comments on its
+ * Tickets (only an archived board refuses one), and a comment written after the Loop was completed
+ * says so.
  */
 export function CardComments({
   live,
@@ -55,15 +57,41 @@ export function CardComments({
 }) {
   return (
     <div>
-      {live ? (
-        <div className="mb-2">
+      {/* The line keeps its height whether or not the events are followed yet, so the thread under
+          it does not move when "live" comes. */}
+      <div className="mb-2 flex h-5 items-center">
+        {live ? (
           <Badge tone="success" className="align-middle">
             live
           </Badge>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
+      <ul className="flex flex-col gap-2">
+        {comments.map((entry) => (
+          <li key={entry.id} className="rounded-lg border border-[var(--border)] p-2.5">
+            <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+              <span className="font-medium text-[var(--foreground)]">
+                {entry.actor_name ?? "Unknown"}
+              </span>
+              <Badge tone={entry.actor_type === "agent" ? "brand" : "neutral"}>
+                {entry.actor_type ?? "user"}
+              </Badge>
+              <span>{formatDateTime(entry.created_at)}</span>
+              {entry.after_loop_completed ? (
+                <Badge title="The Loop's history holds the comments as they were at completion">
+                  written after the Loop was completed
+                </Badge>
+              ) : null}
+            </div>
+            <p className="mt-1 whitespace-pre-wrap text-sm">{entry.content}</p>
+          </li>
+        ))}
+        {comments.length === 0 ? (
+          <li className="text-xs text-[var(--muted-foreground)]">No comments yet.</li>
+        ) : null}
+      </ul>
       {mentions.length > 0 ? (
-        <ul aria-label="Agent mentions" className="mb-2 flex flex-col gap-1">
+        <ul aria-label="Agent mentions" className="mt-2 flex flex-col gap-1">
           {mentions.map((job) => (
             <li
               key={job.id}
@@ -92,30 +120,6 @@ export function CardComments({
           ))}
         </ul>
       ) : null}
-      <ul className="flex flex-col gap-2">
-        {comments.map((entry) => (
-          <li key={entry.id} className="rounded-lg border border-[var(--border)] p-2.5">
-            <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
-              <span className="font-medium text-[var(--foreground)]">
-                {entry.actor_name ?? "Unknown"}
-              </span>
-              <Badge tone={entry.actor_type === "agent" ? "brand" : "neutral"}>
-                {entry.actor_type ?? "user"}
-              </Badge>
-              <span>{formatDateTime(entry.created_at)}</span>
-              {entry.after_loop_completed ? (
-                <Badge title="The Loop's history holds the comments as they were at completion">
-                  written after the Loop was completed
-                </Badge>
-              ) : null}
-            </div>
-            <p className="mt-1 whitespace-pre-wrap text-sm">{entry.content}</p>
-          </li>
-        ))}
-        {comments.length === 0 ? (
-          <li className="text-xs text-[var(--muted-foreground)]">No comments yet.</li>
-        ) : null}
-      </ul>
       <CommentComposer
         comment={comment}
         onCommentChange={onCommentChange}

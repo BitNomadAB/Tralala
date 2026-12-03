@@ -1,6 +1,8 @@
 import { useId, useRef } from "react";
 import { Link } from "react-router-dom";
+import { QuietPlaceholder, SkeletonLine, SkeletonRows } from "@/components/ui/placeholder";
 import { ReasonButton } from "@/components/ui/reason-button";
+import { answered } from "@/lib/answered";
 import { useOpenCards } from "@/lib/queries";
 import type { Card } from "@/lib/types";
 import { SAVING } from "./ticketWork";
@@ -28,6 +30,9 @@ function rowButton(list: Element | null, cardId: string): HTMLElement | null {
  * the focus is handed on after the last step too (WCAG 2.4.3): a row that changed keeps it on its
  * button, a row that went gives it to the next row's button, and after the last row `afterLast`
  * names what takes it (the Ticket's own decision).
+ *
+ * The rows need the Loop's open Tickets, read when the Ticket is blocked; until they have come the
+ * block's place holds a row for each thing that holds it up, silently (it loads with the Ticket).
  */
 export function TicketHoldUps({
   boardId,
@@ -68,6 +73,14 @@ export function TicketHoldUps({
     });
   }
 
+  if (blocked && !answered(open)) {
+    return (
+      <QuietPlaceholder className="rounded-md border border-[var(--border)] p-2.5">
+        <SkeletonLine className="w-24" />
+        <SkeletonRows count={card.blockers.length} />
+      </QuietPlaceholder>
+    );
+  }
   if (rows.length === 0) return null;
   return (
     <div className="grid gap-2 rounded-md border border-[var(--border)] p-2.5 text-[13px]">

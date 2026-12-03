@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { SkeletonRows } from "@/components/ui/placeholder";
 import { DiscussionRows, type DiscussionRowItem } from "@/features/discussions/DiscussionRows";
 import {
   noTicketDiscussion,
@@ -9,6 +10,7 @@ import {
 } from "@/features/discussions/inboxRules";
 import { describeError } from "@/lib/describeError";
 import type { Discussion } from "@/lib/types";
+import { TabPlaceholder } from "./TabPlaceholder";
 import type { TicketDiscussions as TicketDiscussionsState } from "./useTicketDiscussions";
 
 function item(discussion: Discussion): DiscussionRowItem {
@@ -25,16 +27,20 @@ function item(discussion: Discussion): DiscussionRowItem {
  * The Discussions tab: the Ticket's discussions as rows (the verdict or the state while the
  * agents answer, the question, what it waits for or the decision, and the agents, sides, round,
  * who asked and when), each opening the discussion where the Ticket is shown (`hrefFor`). With
- * none it says so and offers "Ask the agents" (`onAsk`, absent on a read-only Ticket).
+ * none it says so and offers "Ask the agents" (`onAsk`, absent on a read-only Ticket). Until the
+ * list and every thread in it have come, their place holds rows, so the list comes in one step.
  */
 export function TicketDiscussions({
   discussions,
   hrefFor,
   onAsk,
+  shown,
 }: {
   discussions: TicketDiscussionsState;
   hrefFor: (discussionId: string) => string;
   onAsk: (() => void) | undefined;
+  /** The Discussions tab is the one on screen. */
+  shown: boolean;
 }) {
   if (discussions.error) {
     return (
@@ -44,7 +50,11 @@ export function TicketDiscussions({
     );
   }
   if (discussions.loading) {
-    return <p className="m-0 text-sm text-[var(--muted-foreground)]">Reading the discussions…</p>;
+    return (
+      <TabPlaceholder shown={shown} what="the discussions">
+        <SkeletonRows count={Math.max(discussions.count ?? 2, 1)} />
+      </TabPlaceholder>
+    );
   }
   if (discussions.rows.length === 0) {
     return (

@@ -119,15 +119,19 @@ export function TicketLayout({
     heading.current;
 
   const completed = card.completed_at !== null;
-  const primary: PrimaryAction = actions.startTarget
-    ? { kind: "start", onStart: () => void decide(actions.startWork, "start") }
-    : completed || card.human_action_required
-      ? null
-      : {
-          kind: "complete",
-          onComplete: () => void decide(() => actions.setCompleted(true), "complete"),
-          blocked: completeBlocked(card),
-        };
+  // Without the columns it cannot be known whether Start work or Mark complete is the decision, so
+  // neither is offered: the rail says the columns could not be read.
+  const primary: PrimaryAction = data.columnsFailed
+    ? null
+    : actions.startTarget
+      ? { kind: "start", onStart: () => void decide(actions.startWork, "start") }
+      : completed || card.human_action_required
+        ? null
+        : {
+            kind: "complete",
+            onComplete: () => void decide(() => actions.setCompleted(true), "complete"),
+            blocked: completeBlocked(card),
+          };
 
   return (
     <div ref={root} className={cn(modal && "grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)]")}>
@@ -187,6 +191,7 @@ export function TicketLayout({
             live={data.live}
             comments={comments}
             history={data.history}
+            historyError={data.historyError}
             discussions={discussions}
             discussionHref={discussionHref}
             onAsk={onAsk}
@@ -205,6 +210,7 @@ export function TicketLayout({
             loopId={loopId}
             card={card}
             lists={data.lists}
+            columnsFailed={data.columnsFailed}
             readiness={data.readiness}
             people={data.people}
             labels={data.labels}
