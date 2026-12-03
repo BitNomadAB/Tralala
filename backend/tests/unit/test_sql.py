@@ -172,7 +172,9 @@ def test_the_update_allowlists_cover_every_field_a_request_can_change() -> None:
     assert _fields(AgentCreate, "api_key") | credentials <= set(AGENTS_COLUMNS)
     assert _fields(LabelUpdate) <= set(label_repositories.LABEL_EDITABLE)
     assert _fields(CardNoteUpdate) <= set(card_note_repositories.CARD_NOTE_EDITABLE)
-    assert _fields(ChecklistItemUpdate) <= set(checklist_repositories.CHECKLIST_ITEM_EDITABLE)
+    assert _fields(ChecklistItemUpdate, "expected_text") <= set(
+        checklist_repositories.CHECKLIST_ITEM_EDITABLE
+    )
     assert _fields(LoopUpdate) | {"updated_at"} <= set(loop_repositories.LOOP_EDITABLE)
     # The face's fields are written together as one column, ``face``.
     face_fields = ("why", "if_skipped", "pros", "cons", "steps")

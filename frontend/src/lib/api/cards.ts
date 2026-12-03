@@ -249,7 +249,8 @@ export const cardsApi = {
   async updateChecklistItem(
     boardId: string,
     itemId: string,
-    payload: { text?: string; completed?: boolean },
+    // A new `text` goes with the text it replaces (`expected_text`), or the server refuses it.
+    payload: { text?: string; expected_text?: string; completed?: boolean },
   ): Promise<ChecklistItem> {
     return json(
       await request<ChecklistItem>(`/boards/${boardId}/checklist-items/${itemId}`, {

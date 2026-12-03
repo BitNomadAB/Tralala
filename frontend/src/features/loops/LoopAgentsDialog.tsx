@@ -9,27 +9,16 @@ import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { generationAgents } from "@/lib/boardAgents";
 import { describeError } from "@/lib/describeError";
-import { useAgents, useBoard, useLoopAgents } from "@/lib/queries";
-import type { Loop, LoopAgentPreferences } from "@/lib/types";
-
-const PURPOSES = [
-  { key: "analysis_agent_id", purpose: "analysis", label: "Analysis" },
-  { key: "roadmap_agent_id", purpose: "roadmap", label: "RoadMap" },
-  { key: "qa_agent_id", purpose: "qa", label: "QA instructions" },
-] as const;
-
-type PurposeKey = (typeof PURPOSES)[number]["key"];
-
-/** "" is "Board default" in every select, and is sent as null. */
-const NO_CHOICE: Record<PurposeKey, string> = {
-  analysis_agent_id: "",
-  roadmap_agent_id: "",
-  qa_agent_id: "",
-};
+import { keys, useAgents, useBoard, useLoopAgents } from "@/lib/queries";
+import type { Loop } from "@/lib/types";
+import { type AgentChanges, changedChoices, type PurposeKey, PURPOSES } from "./loopAgentChoices";
 
 /**
  * Which agent this Loop prefers per purpose. A stored choice only fills in the default of the next
  * run; the run dialog can still deviate, and the server still refuses an agent the board dropped.
+ * A select shows what is stored until the person changes it, and Save sends only what they
+ * changed, so two people who change different purposes at once keep both. A refusal is shown and
+ * the stored choices and the board's agents are read again; the person's own changes stay.
  */
 export function LoopAgentsDialog({
   boardId,
@@ -47,43 +36,32 @@ export function LoopAgentsDialog({
   const boardQuery = useBoard(boardId);
   const agentsQuery = useAgents();
   const preferencesQuery = useLoopAgents(boardId, loop.id);
-  const [draft, setDraft] = useState<Record<PurposeKey, string>>(NO_CHOICE);
-  const [draftSource, setDraftSource] = useState<LoopAgentPreferences | undefined>(undefined);
+  const [changes, setChanges] = useState<AgentChanges>({});
 
   const boardAgents = useMemo(
     () => generationAgents(agentsQuery.data ?? [], boardQuery.data?.agent_ids).agents,
     [agentsQuery.data, boardQuery.data?.agent_ids],
   );
 
-  // The draft follows each new copy of the stored choice; set while rendering, not in an effect.
   const stored = preferencesQuery.data;
-  if (stored && stored !== draftSource) {
-    setDraftSource(stored);
-    setDraft({
-      analysis_agent_id: stored.analysis_agent_id ?? "",
-      roadmap_agent_id: stored.roadmap_agent_id ?? "",
-      qa_agent_id: stored.qa_agent_id ?? "",
-    });
-  }
+  const preferencesKey = ["loop-agents", boardId, loop.id];
 
   const save = useMutation({
-    mutationFn: () =>
-      api.setLoopAgents(boardId, loop.id, {
-        analysis_agent_id: draft.analysis_agent_id || null,
-        roadmap_agent_id: draft.roadmap_agent_id || null,
-        qa_agent_id: draft.qa_agent_id || null,
-      } satisfies Partial<LoopAgentPreferences>),
+    mutationFn: (payload: Partial<Record<PurposeKey, string | null>>) =>
+      api.setLoopAgents(boardId, loop.id, payload),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["loop-agents", boardId, loop.id] });
+      void queryClient.invalidateQueries({ queryKey: preferencesKey });
       toast.push({ title: "Loop agents saved", variant: "success" });
       onClose();
     },
     onError: (error) => {
       toast.push({
-        title: "Could not save",
+        title: "Could not save the Loop agents",
         description: describeError(error, undefined),
         variant: "error",
       });
+      void queryClient.invalidateQueries({ queryKey: preferencesKey });
+      void queryClient.invalidateQueries({ queryKey: keys.board(boardId) });
     },
   });
 
@@ -97,16 +75,18 @@ export function LoopAgentsDialog({
           className="flex flex-col gap-3"
           onSubmit={(event) => {
             event.preventDefault();
-            save.mutate();
+            const payload = changedChoices(changes, stored);
+            if (Object.keys(payload).length === 0) onClose();
+            else save.mutate(payload);
           }}
         >
           {PURPOSES.map((entry) => (
             <Field key={entry.key} label={entry.label} htmlFor={`loop-agent-${entry.purpose}`}>
               <Select
                 id={`loop-agent-${entry.purpose}`}
-                value={draft[entry.key]}
+                value={changes[entry.key] ?? stored?.[entry.key] ?? ""}
                 onChange={(event) =>
-                  setDraft((current) => ({ ...current, [entry.key]: event.target.value }))
+                  setChanges((current) => ({ ...current, [entry.key]: event.target.value }))
                 }
               >
                 <option value="">Board default</option>

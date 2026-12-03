@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 import pytest
 
 from app.core.context import ActorContext
-from app.core.errors import Conflict, Forbidden, NotFound
+from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailure, VersionConflict
 from app.db.generated.board import (
     CardLabelsRow,
     ChecklistItemsRow,
@@ -491,7 +491,9 @@ def test_renaming_a_checklist_logs_the_titles_and_answers_its_items() -> None:
         "i1": item("i1", "k", 1024, completed=1),
         "x": item("x", "o", 1),
     }
-    entry = w.checklists.update(PERSON, BOARD_ID, "k", ChecklistUpdate(title="New"))
+    entry = w.checklists.update(
+        PERSON, BOARD_ID, "k", ChecklistUpdate(title="New", expected_title="Old")
+    )
     assert entry["title"] == "New"
     assert [(i["id"], i["completed"]) for i in entry["items"]] == [("i1", True), ("i2", False)]
     assert w.state.checklists["k"].title == "New"
@@ -504,8 +506,39 @@ def test_renaming_a_checklist_logs_the_titles_and_answers_its_items() -> None:
 def test_a_checklist_edit_without_a_new_title_writes_nothing(title: str | None) -> None:
     w = world()
     w.state.checklists = {"k": checklist("k", "c1", 1024, "Same")}
-    entry = w.checklists.update(PERSON, BOARD_ID, "k", ChecklistUpdate(title=title))
+    payload = ChecklistUpdate(title=title, expected_title=None if title is None else "Older")
+    entry = w.checklists.update(PERSON, BOARD_ID, "k", payload)
     assert entry == {"id": "k", "card_id": "c1", "title": "Same", "position": 1024, "items": []}
+    assert w.state.activity == []
+
+
+def test_a_checklist_renamed_meanwhile_refuses_the_second_rename_and_keeps_the_first() -> None:
+    # Two people read "Old"; the first rename lands, the second names the title it replaced.
+    w = world()
+    w.state.checklists = {"k": checklist("k", "c1", 1024, "Old")}
+    w.checklists.update(PERSON, BOARD_ID, "k", ChecklistUpdate(title="Mine", expected_title="Old"))
+    with pytest.raises(VersionConflict) as refused:
+        w.checklists.update(
+            WORKER, BOARD_ID, "k", ChecklistUpdate(title="Theirs", expected_title="Old")
+        )
+    assert (refused.value.status_code, refused.value.code) == (409, "checklist_stale")
+    assert refused.value.details == {"expected_title": "Old", "current_title": "Mine"}
+    assert w.state.checklists["k"].title == "Mine"
+    assert [action[0] for action in w.actions()] == ["checklist.updated"]
+
+
+def test_a_rename_without_the_value_it_replaces_is_refused_and_writes_nothing() -> None:
+    w = world()
+    w.state.checklists = {"k": checklist("k", "c1", 1024, "Old")}
+    w.state.checklist_items = {"a": item("a", "k", 1024)}
+    with pytest.raises(ValidationFailure) as untitled:
+        w.checklists.update(PERSON, BOARD_ID, "k", ChecklistUpdate(title="New"))
+    assert untitled.value.details == {"field": "expected_title"}
+    with pytest.raises(ValidationFailure) as untexted:
+        w.checklists.update_item(PERSON, BOARD_ID, "a", ChecklistItemUpdate(text="New"))
+    assert untexted.value.details == {"field": "expected_text"}
+    assert w.state.checklists["k"].title == "Old"
+    assert w.state.checklist_items["a"].text == "a"
     assert w.state.activity == []
 
 
@@ -631,7 +664,10 @@ def test_an_item_edit_writes_and_logs_text_completion_and_place() -> None:
         "c": item("c", "k", 3072),
     }
     entry = w.checklists.update_item(
-        PERSON, BOARD_ID, "c", ChecklistItemUpdate(position=0, completed=True, text="first")
+        PERSON,
+        BOARD_ID,
+        "c",
+        ChecklistItemUpdate(position=0, completed=True, text="first", expected_text="c"),
     )
     assert entry == {
         "id": "c",
@@ -693,6 +729,51 @@ def test_an_empty_item_edit_writes_nothing_and_answers_the_item() -> None:
     assert w.state.activity == []
 
 
+def test_an_item_renamed_meanwhile_refuses_the_second_rename_whole() -> None:
+    w = world()
+    w.state.checklists = {"k": checklist("k", "c1", 1024)}
+    w.state.checklist_items = {"a": item("a", "k", 1024)}
+    rename = ChecklistItemUpdate(text="Mine", expected_text="a")
+    w.checklists.update_item(PERSON, BOARD_ID, "a", rename)
+    with pytest.raises(VersionConflict) as refused:
+        w.checklists.update_item(
+            WORKER,
+            BOARD_ID,
+            "a",
+            ChecklistItemUpdate(text="Theirs", expected_text="a", completed=True),
+        )
+    assert refused.value.code == "checklist_stale"
+    assert refused.value.details == {"expected_text": "a", "current_text": "Mine"}
+    # The refused request writes nothing, its tick included.
+    assert w.state.checklist_items["a"] == item("a", "k", 1024).__replace__(text="Mine")
+    assert len(w.actions()) == 1
+
+
+def test_a_tick_and_a_rename_of_one_item_at_the_same_time_both_stay() -> None:
+    # Each names only its own field, so neither undoes the other, whichever lands first.
+    w = world()
+    w.state.checklists = {"k": checklist("k", "c1", 1024)}
+    w.state.checklist_items = {"a": item("a", "k", 1024)}
+    w.checklists.update_item(WORKER, BOARD_ID, "a", ChecklistItemUpdate(completed=True))
+    rename = ChecklistItemUpdate(text="Mine", expected_text="a")
+    w.checklists.update_item(PERSON, BOARD_ID, "a", rename)
+    w.checklists.update_item(WORKER, BOARD_ID, "a", ChecklistItemUpdate(position=0))
+    stored = w.state.checklist_items["a"]
+    assert (stored.text, stored.completed) == ("Mine", 1)
+
+
+def test_a_rename_to_what_is_stored_overwrites_nothing_and_is_not_refused() -> None:
+    w = world()
+    w.state.checklists = {"k": checklist("k", "c1", 1024, "Both")}
+    w.state.checklist_items = {"a": item("a", "k", 1024).__replace__(text="Both")}
+    entry = w.checklists.update(
+        WORKER, BOARD_ID, "k", ChecklistUpdate(title="Both", expected_title="Old")
+    )
+    assert entry["title"] == "Both"
+    payload = ChecklistItemUpdate(text="Both", expected_text="Old")
+    assert w.checklists.update_item(WORKER, BOARD_ID, "a", payload)["text"] == "Both"
+
+
 def test_a_deleted_item_is_logged_with_its_text() -> None:
     w = world()
     w.state.checklists = {"k": checklist("k", "c1", 1024)}
@@ -716,7 +797,8 @@ def test_an_item_whose_checklist_row_is_gone_is_still_writable() -> None:
     # Only a hand-edited database has one (the foreign key cascades); the old join found no card.
     w = world()
     w.state.checklist_items = {"a": item("a", "gone", 1024)}
-    entry = w.checklists.update_item(PERSON, BOARD_ID, "a", ChecklistItemUpdate(text="still"))
+    payload = ChecklistItemUpdate(text="still", expected_text="a")
+    entry = w.checklists.update_item(PERSON, BOARD_ID, "a", payload)
     assert entry["text"] == "still"
 
 

@@ -31,7 +31,7 @@ Failure (same shape for every status):
 
 Error codes: `unauthorized`, `invalid_credentials`, `invalid_session`, `invalid_token`,
 `token_revoked`, `token_expired`, `forbidden`, `csrf_failed`, `not_found`, `conflict`,
-`version_conflict`, `board_archived`, `board_migration_failed`, `board_schema_outdated`,
+`version_conflict`, `checklist_stale`, `board_archived`, `board_migration_failed`, `board_schema_outdated`,
 `board_files_busy`, `board_import_invalid`, `board_backup_invalid`, `board_database_unreadable`,
 `idempotency_key_reused`,
 `creation_in_progress`, `creation_failed`,
@@ -357,7 +357,7 @@ document slots; there is no Board-level Kanban.
 | POST | `/boards/{board_id}/loops/{loop_id}/reviews/{scope}/reset` | Human-only; clears the scope's documents and supersedes any approval behind them |
 | GET | `/boards/{board_id}/loops/{loop_id}/plan` | Active plan with phases and readiness |
 | GET | `/boards/{board_id}/loops/{loop_id}/agents` | The agent this Loop prefers per purpose |
-| PUT | `/boards/{board_id}/loops/{loop_id}/agents` | Sets that preference (`boards:write`; omitted field keeps its value, `null` clears) |
+| PUT | `/boards/{board_id}/loops/{loop_id}/agents` | Sets that preference (`boards:write`; omitted field keeps its value, `null` clears). Send only the purposes you change: one sent unchanged overwrites what somebody else chose for it meanwhile |
 | GET | `/boards/{board_id}/loops/{loop_id}/readiness` | Machine-readable blockers and human gates |
 | GET/POST | `/boards/{board_id}/loops/{loop_id}/notes` | The Loop's notes, oldest first (`limit` 1..200, `before` a note id); add one (`loops:write`, at most 20 000 characters, the same note from the same actor within five minutes answers the first) |
 | GET | `/boards/{board_id}/loops/{loop_id}/context` | Bounded, versioned context plus output schemas |
@@ -1250,9 +1250,9 @@ key's Tickets never hold it back, and sessions that share one key share its Tick
 | GET/POST | `/boards/{board_id}/labels` | `cards:read` / `cards:write` |
 | PATCH/DELETE | `/boards/{board_id}/labels/{label_id}` | `cards:write` |
 | GET/POST | `/boards/{board_id}/loops/{loop_id}/cards/{card_id}/checklists` | `cards:read` / `cards:write` |
-| PATCH/DELETE | `/boards/{board_id}/checklists/{checklist_id}` | `cards:write` |
+| PATCH/DELETE | `/boards/{board_id}/checklists/{checklist_id}` (`PATCH`: `{title, expected_title}`) | `cards:write` |
 | POST | `/boards/{board_id}/checklists/{checklist_id}/items` | `cards:write` |
-| PATCH/DELETE | `/boards/{board_id}/checklist-items/{item_id}` | `cards:write` |
+| PATCH/DELETE | `/boards/{board_id}/checklist-items/{item_id}` (`PATCH`: any of `text` with `expected_text`, `completed`, `position`) | `cards:write` |
 | GET/POST | `/boards/{board_id}/loops/{loop_id}/cards/{card_id}/comments` (`POST`: `Idempotency-Key`; the same key and text from the same actor answer the comment it wrote, another text or Ticket `409 idempotency_key_reused`, a deleted one `404`) | `cards:read` / `comments:write` |
 | PATCH/DELETE | `/boards/{board_id}/comments/{comment_id}` | `comments:write` (agents: own comments only) |
 | GET | `/boards/{board_id}/loops/{loop_id}/cards/{card_id}/mentions` | `cards:read` |
@@ -1266,6 +1266,17 @@ comments may be edited and deleted, so a later Loop can point back at the work i
 archived board refuses them (`409 board_archived`). A comment carries `after_loop_completed`, true
 when it was written or last edited after its Loop was completed; the Loop's history snapshot, which
 a later comment never changes, holds the comments as they were at completion.
+
+Two people who change one checklist at the same time never undo each other unseen. A rename names
+the value it replaces: `title` goes with `expected_title`, an item's `text` with `expected_text`,
+each the value the caller read (`422 validation_failed` with `details.field` without it). When
+somebody else renamed it meanwhile the request is refused whole, `409 checklist_stale` with
+`details.expected_title` and `details.current_title` (or `expected_text` and `current_text`): read
+the checklist again and decide. A rename to the value already stored is never refused, since it
+overwrites nothing. Every other checklist write names only its own field or row, so it needs no
+check: a tick (`completed`) or a move (`position`, an index among the checklist's items when the
+request arrives) leaves the item's text alone, and two new checklists or items are both kept.
+Deleting a checklist deletes the items it has when the request arrives.
 
 A label name is unique on its board, compared exactly (`Bug` and `bug` are two labels). Creating a
 label, or renaming one, to a name another label has answers `409 label_name_taken` with
