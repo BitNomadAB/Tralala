@@ -146,14 +146,9 @@ const LOADING_TEXT_RESTRICTIONS = [
  */
 const LOADING_TEXT_NOT_YET_CONVERTED = [
   "src/features/activity/ActivityPanel.tsx",
-  "src/features/boards/AgentPicker.tsx",
-  "src/features/boards/BoardTile.tsx",
-  "src/features/boards/DashboardPage.tsx",
-  "src/features/boards/RepositoryPicker.tsx",
   "src/features/cards/TicketDiscussions.tsx",
   "src/features/cards/TicketFiles.tsx",
   "src/features/discussions/AskAgentsDialog.tsx",
-  "src/features/discussions/BoardDiscussions.tsx",
   "src/features/discussions/DiscussionRoute.tsx",
   "src/features/discussions/DiscussionsPage.tsx",
   "src/features/discussions/GlobalThreads.tsx",

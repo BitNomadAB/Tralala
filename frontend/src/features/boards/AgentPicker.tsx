@@ -1,33 +1,35 @@
-import { useQuery } from "@tanstack/react-query";
 import { Bot, Sparkles } from "lucide-react";
-import { api } from "@/lib/api";
 import { EXECUTABLE_CONNECTION_TYPES } from "@/lib/boardAgents";
+import { describeError } from "@/lib/describeError";
+import type { useAgentChoices } from "./useBoardChoices";
 
 /**
  * Checkbox list of the board profiles the installation knows about. A board that selects agents
  * narrows which one may generate its Loops; an empty selection keeps every enabled generator
- * available. Organisation profiles are not offered: their job is the whole installation.
+ * available. Organisation profiles are not offered: their job is the whole installation. `choices`
+ * is the dialog's answered list (`useAgentChoices`), which the dialog waits for before its form.
  */
 export function AgentPicker({
+  choices,
   selected,
   onChange,
   disabled,
 }: {
+  choices: ReturnType<typeof useAgentChoices>;
   selected: string[];
   onChange: (ids: string[]) => void;
   disabled?: boolean;
 }) {
-  const agentsQuery = useQuery({
-    queryKey: ["agents"],
-    queryFn: () => api.listAgents(),
-    staleTime: 60_000,
-  });
-  const all = agentsQuery.data ?? [];
+  const all = choices.data ?? [];
   const agents = all.filter((agent) => agent.role_template_scope !== "organisation");
   const organisationCount = all.length - agents.length;
 
-  if (agentsQuery.isLoading) {
-    return <p className="text-xs text-[var(--muted-foreground)]">Loading agents…</p>;
+  if (choices.error) {
+    return (
+      <p role="alert" className="text-xs text-[var(--destructive)]">
+        {describeError(choices.error, "Could not read the agents.")}
+      </p>
+    );
   }
   if (agents.length === 0) {
     return (

@@ -8,11 +8,14 @@ import {
   Trash2,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Menu, type MenuItem } from "@/components/ui/menu";
+import { ReasonButton } from "@/components/ui/reason-button";
 import type { BoardLifecycleAction } from "@/features/boards/BoardTile";
 import type { Board } from "@/lib/types";
+
+/** Why New Loop is held on a board that is not in use (archived, in maintenance). */
+export const READ_ONLY_BOARD = "The board is read-only";
 
 /**
  * The board page's head: the board's name as the page title, its description under it, a "Read
@@ -20,7 +23,9 @@ import type { Board } from "@/lib/types";
  * delete) and New Loop, the one primary button. `showNewLoop` is false while the empty list
  * carries New Loop itself, so the page has one. The global board (`is_global`) is not a project:
  * the server refuses to rename, archive or delete it or to give it a Loop, so its menu offers only
- * its history and there is no New Loop.
+ * its history and there is no New Loop. On a board that is not in use New Loop stays, held, and
+ * says why. The page draws the head once the board and its Loops have answered, so New Loop does
+ * not appear here and then move into the empty list.
  */
 export function BoardHeader({
   board,
@@ -98,9 +103,12 @@ export function BoardHeader({
       <div className="flex items-center gap-1.5">
         <Menu label="Board actions" items={items} />
         {showNewLoop && !board.is_global ? (
-          <Button onClick={onNewLoop} disabled={board.status !== "active"}>
+          <ReasonButton
+            onClick={onNewLoop}
+            disabledReason={board.status === "active" ? undefined : READ_ONLY_BOARD}
+          >
             <Plus size={15} /> New Loop
-          </Button>
+          </ReasonButton>
         ) : null}
       </div>
     </header>

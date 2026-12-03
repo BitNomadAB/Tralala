@@ -3,7 +3,6 @@ import { Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { usePageTitle } from "@/app/usePageTitle";
-import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Expander } from "@/components/ui/expander";
 import {
@@ -12,6 +11,7 @@ import {
   SkeletonLine,
   SkeletonRows,
 } from "@/components/ui/placeholder";
+import { ReasonButton } from "@/components/ui/reason-button";
 import { Section } from "@/components/ui/section";
 import { DeleteBoardDialog } from "@/features/boards/DeleteBoardDialog";
 import { useBoardLifecycle } from "@/features/boards/useBoardLifecycle";
@@ -22,7 +22,7 @@ import { describeError } from "@/lib/describeError";
 import { useAgents, useBoard, useLoopSummaries, useLoops } from "@/lib/queries";
 import type { LoopSummary } from "@/lib/types";
 import { BoardContext } from "./BoardContext";
-import { BoardHeader } from "./BoardHeader";
+import { BoardHeader, READ_ONLY_BOARD } from "./BoardHeader";
 import { BoardStatusNotice } from "./BoardStatusNotice";
 import { EditBoardDialog } from "./EditBoardDialog";
 import { LoopList } from "./LoopList";
@@ -42,10 +42,11 @@ export function BoardLoopsPage() {
   const boardQuery = useBoard(boardId);
   usePageTitle({ page: "board", board: boardQuery.data?.name });
   const loopsQuery = useLoops(boardId, true);
-  const summariesQuery = useLoopSummaries(
-    boardId,
-    boardQuery.data?.status === "active" || boardQuery.data?.status === "archived",
-  );
+  const summariesAsked =
+    boardQuery.data?.status === "active" || boardQuery.data?.status === "archived";
+  const summariesQuery = useLoopSummaries(boardId, summariesAsked);
+  // Each row's line and next action come from the summaries; a board that is not asked has none.
+  const summariesPending = summariesAsked && !answered(summariesQuery);
   const agentsQuery = useAgents();
   const repositoriesQuery = useQuery({
     queryKey: ["repositories"],
@@ -111,9 +112,12 @@ export function BoardLoopsPage() {
           ) : empty ? (
             <div className="card-surface flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
               <EmptyState message="No Loops yet. A Loop starts with its Info: what you want and why." />
-              <Button onClick={() => setCreating(true)} disabled={readOnly}>
+              <ReasonButton
+                onClick={() => setCreating(true)}
+                disabledReason={readOnly ? READ_ONLY_BOARD : undefined}
+              >
                 <Plus size={15} /> New Loop
-              </Button>
+              </ReasonButton>
             </div>
           ) : active.length === 0 ? (
             <EmptyState className="card-surface px-4 py-3.5" message="No Loop is open right now." />
@@ -122,6 +126,7 @@ export function BoardLoopsPage() {
               label="Current Loops"
               loops={active}
               summaries={summaries}
+              summariesPending={summariesPending}
               boardId={boardId}
               readOnly={readOnly}
             />
@@ -148,8 +153,8 @@ export function BoardLoopsPage() {
         <BoardContext
           agentIds={board.agent_ids}
           repositoryIds={board.repository_ids}
-          agents={agentsQuery.data ?? []}
-          repositories={repositoriesQuery.data ?? []}
+          agents={agentsQuery}
+          repositories={repositoriesQuery}
         />
       </Expander>
 

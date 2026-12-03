@@ -3,8 +3,10 @@ import { useId } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Placeholder, SkeletonRows } from "@/components/ui/placeholder";
 import { Section } from "@/components/ui/section";
 import { Segmented, SegmentedPanel } from "@/components/ui/segmented";
+import { answered } from "@/lib/answered";
 import { describeError } from "@/lib/describeError";
 import type { Discussion } from "@/lib/types";
 import {
@@ -32,7 +34,9 @@ function item(discussion: Discussion): DiscussionRowItem {
 
 /**
  * The rows under one filter, or `empty` while there are none: the board's own threads on its page,
- * and the global board's under Global threads on the Discussions page. `label` names the list.
+ * and the global board's under Global threads on the Discussions page. `label` names the list;
+ * until the filter's answer comes its rows are drawn in its place and their name is read once
+ * ("Loading the open discussions…").
  */
 export function FilterRows({
   boardId,
@@ -45,8 +49,12 @@ export function FilterRows({
   label: string;
   state: ReturnType<typeof useBoardDiscussions>["query"];
 }) {
-  if (state.isLoading) {
-    return <p className="m-0 text-sm text-[var(--muted-foreground)]">Reading the discussions…</p>;
+  if (!answered(state)) {
+    return (
+      <Placeholder what={`the ${label.toLowerCase()}`}>
+        <SkeletonRows count={3} className="[&>*]:h-16" />
+      </Placeholder>
+    );
   }
   if (state.error) {
     return (

@@ -86,6 +86,9 @@ export function useBoards(filters: {
   return useQuery({
     queryKey: keys.boards(filters),
     queryFn: () => api.listBoards(filters),
+    // A new search or filter keeps the boards found until its own answer comes: the grid does not
+    // empty on every key the person types.
+    placeholderData: keepPreviousData,
   });
 }
 

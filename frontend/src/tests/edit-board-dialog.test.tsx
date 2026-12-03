@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it, vi } from "vitest";
+import { ToastProvider } from "@/components/ui/toast";
 import { EditBoardDialog, type BoardEditDraft } from "@/features/loops/EditBoardDialog";
 import { apiPath, ok } from "./msw/envelope";
 import { server } from "./msw/server";
@@ -24,14 +25,17 @@ async function renderDialog(saving: boolean, onSave: () => void = () => undefine
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
-      <EditBoardDialog
-        open
-        onOpenChange={() => undefined}
-        draft={DRAFT}
-        onDraftChange={() => undefined}
-        saving={saving}
-        onSave={onSave}
-      />
+      {/* The announcer of the placeholder the dialog draws while its lists load. */}
+      <ToastProvider>
+        <EditBoardDialog
+          open
+          onOpenChange={() => undefined}
+          draft={DRAFT}
+          onDraftChange={() => undefined}
+          saving={saving}
+          onSave={onSave}
+        />
+      </ToastProvider>
     </QueryClientProvider>,
   );
   expect(await screen.findByText(/No repositories are registered yet/)).toBeInTheDocument();

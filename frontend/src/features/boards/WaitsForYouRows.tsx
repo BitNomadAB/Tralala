@@ -1,4 +1,5 @@
 import { ButtonLink } from "@/components/ui/button-link";
+import { QuietPlaceholder, SkeletonLine } from "@/components/ui/placeholder";
 import { inboxPath, WAITS_ON_DISCUSSION } from "@/features/discussions/inboxRules";
 import { loopHref } from "@/features/loops/loopNextAction";
 import { WithoutPlanChip } from "@/features/loops/WithoutPlanChip";
@@ -58,5 +59,32 @@ export function WaitingDiscussionItem({ discussion }: { discussion: DiscussionIn
         Open discussion
       </ButtonLink>
     </li>
+  );
+}
+
+/** How many rows the list draws while it waits: about what a person who has work sees. */
+const PLACEHOLDER_ROWS = ["first", "second", "third"] as const;
+
+/**
+ * The list while the boards are looked through: three rows the size of a Loop's row (the board, the
+ * Loop, what it waits for and its button), in the list's frame. Quiet: the dashboard's grid says
+ * what loads, so a screen reader hears the page once.
+ */
+export function WaitsPlaceholder() {
+  return (
+    <QuietPlaceholder>
+      <div className="card-surface divide-y divide-[var(--border-soft)]">
+        {PLACEHOLDER_ROWS.map((row) => (
+          <div key={row} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <SkeletonLine className="h-3 w-24" />
+              <SkeletonLine className="h-[18px] w-56 max-w-full" />
+              <SkeletonLine className="w-72 max-w-full" />
+            </div>
+            <SkeletonLine className="h-8 w-28" />
+          </div>
+        ))}
+      </div>
+    </QuietPlaceholder>
   );
 }

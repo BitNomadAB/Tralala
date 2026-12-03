@@ -7,8 +7,10 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input, Select } from "@/components/ui/input";
 import { Menu } from "@/components/ui/menu";
+import { Placeholder, SkeletonCard } from "@/components/ui/placeholder";
 import { Section, SectionHeader } from "@/components/ui/section";
 import { useToast } from "@/components/ui/useToast";
+import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { useBoards, useDiscussionInbox } from "@/lib/queries";
@@ -43,7 +45,8 @@ export function DashboardPage() {
     () => ({ q: query || undefined, status: status || undefined, sort, order: "desc" }),
     [query, status, sort],
   );
-  const { data, isLoading, isFetching, error } = useBoards(filters);
+  const boardsQuery = useBoards(filters);
+  const { data, isFetching, error } = boardsQuery;
   const followMoved = useFollowMovedBoard(data?.items, isFetching, BOARDS_HEADING);
   const lifecycle = useBoardLifecycle({
     onDone: (type, board) => {
@@ -71,7 +74,10 @@ export function DashboardPage() {
     return board.status === "active" && entry ? [entry] : [];
   });
 
+  // A new search or filter shows the boards of the one before until its answer comes; the grids
+  // say they are busy meanwhile, and nothing is announced or followed on them (`isFetching`).
   const tiles = {
+    busy: boardsQuery.isPlaceholderData,
     summaries,
     onLifecycle: lifecycle.run,
     onDelete: lifecycle.askDelete,
@@ -129,7 +135,7 @@ export function DashboardPage() {
       <WaitsForYou
         rows={rows}
         discussions={decisions}
-        pending={everyBoard.isLoading || inbox.isLoading || states.some((entry) => entry.pending)}
+        pending={!answered(everyBoard, inbox) || states.some((entry) => entry.pending)}
         failed={states.filter((entry) => entry.failed).length}
       />
 
@@ -172,8 +178,14 @@ export function DashboardPage() {
           </Select>
         </div>
 
-        {isLoading ? (
-          <p className="text-sm text-[var(--muted-foreground)]">Loading boards…</p>
+        {!answered(boardsQuery) ? (
+          <Placeholder what="your boards">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              <SkeletonCard />
+              <SkeletonCard />
+              <SkeletonCard />
+            </div>
+          </Placeholder>
         ) : error ? (
           <p role="alert" className="text-sm text-[var(--destructive)]">
             {describeError(error, "Could not load boards.")}

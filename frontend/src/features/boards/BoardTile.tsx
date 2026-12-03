@@ -2,6 +2,7 @@ import { Archive, ArchiveRestore, Copy, Download, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Chip } from "@/components/ui/chip";
 import { Menu, type MenuItem } from "@/components/ui/menu";
+import { QuietPlaceholder, SkeletonLine } from "@/components/ui/placeholder";
 import { api } from "@/lib/api";
 import type { Board, BoardStatus } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
@@ -17,11 +18,19 @@ const STATUS_CHIPS: Record<Exclude<BoardStatus, "active">, string> = {
   migration_failed: "Migration failed",
 };
 
-/** "2 Loops in progress · 1 waits for you", or what stands in for it while it loads. */
+/**
+ * Whether the board's Loops are still on their way: asked (a board in maintenance is not) and
+ * neither answered nor failed.
+ */
+function reading(summaries: BoardSummaries | undefined): boolean {
+  return summaries !== undefined && !summaries.failed && summaries.loops === undefined;
+}
+
+/** "2 Loops in progress · 1 waits for you"; empty while there is nothing to say yet. */
 function loopWords(board: Board, summaries: BoardSummaries | undefined): string {
   if (summaries === undefined) return "";
   if (summaries.failed) return "Loops could not be read";
-  if (summaries.loops === undefined) return "Reading Loops…";
+  if (summaries.loops === undefined) return "";
   const { open, waiting } = tileCounts(summaries.loops, board.status !== "active");
   const progress = open === 1 ? "1 Loop in progress" : `${open} Loops in progress`;
   if (open === 0) return "No Loops in progress";
@@ -32,8 +41,9 @@ function loopWords(board: Board, summaries: BoardSummaries | undefined): string 
 
 /**
  * One board on the dashboard, a place to go: its name (a link, so it opens in a new tab too), one
- * line of description, its Loops in small words and the last change. The lifecycle actions sit in
- * the quiet "more" menu.
+ * line of description, its Loops in small words and the last change. Until its Loops have answered
+ * a quiet line stands where their words go, so the tile keeps its height; the dashboard's own
+ * placeholder has already said what loads. The lifecycle actions sit in the quiet "more" menu.
  */
 export function BoardTile({
   board,
@@ -100,10 +110,16 @@ export function BoardTile({
         </div>
         <Menu label={`More actions for ${board.name}`} items={items} />
       </div>
-      <p className="mt-auto flex flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums text-[var(--foreground-faint)]">
-        {words ? <span>{words}</span> : null}
+      <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-[var(--foreground-faint)]">
+        {reading(summaries) ? (
+          <QuietPlaceholder>
+            <SkeletonLine className="w-40" />
+          </QuietPlaceholder>
+        ) : words ? (
+          <span>{words}</span>
+        ) : null}
         <span>Updated {formatDate(board.updated_at)}</span>
-      </p>
+      </div>
     </li>
   );
 }

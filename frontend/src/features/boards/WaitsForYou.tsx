@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import type { WaitingRow } from "./boardSummaries";
 import { useAnnounceResults } from "./resultAnnouncements";
 import { useWaitsCollapsed } from "./waitsCollapsed";
-import { WaitingDiscussionItem, WaitingLoopItem } from "./WaitsForYouRows";
+import { WaitingDiscussionItem, WaitingLoopItem, WaitsPlaceholder } from "./WaitsForYouRows";
 import { pageItems, pageWindow, rangeText, type PageWindow } from "./waitsPaging";
 
 /** One row of the section: a Loop's decision, or a discussion that waits for one. */
@@ -28,8 +28,10 @@ const FULL_HEIGHT = "h-[27rem]";
  * it runs without one), says what it waits for and offers the link that opens the Loop page where
  * the decision is made; a Loop whose POC decisions wait for a review, or that misses something from a
  * person, has a row of its own leading to its Decisions tab. After the Loops come the discussions that wait for the person's decision,
- * each opening the discussion on its Ticket or on its board. Rows appear as each board answers;
- * `pending` says some have not answered yet.
+ * each opening the discussion on its Ticket or on its board. While `pending` (a board, the inbox or
+ * a board's Loops have not answered) the list is drawn as rows in its usual size and the count and
+ * the line about boards that could not be read wait too, so the list does not grow row by row and
+ * push the boards down; then it shows all at once.
  *
  * The list scrolls inside a capped height and is paged ten rows at a time. The heading's button
  * collapses the section, and this browser remembers it, so the boards are near the top for a person
@@ -74,17 +76,16 @@ export function WaitsForYou({
     </button>
   );
   return (
-    <Section title={title} count={count > 0 ? count : undefined} size="lg" level={2}>
+    <Section title={title} count={!pending && count > 0 ? count : undefined} size="lg" level={2}>
       <div id={bodyId} hidden={collapsed}>
-        {count === 0 ? (
-          <EmptyState
-            message={pending ? "Looking through your boards…" : "Nothing waits for you."}
-            className="card-surface px-4 py-3.5"
-          />
+        {pending ? (
+          <WaitsPlaceholder />
+        ) : count === 0 ? (
+          <EmptyState message="Nothing waits for you." className="card-surface px-4 py-3.5" />
         ) : (
           <PagedList items={items} />
         )}
-        {failed > 0 ? (
+        {!pending && failed > 0 ? (
           <p className="mt-2 text-xs text-[var(--foreground-faint)]">
             {failed === 1 ? "1 board" : `${failed} boards`} could not be read; their Loops are not
             listed.

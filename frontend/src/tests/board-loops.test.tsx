@@ -209,7 +209,14 @@ describe("the board page", () => {
       await row(current, "Session expiry").findByText("Waits for you to approve the RoadMap"),
     ).toBeInTheDocument();
     expect(within(current).queryByRole("button")).toBeNull();
-    expect(screen.getByRole("button", { name: "New Loop" })).toBeDisabled();
+    // Held with its reason beside it, not silently disabled.
+    expect(screen.getByRole("button", { name: "New Loop" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "New Loop" })).toHaveAccessibleDescription(
+      "The board is read-only",
+    );
 
     await user.click(screen.getByRole("button", { name: "Board actions" }));
     const menu = screen.getByRole("menu", { name: "Board actions" });

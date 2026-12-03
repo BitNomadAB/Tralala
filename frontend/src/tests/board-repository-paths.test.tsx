@@ -138,8 +138,9 @@ describe("the focus and exclude globs of a board's repositories", { timeout: 15_
     );
     renderAt("/", "/", <NewBoardDialog open onOpenChange={() => undefined} />);
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText("Name"), "Platform");
-    await user.click(await screen.findByRole("checkbox", { name: /^app/ }));
+    // The form is drawn once the templates, repositories and agents have answered.
+    await user.type(await screen.findByLabelText("Name"), "Platform");
+    await user.click(screen.getByRole("checkbox", { name: /^app/ }));
     await user.type(screen.getByLabelText("Focus paths in app"), "/etc/*");
     await user.click(screen.getByRole("button", { name: "Create board" }));
 

@@ -1,36 +1,39 @@
-import { useQuery } from "@tanstack/react-query";
 import { GitBranch } from "lucide-react";
-import { api } from "@/lib/api";
+import { describeError } from "@/lib/describeError";
 import { RepositoryPathFields } from "./RepositoryPathFields";
 import { EMPTY_PATHS_DRAFT, type RepositoryPathsDrafts } from "./repositoryPaths";
+import type { useRepositoryChoices } from "./useBoardChoices";
 
 /**
  * Checkbox list of the repositories the installation knows about. The board's selection decides
  * which code the Analytics agent may inspect for that board's Loops. With `paths`, each selected
- * repository also takes the focus and exclude globs that narrow what is read of it.
+ * repository also takes the focus and exclude globs that narrow what is read of it. `choices` is
+ * the dialog's answered list (`useRepositoryChoices`): the dialog waits for it before drawing the
+ * form, so the picker never stands in for a list that has not come.
  */
 export function RepositoryPicker({
+  choices,
   selected,
   onChange,
   disabled,
   paths,
   onPathsChange,
 }: {
+  choices: ReturnType<typeof useRepositoryChoices>;
   selected: string[];
   onChange: (ids: string[]) => void;
   disabled?: boolean;
   paths?: RepositoryPathsDrafts | undefined;
   onPathsChange?: ((paths: RepositoryPathsDrafts) => void) | undefined;
 }) {
-  const repositoriesQuery = useQuery({
-    queryKey: ["repositories"],
-    queryFn: () => api.listRepositories(),
-    staleTime: 60_000,
-  });
-  const repositories = repositoriesQuery.data ?? [];
+  const repositories = choices.data ?? [];
 
-  if (repositoriesQuery.isLoading) {
-    return <p className="text-xs text-[var(--muted-foreground)]">Loading repositories…</p>;
+  if (choices.error) {
+    return (
+      <p role="alert" className="text-xs text-[var(--destructive)]">
+        {describeError(choices.error, "Could not read the repositories.")}
+      </p>
+    );
   }
   if (repositories.length === 0) {
     return (

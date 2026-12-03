@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { delay, http, type HttpHandler } from "msw";
+import { http, type HttpHandler } from "msw";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { ToastProvider } from "@/components/ui/toast";
@@ -11,6 +11,7 @@ import type { Board, DiscussionInboxRow, LoopSummary } from "@/lib/types";
 import { board, dashboardHandlers, summary } from "./msw/boards";
 import { inboxRow } from "./msw/discussionInbox";
 import { apiPath, failure, ok } from "./msw/envelope";
+import { heldAnswers } from "./msw/held";
 import { server } from "./msw/server";
 import { MEMBER } from "./msw/session";
 
@@ -266,21 +267,33 @@ describe("the dashboard", () => {
       http.get(apiPath("/boards/board-1/loop-summaries"), () =>
         failure(500, "internal_error", "Something failed"),
       ),
-      // Never answers: the tile shows that it is still reading.
-      http.get(apiPath("/boards/board-2/loop-summaries"), async () => {
-        await delay("infinite");
-        return ok({});
-      }),
     ]);
+    const slow = heldAnswers();
+    server.use(
+      http.get(apiPath("/boards/board-2/loop-summaries"), async () => {
+        await slow.wait();
+        return ok({ board_id: "board-2", loops: [], count: 0 });
+      }),
+    );
 
     const tiles = await screen.findByRole("list", { name: "Boards" });
     expect(within(tiles).getByRole("link", { name: "Website" })).toBeVisible();
-    expect(await within(tiles).findByText("Reading Loops…")).toBeInTheDocument();
     expect(await within(tiles).findByText("Loops could not be read")).toBeInTheDocument();
-    expect(screen.getByText("Looking through your boards…")).toBeInTheDocument();
-    await waitFor(() => {
-      expect(screen.getByText(/1 board could not be read/)).toBeInTheDocument();
-    });
+    await waitFor(() => expect(slow.holding()).toBe(1));
+    // The slow board's tile keeps a quiet line where its Loops go, and says nothing it does not know.
+    const website = within(tiles).getByRole("link", { name: "Website" }).closest("li");
+    expect(website?.querySelector('[data-quiet] [data-shape="line"]')).not.toBeNull();
+    expect(within(tiles).queryByText(/in progress/)).toBeNull();
+    // "Waits for you" stands as rows in its usual size, without a count or the failed board yet.
+    expect(screen.getByRole("heading", { level: 2, name: "Waits for you" })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Waits for you" })).toBeNull();
+    expect(screen.queryByText("Nothing waits for you.")).toBeNull();
+    expect(screen.queryByText(/could not be read; their Loops/)).toBeNull();
+
+    slow.release();
+    expect(await within(tiles).findByText("No Loops in progress")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing waits for you.")).toBeInTheDocument();
+    expect(screen.getByText(/1 board could not be read/)).toBeInTheDocument();
   });
 
   it("says a new installation has no boards yet, and offers New board", async () => {
