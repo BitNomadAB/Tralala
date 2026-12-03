@@ -206,7 +206,12 @@ copy) and starts each run from an empty `frontend/e2e/.data` so one run cannot a
   names its rule and says why. No `print` in `app/`: use a logger under `tralala`, with the event
   name as the message and the fields as `extra` (`logger.info("backup_created", extra={...})`).
   `backend/app/core/logging.py` writes the JSON line, request id included;
-  `backend/tests/unit/test_logging.py` refuses a line built by hand.
+  `backend/tests/unit/test_logging.py` refuses a line built by hand. Every line also becomes a row
+  of the installation's own log in the registry, which only a signed-in administrator reads:
+  `backend/app/services/log_rows.py` decides the columns and withholds IP addresses, headers,
+  bodies and user names, and `backend/app/services/log_store.py` writes the rows in the background.
+  An error line carries `error_fields(exc)` from `backend/app/core/trace.py` (the type and the
+  frames), never the exception's message. Nothing in the log is sent out of the installation.
 - Routes and FastAPI dependencies are plain `def`, which FastAPI runs in a worker thread, so a
   slow request never holds up another. `async def` is only for a route that awaits (today the
   three that read a raw request body), and such a route calls `get_context` and every service
