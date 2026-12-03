@@ -180,7 +180,7 @@ def test_the_owner_accepts_the_implementation_through_the_key_and_qa_begins(
     "fields",
     [
         {"qa_status": "passed", "attestation": {"scope": "all", "results": "ok"}},
-        {"accept_unfinished": True},
+        {"accept_unfinished": True, "unfinished_ids": ["t-1"]},
     ],
     ids=["passing-qa", "leaving-tickets-unfinished"],
 )

@@ -503,6 +503,21 @@ class ImplementationAcceptance(StrictModel):
             "not completed. They stay as they are and read not_done once the Loop is completed"
         ),
     )
+    unfinished_ids: list[Id] | None = Field(
+        default=None,
+        max_length=1000,
+        description=(
+            "With accept_unfinished, required: the ids of the Tickets the person saw as not "
+            "completed. The decision applies to that list only; when the Tickets not completed "
+            "now are others, it is refused with 409 unfinished_changed and the current list"
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _unfinished_seen(self) -> Self:
+        if self.accept_unfinished and self.unfinished_ids is None:
+            raise ValueError("accept_unfinished needs unfinished_ids: the Tickets the person saw")
+        return self
 
 
 QaResultStatus = Literal["passed", "failed", "blocked", "not_run", "not_applicable"]

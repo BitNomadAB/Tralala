@@ -121,7 +121,11 @@ describe("accepting the implementation with delivery Tickets that are not done",
     await user.click(screen.getByRole("button", { name: "Accept without them" }));
     await user.click(accept());
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]).toMatchObject({ accepted: true, accept_unfinished: true });
+    expect(sent[0]).toMatchObject({
+      accepted: true,
+      accept_unfinished: true,
+      unfinished_ids: ["card-7", "card-8"],
+    });
     expect(await screen.findByText("Implementation accepted")).toBeInTheDocument();
   });
 
@@ -228,6 +232,7 @@ describe("closing a Loop without a plan", () => {
       accepted: true,
       note: "Small fixes only",
       accept_unfinished: true,
+      unfinished_ids: ["card-11", "card-12"],
     });
     expect(await screen.findByText("Loop closed")).toBeInTheDocument();
   });

@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from pydantic import JsonValue
+from pydantic import JsonValue, ValidationError
 
 from app.core.context import DECIDE_SCOPE, ActorContext
 from app.core.errors import Conflict, Forbidden, NotFound, VersionConflict
@@ -203,7 +203,9 @@ def test_a_person_may_accept_the_implementation_without_the_unfinished_tickets(
     tmp_path: Path,
 ) -> None:
     service, state, generation = make(tmp_path, open_ticket=True)
-    result = accept(service, accept_unfinished=True, note="the rest is dropped")
+    result = accept(
+        service, accept_unfinished=True, unfinished_ids=["t-1"], note="the rest is dropped"
+    )
     # The Ticket is left as it was: accepting never completes it.
     assert state.cards["t-1"].completed_at is None
     (cycle,) = state.qa_cycles.values()
@@ -236,16 +238,56 @@ def test_accepting_without_unfinished_tickets_names_none_when_all_are_done(
     tmp_path: Path,
 ) -> None:
     service, state, _ = make(tmp_path)
-    result = accept(service, accept_unfinished=True)
+    result = accept(service, accept_unfinished=True, unfinished_ids=[])
     (decision,) = state.approvals
     assert json.loads(decision.revisions_json) == {"qa_status": "not_tested", "attestation": {}}
     assert actions(state) == ["loop.qa_cycle_created", "loop.implementation_accepted"]
     assert result["unfinished"] == []
 
 
+@pytest.mark.parametrize(
+    "seen",
+    [[], ["t-1", "t-2"], ["t-2"]],
+    ids=["one-more-is-open", "one-was-completed", "another-is-open"],
+)
+def test_accepting_without_the_unfinished_tickets_is_refused_when_they_changed(
+    tmp_path: Path, seen: list[str]
+) -> None:
+    service, state, generation = make(tmp_path, open_ticket=True)
+    with pytest.raises(Conflict) as refused:
+        accept(service, accept_unfinished=True, unfinished_ids=seen)
+    # The person is shown the Tickets that are not done now and decides on those.
+    assert refused.value.code == "unfinished_changed"
+    assert refused.value.details == {"open": [UNFINISHED]}
+    assert (state.approvals, state.activity, state.qa_cycles) == ([], [], {})
+    assert state.loops[LOOP].version == 1
+    assert generation.started == []
+
+
+def test_accepting_without_the_unfinished_tickets_takes_the_list_in_any_order(
+    tmp_path: Path,
+) -> None:
+    service, state, _ = make(tmp_path, open_ticket=True)
+    state.cards["t-2"] = card_row("t-2", "list-a", LOOP).__replace__(
+        kind="ticket", ticket_key="L-1-P01-002", completed_at=None
+    )
+    result = accept(service, accept_unfinished=True, unfinished_ids=["t-2", "t-1", "t-2"])
+    (decision,) = state.approvals
+    assert json.loads(decision.revisions_json)["unfinished"] == ["L-1-P01-001", "L-1-P01-002"]
+    second = {**UNFINISHED, "id": "t-2", "ticket_key": "L-1-P01-002", "title": "Card t-2"}
+    assert result["unfinished"] == [UNFINISHED, second]
+
+
+def test_accepting_without_the_unfinished_tickets_names_the_ones_seen() -> None:
+    with pytest.raises(ValidationError):
+        ImplementationAcceptance(version=1, accept_unfinished=True)
+    # Without accept_unfinished the list is not needed, and it is not read.
+    assert ImplementationAcceptance(version=1).unfinished_ids is None
+
+
 def test_leaving_tickets_unfinished_is_a_persons_decision(tmp_path: Path) -> None:
     service, state, _ = make(tmp_path, open_ticket=True)
-    payload = ImplementationAcceptance(version=1, accept_unfinished=True)
+    payload = ImplementationAcceptance(version=1, accept_unfinished=True, unfinished_ids=["t-1"])
     with pytest.raises(Forbidden) as refused:
         service.accept_implementation(BOT, BOARD_ID, LOOP, payload)
     assert refused.value.code == "human_action_required"
@@ -261,7 +303,13 @@ def test_an_external_qa_pass_completes_the_loop_past_its_unfinished_tickets(
         kind="ticket", ticket_key="L-1-P01-002", completed_at=NOW
     )
     attestation = {"scope": "the export", "results": "all passed"}
-    record = accept(service, qa_status="passed", attestation=attestation, accept_unfinished=True)
+    record = accept(
+        service,
+        qa_status="passed",
+        attestation=attestation,
+        accept_unfinished=True,
+        unfinished_ids=["t-1"],
+    )
     loop = state.loops[LOOP]
     assert loop.completed_at == NOW
     assert record["unfinished"] == [UNFINISHED]
@@ -645,7 +693,9 @@ def test_a_person_closes_a_loop_without_a_plan_without_its_open_tickets(tmp_path
     # A Ticket from before the keys is named by its id.
     state.cards["u-0"] = card_row("u-0", "list-a", LOOP).__replace__(kind="manual")
     keyless = {**UNP_OPEN, "id": "u-0", "ticket_key": None, "title": "Card u-0"}
-    record = accept(service, accept_unfinished=True, note="the rest is dropped")
+    record = accept(
+        service, accept_unfinished=True, unfinished_ids=["u-0", "u-2"], note="the rest is dropped"
+    )
     loop = state.loops[LOOP]
     assert loop.completed_at == NOW
     # Closing the Loop never completes a Ticket: each stays as it was, and so reads not_done.
@@ -678,12 +728,30 @@ def test_closing_a_loop_without_a_plan_is_a_persons_decision_on_its_version(
     tmp_path: Path,
 ) -> None:
     service, state, _, store = make_without_plan(tmp_path, open_ticket=True)
-    payload = ImplementationAcceptance(version=1, accept_unfinished=True)
+    payload = ImplementationAcceptance(version=1, accept_unfinished=True, unfinished_ids=["u-2"])
     with pytest.raises(Forbidden) as refused:
         service.accept_implementation(BOT, BOARD_ID, LOOP, payload)
     assert refused.value.code == "human_action_required"
     with pytest.raises(VersionConflict):
-        accept(service, version=3, accept_unfinished=True)
+        accept(service, version=3, accept_unfinished=True, unfinished_ids=["u-2"])
+    assert (state.approvals, state.history, state.activity) == ([], {}, [])
+    assert state.loops[LOOP].completed_at is None
+    assert store.commits == 0
+
+
+def test_closing_a_loop_without_a_plan_without_other_tickets_than_seen_is_refused(
+    tmp_path: Path,
+) -> None:
+    service, state, _, store = make_without_plan(tmp_path, open_ticket=True)
+    # The person saw u-2 open; a Ticket added since is open too.
+    state.cards["u-4"] = card_row("u-4", "list-a", LOOP).__replace__(
+        kind="manual", ticket_key="L-1-UNP-004"
+    )
+    with pytest.raises(Conflict) as refused:
+        accept(service, accept_unfinished=True, unfinished_ids=["u-2"])
+    assert refused.value.code == "unfinished_changed"
+    added = {**UNP_OPEN, "id": "u-4", "ticket_key": "L-1-UNP-004", "title": "Card u-4"}
+    assert refused.value.details == {"open": [UNP_OPEN, added]}
     assert (state.approvals, state.history, state.activity) == ([], {}, [])
     assert state.loops[LOOP].completed_at is None
     assert store.commits == 0

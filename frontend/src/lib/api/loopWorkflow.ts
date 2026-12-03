@@ -198,6 +198,11 @@ export const loopWorkflowApi = {
       note?: string;
       /** Accept although delivery Tickets are not completed; each then reads `not_done`. */
       accept_unfinished?: boolean;
+      /**
+       * With `accept_unfinished`, the ids of the Tickets the person saw as not done; another set
+       * on the server is `409 unfinished_changed` with the current list.
+       */
+      unfinished_ids?: string[];
     },
   ): Promise<Record<string, unknown>> {
     return json(

@@ -41,7 +41,7 @@ Error codes: `unauthorized`, `invalid_credentials`, `invalid_session`, `invalid_
 `human_action_required`, `invalid_dependency_graph`, `ticket_blocked`, `ticket_waiting`,
 `ticket_completed`, `report_required`, `plan_change_required`, `instructions_required`,
 `instructions_changed`, `generation_input_changed`, `generation_unavailable`,
-`generation_in_progress`, `qa_incomplete`, and the log's codes `admin_required`,
+`generation_in_progress`, `qa_incomplete`, `unfinished_changed`, and the log's codes `admin_required`,
 `session_required` and `web_errors_limited`.
 
 Human-only decisions (analysis approval, RoadMap approval, confirming a human-only Ticket,
@@ -365,7 +365,7 @@ document slots; there is no Board-level Kanban.
 | GET | `/boards/{board_id}/loops/{loop_id}/generation-runs[/{run_id}]` | Durable run state and failures |
 | POST | `/boards/{board_id}/loops/{loop_id}/generation-runs/{run_id}/cancel` | Cancels a queued or running run |
 | POST | `/boards/{board_id}/loops/{loop_id}/generation-runs/{run_id}/retry` | Starts a new run with the same inputs |
-| POST | `/boards/{board_id}/loops/{loop_id}/completion` | Human-only implementation acceptance and QA outcome; `accept_unfinished: true` accepts although delivery Tickets are not completed. In a Loop without a plan it is the one decision that closes the Loop, with no QA ([A Loop without a plan](#a-loop-without-a-plan)) |
+| POST | `/boards/{board_id}/loops/{loop_id}/completion` | Human-only implementation acceptance and QA outcome; `accept_unfinished: true` with `unfinished_ids` (the Tickets the person saw) accepts although delivery Tickets are not completed. In a Loop without a plan it is the one decision that closes the Loop, with no QA ([A Loop without a plan](#a-loop-without-a-plan)) |
 | GET | `/boards/{board_id}/loops/{loop_id}/qa` | Active or latest QA cycle with both instruction views |
 | PUT | `/boards/{board_id}/loops/{loop_id}/qa/instructions` | Supplies a scenario set (human or agent) |
 | POST | `/boards/{board_id}/loops/{loop_id}/qa/results` | Records scenario outcomes; agents may submit |
@@ -493,8 +493,9 @@ person's: a token's `PUT .../documents/info` answers `403 human_action_required`
 `POST .../completion` closes such a Loop in one decision of a signed-in person (a token gets
 `403 human_action_required`): no QA cycle, QA Task or QA decision, and the payload's `qa_status`
 and `attestation` are not read. A Ticket that is neither completed nor archived refuses it
-(`409 ticket_blocked`, the Tickets under `details.open`) unless `accept_unfinished: true`; it then
-stays as it is and reads `state: not_done`. The decision records `without_plan: true` and the keys
+(`409 ticket_blocked`, the Tickets under `details.open`) unless `accept_unfinished: true` with
+`unfinished_ids` naming exactly those Tickets (otherwise `409 unfinished_changed`, as below); it
+then stays as it is and reads `state: not_done`. The decision records `without_plan: true` and the keys
 it left (`unfinished`). The answer is the completed history record: `qa_status` `not_run`,
 `without_plan: true`, the envelope's `loop.without_plan` `true`, and a Ticket left open with the
 disposition `not_done`. Once every Ticket is done, the Loop's `loop-summaries` row says "Every
@@ -863,8 +864,9 @@ thread, need an active board (`409 board_archived`) and, on a Ticket, a Loop tha
 **Read markers.** Every thread in the board's list, its detail and every inbox row carry two fields
 for the caller: `unread`, true when someone else wrote a message after the caller's read marker,
 or wrote one at all when the caller has none, and `opened_by_me`. Reading with `GET` never moves a
-marker. `POST .../read` sets it to now and answers `{discussion_id, actor_id, last_read_at}`; it is
-the reader's own bookkeeping, so it needs only `discussions:read` and works on an archived board
+marker. `POST .../read` sets it to now and answers `{discussion_id, actor_id, last_read_at}`. The
+marker also remembers the newest message the thread held when it was set, so a message written after
+it is new even in the same second as `last_read_at`. It is the reader's own bookkeeping, so it needs only `discussions:read` and works on an archived board
 too. The worker tool `read_discussion` sets it as it reads.
 
 `GET /discussions/inbox` is the Discussions page: every thread that is not cancelled, on every
@@ -1646,7 +1648,12 @@ Accepting the implementation (`POST .../completion`, a person only) is refused w
 Ticket is not completed: `409 ticket_blocked`, with the Tickets under `details.open`. Readiness
 lists the same Tickets as `open_delivery`: every Ticket a plan published that is not completed, an
 archived one and one an earlier plan left on the Kanban included. With `accept_unfinished: true`
-the person accepts without them. Nothing is changed on those Tickets: the decision records their
+the person accepts without them, and `unfinished_ids` (required with it, else `422
+validation_failed`) names the Tickets the person saw as not done. The decision applies to that list
+only, as an approval applies to the revisions it read: when the Tickets not completed at the save
+are others (one reopened, added or completed since), the call is refused with `409
+unfinished_changed`, the current list under `details.open`, and nothing is recorded, so the person
+decides on the list as it is. Nothing is changed on those Tickets: the decision records their
 keys (`unfinished`), the Loop's activity names them (`loop.accepted_unfinished`), the answer lists
 them as `unfinished`, and once the Loop is completed each one that is still not completed reads
 `state: not_done`. The history snapshot keeps them with the disposition `open`. In a Loop without a

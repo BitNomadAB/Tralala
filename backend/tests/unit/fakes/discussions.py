@@ -291,24 +291,42 @@ class FakeDiscussionReadRepository:
     def mark(self, discussion_id: str, actor_id: str, *, now: str) -> None:
         if discussion_id not in self._state.discussions:
             raise ConstraintError("FOREIGN KEY constraint failed")
+        messages = self._messages(discussion_id)
         self._state.discussion_reads[(discussion_id, actor_id)] = DiscussionReadsRow(
-            discussion_id=discussion_id, actor_id=actor_id, last_read_at=now
+            discussion_id=discussion_id,
+            actor_id=actor_id,
+            last_read_at=now,
+            last_read_message_id=messages[-1].id if messages else None,
         )
 
+    def _messages(self, discussion_id: str) -> list[DiscussionMessagesRow]:
+        """The thread's messages in the order they were written (the SQL's rowid)."""
+        return [m for m in self._state.discussion_messages if m.discussion_id == discussion_id]
+
+    def _written_after(
+        self, discussion_id: str, actor_id: str
+    ) -> list[DiscussionMessagesRow]:
+        """The thread's messages written after the one the actor's marker names: all of them
+        without a marker or when it names none, none when the named one is gone (the SQL's NULL
+        comparison)."""
+        messages = self._messages(discussion_id)
+        marker = self._state.discussion_reads.get((discussion_id, actor_id))
+        if marker is None or marker.last_read_message_id is None:
+            return messages
+        ids = [m.id for m in messages]
+        if marker.last_read_message_id not in ids:
+            return []
+        return messages[ids.index(marker.last_read_message_id) + 1 :]
+
     def unread_ids(self, actor_id: str, discussion_ids: Sequence[str]) -> set[str]:
-        wanted = set(discussion_ids)
-        unread: set[str] = set()
-        for row in self._state.discussion_messages:
-            if (
-                row.discussion_id not in wanted
-                or row.deleted_at is not None
-                or row.author_actor_id == actor_id
-            ):
-                continue
-            marker = self._state.discussion_reads.get((row.discussion_id, actor_id))
-            if marker is None or row.created_at > marker.last_read_at:
-                unread.add(row.discussion_id)
-        return unread
+        return {
+            discussion_id
+            for discussion_id in dict.fromkeys(discussion_ids)
+            if any(
+                m.deleted_at is None and m.author_actor_id != actor_id
+                for m in self._written_after(discussion_id, actor_id)
+            )
+        }
 
     def notices(self, actor_id: str, *, limit: int) -> list[NoticeThread]:
         found: list[NoticeThread] = []
@@ -321,10 +339,8 @@ class FakeDiscussionReadRepository:
             )
             news = [
                 (m.created_at, position, m)
-                for position, m in enumerate(messages)
-                if m.deleted_at is None
-                and m.author_actor_id != actor_id
-                and (read_at is None or m.created_at > read_at)
+                for position, m in enumerate(self._written_after(thread.id, actor_id))
+                if m.deleted_at is None and m.author_actor_id != actor_id
             ]
             run_failed = any(
                 run.discussion_id == thread.id

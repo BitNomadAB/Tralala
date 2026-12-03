@@ -478,8 +478,8 @@ def message(discussion_id: str, author: str, at: str) -> DiscussionMessagesRow:
 
 def read_state() -> BoardState:
     """Three threads: ``mine`` (opened by the reader, answered by someone else after the reader's
-    marker), ``theirs`` (someone else's, read since its last message) and ``quiet`` (only the
-    reader wrote in it, and there is no marker)."""
+    marker, which was set before the thread held a message), ``theirs`` (someone else's, read
+    since its last message) and ``quiet`` (only the reader wrote in it, and there is no marker)."""
     state = board_state()
     thread(state, "mine", at="2026-11-03T00:00:00Z")
     thread(state, "theirs", at="2026-11-02T00:00:00Z")
@@ -493,10 +493,16 @@ def read_state() -> BoardState:
         message("quiet", READER.actor_id, "2026-11-01T00:00:00Z"),
     ]
     state.discussion_reads[("mine", READER.actor_id)] = DiscussionReadsRow(
-        discussion_id="mine", actor_id=READER.actor_id, last_read_at="2026-11-02T12:00:00Z"
+        discussion_id="mine",
+        actor_id=READER.actor_id,
+        last_read_at="2026-11-02T12:00:00Z",
+        last_read_message_id=None,
     )
     state.discussion_reads[("theirs", READER.actor_id)] = DiscussionReadsRow(
-        discussion_id="theirs", actor_id=READER.actor_id, last_read_at="2026-11-02T00:00:00Z"
+        discussion_id="theirs",
+        actor_id=READER.actor_id,
+        last_read_at="2026-11-02T00:00:00Z",
+        last_read_message_id=state.discussion_messages[1].id,
     )
     return state
 
@@ -586,3 +592,21 @@ def test_the_readers_own_message_never_makes_a_thread_new_for_them() -> None:
     assert discussions.get(BOARD_ID, "theirs", reader=writer)["unread"] is False
     other = READER.__replace__(actor_id="actor-2")
     assert discussions.get(BOARD_ID, "theirs", reader=other)["unread"] is True
+
+
+def test_a_reply_in_the_same_second_as_the_marker_is_new_for_the_reader() -> None:
+    # The clock is fixed, so the reply, the marker and the message before it share one second.
+    state = read_state()
+    discussions = service(state)
+    writer = ADA.__replace__(actor_id="actor-2", scopes=ADA.scopes | {"discussions:read"})
+    discussions.add_message(writer, BOARD_ID, "theirs", DiscussionMessageCreate(content="One."))
+    discussions.mark_read(READER, BOARD_ID, "theirs")
+    assert discussions.get(BOARD_ID, "theirs", reader=READER)["unread"] is False
+
+    discussions.add_message(writer, BOARD_ID, "theirs", DiscussionMessageCreate(content="Two."))
+
+    assert discussions.get(BOARD_ID, "theirs", reader=READER)["unread"] is True
+    (row,) = [r for r in discussions.inbox(READER)["items"] if r["discussion_id"] == "theirs"]
+    assert row["unread"] is True
+    discussions.mark_read(READER, BOARD_ID, "theirs")
+    assert discussions.get(BOARD_ID, "theirs", reader=READER)["unread"] is False
