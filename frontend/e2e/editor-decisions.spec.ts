@@ -1,7 +1,15 @@
 import { expect, test, type Page } from "playwright/test";
 import { mcpAsk, mcpCall, rowsOf, type AskedResult } from "./mcp";
 import { analysisUnderReview, approvedAnalysis, approveRoadmap, roadmap } from "./published-plan";
-import { ADMIN, boardIdFromUrl, issueToken, login, loopIdFromUrl, uniqueName } from "./support";
+import {
+  ADMIN,
+  boardIdFromUrl,
+  issueToken,
+  login,
+  loopIdFromUrl,
+  settingsLink,
+  uniqueName,
+} from "./support";
 import * as plan from "./worker-plan";
 
 /**
@@ -63,7 +71,7 @@ async function answerUntilTaken(
 
 /** A key with the right, created under Settings as a person does; returns its token. */
 async function keyWithTheRight(page: Page, name: string): Promise<string> {
-  await page.getByRole("link", { name: "Settings" }).click();
+  await settingsLink(page).click();
   await page.getByRole("button", { name: "New access key" }).click();
   const dialog = page.getByRole("dialog", { name: "New interaction agent access" });
   await dialog.getByLabel("Agent name").fill(name);

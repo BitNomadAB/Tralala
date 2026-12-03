@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "playwright/test";
 import { closedEndpoint } from "./ports";
-import { login, uniqueName } from "./support";
+import { login, settingsLink, uniqueName } from "./support";
 
 function roleRow(page: Page, name: string) {
   return page.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
@@ -11,7 +11,7 @@ function agentRow(page: Page, name: string) {
 }
 
 async function openSettings(page: Page) {
-  await page.getByRole("link", { name: "Settings" }).click();
+  await settingsLink(page).click();
   await expect(page.getByRole("heading", { name: "Role templates", level: 2 })).toBeVisible();
   await expect(page.getByRole("heading", { name: "AI agents", level: 2 })).toBeVisible();
 }

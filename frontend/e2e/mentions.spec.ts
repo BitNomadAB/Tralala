@@ -1,9 +1,9 @@
 import { expect, test, type Page } from "playwright/test";
 import { closedEndpoint } from "./ports";
-import { addCard, boardWithLoop, login, openCard, uniqueName } from "./support";
+import { addCard, boardWithLoop, login, openCard, settingsLink, uniqueName } from "./support";
 
 async function createAgent(page: Page, name: string): Promise<void> {
-  await page.getByRole("link", { name: "Settings" }).click();
+  await settingsLink(page).click();
   await expect(page.getByRole("heading", { name: "AI agents", level: 2 })).toBeVisible();
   await page.getByRole("link", { name: "New agent" }).click();
   await expect(page.getByRole("heading", { name: "New AI agent", level: 1 })).toBeVisible();

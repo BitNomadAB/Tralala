@@ -17,6 +17,11 @@ export async function login(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { name: "Boards", level: 1 })).toBeVisible();
 }
 
+/** The app header's Settings link, not a "Settings" link inside the page itself. */
+export function settingsLink(page: Page): Locator {
+  return page.getByRole("banner").getByRole("link", { name: "Settings", exact: true });
+}
+
 export async function createBoard(page: Page, name: string): Promise<void> {
   await page.getByRole("button", { name: "New board" }).click();
   const dialog = page.getByRole("dialog", { name: "New board" });

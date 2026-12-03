@@ -1,8 +1,9 @@
 import { expect, type Locator, type Page } from "playwright/test";
+import { settingsLink } from "./support";
 
 /** An agent created in Settings; at an endpoint that never answers, every round fails. */
 export async function createAgent(page: Page, name: string, url: string): Promise<void> {
-  await page.getByRole("link", { name: "Settings" }).click();
+  await settingsLink(page).click();
   await expect(page.getByRole("heading", { name: "AI agents", level: 2 })).toBeVisible();
   await page.getByRole("link", { name: "New agent" }).click();
   await expect(page.getByRole("heading", { name: "New AI agent", level: 1 })).toBeVisible();

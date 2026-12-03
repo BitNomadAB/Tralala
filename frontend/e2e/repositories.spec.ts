@@ -1,5 +1,5 @@
 import { expect, test } from "playwright/test";
-import { login, uniqueName } from "./support";
+import { login, settingsLink, uniqueName } from "./support";
 
 // The repositories page is the one settings screen with no journey of its own: it stores a repository
 // the analysis agents may read and a sealed token for it. Nothing here needs GitHub, because saving a
@@ -7,7 +7,7 @@ import { login, uniqueName } from "./support";
 test.describe("repositories", () => {
   test("adds, edits and removes a repository the agents may read", async ({ page }) => {
     await login(page);
-    await page.getByRole("link", { name: "Settings" }).click();
+    await settingsLink(page).click();
     await page.getByRole("link", { name: "Manage repositories" }).click();
 
     await expect(page.getByRole("heading", { name: "Repositories", level: 1 })).toBeVisible();
@@ -80,7 +80,7 @@ test.describe("repositories", () => {
     await login(page);
     const name = uniqueName("repo-member").replace(/\s+/g, "-").toLowerCase();
 
-    await page.getByRole("link", { name: "Settings" }).click();
+    await settingsLink(page).click();
     await page.getByRole("button", { name: "New user" }).click();
     const dialog = page.getByRole("dialog", { name: "New user" });
     await dialog.getByLabel("Username").fill(name);

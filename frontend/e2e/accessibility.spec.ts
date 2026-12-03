@@ -12,6 +12,7 @@ import {
   openBoardFromDashboard,
   openCard,
   openPlanDocument,
+  settingsLink,
   showTab,
   uniqueName,
 } from "./support";
@@ -44,7 +45,7 @@ async function storeAppearance(page: Page, kit: Kit, mode: Mode): Promise<void> 
 
 /** The account's choice, made as a person makes it: Settings, Appearance. */
 async function chooseAppearance(page: Page, kit: Kit, mode: Mode): Promise<void> {
-  await page.getByRole("link", { name: "Settings" }).click();
+  await settingsLink(page).click();
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
   await page
     .getByRole("radiogroup", { name: "Theme kit" })
@@ -181,14 +182,14 @@ test.describe("accessibility", () => {
     await page.keyboard.press("Enter");
     await expect(page.locator("main#main")).toBeFocused();
 
-    await page.getByRole("link", { name: "Settings" }).click();
+    await settingsLink(page).click();
     await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeFocused();
     await expect(page).toHaveTitle("Settings · Tralala");
   });
 
   test("Settings has no serious or critical axe violations", async ({ page }, testInfo) => {
     await login(page);
-    await page.getByRole("link", { name: "Settings" }).click();
+    await settingsLink(page).click();
     await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
     await expect(page.getByRole("button", { name: "Change password" })).toBeVisible();
 
@@ -208,7 +209,7 @@ test.describe("accessibility", () => {
         { timeout: 15_000 },
       )
       .toBeGreaterThan(0);
-    await page.getByRole("link", { name: "Settings" }).click();
+    await settingsLink(page).click();
     await page.getByRole("link", { name: "Open the log" }).click();
     await expect(page.getByRole("heading", { name: "Log", exact: true, level: 1 })).toBeVisible();
     const table = page.getByRole("table", { name: "The installation's log" });
@@ -276,7 +277,7 @@ test.describe("accessibility in each theme", () => {
       await expect(page.getByRole("heading", { name: /^Waits for you/, level: 2 })).toBeVisible();
       expect.soft(await blockingViolations(page, testInfo, `${prefix}-dashboard`)).toEqual([]);
 
-      await page.getByRole("link", { name: "Settings" }).click();
+      await settingsLink(page).click();
       await page.getByRole("button", { name: "New access key" }).click();
       const access = page.getByRole("dialog", { name: "New interaction agent access" });
       await access.getByLabel("Agent name").fill(uniqueName(`${kit} ${mode} agent`));

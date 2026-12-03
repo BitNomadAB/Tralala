@@ -6,6 +6,7 @@ import {
   closeDialog,
   login,
   openCard,
+  settingsLink,
   uniqueName,
 } from "./support";
 
@@ -80,7 +81,7 @@ test.describe("the search in the header", () => {
     });
 
     await test.step("Ctrl+E on Settings moves the focus to the field, and the key finds three groups", async () => {
-      await page.getByRole("link", { name: "Settings" }).click();
+      await settingsLink(page).click();
       await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
       await page.keyboard.press("Control+e");
       await expect(findField(page)).toBeFocused();

@@ -6,6 +6,7 @@ import {
   listRegion,
   login,
   loopAction,
+  settingsLink,
   uniqueName,
 } from "./support";
 
@@ -14,7 +15,7 @@ function templateRow(page: Page, name: string) {
 }
 
 async function openSettings(page: Page) {
-  await page.getByRole("link", { name: "Settings" }).click();
+  await settingsLink(page).click();
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Board templates", level: 2 })).toBeVisible();
 }
