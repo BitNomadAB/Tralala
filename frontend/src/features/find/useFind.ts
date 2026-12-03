@@ -90,6 +90,9 @@ export function useFind(input: RefObject<HTMLInputElement | null>) {
 
   const rows = useMemo(() => (state.kind === "rows" ? allRows(state.groups) : []), [state]);
   const highlighted = Math.min(active, Math.max(0, rows.length - 1));
+  // Rows kept from the answer to an earlier text stay in view while the text in the field is waited
+  // for or asked about, but none of them is marked, so Enter opens nothing from that older answer.
+  const highlightedRow = ready ? rows[highlighted] : undefined;
 
   const choose = useCallback(
     (row: FindRow) => {
@@ -126,10 +129,9 @@ export function useFind(input: RefObject<HTMLInputElement | null>) {
         setActive(next);
       }
     } else if (event.key === "Enter") {
-      const row = rows[highlighted];
-      if (state.kind === "rows" && row) {
+      if (state.kind === "rows" && highlightedRow) {
         event.preventDefault();
-        choose(row);
+        choose(highlightedRow);
       }
     } else if (event.key === "Escape") {
       if (state.kind !== "closed") {
@@ -147,7 +149,8 @@ export function useFind(input: RefObject<HTMLInputElement | null>) {
     state,
     /** The answer shown is the one for the text in the field, so its count can be announced. */
     settled: ready && state.kind !== "closed",
-    highlighted,
+    /** The row Enter opens: none while the rows shown answer an earlier text than the field's. */
+    highlightedRow,
     expanded,
     rows,
     choose,

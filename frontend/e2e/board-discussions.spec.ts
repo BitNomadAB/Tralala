@@ -146,11 +146,10 @@ test.describe("a discussion on the board", () => {
 
     await test.step("a key's answer marks the row Unread until the person opens it", async () => {
       // The person leaves the thread, so the open page marks nothing read while the key writes.
-      // Times are kept to the second and only what is written after the person's marker is new,
-      // so the key answers in a later second than the person last read the thread.
+      // The marker remembers the newest message the person had, so the key's answer is new even
+      // when it comes in the same second as the person last read the thread.
       await page.getByRole("button", { name: "Back to the board" }).click();
       await expect(boardDiscussions(page)).toBeVisible();
-      await page.waitForTimeout(1_100);
       const token = await issueToken(page, DISCUSSION_SCOPES);
       const answer = await mcpCall(page, token, "reply_discussion", {
         board_id: boardId,

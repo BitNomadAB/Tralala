@@ -174,6 +174,49 @@ describe("the search field in the header", () => {
     expect(first?.signal.aborted).toBe(true);
   });
 
+  it("opens nothing with Enter while the rows shown answer an earlier text", async () => {
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const asked: string[] = [];
+    server.use(
+      http.get(apiPath("/find"), async ({ request }) => {
+        const text = new URL(request.url).searchParams.get("q") ?? "";
+        asked.push(text);
+        if (text !== "keys") return ok({ ...emptyFind(text), direct: [directTicket()] });
+        // The newer text's answer waits until the test lets it come.
+        await held;
+        const hit = directTicket({ card_id: "card-9", title: "Rotate the keys" });
+        return ok({ ...emptyFind(text), direct: [hit] });
+      }),
+    );
+    const { user, field } = renderField();
+    const location = screen.getByLabelText("Location");
+
+    await user.type(field, "key");
+    const older = await screen.findByRole("option", { name: /The search field/ });
+    expect(older).toHaveAttribute("aria-selected", "true");
+
+    await user.type(field, "s");
+    await waitFor(() => expect(asked).toEqual(["key", "keys"]));
+    // The older answer stays in view while the newer text is asked about, but nothing is marked.
+    expect(screen.getByRole("option", { name: /The search field/ })).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
+    expect(field).not.toHaveAttribute("aria-activedescendant");
+    await user.keyboard("{Enter}");
+    expect(location).toHaveTextContent(/^\/$/);
+    expect(field).toHaveValue("keys");
+
+    answer();
+    const newer = await screen.findByRole("option", { name: /Rotate the keys/ });
+    await waitFor(() => expect(newer).toHaveAttribute("aria-selected", "true"));
+    await user.keyboard("{Enter}");
+    expect(location).toHaveTextContent("/boards/board-1/loops/loop-1/tickets/card-9");
+  });
+
   it("is opened by a button on a narrow screen", async () => {
     const { user, field } = renderField();
     const button = screen.getByRole("button", { name: "Open search" });

@@ -13,6 +13,7 @@ import { OpenDelivery } from "./OpenDelivery";
 import { PocUnanswered } from "./PocUnanswered";
 import { QaDecision } from "./QaDecision";
 import { UnplannedWarning } from "./Unplanned";
+import { useUnfinishedChoice } from "./useUnfinishedChoice";
 
 type QaStatus = "not_tested" | "tested_with_issues" | "passed";
 
@@ -43,12 +44,13 @@ function PlannedCompletionDialog({
   const [scope, setScope] = useState("");
   const [results, setResults] = useState("");
   const [note, setNote] = useState("");
-  // Delivery Tickets that are not done hold the acceptance up until the person accepts without them.
+  // Delivery Tickets that are not done hold the acceptance up until the person accepts without the
+  // ones shown; the choice lapses when the list changes.
   const unfinished = useReadiness(boardId, loop.id).data?.open_delivery ?? [];
   // Who accepted the implementation and how, once someone has.
   const accepted = decidedByText(useLoopDocuments(boardId, loop.id).data?.approvals.implementation);
-  const [acceptUnfinished, setAcceptUnfinished] = useState(false);
-  const heldByUnfinished = isHuman && unfinished.length > 0 && !acceptUnfinished;
+  const choice = useUnfinishedChoice(unfinished);
+  const heldByUnfinished = isHuman && unfinished.length > 0 && !choice.accepted;
   const unfinishedId = useId();
 
   const invalidate = () => {
@@ -68,14 +70,15 @@ function PlannedCompletionDialog({
         attestation:
           qaStatus === "passed" ? { scope, results, environment: "", evidence: note } : {},
         note,
-        accept_unfinished: acceptUnfinished && unfinished.length > 0,
+        ...choice.fields,
       }),
     onSuccess: () => {
       invalidate();
       toast.push({ title: "Implementation accepted", variant: "success" });
     },
     onError: (error) => {
-      // A refusal for Tickets this dialog did not know were open shows them.
+      // A refusal for Tickets this dialog did not know were open, or for a list that changed since
+      // the person chose (`409 unfinished_changed`), shows the current list.
       void queryClient.invalidateQueries({ queryKey: keys.readiness(boardId, loop.id) });
       toast.push({
         title: "Could not accept",
@@ -112,8 +115,8 @@ function PlannedCompletionDialog({
               {accepted ? <p className="text-xs text-[var(--foreground)]">{accepted}</p> : null}
               <OpenDelivery
                 tickets={unfinished}
-                accepted={acceptUnfinished}
-                onAcceptedChange={setAcceptUnfinished}
+                accepted={choice.accepted}
+                onAcceptedChange={choice.setAccepted}
                 reasonId={unfinishedId}
                 disabled={!isHuman}
               />
