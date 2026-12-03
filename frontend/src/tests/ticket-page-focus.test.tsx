@@ -72,7 +72,7 @@ describe("the Ticket's page after a navigation", () => {
   it("gives the Ticket's title the focus once the Ticket has loaded", async () => {
     const { card, release, user } = renderPage();
     await user.click(screen.getByRole("link", { name: "Open the Ticket" }));
-    expect(await screen.findByText("Loading Ticket…")).toBeInTheDocument();
+    expect(await screen.findByText("Loading the Ticket…")).toBeInTheDocument();
     // The loading heading only keeps the page's outline; the focus waits for the real one.
     expect(screen.getByRole("main")).toHaveFocus();
 

@@ -6,10 +6,17 @@ import { usePageTitle } from "@/app/usePageTitle";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Expander } from "@/components/ui/expander";
+import {
+  Placeholder,
+  SkeletonHeading,
+  SkeletonLine,
+  SkeletonRows,
+} from "@/components/ui/placeholder";
 import { Section } from "@/components/ui/section";
 import { DeleteBoardDialog } from "@/features/boards/DeleteBoardDialog";
 import { useBoardLifecycle } from "@/features/boards/useBoardLifecycle";
 import { BoardDiscussions } from "@/features/discussions/BoardDiscussions";
+import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { useAgents, useBoard, useLoopSummaries, useLoops } from "@/lib/queries";
@@ -60,9 +67,8 @@ export function BoardLoopsPage() {
     [summariesQuery.data],
   );
 
-  if (boardQuery.isLoading) {
-    return <p className="text-sm text-[var(--muted-foreground)]">Loading board…</p>;
-  }
+  // The board and its Loops are the page; they come together, under one placeholder.
+  if (!answered(boardQuery, loopsQuery)) return <BoardLoopsPlaceholder />;
   if (boardQuery.error || !boardQuery.data) {
     return (
       <p role="alert" className="text-sm text-[var(--destructive)]">
@@ -98,9 +104,7 @@ export function BoardLoopsPage() {
           count={loopsQuery.isSuccess ? active.length : undefined}
           level={2}
         >
-          {loopsQuery.isLoading ? (
-            <p className="text-sm text-[var(--muted-foreground)]">Loading Loops…</p>
-          ) : loopsQuery.error ? (
+          {loopsQuery.error ? (
             <p role="alert" className="text-sm text-[var(--destructive)]">
               {describeError(loopsQuery.error, "Could not load the Loops.")}
             </p>
@@ -155,5 +159,24 @@ export function BoardLoopsPage() {
         <NewLoopDialog boardId={boardId} open={creating} onOpenChange={setCreating} />
       )}
     </section>
+  );
+}
+
+/**
+ * The board page's frame while the board and its Loops load: the name and the line under it, then
+ * "Current Loops" with its rows, where the page draws them.
+ */
+function BoardLoopsPlaceholder() {
+  return (
+    <Placeholder what="the board">
+      <div className="flex flex-col gap-2">
+        <SkeletonHeading className="h-8" />
+        <SkeletonLine className="w-1/2" />
+      </div>
+      <div className="mt-3 flex flex-col gap-3">
+        <SkeletonLine className="h-5 w-40" />
+        <SkeletonRows count={3} />
+      </div>
+    </Placeholder>
   );
 }

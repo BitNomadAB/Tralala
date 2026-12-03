@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Suspense, type ComponentType } from "react";
 import { Link, MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
@@ -43,6 +43,24 @@ function FinePage() {
 
 function finePage() {
   return lazyPage(() => viteImport(() => Promise.resolve({ FinePage })), "FinePage");
+}
+
+/** A page whose chunk comes when the test calls `resolve`. */
+function slowPage() {
+  let resolvePage: (module: { FinePage: typeof FinePage }) => void = () => undefined;
+  const Page = lazyPage(
+    () =>
+      new Promise<{ FinePage: typeof FinePage }>((resolve) => {
+        resolvePage = resolve;
+      }),
+    "FinePage",
+  );
+  return {
+    Page,
+    resolve: () => {
+      resolvePage({ FinePage });
+    },
+  };
 }
 
 function brokenPage() {
@@ -130,24 +148,41 @@ describe("stale page chunks", () => {
     expect(reload).toHaveBeenCalledTimes(2);
   });
 
-  it("shows a page's loading state inside the layout while its chunk loads", async () => {
-    let resolvePage: (module: { FinePage: typeof FinePage }) => void = () => undefined;
-    const Slow = lazyPage(
-      () =>
-        new Promise<{ FinePage: typeof FinePage }>((resolve) => {
-          resolvePage = resolve;
-        }),
-      "FinePage",
-    );
-    renderApp("/fine", Slow, brokenPage());
+  it("draws a page's frame inside the layout while its chunk loads on a cold load", async () => {
+    const slow = slowPage();
+    const { container } = renderApp("/fine", slow.Page, brokenPage());
 
-    expect(await screen.findByRole("status")).toHaveTextContent("Loading page…");
+    await waitFor(() => {
+      expect(container.querySelector('[aria-busy="true"] [data-shape="page"]')).not.toBeNull();
+    });
     expect(screen.getByText("Workspace header")).toBeInTheDocument();
+    // Quiet: the page's own placeholder says what loads, so this frame has no line of its own.
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Loading/)).not.toBeInTheDocument();
 
-    resolvePage({ FinePage });
+    slow.resolve();
 
     expect(await screen.findByText("Everything is fine")).toBeInTheDocument();
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+
+  it("keeps the page that was shown while the next page's chunk loads after a navigation", async () => {
+    const user = userEvent.setup();
+    const slow = slowPage();
+    const { container } = renderApp("/fine", finePage(), slow.Page);
+    expect(await screen.findByText("Everything is fine")).toBeInTheDocument();
+
+    // React Router navigates in a transition, so React keeps the shown page instead of the fallback.
+    await user.click(screen.getByRole("link", { name: "Broken page" }));
+    expect(screen.getByText("Everything is fine")).toBeInTheDocument();
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+
+    slow.resolve();
+
+    await waitFor(() => {
+      expect(screen.getAllByText("Everything is fine")).toHaveLength(1);
+    });
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
   });
 
   it("reloads when a page's chunk is gone, says so instead of failing and logs nothing", async () => {

@@ -3,7 +3,20 @@ import { join } from "node:path";
 import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AnnouncerProvider } from "@/components/ui/announcer";
-import { Placeholder, SkeletonCard, SkeletonLine, SkeletonRows } from "@/components/ui/placeholder";
+import {
+  Placeholder,
+  QuietPlaceholder,
+  SkeletonCard,
+  SkeletonColumns,
+  SkeletonCrumbs,
+  SkeletonDetail,
+  SkeletonForm,
+  SkeletonHeading,
+  SkeletonLine,
+  SkeletonPage,
+  SkeletonRows,
+  SkeletonTabs,
+} from "@/components/ui/placeholder";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AnnounceContext, type Announce } from "@/components/ui/useAnnounce";
 import { contrastRatio, parseHex, type Rgb } from "@/lib/contrast";
@@ -48,6 +61,82 @@ describe("the shapes", () => {
     const [card] = shapes(container, "card");
     expect(card).toHaveClass("border", "rounded-lg");
     expect(card?.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(3);
+  });
+});
+
+describe("the shapes of a page's frame", () => {
+  it("draws a heading as a taller line whose width the caller may set", () => {
+    const { container } = render(<SkeletonHeading className="w-56" />);
+    const [heading] = shapes(container, "heading");
+    expect(heading).toHaveClass("h-7", "w-56");
+  });
+
+  it("draws as many crumbs as asked, with a slash between two and none before the first", () => {
+    const { container } = render(<SkeletonCrumbs count={3} />);
+    expect(shapes(container, "crumb")).toHaveLength(3);
+    expect(container.textContent).toBe("//");
+  });
+
+  it("draws the tabs with their labels and underlines the selected one only", () => {
+    const { container } = render(<SkeletonTabs labels={["Kanban", "Plan"]} selected="Plan" />);
+    const [tabs] = shapes(container, "tabs");
+    expect(tabs?.textContent).toBe("KanbanPlan");
+    const selected = container.querySelectorAll("[data-selected]");
+    expect([...selected].map((tab) => tab.textContent)).toEqual(["Plan"]);
+    // Drawn, never pressed: no tab role, no button, nothing a keyboard reaches.
+    expect(container.querySelector('button, [role="tab"], [tabindex]')).toBeNull();
+  });
+
+  it("draws a form with its fields and its row of buttons", () => {
+    const { container } = render(<SkeletonForm fields={3} />);
+    expect(shapes(container, "form")).toHaveLength(1);
+    expect(shapes(container, "field")).toHaveLength(3);
+  });
+
+  it("draws a Kanban's columns", () => {
+    const { container } = render(<SkeletonColumns count={3} />);
+    expect(shapes(container, "column")).toHaveLength(3);
+  });
+
+  it("draws a record with its head, its main column and its rail", () => {
+    const { container } = render(<SkeletonDetail page />);
+    const [detail] = shapes(container, "detail");
+    expect(detail?.querySelector('[data-shape="heading"]')).not.toBeNull();
+    expect(detail?.querySelector('[data-shape="card"]')).not.toBeNull();
+    expect(detail?.querySelector('[data-shape="rows"]')).not.toBeNull();
+  });
+
+  it("draws a page whose kind is not known as a title, a line and two cards", () => {
+    const { container } = render(<SkeletonPage />);
+    expect(shapes(container, "heading")).toHaveLength(1);
+    expect(shapes(container, "card")).toHaveLength(2);
+  });
+});
+
+describe("QuietPlaceholder", () => {
+  it("is busy and hides its shapes, but has no line and announces nothing", () => {
+    const announce = vi.fn<Announce>();
+    const { container } = render(
+      <AnnounceContext.Provider value={announce}>
+        <QuietPlaceholder>
+          <SkeletonCrumbs count={2} />
+        </QuietPlaceholder>
+      </AnnounceContext.Provider>,
+    );
+    const section = container.querySelector('[data-slot="placeholder"]');
+    expect(section).toHaveAttribute("aria-busy", "true");
+    expect(section?.firstElementChild).toHaveAttribute("aria-hidden", "true");
+    expect(container.querySelector(".sr-only")).toBeNull();
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  it("needs no announcer, so the app's frame draws it outside one", () => {
+    const { container } = render(
+      <QuietPlaceholder>
+        <SkeletonPage />
+      </QuietPlaceholder>,
+    );
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
   });
 });
 

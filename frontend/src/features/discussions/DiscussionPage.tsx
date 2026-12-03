@@ -3,7 +3,9 @@ import type { ReactElement } from "react";
 import { Link, useParams } from "react-router-dom";
 import { usePageTitle } from "@/app/usePageTitle";
 import { Breadcrumb, CRUMB_LINK } from "@/components/ui/breadcrumb";
+import { QuietPlaceholder, SkeletonCrumbs } from "@/components/ui/placeholder";
 import { loopPagePath, ticketPagePath } from "@/features/cards/ticketRules";
+import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
 import { keys, useBoard, useLoop } from "@/lib/queries";
 import { boardPagePath } from "./discussionRules";
@@ -19,7 +21,10 @@ const HERE = "max-w-[48ch] truncate font-medium text-[var(--foreground)]";
  * Ticket's page. On the board (`/boards/:boardId/discussions/:discussionId`) it is Board /
  * Discussions / the title, and Back to the board goes to the board. A thread with a Ticket opened
  * at the board's address still shows its Ticket. A global thread, on the global board, is Global
- * threads / the title, and Global threads leads to the Discussions page that lists them.
+ * threads / the title, and Global threads leads to the Discussions page that lists them. Which of
+ * these the crumbs are, and their names, are known once the thread, the board and (on a Ticket) the
+ * Loop have answered; until then their place holds silent placeholders, the view's own says what
+ * loads.
  */
 export function DiscussionPage() {
   const params = useParams();
@@ -51,33 +56,40 @@ export function DiscussionPage() {
       {discussion.data?.title ?? "Discussion"}
     </span>
   );
-  const crumbs: ReactElement[] = board.data?.is_global
+  const named = answered(discussion, board) && (!onTicket || answered(loop));
+  const crumbs: ReactElement[] = !named
     ? [
-        <Link key="global" to="/discussions" className={CRUMB_LINK}>
-          <span className="font-semibold text-[var(--foreground)]">{GLOBAL_THREADS}</span>
-        </Link>,
-        here,
+        <QuietPlaceholder key="pending">
+          <SkeletonCrumbs count={params.cardId ? 4 : 3} />
+        </QuietPlaceholder>,
       ]
-    : onTicket
+    : board.data?.is_global
       ? [
-          boardCrumb,
-          <Link key="loop" to={loopPagePath(boardId, loopId)} className={CRUMB_LINK}>
-            {loop.data ? `${loop.data.key} ${loop.data.name}` : "Loop"}
-          </Link>,
-          <Link key="ticket" to={ticketPagePath(boardId, loopId, cardId)} className={CRUMB_LINK}>
-            {discussion.data?.ticket_key ?? discussion.data?.card_title ?? "Ticket"}
-          </Link>,
-          <span key="here" aria-current="page" className={HERE} title={discussion.data?.goal}>
-            {discussion.data?.goal ?? "Discussion"}
-          </span>,
-        ]
-      : [
-          boardCrumb,
-          <Link key="discussions" to="/discussions" className={CRUMB_LINK}>
-            Discussions
+          <Link key="global" to="/discussions" className={CRUMB_LINK}>
+            <span className="font-semibold text-[var(--foreground)]">{GLOBAL_THREADS}</span>
           </Link>,
           here,
-        ];
+        ]
+      : onTicket
+        ? [
+            boardCrumb,
+            <Link key="loop" to={loopPagePath(boardId, loopId)} className={CRUMB_LINK}>
+              {loop.data ? `${loop.data.key} ${loop.data.name}` : "Loop"}
+            </Link>,
+            <Link key="ticket" to={ticketPagePath(boardId, loopId, cardId)} className={CRUMB_LINK}>
+              {discussion.data?.ticket_key ?? discussion.data?.card_title ?? "Ticket"}
+            </Link>,
+            <span key="here" aria-current="page" className={HERE} title={discussion.data?.goal}>
+              {discussion.data?.goal ?? "Discussion"}
+            </span>,
+          ]
+        : [
+            boardCrumb,
+            <Link key="discussions" to="/discussions" className={CRUMB_LINK}>
+              Discussions
+            </Link>,
+            here,
+          ];
 
   return (
     <div className="flex flex-col gap-4">
