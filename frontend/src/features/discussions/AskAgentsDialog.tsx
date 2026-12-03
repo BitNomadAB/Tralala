@@ -4,18 +4,15 @@ import { Button } from "@/components/ui/button";
 import { CheckChip } from "@/components/ui/chip";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field, Textarea } from "@/components/ui/input";
-import { Placeholder, SkeletonLine } from "@/components/ui/placeholder";
 import { ReasonButton } from "@/components/ui/reason-button";
 import { answered } from "@/lib/answered";
 import { describeError } from "@/lib/describeError";
 import { useAskableAgents } from "@/lib/queries";
-import { ASK_SENTENCE, askBlocked, NO_ASKABLE_AGENT } from "./inboxRules";
+import { AgentsPending } from "./AgentsPending";
+import { AGENTS_NOT_YET, ASK_SENTENCE, askBlocked, NO_ASKABLE_AGENT } from "./inboxRules";
 import { useAskAgents } from "./useAskAgents";
 
 const LEGEND = "text-xs font-medium uppercase tracking-wide text-[var(--muted-foreground)]";
-
-/** Why Ask waits while the agents it asks have not come. */
-export const AGENTS_NOT_YET = "The agents have not come yet.";
 
 /**
  * "Ask the agents" from a Ticket: the question and the agents as checkable chips with their
@@ -82,13 +79,7 @@ export function AskAgentsDialog({
           <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
             <legend className={`mb-2 ${LEGEND}`}>Agents</legend>
             {!answered(agents) ? (
-              <Placeholder what="the agents">
-                <div className="flex flex-wrap gap-2">
-                  <SkeletonLine className="h-8 w-28 rounded-full" />
-                  <SkeletonLine className="h-8 w-36 rounded-full" />
-                  <SkeletonLine className="h-8 w-24 rounded-full" />
-                </div>
-              </Placeholder>
+              <AgentsPending />
             ) : agents.error ? (
               <p role="alert" className="m-0 text-sm text-[var(--destructive)]">
                 {describeError(agents.error, "Could not read the agents.")}

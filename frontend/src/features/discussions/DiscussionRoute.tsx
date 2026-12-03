@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
+import { HeldButton } from "@/components/ui/held-button";
+import { Placeholder, SkeletonLine } from "@/components/ui/placeholder";
 import { SelectMenu, type SelectMenuOption } from "@/components/ui/select-menu";
 import type { Discussion, DiscussionRoute as Route } from "@/lib/types";
 import {
@@ -19,8 +20,9 @@ import { useDiscussionRoute } from "./useDiscussionRoute";
  * A global thread's place in its head: one plain line on where the organisation's roles stand
  * (`roles.message`, for example that no role is set up), then "Routed to" with the names the
  * route holds (or that it stays global) and who set it. "Change route" turns into the choice of a
- * project board, or no route; the choice is saved at once. Only a global thread has either line;
- * on any other board this shows nothing.
+ * project board, or no route; the choice is saved at once. Until the boards have come, Change route
+ * stays where it is, held (so it keeps the focus), and the choice's place says once that the boards
+ * load. Only a global thread has either line; on any other board this shows nothing.
  */
 export function DiscussionRouteLine({
   boardId,
@@ -93,16 +95,24 @@ function RouteRow({
           className="min-w-[14rem]"
         />
       ) : (
-        <Button
-          variant="quiet"
-          size="sm"
-          disabled={change.busy || choosing}
-          onClick={() => {
-            setChoosing(true);
-          }}
-        >
-          {choosing ? "Reading the boards…" : CHANGE_ROUTE}
-        </Button>
+        <>
+          <HeldButton
+            variant="quiet"
+            size="sm"
+            held={choosing}
+            disabled={change.busy}
+            onClick={() => {
+              setChoosing(true);
+            }}
+          >
+            {CHANGE_ROUTE}
+          </HeldButton>
+          {choosing ? (
+            <Placeholder what="the boards">
+              <SkeletonLine className="h-8 w-56" />
+            </Placeholder>
+          ) : null}
+        </>
       )}
     </div>
   );

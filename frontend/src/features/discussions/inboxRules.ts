@@ -236,6 +236,9 @@ export function noTicketDiscussion(readOnly: boolean): string {
   return readOnly ? "No discussion yet." : "No discussion yet. Ask the agents what they think.";
 }
 
+/** Why Ask (or Start discussion) waits while the agents it asks have not come. */
+export const AGENTS_NOT_YET = "The agents have not come yet.";
+
 /** What "Ask the agents" says on a board where no agent can answer (the service's sentence). */
 export const NO_ASKABLE_AGENT =
   "No agent can answer on this board. Add one in Settings → Agents and select it on the board.";

@@ -1,7 +1,10 @@
 import { useId } from "react";
 import { EmptyState } from "@/components/ui/empty-state";
+import { KeptAnswer } from "@/components/ui/kept-answer";
+import { QuietPlaceholder, SkeletonLine, SkeletonRows } from "@/components/ui/placeholder";
 import { Section } from "@/components/ui/section";
 import { Segmented, SegmentedPanel } from "@/components/ui/segmented";
+import { answered } from "@/lib/answered";
 import { describeError } from "@/lib/describeError";
 import { BOARD_DISCUSSION_FILTERS } from "./boardDiscussionRules";
 import { FilterRows } from "./BoardDiscussions";
@@ -12,8 +15,8 @@ import {
   isGlobalBoardMissing,
   noGlobalThread,
 } from "./globalThreadRules";
-import { useBoardDiscussions } from "./useBoardDiscussions";
 import type { useGlobalBoard } from "./useGlobalBoard";
+import { useGlobalThreads } from "./useGlobalThreads";
 
 /**
  * Global threads on the Discussions page: the questions that belong to no project, open or closed
@@ -21,18 +24,28 @@ import type { useGlobalBoard } from "./useGlobalBoard";
  * discussion on the global board and opens at that board's address in the same view as a
  * discussion on any board. Before the server has made the board, the section says quietly that
  * global threads are not available yet.
+ *
+ * The board and then its threads are read one after the other, and the list comes in one step:
+ * one placeholder holds its place (and the filter's) until both have answered. It is silent, as
+ * it loads with the inbox, whose placeholder says what the page loads. A change of the filter keeps
+ * the threads shown, dimmed and inert, until the other filter's have come.
  */
 export function GlobalThreads({ board }: { board: ReturnType<typeof useGlobalBoard> }) {
   const idBase = useId();
   const boardId = board.data?.id ?? "";
   // Asks nothing until the board's id is known.
-  const threads = useBoardDiscussions(boardId);
+  const threads = useGlobalThreads(boardId);
+  const loading = !answered(board) || (boardId !== "" && !answered(threads.query));
   return (
     <Section
       title={GLOBAL_THREADS}
       level={2}
       trailing={
-        boardId ? (
+        loading ? (
+          <QuietPlaceholder>
+            <SkeletonLine className="h-8 w-36" />
+          </QuietPlaceholder>
+        ) : boardId ? (
           <Segmented
             label="Show global threads"
             value={threads.filter}
@@ -43,21 +56,25 @@ export function GlobalThreads({ board }: { board: ReturnType<typeof useGlobalBoa
         ) : null
       }
     >
-      {boardId ? (
+      {loading ? (
+        <QuietPlaceholder>
+          <SkeletonRows count={2} />
+        </QuietPlaceholder>
+      ) : boardId ? (
         BOARD_DISCUSSION_FILTERS.map(({ value }) => (
           <SegmentedPanel key={value} idBase={idBase} value={value} active={threads.filter}>
             {value === threads.filter ? (
-              <FilterRows
-                boardId={boardId}
-                empty={noGlobalThread(value)}
-                label={globalThreadsLabel(value)}
-                state={threads.query}
-              />
+              <KeptAnswer stale={threads.query.isPlaceholderData}>
+                <FilterRows
+                  boardId={boardId}
+                  empty={noGlobalThread(threads.shown)}
+                  label={globalThreadsLabel(threads.shown)}
+                  state={threads.query}
+                />
+              </KeptAnswer>
             ) : null}
           </SegmentedPanel>
         ))
-      ) : board.isLoading ? (
-        <p className="m-0 text-sm text-[var(--muted-foreground)]">Reading the global threads…</p>
       ) : isGlobalBoardMissing(board.error) ? (
         <EmptyState className="card-surface px-4 py-3.5" message={GLOBAL_NOT_AVAILABLE} />
       ) : (

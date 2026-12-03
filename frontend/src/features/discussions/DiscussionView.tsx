@@ -72,10 +72,12 @@ export function DiscussionView({
   focusOnOpen?: boolean | undefined;
 }) {
   const view = useDiscussionView(boardId, discussionId);
-  const discussion = view.query.data;
+  const discussion = view.discussion;
   const wrap = titleWrap ?? ((heading: ReactElement) => heading);
 
-  if (!answered(view.query)) {
+  // A thread that came is drawn once its events have answered too (`view.discussion`), so its
+  // counts and outcome are never drawn from one of the two alone.
+  if (!answered(view.query) || (view.query.data && !discussion)) {
     return (
       <div>
         {wrap(<h2 className="sr-only">Discussion</h2>)}
@@ -162,8 +164,8 @@ function DiscussionLayout({
     ? {
         state: stateOf(discussion),
         progress:
-          discussion.run_state === "running"
-            ? progressLine(run?.answered ?? 0, discussion.participants.length)
+          discussion.run_state === "running" && run
+            ? progressLine(run.answered, discussion.participants.length)
             : null,
       }
     : null;
@@ -186,6 +188,11 @@ function DiscussionLayout({
           outcome={talking ? null : outcomeLine(run?.run ?? null, stoppedBy)}
           answers={answersWord(discussion)}
         />
+        {view.eventsFailed ? (
+          <p role="alert" className="m-0 mt-2 text-[13.5px] text-[var(--destructive)]">
+            The run&apos;s events could not be read, so its counts and outcome are not shown.
+          </p>
+        ) : null}
         <DiscussionActions
           discussion={discussion}
           onReview={view.setReviewing}

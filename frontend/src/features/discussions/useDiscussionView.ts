@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { useAnnounce } from "@/components/ui/useAnnounce";
 import { useToast } from "@/components/ui/useToast";
+import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
 import { describeError, fieldErrors } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
@@ -55,11 +56,24 @@ function replyNotice(discussion: Discussion) {
   }
 }
 
+/** The thread and its stored events as the view shows them: read together, never one alone. */
+interface Shown {
+  discussion: Discussion;
+  /** Null when the events could not be read. */
+  events: readonly DiscussionEvent[] | null;
+}
+
 /**
  * One discussion for the view: the thread and its stored events (refetched while the agents answer
  * and the event stream is down), its server-sent events, the person's decision with the review
  * dialog, the reply that asks again (starting the round itself where the server does not), with
  * the Ticket it is about, closing and opening again, and the runs.
+ *
+ * The run's counts, its outcome and who stopped it are built from the thread and the events
+ * together, which answer in either order. So the view shows `discussion` and `run` as one pair,
+ * taken once both have answered and neither is being read again: never a new thread with old
+ * events ("Stopped" before "Stopped by Ada", "0 of 3" before the answers), and nothing at all
+ * before both. Events that could not be read leave `run` null and say so (`eventsFailed`).
  */
 export function useDiscussionView(boardId: string, discussionId: string) {
   const queryClient = useQueryClient();
@@ -93,6 +107,15 @@ export function useDiscussionView(boardId: string, discussionId: string) {
     enabled: Boolean(boardId && discussionId),
     refetchInterval: running && !live ? 1500 : false,
   });
+  const [shown, setShown] = useState<Shown | null>(null);
+  const bothRead = answered(query, events) && !query.isFetching && !events.isFetching;
+  if (bothRead && query.data) {
+    const readEvents = events.data ?? null;
+    // Adjusted while rendering, React's way to follow a change: set once per new pair.
+    if (shown?.discussion !== query.data || shown.events !== readEvents) {
+      setShown({ discussion: query.data, events: readEvents });
+    }
+  }
   const runs = useDiscussionRuns(boardId, discussionId, invalidate);
   const closing = useDiscussionClosing(boardId, discussionId, invalidate);
 
@@ -141,9 +164,13 @@ export function useDiscussionView(boardId: string, discussionId: string) {
 
   return {
     query,
-    run: query.data ? runView(query.data, events.data ?? []) : null,
+    /** The thread as shown, with the events beside it; undefined until both have answered. */
+    discussion: shown?.discussion,
+    run: shown?.events ? runView(shown.discussion, shown.events) : null,
     /** The stored events are in, so the run's counts are what the server holds. */
-    eventsReady: events.data !== undefined,
+    eventsReady: Boolean(shown?.events),
+    /** The events could not be read: no count, outcome or name of who stopped is shown. */
+    eventsFailed: shown !== null && shown.events === null,
     runs,
     live,
     invalidate,

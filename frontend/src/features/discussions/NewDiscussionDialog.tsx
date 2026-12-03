@@ -5,12 +5,14 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { ReasonButton } from "@/components/ui/reason-button";
 import { useFieldErrors } from "@/components/ui/useFieldErrors";
+import { answered } from "@/lib/answered";
 import { describeError } from "@/lib/describeError";
 import { fieldProblems, problemAt } from "@/lib/fieldProblems";
 import { useAskableAgents } from "@/lib/queries";
+import { AgentsPending } from "./AgentsPending";
 import { NEW_DISCUSSION_SENTENCE, NO_QUESTION, NO_TITLE } from "./boardDiscussionRules";
 import { ASK_GLOBALLY, ASK_GLOBALLY_SENTENCE } from "./globalThreadRules";
-import { MOST_ASKED } from "./inboxRules";
+import { AGENTS_NOT_YET, MOST_ASKED } from "./inboxRules";
 import { useNewDiscussion } from "./useBoardDiscussions";
 
 const LEGEND = "text-xs font-medium uppercase tracking-wide text-[var(--muted-foreground)]";
@@ -38,7 +40,8 @@ const WORDS = {
  * empty says so under it and puts focus there, as does a field the server refuses; afterwards the
  * new discussion opens (`onCreated`). Mount it with a `key` per opening so it starts fresh.
  * With `global`, the same form is "Ask globally" on the global board: the title and the question
- * only, with no agents to choose, and "Ask" sends it.
+ * only, with no agents to choose, and "Ask" sends it. While the board's agents load, their place
+ * holds chips and says once what loads, and Start discussion waits: whom it asks is not known yet.
  */
 export function NewDiscussionDialog({
   open,
@@ -66,9 +69,11 @@ export function NewDiscussionDialog({
   const participantIds = all.filter((agent) => chosen.has(agent.id)).map((agent) => agent.id);
   const reason = create.isPending
     ? words.pending
-    : participantIds.length > MOST_ASKED
-      ? `Choose at most ${String(MOST_ASKED)} agents`
-      : null;
+    : !global && !answered(agents)
+      ? AGENTS_NOT_YET
+      : participantIds.length > MOST_ASKED
+        ? `Choose at most ${String(MOST_ASKED)} agents`
+        : null;
   // A refusal that names a field shows under it; anything else shows under the form.
   const refused = create.error
     ? fieldProblems(create.error, { title: titleId, goal: questionId })
@@ -137,8 +142,8 @@ export function NewDiscussionDialog({
           {global ? null : (
             <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
               <legend className={`mb-2 ${LEGEND}`}>Agents (optional)</legend>
-              {agents.isLoading ? (
-                <p className="m-0 text-sm text-[var(--muted-foreground)]">Reading the agents…</p>
+              {!answered(agents) ? (
+                <AgentsPending />
               ) : agents.error ? (
                 <p role="alert" className="m-0 text-sm text-[var(--destructive)]">
                   {describeError(agents.error, "Could not read the agents.")}
