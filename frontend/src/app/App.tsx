@@ -32,6 +32,7 @@ const RepositoriesPage = lazyPage(
   () => import("@/features/settings/RepositoriesPage"),
   "RepositoriesPage",
 );
+const LogPage = lazyPage(() => import("@/features/settings/LogPage"), "LogPage");
 const TemplateEditorPage = lazyPage(
   () => import("@/features/settings/TemplateEditorPage"),
   "TemplateEditorPage",
@@ -137,6 +138,7 @@ export function App() {
                       <Route path="/discussions" element={<DiscussionsPage />} />
                       <Route path="/settings" element={<SettingsPage />} />
                       <Route path="/settings/repositories" element={<RepositoriesPage />} />
+                      <Route path="/settings/log" element={<LogPage />} />
                       <Route
                         path="/settings/templates/:templateId"
                         element={<TemplateEditorPage />}
