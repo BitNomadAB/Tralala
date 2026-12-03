@@ -20,7 +20,8 @@ export function withItemToggled(card: CardDetail, itemId: string): CardDetail {
 /**
  * The card's checklist forms and mutations. Called by the dialog, so text typed into a form lives
  * as long as the dialog does. A tick shows at once (the checkbox a person just pressed reads its
- * new state), and the refetch afterwards puts back what the server holds, also after a refusal.
+ * new state), ticks are saved one at a time in the order made, and the refetch after the last one
+ * puts back what the server holds, also after a refusal.
  * A new checklist or item is sent once: its Add is held while it is on its way.
  */
 export function useCardChecklists({
@@ -59,16 +60,28 @@ export function useCardChecklists({
     onError,
   });
 
+  const toggleKey = ["checklist-ticks", boardId, cardId];
   const toggleItemMutation = useMutation({
+    mutationKey: toggleKey,
+    // One after another, in the order they were made: two quick ticks of one item are two answers,
+    // and the server keeps the last one it is sent.
+    scope: { id: `checklist-ticks:${boardId}:${cardId}` },
     mutationFn: (item: ChecklistItem) =>
       api.updateChecklistItem(boardId, item.id, { completed: !item.completed }),
-    onMutate: (item: ChecklistItem) => {
-      queryClient.setQueryData<CardDetail>(keys.card(boardId, loopId, cardId), (current) =>
+    onMutate: async (item: ChecklistItem) => {
+      const cardKey = keys.card(boardId, loopId, cardId);
+      // A read of the card already on its way left before this tick and would take it away again.
+      await queryClient.cancelQueries({ queryKey: cardKey });
+      queryClient.setQueryData<CardDetail>(cardKey, (current) =>
         current ? withItemToggled(current, item.id) : current,
       );
     },
-    onSuccess: refresh,
     onError,
+    // The card is read again once the last tick has been saved: a read between two would show the
+    // later one undone until it is.
+    onSettled: () => {
+      if (queryClient.isMutating({ mutationKey: toggleKey }) <= 1) refresh();
+    },
   });
 
   return {

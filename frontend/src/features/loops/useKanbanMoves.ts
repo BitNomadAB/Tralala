@@ -149,7 +149,9 @@ export function useKanbanMoves({
     },
   });
 
+  const movesKey = ["card-moves", boardId, loopId];
   const moveCardMutation = useMutation({
+    mutationKey: movesKey,
     // One after another: each move reads the version the one before it returned.
     scope: { id: `card-moves:${loopId}` },
     mutationFn: ({ card, listId, position }: { card: Card; listId: string; position: number }) =>
@@ -162,11 +164,15 @@ export function useKanbanMoves({
     onSuccess: (moved) => {
       movedVersions.current.set(moved.id, moved.version);
     },
-    onSettled: onCardsChanged,
+    // The columns are read again once the last move has been answered, also after a refusal, which
+    // puts a card back where the server keeps it. A read between two moves would show the later one
+    // undone until it is saved.
+    onSettled: () => {
+      if (queryClient.isMutating({ mutationKey: movesKey }) <= 1) onCardsChanged();
+    },
     onError: (error) => {
-      // The card goes back where the server keeps it; the focus stays where it is now.
+      // The focus stays where it is now.
       setCardFocus(null);
-      onCardsChanged();
       toast.push({
         title: "Could not move ticket",
         description:
@@ -182,18 +188,19 @@ export function useKanbanMoves({
     const state = { lists, cardsByList };
     const targetCards = (cardsByList[target.listId] ?? []).filter((item) => item.id !== card.id);
     const sourceCards = (cardsByList[card.list_id] ?? []).filter((item) => item.id !== card.id);
-    queryClient.setQueryData<Card[]>(
-      keys.listCards(boardId, loopId, card.list_id, LIST_LIMIT),
-      sourceCards,
-    );
-    queryClient.setQueryData<Card[]>(
-      keys.listCards(boardId, loopId, target.listId, LIST_LIMIT),
-      () => {
-        const next = [...targetCards];
-        next.splice(target.index, 0, { ...card, list_id: target.listId });
-        return next;
-      },
-    );
+    const sourceKey = keys.listCards(boardId, loopId, card.list_id, LIST_LIMIT);
+    const targetKey = keys.listCards(boardId, loopId, target.listId, LIST_LIMIT);
+    // A read of either column already on its way left before this move and would put the card
+    // back when it answers. Cancelling it restores the column it was reading at once, and the move
+    // below is written over that; the card shows at its new place in the same render.
+    void queryClient.cancelQueries({ queryKey: sourceKey, exact: true });
+    void queryClient.cancelQueries({ queryKey: targetKey, exact: true });
+    queryClient.setQueryData<Card[]>(sourceKey, sourceCards);
+    queryClient.setQueryData<Card[]>(targetKey, () => {
+      const next = [...targetCards];
+      next.splice(target.index, 0, { ...card, list_id: target.listId });
+      return next;
+    });
     if (options.announce) {
       announce(menuMoveText(state, card, target, filtered));
     }
