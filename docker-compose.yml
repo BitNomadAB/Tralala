@@ -2,6 +2,10 @@ services:
   backend:
     build:
       context: ./backend
+      # The build stamp, the commit and its date; empty leaves the build "unknown". It is a build
+      # argument and not in environment below, where an empty value would replace the image's.
+      args:
+        TRALALA_BUILD: ${TRALALA_BUILD:-}
     environment:
       TRALALA_DATA_DIR: /data
       TRALALA_SECRET_KEY: ${TRALALA_SECRET_KEY:?set TRALALA_SECRET_KEY in .env}

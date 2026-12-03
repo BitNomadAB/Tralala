@@ -38,7 +38,7 @@ export const LOG_FACTS: LogFacts = {
   oldest_ts: "2026-11-01T08:00:00Z",
   keep_days: 30,
   max_rows: 500_000,
-  build: "2026.12.1",
+  build: "2334d0f1a2b3 2026-12-03",
 };
 
 export const LOG_SETTINGS: LogSettings = {

@@ -293,6 +293,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "startup",
             extra={
                 "data_dir": str(settings.data_dir),
+                "build": settings.build,
                 "purged_sessions": purged,
                 "purged_log_rows": None
                 if purged_log is None

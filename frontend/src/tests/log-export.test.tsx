@@ -27,7 +27,7 @@ describe("what the log holds", () => {
     await openLog();
     expect(
       screen.getByText(
-        `The log holds 1,234 rows, back to ${formatDay(LOG_FACTS.oldest_ts ?? "")}, and keeps at most 500,000. Build 2026.12.1.`,
+        `The log holds 1,234 rows, back to ${formatDay(LOG_FACTS.oldest_ts ?? "")}, and keeps at most 500,000. Build 2334d0f1a2b3 2026-12-03.`,
       ),
     ).toBeInTheDocument();
   });
@@ -127,5 +127,21 @@ describe("the days the log keeps", () => {
       /^Error: Enter a whole number of days from 1 to 3,650\./,
     );
     expect(log.state.saved).toEqual([]);
+  });
+});
+
+describe("reporting a problem", () => {
+  it("links to the project's page for a new issue and says what goes with a report", async () => {
+    await openLog();
+    const section = screen.getByRole("region", { name: "Report a problem" });
+    const link = within(section).getByRole("link", { name: "Open a new issue" });
+    expect(link).toHaveAttribute("href", "https://github.com/BitNomadAB/Tralala/issues/new/choose");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noreferrer noopener");
+    expect(section).toHaveTextContent(
+      /what happened, what you expected, the request id, the build named above and the file Export makes for a public report/,
+    );
+    expect(section).toHaveTextContent(/Nothing is sent from here/);
+    expect(section).toHaveTextContent(/A security problem never goes in a public issue/);
   });
 });

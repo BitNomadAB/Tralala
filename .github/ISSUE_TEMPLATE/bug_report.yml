@@ -1,0 +1,50 @@
+name: Report a problem
+description: Something in Tralala does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting it. A security problem does not belong here: report it privately,
+        as "Reporting security issues" in CONTRIBUTING.md says, never in a public issue.
+
+        Tralala sends nothing by itself. What you write and attach here is all we see, and anyone
+        can read it, so read the file before you attach it.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, step by step, and what Tralala did or showed.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: What should have happened instead.
+    validations:
+      required: true
+  - type: input
+    id: request-id
+    attributes:
+      label: Request id
+      description: >-
+        The id the error box shows after "Request id:", or the request_id of the line in the log.
+        Leave it empty when there was none.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: >-
+        The build the log page names under Settings, Log ("Build 2334d0f1a2b3 2026-12-03"), or
+        "unknown" when the page says the build carries no stamp.
+    validations:
+      required: true
+  - type: textarea
+    id: log-file
+    attributes:
+      label: The exported log file
+      description: >-
+        On the log page under Settings, search for the request id (or choose the time it happened),
+        then choose Export with "For a public report" and drag the file here. That form leaves out
+        who made each request, the error texts and the ids in addresses.
