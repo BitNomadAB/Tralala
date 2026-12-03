@@ -1286,12 +1286,31 @@ counters and the error text only, so clients refetch the comment instead of read
 | --- | --- | --- |
 | GET | `/boards/{board_id}/loops/{loop_id}/search?q=&label=&priority=&overdue=&completed=&list_id=&include_archived=` | `cards:read` |
 | GET | `/search?q=` (all active boards) | `cards:read` |
+| GET | `/find?q=` (all active boards, in groups) | `cards:read`; discussions with `discussions:read` |
 | GET | `/boards/{board_id}/activity?entity_type=&entity_id=&actor_type=&action=` | `boards:read` |
 
 `q` is matched without the spaces around it. In a Loop's search a blank `q` (empty or only
 whitespace) is no text filter, so the other filters alone decide; `meta.engine` says whether the
 text was matched by the board's FTS5 index (`fts5`) or by `LIKE` (`like`). The App-wide search needs
 text and answers a blank `q` with `422 validation_failed`.
+
+`GET /find` is the search field in the header. It reads `q` (at most 200 characters; blank is
+`422 validation_failed`) as an id first, letter case ignored: a Ticket key, a Loop key, a POC
+decision key, or a whole id or its first eight or more characters; any other text is words. It
+reads the active project boards, the most recently updated first, at most 25; an archived board and
+the global threads, which belong to no board, are never read. Completed and cancelled Loops are
+read like the others. The answer:
+
+| Field | What it holds |
+| --- | --- |
+| `query`, `kind` | the text as read, and `id` or `words` |
+| `direct` | what an id names, one row per board that has it: `type` (`ticket`, `loop`, `poc_decision` or `discussion`, the last by its id and only with `discussions:read`), `board_id`, `board_name`, `title` and the ids and keys that open it (`loop_id`, `loop_key`, `loop_name`, `card_id`, `ticket_key`, `poc_decision_id`, `poc_key`, `discussion_id`, each `null` when the thing has none); empty for words |
+| `discussions` | the discussions, closed ones included, that point at the Ticket the id names (`reason` `refers_to_ticket`), are on it (`on_ticket`) or hold the text in their title, question or a message (`mentions_text`), each with its board, `status`, the Ticket it is on and `last_activity_at`; empty without `discussions:read` |
+| `tickets` | the other Tickets whose title, description or a comment holds the text, `found_in` saying which, with board, Loop and key; for a Ticket's key or id the text looked for is its key, and the Ticket itself is never among them |
+| `discussions_truncated`, `tickets_truncated` | true when the group had more than the 8 rows it shows, the newest first |
+| `board_count`, `truncated` | how many boards were read, and true when more were left out |
+
+`search_tickets` finds an id the same way (below).
 
 ## Worker tools (MCP and `/llms.txt`)
 
@@ -1314,7 +1333,7 @@ the handler runs.
 | `read_ticket` | `cards:read` | The Ticket's `face` (its summary, why, if skipped, for and against and steps; `null` without one), summary (with `summary_source` and `summary_stale`), `person_notes` (a person's notes, oldest first: `author`, `written_at`, `text`), description, acceptance criteria, evidence, checklist, comments, column, version, `state`, `workplace`, `wait` (what it waits for, the reason, who set it and when, `stop` when the wait names one, and `decision_link`, where the person who answers clears it; `null` without one), the plan's `blockers`, `awaiting_confirmation` and `confirmations`, `poc_decisions` (`count`, `open` and `keys` of the records taken on it), `needs_person`, `decision_link` (where a person confirms a person's task, else `null`), `attachments` (the newest 50 files, one row each: `id`, `filename`, `content_type`, `size_bytes`, `uploaded_at` and `text`) with `attachment_count`, and `allowed_actions` (only `comment_ticket` in a completed, archived or cancelled Loop) |
 | `list_attachments` | `cards:read` | Every live file of one Ticket, newest first, in the rows `read_ticket` shows; `text` is true for `.txt`, `.md` and `.json`. `next_step` names `read_attachment` for a text file and the download route for the rest |
 | `read_attachment` | `cards:read` | One file by `attachment_id`. A text file answers as numbered lines by `read_document`'s rule: at most 60 000 characters a page, `lines`, `text` and `continue_from` (the next `start_line`); a file whose bytes are not UTF-8 is refused with `422 attachment_not_text` naming it. Any other file answers its metadata, `text: false` and `download`, the route that answers its bytes with the same key; no tool answer carries a binary file |
-| `search_tickets` | `cards:read` | Tickets by words in one Loop, a board's open Loops or every active board, each with board, Loop key, key and column |
+| `search_tickets` | `cards:read` | Tickets by words in one Loop, a board's open Loops or every active board, each with board, Loop key, key and column. `loop_id` takes a Loop's id or its key (an unknown one is `404` with `details.loop_keys`). Text that is an id (a Ticket key, a Ticket's id or its first eight characters, a Loop or POC decision key) is found as `GET /api/v1/find` finds it, in every Loop, completed ones included: the Ticket that bears it first with `match: id`, then the other Tickets that mention it with `match` `title`, `description` or `comment`, and `engine: like` |
 | `list_tickets` | `cards:read`, `loops:read` | Which Tickets there are and where each stands, never what one says: id, key, title, Loop key, column, Phase, `state`, `workplace`, `human_action_required`, assignee and `completed` (`fields: brief` keeps id, key and title). Column by column, then by Phase and key. Filters: `loop_id` (an id or a key), `column` (names), `assignee` (`me`, `none` or an id), `phase`, `state` (one or more of `ready`, `needs_input`, `blocked`, `not_done`), `workplace`, `waiting_for`, `needs_person`, `human_action_required`, `label`, `priority`, `due_before`, `overdue`, `summary` (`missing` or `stale`), `query`; completed Tickets and Loops only with `include_completed`. The answer repeats the filters, maps each Loop key to its id and pages with `limit` (at most 200) and `continue_from`; an unknown column is refused with the column names there are, and an empty answer's `next_step` names the filters it applied and how to widen it. Work for a coding session: `workplace: codebase`, `state: ready`, `human_action_required: false`; what needs a person: `needs_person: true` |
 | `write_ticket_summaries` | `cards:write` | Write up to 100 Ticket summaries; each is a versioned edit that reads the version itself and retries once on a race, and each Ticket answers `written` or its refusal |
 | `set_ticket_wait` | `cards:write` | Stop an open Ticket that waits for nothing for a real stop: what it waits for (`decision`, `information`, `access` or `third_party`), why (`reason`) and, optionally, `stop`, the line of the Loop's stop list (its text or its number); the version is read for the caller. With a stop the answer's `wait` carries `stop`; a `stop` the list does not name is `422 not_a_stop` with `details.stops` and `details.use_instead` (`record_poc_decision`, `report_missing`). Clearing or replacing a wait is a person's act and never a tool: on a Ticket that already waits the call answers `403 human_action_required` with `decision_link`, where the person clears that wait |

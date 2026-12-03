@@ -176,3 +176,36 @@ describe("the Ticket's rail", () => {
     ).toHaveAttribute("aria-disabled", "true");
   });
 });
+
+/**
+ * The due date's editor and the label picker keep Escape while they are open, so the first Escape
+ * ends the edit and not the dialog. Each part of them that can hold the focus ends the edit on
+ * Escape, and then nothing keeps Escape: the next one closes the dialog.
+ */
+describe("Escape in the rail's inline editors", () => {
+  const DUE = ticketCard({ due_at: "2026-12-01T00:00:00Z" });
+  const button = (name: string) => () => screen.getByRole("button", { name });
+  it.each([
+    ["the due date's field", ticketCard(), "Due: None", 0, () => screen.getByLabelText("Due date")],
+    ["the due date's Clear", DUE, /^Due: (?!None)/, 1, button("Clear")],
+    ["the labels' Done", ticketCard(), "Labels: None", 0, button("Done")],
+    ["a label of the picker", ticketCard(), "Labels: None", -1, button("Security")],
+  ])("ends the edit from %s, and the next Escape closes the dialog", async (...row) => {
+    const [, card, fact, tabs, target] = row;
+    const { user, onClose } = await renderTicket(card);
+    await user.click(await screen.findByRole("button", { name: fact }));
+    if (fact === "Labels: None") await screen.findByRole("button", { name: "Backend" });
+    // Shift+Tab from Done, which has the focus first, reaches the last label.
+    for (let press = 0; press < Math.abs(tabs); press += 1) await user.tab({ shift: tabs < 0 });
+    expect(target()).toHaveFocus();
+    expect(target().closest("[data-keeps-escape]")).not.toBeNull();
+
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: fact })).toHaveFocus();
+    expect(document.querySelector("[data-keeps-escape]")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+});

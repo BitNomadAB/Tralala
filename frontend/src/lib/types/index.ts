@@ -12,6 +12,7 @@ export type * from "./loop";
 export type * from "./summary";
 export type * from "./card";
 export type * from "./discussion";
+export type * from "./find";
 export type * from "./discussionRoute";
 export type * from "./notes";
 export type * from "./poc";

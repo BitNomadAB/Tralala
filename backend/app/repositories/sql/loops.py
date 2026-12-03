@@ -21,6 +21,9 @@ _LOOP_FILTERS: sql.Filters = (
 
 _COLUMNS = sql.column_list(LOOPS_COLUMNS)
 _GET = text(f"SELECT {_COLUMNS} FROM loops WHERE id = :id")  # noqa: S608 - from LOOPS_COLUMNS
+_BY_KEY_ANY_CASE = text(
+    f"SELECT {_COLUMNS} FROM loops WHERE key = :key COLLATE NOCASE"  # noqa: S608 - from LOOPS_COLUMNS
+)
 _NEXT_SEQUENCE = text("SELECT COALESCE(MAX(sequence), 0) + 1 AS next FROM loops")
 _ADD = text(
     "INSERT INTO loops (id, name, goal, sequence, key_prefix, key, stage, version,"
@@ -77,6 +80,10 @@ class SqlLoopRepository:
 
     def get(self, loop_id: str) -> LoopsRow | None:
         row = self._connection.execute(_GET, {"id": loop_id}).mappings().first()
+        return None if row is None else LoopsRow.from_mapping(row)
+
+    def by_key_any_case(self, key: str) -> LoopsRow | None:
+        row = self._connection.execute(_BY_KEY_ANY_CASE, {"key": key}).mappings().first()
         return None if row is None else LoopsRow.from_mapping(row)
 
     def listing(

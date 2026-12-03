@@ -846,6 +846,33 @@ Every search result keeps the Loop context of the Ticket it points at: it names 
 that Loop's page with the Ticket showing over it, never an inferred default Loop. A discussion does
 the same through its Ticket ([Ask the agents](#ask-the-agents)).
 
+The field **Search all boards** in the header searches every board from any page. Write two
+characters or more. A Ticket key, a Loop key, a POC decision key, or a whole id or its first eight
+characters or more is read as an id, whatever the letter case; anything else is words. The list under the
+field shows what it found in up to three groups:
+
+- **Go to**: what the id names, such as the Ticket that bears the key, the Loop, the POC decision
+  (on its Loop's **Decisions** tab) or a discussion by its id. The same key on two boards gives a
+  row for each, with the board's name.
+- **Mentioned in discussions**: the discussions that point at that Ticket, are on it, or mention
+  the text, open and closed alike. Each row says which.
+- **Mentioned in other Tickets**: the other Tickets whose title, description or a comment holds the
+  text, or the Ticket's key when you searched for one. Each row says where.
+
+A group shows the 8 newest rows and says so when there were more. The search reads the 25 most
+recently changed boards that are not archived, and says so under the list when there are more.
+Completed Loops are searched too. A discussion in the global threads belongs to no board, so the
+search does not find it.
+
+**Up** and **Down** move over the rows of every group, **Enter** opens the highlighted one and
+**Escape** closes the list; a second **Escape** clears the text. **Ctrl+E** moves to the field from
+anywhere, also from a text field; **Ctrl+K** and pressing **Shift** twice do the same outside a text
+field. On a Mac, **Cmd** works for **Ctrl**. None of them does anything while a dialog is open. On a
+narrow screen the field hides behind the button **Open search**.
+
+A coding agent finds the same Tickets through `search_tickets`, which takes a key or an id as well
+as words ([Agent usage](Agent_usage.md)).
+
 ## Clean schema transition
 
 A database that predates Loop ownership cannot be converted in place. Startup stops with an

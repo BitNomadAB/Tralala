@@ -38,6 +38,11 @@ class LoopRepository(Protocol):
         """The Loop, archived, cancelled and completed ones included."""
         ...
 
+    def by_key_any_case(self, key: str) -> LoopsRow | None:
+        """The Loop that carries this key (unique on the board), with ASCII letter case ignored
+        (``COLLATE NOCASE``); archived, cancelled and completed ones included."""
+        ...
+
     def listing(
         self, *, include_archived: bool, include_completed: bool, stage: str | None
     ) -> list[LoopsRow]:

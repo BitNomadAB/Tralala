@@ -63,6 +63,17 @@ def format_poc_key(loop_key: str, sequence: int) -> str:
     return f"{loop_key}-{POC_MARK}-{sequence:03d}"
 
 
+# What the formats above produce, as regular expressions over upper-cased ASCII text (a reader that
+# ignores letter case upper-cases first): a Loop key is two letters or digits and a sequence of at
+# least three digits; a Ticket key names its Loop, then a Phase (two letters or digits and at least
+# two digits) or the unplanned mark, then at least three digits; a POC key names its Loop, the POC
+# mark and at least three digits.
+LOOP_KEY_PATTERN = r"[A-Z0-9]{2}[0-9]{3,}"
+PHASE_PART_PATTERN = r"[A-Z0-9]{2}[0-9]{2,}"
+TICKET_KEY_PATTERN = rf"{LOOP_KEY_PATTERN}-(?:{PHASE_PART_PATTERN}|{UNPLANNED_MARK})-[0-9]{{3,}}"
+POC_KEY_PATTERN = rf"{LOOP_KEY_PATTERN}-{POC_MARK}-[0-9]{{3,}}"
+
+
 def next_unplanned_sequence(loop_key: str, keys: list[str | None]) -> int:
     """One more than the highest unplanned sequence among ``keys``, so a key is never reused."""
     prefix = f"{loop_key}-{UNPLANNED_MARK}-"

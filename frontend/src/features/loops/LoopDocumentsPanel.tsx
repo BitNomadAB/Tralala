@@ -1,6 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useMemo, useState } from "react";
-import { useAnnounceWhen } from "@/components/ui/useAnnounce";
 import { generationAgents } from "@/lib/boardAgents";
 import { keys, useAgents, useBoard, useLoopAgents, useLoopDocuments } from "@/lib/queries";
 import type { DocumentKind, Loop } from "@/lib/types";
@@ -13,6 +12,7 @@ import { LoopPlanTabs } from "./LoopPlanTabs";
 import { LoopStops } from "./LoopStops";
 import { FOR_PEOPLE_PURPOSE, rewriteBlockedReason, type PlanScope, type PlanTab } from "./loopUi";
 import { LoopWorkInstruction } from "./LoopWorkInstruction";
+import { PlanBusy } from "./PlanBusy";
 import { PlanDocumentPanel } from "./PlanDocumentPanel";
 import { approvalLine, approveRoadmapLabel, reviewPlan, ticketCount } from "./roadmapPlan";
 import { RoadmapReview } from "./RoadmapReview";
@@ -78,6 +78,7 @@ export function LoopDocumentsPanel({
     loopId: loop.id,
     tab,
     agentId,
+    documentsAt: Math.max(documentsQuery.dataUpdatedAt, documentsQuery.errorUpdatedAt),
     invalidate,
     onStarted: () => setConfirmWithdraw(false),
   });
@@ -118,9 +119,9 @@ export function LoopDocumentsPanel({
     });
   const scope: PlanScope = tab === "analysis" ? "analysis" : "roadmap";
   const scopeLabel = tab === "analysis" ? "analysis" : "RoadMap";
-  const writingNotice = `A board agent is writing the brief of this ${scopeLabel} for people. It can be approved when that is done.`;
-  // Read out when it starts: the line below appears with its text, which a screen reader misses.
-  useAnnounceWhen(writingForPeople, writingNotice);
+  // Until both versions are written the document and its review give way to PlanBusy, which says
+  // which run is on: the text for AI cannot be approved, and the brief for people replaces it.
+  const { lock } = generation;
   // An analysis brief carries "Approve analysis" at its end; the review below then leaves it out.
   const briefApproves =
     tab === "analysis" && !technical && !!documents && showsAnalysisBrief(documents.analysis);
@@ -193,9 +194,6 @@ export function LoopDocumentsPanel({
             ),
           })}
         />
-        {writingForPeople ? (
-          <p className="mt-2 text-xs text-[var(--muted-foreground)]">{writingNotice}</p>
-        ) : null}
         {/* Once, under the button that started the run; from 2xl the aside beside it shows it instead. */}
         {visibleRun ? (
           <GenerationRunPanel scope={scope} run={visibleRun} onDismiss={dismissRun} />
@@ -220,8 +218,9 @@ export function LoopDocumentsPanel({
           </>
         ) : null}
 
+        {tab !== "info" ? <PlanBusy scope={scope} phase={lock} /> : null}
         <div className="mt-3 flex flex-col gap-4">
-          {tab === "roadmap" && documents ? (
+          {tab === "roadmap" && documents && !lock ? (
             <RoadmapReview
               documents={documents}
               decision={documentsQuery.data?.approvals.roadmap}
@@ -229,7 +228,7 @@ export function LoopDocumentsPanel({
           ) : null}
           {visible.map((kind) => {
             const document = documents?.[kind];
-            if (!document) return null;
+            if (!document || lock) return null;
             const technical = kind === "analysis" ? documents.analysis_ai.current_payload : null;
             const approval =
               kind === "analysis" && briefApproves
@@ -284,7 +283,7 @@ export function LoopDocumentsPanel({
               />
               <LoopStops boardId={boardId} loopId={loop.id} canEdit={isHuman && !readOnly} />
             </>
-          ) : (
+          ) : lock ? null : (
             <ScopeReview
               scopeLabel={scopeLabel}
               isHuman={isHuman}

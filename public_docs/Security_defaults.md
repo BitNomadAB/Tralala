@@ -360,6 +360,10 @@ manager keeps it.
   process-local, so horizontal scaling needs a shared coordination store first.
 - There is no per-board access control yet: a member sees every board in the installation. Private
   boards are a separate feature, not a setting.
+- The search in the header (`GET /find`) shows hits from every active board, as the board list
+  shows every board: the titles of Tickets, Loops, POC decisions and discussions, each with its
+  board's name. `search_tickets` without a board does the same for Tickets. A key without
+  `discussions:read` gets no discussions from it.
 - Accounts are administrator-provisioned; there is no self-registration.
 - The ban on tokens for human decisions is enforced in the services and the tool catalogue. A future
   endpoint that forgets it would be a defect, which is why the guarantees live in one layer.

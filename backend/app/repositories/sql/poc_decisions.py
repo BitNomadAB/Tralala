@@ -15,6 +15,7 @@ _DECISION = (
     " FROM poc_decisions"
 )
 _GET = text(f"{_DECISION} WHERE id = :id")
+_BY_KEY_ANY_CASE = text(f"{_DECISION} WHERE key = :key COLLATE NOCASE")
 _FOR_LOOP = text(f"{_DECISION} WHERE loop_id = :loop_id ORDER BY sequence")
 _MARKS = text(
     "SELECT loop_id, card_id, kind, status, builds_on <> '' AS built_on FROM poc_decisions"
@@ -43,6 +44,10 @@ class SqlPocDecisionRepository:
 
     def get(self, decision_id: str) -> PocDecisionsRow | None:
         row = self._connection.execute(_GET, {"id": decision_id}).mappings().first()
+        return None if row is None else PocDecisionsRow.from_mapping(row)
+
+    def by_key_any_case(self, key: str) -> PocDecisionsRow | None:
+        row = self._connection.execute(_BY_KEY_ANY_CASE, {"key": key}).mappings().first()
         return None if row is None else PocDecisionsRow.from_mapping(row)
 
     def for_loop(self, loop_id: str) -> list[PocDecisionsRow]:
