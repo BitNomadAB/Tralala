@@ -1248,12 +1248,31 @@ counters and the error text only, so clients refetch the comment instead of read
 | --- | --- | --- |
 | GET | `/boards/{board_id}/loops/{loop_id}/search?q=&label=&priority=&overdue=&completed=&list_id=&include_archived=` | `cards:read` |
 | GET | `/search?q=` (all active boards) | `cards:read` |
+| GET | `/find?q=` (all active boards, in groups) | `cards:read`; discussions with `discussions:read` |
 | GET | `/boards/{board_id}/activity?entity_type=&entity_id=&actor_type=&action=` | `boards:read` |
 
 `q` is matched without the spaces around it. In a Loop's search a blank `q` (empty or only
 whitespace) is no text filter, so the other filters alone decide; `meta.engine` says whether the
 text was matched by the board's FTS5 index (`fts5`) or by `LIKE` (`like`). The App-wide search needs
 text and answers a blank `q` with `422 validation_failed`.
+
+`GET /find` is the search field in the header. It reads `q` (at most 200 characters; blank is
+`422 validation_failed`) as an id first, letter case ignored: a Ticket key, a Loop key, a POC
+decision key, or a whole id or its first eight or more characters; any other text is words. It
+reads the active project boards, the most recently updated first, at most 25; an archived board and
+the global threads, which belong to no board, are never read. Completed and cancelled Loops are
+read like the others. The answer:
+
+| Field | What it holds |
+| --- | --- |
+| `query`, `kind` | the text as read, and `id` or `words` |
+| `direct` | what an id names, one row per board that has it: `type` (`ticket`, `loop`, `poc_decision` or `discussion`, the last by its id and only with `discussions:read`), `board_id`, `board_name`, `title` and the ids and keys that open it (`loop_id`, `loop_key`, `loop_name`, `card_id`, `ticket_key`, `poc_decision_id`, `poc_key`, `discussion_id`, each `null` when the thing has none); empty for words |
+| `discussions` | the discussions, closed ones included, that point at the Ticket the id names (`reason` `refers_to_ticket`), are on it (`on_ticket`) or hold the text in their title, question or a message (`mentions_text`), each with its board, `status`, the Ticket it is on and `last_activity_at`; empty without `discussions:read` |
+| `tickets` | the other Tickets whose title, description or a comment holds the text, `found_in` saying which, with board, Loop and key; for a Ticket's key or id the text looked for is its key, and the Ticket itself is never among them |
+| `discussions_truncated`, `tickets_truncated` | true when the group had more than the 8 rows it shows, the newest first |
+| `board_count`, `truncated` | how many boards were read, and true when more were left out |
+
+`search_tickets` finds an id the same way (below).
 
 ## Worker tools (MCP and `/llms.txt`)
 
