@@ -26,8 +26,8 @@ const AUTH = {
 };
 
 /**
- * The dashboard over boards the server keeps: `GET /boards` filters them by name (`q`) and status,
- * as the server does, and archiving or restoring one changes it.
+ * The dashboard over boards the server keeps: `GET /boards` filters them by status, as the server
+ * does, and archiving or restoring one changes it.
  */
 function renderDashboard(initial: Board[]) {
   const boards = initial.map((entry) => ({ ...entry }));
@@ -35,13 +35,8 @@ function renderDashboard(initial: Board[]) {
   server.use(...handlers);
   server.use(
     http.get(apiPath("/boards"), ({ request }) => {
-      const params = new URL(request.url).searchParams;
-      const q = (params.get("q") ?? "").toLowerCase();
-      const status = params.get("status") ?? "";
-      const items = boards.filter(
-        (entry) =>
-          entry.name.toLowerCase().includes(q) && (status === "" || entry.status === status),
-      );
+      const status = new URL(request.url).searchParams.get("status") ?? "";
+      const items = boards.filter((entry) => status === "" || entry.status === status);
       return ok(items, { total: items.length, limit: 50, offset: 0, has_more: false });
     }),
     http.post(apiPath("/boards/:boardId/:action"), ({ params }) => {
@@ -82,14 +77,16 @@ describe("the dashboard's boards", () => {
     );
   });
 
-  it("says how many boards a search finds, and when none does", async () => {
-    const user = renderDashboard([PLATFORM, WEBSITE]);
+  it("says how many boards a filter finds, and when none does", async () => {
+    const user = renderDashboard([PLATFORM, { ...WEBSITE, status: "error" }]);
     await screen.findByRole("link", { name: "Website" });
+    expect(screen.queryByRole("textbox", { name: "Search boards" })).toBeNull();
+    const filter = screen.getByRole("combobox", { name: "Filter by status" });
 
-    await user.type(screen.getByRole("textbox", { name: "Search boards" }), "web");
+    await user.selectOptions(filter, "error");
     await waitFor(() => expect(announcer()).toHaveTextContent("1 board matches."));
 
-    await user.type(screen.getByRole("textbox", { name: "Search boards" }), "x");
+    await user.selectOptions(filter, "migration_failed");
     await waitFor(() => expect(announcer()).toHaveTextContent("No board matches."));
     expect(screen.getByText("No board matches.")).toBeInTheDocument();
   });
@@ -146,7 +143,7 @@ describe("undoing an archive", () => {
 });
 
 describe("boardCountWords", () => {
-  it("counts the boards a search or filter found, and names the archived among them", () => {
+  it("counts the boards a filter found, and names the archived among them", () => {
     expect(boardCountWords(2, 1, true)).toBe("3 boards match (1 archived).");
     expect(boardCountWords(1, 0, true)).toBe("1 board matches.");
     expect(boardCountWords(0, 0, true)).toBe("No board matches.");

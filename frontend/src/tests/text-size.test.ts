@@ -59,6 +59,8 @@ const TRUNCATED_ELSEWHERE_IN_FULL: Record<string, string> = {
   "components/ui/select-menu.tsx": "the option list",
   // The breadcrumb's last crumb; the discussion's heading below it is the whole question.
   "features/discussions/DiscussionPage.tsx": "the discussion heading",
+  // A board's description under its row in the header search; the board page it opens shows it all.
+  "features/find/FindList.tsx": "the board page's header",
 };
 
 describe("text that is cut off (WCAG 1.4.10)", () => {

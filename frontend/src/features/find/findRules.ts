@@ -1,8 +1,10 @@
 import { rovingIndex } from "@/components/ui/roving";
+import { BOARD_STATUS_WORDS } from "@/features/boards/boardStatusWords";
 import { ticketPagePath } from "@/features/cards/ticketRules";
-import { discussionAddress } from "@/features/discussions/discussionRules";
+import { boardPagePath, discussionAddress } from "@/features/discussions/discussionRules";
 import { loopHref } from "@/features/loops/loopNextAction";
 import type {
+  FindBoardHit,
   FindDirectHit,
   FindDirectType,
   FindDiscussionHit,
@@ -35,11 +37,15 @@ export interface FindRow {
   /** The key shown first in bold (a Ticket's, a Loop's, a POC decision's), when there is one. */
   key: string | null;
   title: string;
+  /** A word beside the title, such as a board's status when it is not active; null for none. */
+  mark: string | null;
   /** Short facts after the title: what it is, its board, why it matched. */
   facts: string[];
+  /** A longer line under the title, kept to one line (a board's description); null for none. */
+  detail: string | null;
 }
 
-export type FindGroupId = "direct" | "discussions" | "tickets";
+export type FindGroupId = "direct" | "boards" | "discussions" | "tickets";
 
 export interface FindGroup {
   id: FindGroupId;
@@ -51,6 +57,7 @@ export interface FindGroup {
 
 export const GROUP_HEADINGS: Record<FindGroupId, string> = {
   direct: "Go to",
+  boards: "Boards",
   discussions: "Mentioned in discussions",
   tickets: "Mentioned in other Tickets",
 };
@@ -108,10 +115,25 @@ function directRows(hits: readonly FindDirectHit[]): FindRow[] {
       href,
       key: directKey(hit),
       title: hit.title,
+      mark: null,
       facts: [DIRECT_KIND[hit.type], hit.board_name],
+      detail: null,
     };
     return [row];
   });
+}
+
+function boardRow(hit: FindBoardHit, index: number): FindRow {
+  const description = hit.description.trim();
+  return {
+    id: `board-${String(index)}`,
+    href: boardPagePath(hit.board_id),
+    key: null,
+    title: hit.board_name,
+    mark: hit.status === "active" ? null : BOARD_STATUS_WORDS[hit.status],
+    facts: [],
+    detail: description === "" ? null : description,
+  };
 }
 
 function discussionRow(hit: FindDiscussionHit, index: number): FindRow {
@@ -120,7 +142,9 @@ function discussionRow(hit: FindDiscussionHit, index: number): FindRow {
     href: discussionAddress(hit.board_id, hit.loop_id, hit.card_id, hit.discussion_id),
     key: null,
     title: hit.title,
+    mark: null,
     facts: [hit.board_name, hit.status === "open" ? "Open" : "Closed", REASON_TEXT[hit.reason]],
+    detail: null,
   };
 }
 
@@ -130,7 +154,9 @@ function ticketRow(hit: FindTicketHit, index: number): FindRow {
     href: ticketPagePath(hit.board_id, hit.loop_id, hit.card_id),
     key: hit.ticket_key,
     title: hit.title,
+    mark: null,
     facts: [hit.board_name, PLACE_TEXT[hit.found_in]],
+    detail: null,
   };
 }
 
@@ -148,6 +174,12 @@ export function optionId(listId: string, row: FindRow): string {
 export function findGroups(result: FindResult): FindGroup[] {
   const groups: FindGroup[] = [
     { id: "direct", heading: GROUP_HEADINGS.direct, cut: null, rows: directRows(result.direct) },
+    {
+      id: "boards",
+      heading: GROUP_HEADINGS.boards,
+      cut: result.boards_truncated ? cutText(result.boards.length) : null,
+      rows: result.boards.map(boardRow),
+    },
     {
       id: "discussions",
       heading: GROUP_HEADINGS.discussions,

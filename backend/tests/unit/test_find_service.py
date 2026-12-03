@@ -1,6 +1,7 @@
 """FindService on in-memory boards: how the text is read (a Ticket, Loop or POC decision key, a UUID
-or its start, else words), which boards are read, and the direct hit an id gives on each board: a
-Ticket, a Loop, a POC decision or a discussion, the last only for an actor who may read discussions.
+or its start, else words), which boards are read, the direct hit an id gives on each board: a
+Ticket, a Loop, a POC decision or a discussion, the last only for an actor who may read discussions,
+and the boards whose name or description holds the text.
 
 The service runs its real code; the board databases and the registry are the typed fakes in
 ``tests/unit/fakes``.
@@ -21,7 +22,13 @@ from app.db.generated.board import (
     DiscussionThreadsRow,
     PocDecisionsRow,
 )
-from app.services.find import FindService, ReadingKind, read_text, searchable_boards
+from app.services.find import (
+    GROUP_LIMIT,
+    FindService,
+    ReadingKind,
+    read_text,
+    searchable_boards,
+)
 from app.services.loop_identifiers import (
     format_loop_key,
     format_poc_key,
@@ -727,3 +734,74 @@ def test_a_named_board_is_the_only_one_read_whatever_its_status_and_an_unknown_o
     for unknown in (SHELVED, "not-a-board"):
         with pytest.raises(NotFound, match="Board not found"):
             w.service.find(actor(), "GL014-ET01-001", board_id=unknown)
+
+
+# --- the boards the text names -------------------------------------------------------------------
+
+PLATFORM = "44444444-4444-4444-8444-444444444444"
+GLOBAL = "55555555-5555-4555-8555-555555555555"
+
+
+def test_a_board_is_found_by_its_name_or_description_letter_case_ignored(tmp_path: Path) -> None:
+    w = world(tmp_path)
+    w.registry.boards[PLATFORM] = board_row(PLATFORM, name="Platform").__replace__(
+        description="Holds the payment work"
+    )
+    by_name = w.service.find(actor(), "pLATform")
+    assert by_name["boards"] == [
+        {
+            "board_id": PLATFORM,
+            "board_name": "Platform",
+            "description": "Holds the payment work",
+            "status": "active",
+        }
+    ]
+    assert by_name["boards_truncated"] is False
+    by_description = w.service.find(actor(), "PAYMENT work")
+    assert [hit["board_id"] for hit in by_description["boards"]] == [PLATFORM]
+    assert w.service.find(actor(), "nothing like it")["boards"] == []
+
+
+def test_an_archived_board_is_found_with_its_status_and_the_global_board_never(
+    tmp_path: Path,
+) -> None:
+    w = world(tmp_path)
+    w.registry.boards[SHELVED] = board_row(SHELVED, name="Shelved plans", status="archived")
+    w.registry.boards[GLOBAL] = board_row(GLOBAL, name="Global plans", is_global=True)
+    result = w.service.find(actor(), "plans")
+    assert [(hit["board_id"], hit["status"]) for hit in result["boards"]] == [
+        (SHELVED, "archived")
+    ]
+    # The archived board is named, but its database is still never read.
+    assert result["board_count"] == 2
+
+
+def test_the_boards_are_cut_to_the_group_limit_newest_first(tmp_path: Path) -> None:
+    w = world(tmp_path)
+    ids = [f"{index:08d}-0000-4000-8000-000000000000" for index in range(GROUP_LIMIT + 1)]
+    for index, board_id in enumerate(ids):
+        w.registry.boards[board_id] = board_row(board_id, name=f"Cap {index}").__replace__(
+            updated_at=f"2026-11-{10 + index:02d}T00:00:00Z"
+        )
+    nine = w.service.find(actor(), "cap")
+    assert [hit["board_id"] for hit in nine["boards"]] == ids[::-1][:GROUP_LIMIT]
+    assert nine["boards_truncated"] is True
+    del w.registry.boards[ids[0]]
+    eight = w.service.find(actor(), "cap")
+    assert (len(eight["boards"]), eight["boards_truncated"]) == (GROUP_LIMIT, False)
+
+
+def test_a_named_board_gives_no_boards(tmp_path: Path) -> None:
+    w = world(tmp_path)
+    result = w.service.find(actor(), "Second", board_id=SECOND)
+    assert (result["boards"], result["boards_truncated"]) == ([], False)
+    assert [hit["board_id"] for hit in w.service.find(actor(), "Second")["boards"]] == [SECOND]
+
+
+def test_a_ticket_key_no_board_holds_gives_no_boards_and_still_its_direct_hits(
+    tmp_path: Path,
+) -> None:
+    w = world(tmp_path)
+    result = w.service.find(actor(), "GL014-ET01-001")
+    assert (result["boards"], result["boards_truncated"]) == ([], False)
+    assert [hit["board_id"] for hit in result["direct"]] == [FIRST, SECOND]

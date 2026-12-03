@@ -2,8 +2,8 @@ import { useEffect, useRef } from "react";
 import { useAnnounce } from "@/components/ui/useAnnounce";
 
 /**
- * Says how many boards the dashboard shows after a search or a filter: "3 boards match (1
- * archived).", or "No board matches." Without a search or a filter it counts them all.
+ * Says how many boards the dashboard shows after a status filter: "3 boards match (1 archived).",
+ * or "No board matches." Without a filter it counts them all.
  */
 export function boardCountWords(active: number, archived: number, filtered: boolean): string {
   const total = active + archived;
@@ -15,10 +15,10 @@ export function boardCountWords(active: number, archived: number, filtered: bool
 }
 
 /**
- * Announces `text`, the number of results, once the results for a new search or filter (`key`)
- * have arrived (WCAG 4.1.3): the list changes under the field without moving focus, so a screen
- * reader would not hear about it otherwise. The results the page opens with are not announced,
- * since nobody asked for them; going back to them later is.
+ * Announces `text`, the number of results, once the results for a new filter (`key`) have arrived
+ * (WCAG 4.1.3): the list changes under the filter without moving focus, so a screen reader would
+ * not hear about it otherwise. The results the page opens with are not announced, since nobody
+ * asked for them; going back to them later is.
  */
 export function useAnnounceResults(key: string, settled: boolean, text: string): void {
   const announce = useAnnounce();

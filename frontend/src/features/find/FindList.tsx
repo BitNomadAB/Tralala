@@ -1,4 +1,5 @@
 import { CornerDownLeft } from "lucide-react";
+import { Chip } from "@/components/ui/chip";
 import { cn } from "@/lib/utils";
 import { optionId, type FindGroup, type FindRow } from "./findRules";
 
@@ -89,10 +90,28 @@ function FindOption({
           <span className={cn("min-w-0 break-words", highlighted && "font-semibold")}>
             {row.title}
           </span>
-        </span>{" "}
-        <span className="block text-xs text-[var(--muted-foreground)]">
-          {row.facts.join(" · ")}
+          {row.mark ? " " : null}
+          {row.mark ? <Chip className="shrink-0 py-0 text-xs">{row.mark}</Chip> : null}
         </span>
+        {row.detail ? (
+          <>
+            {" "}
+            <span
+              title={row.detail}
+              className="block truncate text-xs text-[var(--muted-foreground)]"
+            >
+              {row.detail}
+            </span>
+          </>
+        ) : null}
+        {row.facts.length > 0 ? (
+          <>
+            {" "}
+            <span className="block text-xs text-[var(--muted-foreground)]">
+              {row.facts.join(" · ")}
+            </span>
+          </>
+        ) : null}
       </span>
       <CornerDownLeft
         size={12}

@@ -17,11 +17,11 @@ const STATE_TEXT: Partial<Record<FindState["kind"], string>> = {
 
 /**
  * The search field in the header, across every board the person may read: a combobox whose list
- * shows the hits in groups (Go to, Mentioned in discussions, Mentioned in other Tickets). Focus
- * stays in the field: Up and Down move the highlight over all groups, Enter opens the highlighted
- * row, Escape closes the list (and on a second press clears the text). On a narrow screen the field
- * is hidden behind a button that shows it. Ctrl+E (everywhere), Ctrl+K and a double Shift (outside
- * a text field) move the focus into it (`findKeys.ts`).
+ * shows the hits in groups (Go to, Boards, Mentioned in discussions, Mentioned in other Tickets).
+ * Focus stays in the field: Up and Down move the highlight over all groups, Enter opens the
+ * highlighted row, Escape closes the list (and on a second press clears the text). On a narrow
+ * screen the field is hidden behind a button that shows it. Ctrl+E (everywhere), Ctrl+K and a
+ * double Shift (outside a text field) move the focus into it (`findKeys.ts`).
  */
 export function FindField() {
   const input = useRef<HTMLInputElement>(null);

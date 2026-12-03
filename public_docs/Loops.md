@@ -854,18 +854,22 @@ the same through its Ticket ([Ask the agents](#ask-the-agents)).
 The field **Search all boards** in the header searches every board from any page. Write two
 characters or more. A Ticket key, a Loop key, a POC decision key, or a whole id or its first eight
 characters or more is read as an id, whatever the letter case; anything else is words. The list under the
-field shows what it found in up to three groups:
+field shows what it found in up to four groups:
 
 - **Go to**: what the id names, such as the Ticket that bears the key, the Loop, the POC decision
   (on its Loop's **Decisions** tab) or a discussion by its id. The same key on two boards gives a
   row for each, with the board's name.
+- **Boards**: the boards whose name or description holds the text, with the description under the
+  name. An archived board is found too and says **Archived**. Choosing one opens the board. The
+  Boards page has no search field of its own; its status filter and sort stay.
 - **Mentioned in discussions**: the discussions that point at that Ticket, are on it, or mention
   the text, open and closed alike. Each row says which.
 - **Mentioned in other Tickets**: the other Tickets whose title, description or a comment holds the
   text, or the Ticket's key when you searched for one. Each row says where.
 
 A group shows the 8 newest rows and says so when there were more. The search reads the 25 most
-recently changed boards that are not archived, and says so under the list when there are more.
+recently changed boards that are not archived, and says so under the list when there are more;
+the group **Boards** looks at every board's name and description, archived ones included.
 Completed Loops are searched too. A discussion in the global threads belongs to no board, so the
 search does not find it.
 

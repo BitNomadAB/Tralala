@@ -9,7 +9,14 @@ import { FindField } from "@/features/find/FindField";
 import { announcer } from "./announcer";
 import { LocationProbe } from "./LocationProbe";
 import { apiPath, ok } from "./msw/envelope";
-import { directTicket, discussionHit, emptyFind, findHandler, ticketHit } from "./msw/find";
+import {
+  boardHit,
+  directTicket,
+  discussionHit,
+  emptyFind,
+  findHandler,
+  ticketHit,
+} from "./msw/find";
 import { server } from "./msw/server";
 
 function renderField() {
@@ -215,6 +222,63 @@ describe("the search field in the header", () => {
     await waitFor(() => expect(newer).toHaveAttribute("aria-selected", "true"));
     await user.keyboard("{Enter}");
     expect(location).toHaveTextContent("/boards/board-1/loops/loop-1/tickets/card-9");
+  });
+
+  it("lists the boards after Go to, opens one with Enter and says when more matched", async () => {
+    const archived = boardHit({
+      board_id: "board-4",
+      board_name: "Old search",
+      description: "",
+      status: "archived",
+    });
+    server.use(
+      findHandler(() => ({
+        ...emptyFind("search"),
+        direct: [directTicket()],
+        boards: [boardHit(), archived],
+        boards_truncated: true,
+        tickets: [ticketHit()],
+      })).handler,
+    );
+    const { user, field } = renderField();
+
+    await user.type(field, "search");
+    const list = await screen.findByRole("listbox", { name: "Search results" });
+    expect(within(list).getAllByRole("group")).toHaveLength(3);
+    const boards = within(list).getByRole("group", { name: "Boards (first 2 shown)" });
+    expect(
+      within(boards)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["Search platform Where the search work is planned", "Old search Archived"]);
+    const options = screen.getAllByRole("option");
+    expect(options.map((option) => option.textContent.split(" ")[0])).toEqual([
+      "GL014-SO03-001",
+      "Search",
+      "Old",
+      "OP001-SO01-004",
+    ]);
+    await waitFor(() => expect(announcer()).toHaveTextContent("4 results"));
+
+    await user.keyboard("{ArrowDown}");
+    expect(options[1]).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{Enter}");
+    expect(screen.getByLabelText("Location")).toHaveTextContent("/boards/board-3");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(field).toHaveValue("");
+  });
+
+  it("opens an archived board on a press, and boards alone are not No match", async () => {
+    const archived = boardHit({ board_id: "board-4", status: "archived" });
+    server.use(findHandler(() => ({ ...emptyFind("old"), boards: [archived] })).handler);
+    const { user, field } = renderField();
+
+    await user.type(field, "old");
+    const option = await screen.findByRole("option", { name: /Archived/ });
+    expect(screen.queryByText("No match")).not.toBeInTheDocument();
+    await waitFor(() => expect(announcer()).toHaveTextContent("1 result"));
+    await user.click(option);
+    expect(screen.getByLabelText("Location")).toHaveTextContent("/boards/board-4");
   });
 
   it("is opened by a button on a narrow screen", async () => {

@@ -1,5 +1,11 @@
 import { http } from "msw";
-import type { FindDirectHit, FindDiscussionHit, FindResult, FindTicketHit } from "@/lib/types";
+import type {
+  FindBoardHit,
+  FindDirectHit,
+  FindDiscussionHit,
+  FindResult,
+  FindTicketHit,
+} from "@/lib/types";
 import { apiPath, ok } from "./envelope";
 
 /** An answer of `GET /find` with nothing in it, for `query`. */
@@ -8,6 +14,8 @@ export function emptyFind(query: string): FindResult {
     query,
     kind: "words",
     direct: [],
+    boards: [],
+    boards_truncated: false,
     discussions: [],
     discussions_truncated: false,
     tickets: [],
@@ -32,6 +40,16 @@ export function directTicket(fields: Partial<FindDirectHit> = {}): FindDirectHit
     poc_key: null,
     discussion_id: null,
     title: "The search field",
+    ...fields,
+  };
+}
+
+export function boardHit(fields: Partial<FindBoardHit> = {}): FindBoardHit {
+  return {
+    board_id: "board-3",
+    board_name: "Search platform",
+    description: "Where the search work is planned",
+    status: "active",
     ...fields,
   };
 }

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import Literal
 
+from .boards import BoardStatus
 from .common import OutModel
 
 
@@ -23,6 +24,16 @@ class DirectHitOut(OutModel):
     poc_key: str | None
     discussion_id: str | None
     title: str
+
+
+class BoardHitOut(OutModel):
+    """A project board whose name or description holds the text; an archived one is found too,
+    and its status says so."""
+
+    board_id: str
+    board_name: str
+    description: str
+    status: BoardStatus
 
 
 class DiscussionHitOut(OutModel):
@@ -60,6 +71,8 @@ class FindOut(OutModel):
     query: str
     kind: Literal["id", "words"]
     direct: list[DirectHitOut]
+    boards: list[BoardHitOut]
+    boards_truncated: bool
     discussions: list[DiscussionHitOut]
     discussions_truncated: bool
     tickets: list[TicketHitOut]

@@ -1,6 +1,8 @@
+import type { BoardStatus } from "./board";
+
 /**
  * What `GET /api/v1/find` answers: the text as it was read, and what it found across the boards the
- * person may read, in three groups. Every row names its board, because the same key may exist on
+ * person may read, in four groups. Every row names its board, because the same key may exist on
  * two boards.
  */
 
@@ -24,6 +26,14 @@ export interface FindDirectHit {
   poc_key: string | null;
   discussion_id: string | null;
   title: string;
+}
+
+/** A board whose name or description holds the text; an archived one is found too. */
+export interface FindBoardHit {
+  board_id: string;
+  board_name: string;
+  description: string;
+  status: BoardStatus;
 }
 
 /** Why a discussion matched: it refers to the Ticket, it is held on it, or its text has the words. */
@@ -65,6 +75,9 @@ export interface FindResult {
   query: string;
   kind: FindKind;
   direct: FindDirectHit[];
+  /** At most eight; `boards_truncated` says more matched. Empty when one board was named. */
+  boards: FindBoardHit[];
+  boards_truncated: boolean;
   /** At most eight; `discussions_truncated` says more matched. */
   discussions: FindDiscussionHit[];
   discussions_truncated: boolean;

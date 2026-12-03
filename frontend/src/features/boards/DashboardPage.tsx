@@ -1,11 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, Search, Upload } from "lucide-react";
+import { Plus, Upload } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { usePageTitle } from "@/app/usePageTitle";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Input, Select } from "@/components/ui/input";
+import { Select } from "@/components/ui/input";
 import { Menu } from "@/components/ui/menu";
 import { Placeholder, SkeletonCard } from "@/components/ui/placeholder";
 import { Section, SectionHeader } from "@/components/ui/section";
@@ -35,15 +35,14 @@ export function DashboardPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
   const [sort, setSort] = useState("updated_at");
   const [creating, setCreating] = useState(false);
   const importInput = useRef<HTMLInputElement>(null);
 
   const filters = useMemo(
-    () => ({ q: query || undefined, status: status || undefined, sort, order: "desc" }),
-    [query, status, sort],
+    () => ({ status: status || undefined, sort, order: "desc" }),
+    [status, sort],
   );
   const boardsQuery = useBoards(filters);
   const { data, isFetching, error } = boardsQuery;
@@ -53,14 +52,14 @@ export function DashboardPage() {
       if (type !== "duplicate") followMoved({ boardId: board.id, archived: type === "archive" });
     },
   });
-  // Unfiltered, so searching the tiles never hides what waits; with no filter set it is the same
+  // Unfiltered, so filtering the tiles never hides what waits; with no filter set it is the same
   // query as the tiles', so the dashboard asks for its boards once.
   const everyBoard = useBoards(ALL_BOARDS);
   const boards = data?.items ?? [];
   const { inUse, readOnly } = groupBoards(boards);
-  const filtered = Boolean(query || status);
+  const filtered = status !== "";
   useAnnounceResults(
-    JSON.stringify([query, status]),
+    status,
     data !== undefined && !isFetching,
     boardCountWords(inUse.length, readOnly.length, filtered),
   );
@@ -74,7 +73,7 @@ export function DashboardPage() {
     return board.status === "active" && entry ? [entry] : [];
   });
 
-  // A new search or filter shows the boards of the one before until its answer comes; the grids
+  // A new filter or sort shows the boards of the one before until its answer comes; the grids
   // say they are busy meanwhile, and nothing is announced or followed on them (`isFetching`).
   const tiles = {
     busy: boardsQuery.isPlaceholderData,
@@ -142,19 +141,6 @@ export function DashboardPage() {
       <section aria-labelledby={BOARDS_HEADING} className="flex flex-col gap-3">
         <SectionHeader id={BOARDS_HEADING} title="Your boards" level={2} className="mb-0" />
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[220px] flex-1">
-            <Search
-              size={15}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]"
-            />
-            <Input
-              className="pl-9"
-              placeholder="Search boards"
-              aria-label="Search boards"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </div>
           <Select
             aria-label="Filter by status"
             value={status}
@@ -197,11 +183,8 @@ export function DashboardPage() {
             detail={filtered ? undefined : "A board holds the Loops of one project."}
           />
         ) : inUse.length === 0 ? (
-          // Every board that matches is archived: they are listed under "Archived" below.
-          <EmptyState
-            className="card-surface px-4 py-3.5"
-            message={query ? "No active board matches." : "No active boards."}
-          />
+          // Every board is archived: they are listed under "Archived" below.
+          <EmptyState className="card-surface px-4 py-3.5" message="No active boards." />
         ) : (
           <BoardGrid label="Boards" boards={inUse} {...tiles} />
         )}

@@ -362,7 +362,8 @@ manager keeps it.
   boards are a separate feature, not a setting.
 - The search in the header (`GET /find`) shows hits from every active board, as the board list
   shows every board: the titles of Tickets, Loops, POC decisions and discussions, each with its
-  board's name. `search_tickets` without a board does the same for Tickets. A key without
+  board's name, and the name, description and status of every board whose name or description
+  holds the text, archived ones included. `search_tickets` without a board does the same for Tickets. A key without
   `discussions:read` gets no discussions from it.
 - Accounts are administrator-provisioned; there is no self-registration.
 - The ban on tokens for human decisions is enforced in the services and the tool catalogue. A future

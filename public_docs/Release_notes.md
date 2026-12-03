@@ -76,6 +76,12 @@ Read this one before upgrading an installation that a coding agent connects to:
 
 Worth knowing when you look at the dashboard:
 
+- **The search in the header finds boards, and the Boards page has no search field of its own.**
+  The Boards page had a second field, **Search boards**, which looked at boards alone, so a
+  Ticket key typed into it found nothing. It is gone. **Search all boards** in the header now also
+  lists, under **Boards**, the boards whose name or description holds the text, archived ones
+  included and marked **Archived**; choosing one opens the board. The Boards page keeps its status
+  filter and its sort. See [Search](Loops.md#search).
 - **One search field for every board, in the header.** Write a Ticket key, a Loop key, a POC
   decision key, an id or words in **Search all boards**, on any page. The list shows what the id
   names under **Go to**, the discussions that point at it or mention it, and the other Tickets that

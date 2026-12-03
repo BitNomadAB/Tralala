@@ -4,19 +4,12 @@ import { Chip } from "@/components/ui/chip";
 import { Menu, type MenuItem } from "@/components/ui/menu";
 import { QuietPlaceholder, SkeletonLine } from "@/components/ui/placeholder";
 import { api } from "@/lib/api";
-import type { Board, BoardStatus } from "@/lib/types";
+import type { Board } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
+import { BOARD_STATUS_WORDS } from "./boardStatusWords";
 import { tileCounts, type BoardSummaries } from "./boardSummaries";
 
 export type BoardLifecycleAction = "archive" | "restore" | "duplicate";
-
-/** The chip a board shows when it is not simply in use; an active board shows none. */
-const STATUS_CHIPS: Record<Exclude<BoardStatus, "active">, string> = {
-  archived: "Archived",
-  maintenance: "In maintenance",
-  error: "Needs attention",
-  migration_failed: "Migration failed",
-};
 
 /**
  * Whether the board's Loops are still on their way: asked (a board in maintenance is not) and
@@ -101,7 +94,7 @@ export function BoardTile({
             >
               {board.name}
             </Link>
-            {board.status === "active" ? null : <Chip>{STATUS_CHIPS[board.status]}</Chip>}
+            {board.status === "active" ? null : <Chip>{BOARD_STATUS_WORDS[board.status]}</Chip>}
           </div>
           {/* Three lines at most; the board page the name links to shows all of it. */}
           <p className="mt-1 line-clamp-3 break-words text-sm text-[var(--muted-foreground)]">

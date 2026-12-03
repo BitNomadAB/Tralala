@@ -3,11 +3,14 @@
 ``read_text`` says what the text is: a Ticket key, a Loop key, a POC decision key (the formats of
 ``loop_identifiers``), a UUID or the first eight or more hex characters of one, else words. Letter
 case never matters. ``FindService.find`` then reads every board ``searchable_boards`` names, with a
-handful of exact statements per board and no readiness computed, and answers in three groups:
+handful of exact statements per board and no readiness computed, and answers in four groups:
 
 - ``direct``: the thing an id names, on every board that has it (the same key may exist on two
   boards, and then each row names its own board): a Ticket by its key or its id, a Loop by its key,
   a POC decision by its key, and a discussion by its id when the actor may read discussions;
+- ``boards``: the project boards whose name or description holds the text as typed
+  (``board_group``), read from the registry alone, archived ones included, so no board database is
+  opened for them and ``MAX_BOARDS`` does not bound them; empty when the caller names one board;
 - ``discussions``: the threads that point at the Ticket the id names, are on it, or mention the
   text (``discussion_group``), for an actor who may read discussions;
 - ``tickets``: the other Tickets whose title, description or a comment holds the text
@@ -17,7 +20,8 @@ What a group looks for on a board is its ``Subject`` (``mention_subject``): the 
 names there, when it names exactly one, and its key, else the text as read. A group holds at most
 ``GROUP_LIMIT`` rows over all boards, the newest first, and says when there were more.
 
-A Loop that is completed or cancelled is read like any other; an archived board is never read.
+A Loop that is completed or cancelled is read like any other; an archived board is never read,
+though the group ``boards`` names it when its name or description holds the text.
 """
 
 from __future__ import annotations
@@ -206,10 +210,22 @@ class TicketHit(TypedDict):
     found_in: FoundIn
 
 
+class BoardHit(TypedDict):
+    """A project board whose name or description holds the text, with its status, so an archived
+    board says so."""
+
+    board_id: str
+    board_name: str
+    description: str
+    status: str
+
+
 class FindResult(TypedDict):
     query: str
     kind: AnswerKind
     direct: list[DirectHit]
+    boards: list[BoardHit]
+    boards_truncated: bool
     discussions: list[DiscussionHit]
     discussions_truncated: bool
     tickets: list[TicketHit]
@@ -353,7 +369,7 @@ def mention_subject(repos: BoardRepositories, reading: Reading) -> Subject:
 
 
 GROUP_LIMIT: Final = 8
-"""The most rows a group of what the text is mentioned in holds, over all boards."""
+"""The most rows a group holds, over all boards."""
 
 _PER_BOARD: Final = GROUP_LIMIT + 1
 """What a group reads of one board: one more than it shows, so a board alone can say there was
@@ -436,6 +452,27 @@ def ticket_group(
     return [_ticket_mention(board, entry) for entry in found]
 
 
+def board_group(accounts: RegistryUnitOfWork, reading: Reading) -> tuple[list[BoardHit], bool]:
+    """The project boards whose name or description holds the text as typed (``Reading.text``,
+    whatever kind it was read as), read as the board list's ``q`` reads them (``project_boards``):
+    every status, so an archived board is found too, and never the global board. The most recently
+    updated first, at most ``GROUP_LIMIT``, and whether there were more (one more row is read)."""
+    with accounts.reader() as registry:
+        rows, _ = project_boards(
+            registry.boards, contains=reading.text, sort="updated_at", limit=GROUP_LIMIT + 1
+        )
+    hits: list[BoardHit] = [
+        {
+            "board_id": row.id,
+            "board_name": row.name,
+            "description": row.description,
+            "status": row.status,
+        }
+        for row in rows[:GROUP_LIMIT]
+    ]
+    return hits, len(rows) > GROUP_LIMIT
+
+
 class FindService:
     def __init__(self, store: BoardUnitOfWork, accounts: RegistryUnitOfWork) -> None:
         self.store = store
@@ -451,18 +488,20 @@ class FindService:
     ) -> FindResult:
         """Read ``q`` and answer in groups from every board ``searchable_boards`` names, or from
         the one board ``board_id`` names (``named_board``); a board whose database is gone by the
-        time it is read is skipped. Blank text is refused, as the search across boards refuses
-        it."""
+        time it is read is skipped. The boards themselves are found in the registry
+        (``board_group``), and not when one board is named. Blank text is refused, as the search
+        across boards refuses it."""
         actor.require("cards:read")
         if not q.strip():
             raise ValidationFailure("Search text must not be blank")
         reading = read_text(q)
         discussions = actor.has_scope("discussions:read")
-        selection = (
-            searchable_boards(self.accounts, limit=max_boards)
-            if board_id is None
-            else named_board(self.accounts, board_id)
-        )
+        if board_id is None:
+            selection = searchable_boards(self.accounts, limit=max_boards)
+            boards, more_boards = board_group(self.accounts, reading)
+        else:
+            selection = named_board(self.accounts, board_id)
+            boards, more_boards = [], False
         direct: list[DirectHit] = []
         threads: list[Ranked[DiscussionHit]] = []
         tickets: list[Ranked[TicketHit]] = []
@@ -481,6 +520,8 @@ class FindService:
             "query": reading.text,
             "kind": reading.answer_kind,
             "direct": direct,
+            "boards": boards,
+            "boards_truncated": more_boards,
             "discussions": shown_threads,
             "discussions_truncated": more_threads,
             "tickets": shown_tickets,

@@ -413,8 +413,10 @@ recently updated first and at most 25, with a handful of exact statements per bo
 id names, the discussions that point at that Ticket, are on it or mention the text, and the other
 Tickets whose title, description or a comment holds it. Those two groups are matched with `LIKE`,
 not the FTS5 index, so a key with its hyphens matches as written; each keeps its 8 newest rows over
-all boards. No readiness is computed and no index is kept for it. The global threads live outside
-the project boards, so the search does not read them.
+all boards. No readiness is computed and no index is kept for it. The boards whose name or
+description holds the text come from the registry alone, as the board list's `q` finds them,
+archived ones included and at most 8, so no board database is opened for them. The global threads
+live outside the project boards, so the search does not read them.
 
 ## WebMCP and the worker surface
 

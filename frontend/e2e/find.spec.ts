@@ -1,9 +1,11 @@
 import { expect, test, type Locator, type Page } from "playwright/test";
 import {
   addCard,
+  boardIdFromUrl,
   boardWithLoop,
   cardTile,
   closeDialog,
+  createBoard,
   login,
   openCard,
   settingsLink,
@@ -124,5 +126,28 @@ test.describe("the search in the header", () => {
       await expect(page.getByRole("listbox", { name: "Search results" })).toHaveCount(0);
       await expect(findField(page)).toHaveValue("");
     });
+  });
+
+  test("a board's name typed on another page lists the board under Boards, and choosing it opens the board", async ({
+    page,
+  }) => {
+    await login(page);
+    const boardName = uniqueName("Findable board");
+    await createBoard(page, boardName);
+    const boardId = boardIdFromUrl(page);
+
+    await settingsLink(page).click();
+    await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+    await findField(page).fill(boardName);
+
+    const boards = findGroup(page, "Boards").getByRole("option");
+    await expect(boards).toHaveCount(1);
+    await expect(boards).toContainText(boardName);
+
+    await boards.click();
+    await expect(page).toHaveURL(new RegExp(`/boards/${boardId}$`));
+    await expect(page.getByRole("heading", { name: boardName, level: 1 })).toBeVisible();
+    await expect(page.getByRole("listbox", { name: "Search results" })).toHaveCount(0);
+    await expect(findField(page)).toHaveValue("");
   });
 });

@@ -7,7 +7,7 @@ import {
   nextActive,
   resultAnnouncement,
 } from "@/features/find/findRules";
-import { directTicket, discussionHit, emptyFind, ticketHit } from "./msw/find";
+import { boardHit, directTicket, discussionHit, emptyFind, ticketHit } from "./msw/find";
 
 describe("findText", () => {
   it("asks about trimmed text of two characters or more, and nothing shorter", () => {
@@ -53,7 +53,7 @@ describe("directHref", () => {
 });
 
 describe("findGroups", () => {
-  it("leaves out empty groups and keeps the order Go to, discussions, Tickets", () => {
+  it("leaves out empty groups and keeps the order Go to, Boards, discussions, Tickets", () => {
     expect(findGroups(emptyFind("ab"))).toEqual([]);
     const groups = findGroups({
       ...emptyFind("ab"),
@@ -61,6 +61,48 @@ describe("findGroups", () => {
       tickets: [ticketHit()],
     });
     expect(groups.map((group) => group.heading)).toEqual(["Go to", "Mentioned in other Tickets"]);
+    const all = findGroups({
+      ...emptyFind("ab"),
+      direct: [directTicket()],
+      boards: [boardHit()],
+      discussions: [discussionHit()],
+      tickets: [ticketHit()],
+    });
+    expect(all.map((group) => group.heading)).toEqual([
+      "Go to",
+      "Boards",
+      "Mentioned in discussions",
+      "Mentioned in other Tickets",
+    ]);
+    expect(findGroups({ ...emptyFind("ab"), boards: [boardHit()] })).toHaveLength(1);
+  });
+
+  it("opens a board on its page, with its description and a status that is not active", () => {
+    const [boards] = findGroups({
+      ...emptyFind("ab"),
+      boards: [
+        boardHit(),
+        boardHit({ board_id: "board-4", description: "  ", status: "archived" }),
+        boardHit({ board_id: "board-5", status: "migration_failed" }),
+      ],
+      boards_truncated: true,
+    });
+    expect(boards?.cut).toBe("first 3 shown");
+    expect(boards?.rows[0]).toEqual({
+      id: "board-0",
+      href: "/boards/board-3",
+      key: null,
+      title: "Search platform",
+      mark: null,
+      facts: [],
+      detail: "Where the search work is planned",
+    });
+    expect(boards?.rows[1]).toMatchObject({
+      href: "/boards/board-4",
+      mark: "Archived",
+      detail: null,
+    });
+    expect(boards?.rows[2]?.mark).toBe("Migration failed");
   });
 
   it("names each row's board and says what it is or why it matched", () => {

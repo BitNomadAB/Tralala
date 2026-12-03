@@ -78,16 +78,17 @@ describe("the dashboard while its answers are on their way", () => {
     expect(screen.queryByText("Loading your boards…")).toBeNull();
   });
 
-  it("keeps the boards found on screen while a new search is answered, marked busy", async () => {
-    server.use(...dashboardHandlers([PLATFORM, WEBSITE]).handlers);
-    const search = heldAnswers();
-    // Only a search is held; the boards the page opens with answer at once.
+  it("keeps the boards found on screen while a new filter is answered, marked busy", async () => {
+    const boards = [PLATFORM, { ...WEBSITE, status: "error" as const }];
+    server.use(...dashboardHandlers(boards).handlers);
+    const filter = heldAnswers();
+    // Only a filter is held; the boards the page opens with answer at once.
     server.use(
       http.get(apiPath("/boards"), async ({ request }) => {
-        const q = new URL(request.url).searchParams.get("q");
-        if (!q) return undefined;
-        await search.wait();
-        const found = [PLATFORM, WEBSITE].filter((entry) => entry.name.startsWith(q));
+        const status = new URL(request.url).searchParams.get("status");
+        if (!status) return undefined;
+        await filter.wait();
+        const found = boards.filter((entry) => entry.status === status);
         return ok(found, { total: found.length, limit: 50, offset: 0, has_more: false });
       }),
     );
@@ -95,16 +96,16 @@ describe("the dashboard while its answers are on their way", () => {
     const tiles = await screen.findByRole("list", { name: "Boards" });
     expect(tiles).not.toHaveAttribute("aria-busy");
 
-    await user.type(screen.getByRole("textbox", { name: "Search boards" }), "Plat");
-    await waitFor(() => expect(search.holding()).toBeGreaterThan(0));
-    // Both boards stay while the search is on its way; nothing says they are its answer.
+    await user.selectOptions(screen.getByRole("combobox", { name: "Filter by status" }), "active");
+    await waitFor(() => expect(filter.holding()).toBeGreaterThan(0));
+    // Both boards stay while the filter is on its way; nothing says they are its answer.
     const kept = screen.getByRole("list", { name: "Boards" });
     expect(within(kept).getByRole("link", { name: "Website" })).toBeInTheDocument();
     expect(kept).toHaveAttribute("aria-busy", "true");
     expect(screen.queryByText("Loading your boards…")).toBeNull();
     expect(announcer()).not.toHaveTextContent(/match/);
 
-    search.release();
+    filter.release();
     await waitFor(() =>
       expect(within(kept).queryByRole("link", { name: "Website" })).not.toBeInTheDocument(),
     );
