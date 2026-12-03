@@ -70,7 +70,9 @@ export function TicketModal({
             focusOnOpen={swapped}
           />
         ) : cardId ? (
+          // Keyed on the Ticket, so a draft of its face or a comment never follows to another one.
           <TicketView
+            key={cardId}
             boardId={boardId}
             loopId={loopId}
             cardId={cardId}

@@ -83,7 +83,9 @@ export function DiscussionPage() {
     <div className="flex flex-col gap-4">
       <Breadcrumb crumbs={crumbs} />
       <article className="mx-auto w-full max-w-[1180px]">
+        {/* Keyed on the thread: the route keeps this page for another one, its reply must go. */}
         <DiscussionView
+          key={discussionId}
           boardId={boardId}
           discussionId={discussionId}
           loopId={loopId || undefined}

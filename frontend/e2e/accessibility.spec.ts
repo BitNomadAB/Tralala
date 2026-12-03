@@ -12,6 +12,7 @@ import {
   openBoardFromDashboard,
   openCard,
   openPlanDocument,
+  restoreAppearance,
   settingsLink,
   showTab,
   uniqueName,
@@ -56,6 +57,13 @@ async function chooseAppearance(page: Page, kit: Kit, mode: Mode): Promise<void>
     .getByRole("radio", { name: new RegExp(`^${mode}`) })
     .click();
   await expectAppearance(page, kit, mode);
+  // Two clicks right after each other, and the account keeps both: each save sends only its field.
+  await expect
+    .poll(async () => {
+      const response = await page.request.get("/api/v1/auth/preferences");
+      return ((await response.json()) as { data: unknown }).data;
+    })
+    .toEqual({ theme_mode: mode.toLowerCase(), theme_kit: kit.toLowerCase() });
 }
 
 async function expectAppearance(page: Page, kit: Kit, mode: Mode): Promise<void> {
@@ -229,13 +237,7 @@ test.describe("accessibility in each theme", () => {
   // The appearance belongs to the shared administrator account. Put it back on the default even when
   // a check fails, so the specs after this one start from CareNomad, dark, as they expect.
   test.afterEach(async ({ page }) => {
-    const cookies = await page.context().cookies();
-    const csrf = cookies.find((cookie) => cookie.name === "tralala_csrf");
-    if (!csrf) return;
-    await page.request.put("/api/v1/auth/preferences", {
-      headers: { "X-CSRF-Token": csrf.value },
-      data: { theme_mode: "dark", theme_kit: "carenomad" },
-    });
+    await restoreAppearance(page);
   });
 
   for (const [kit, mode] of THEMES) {

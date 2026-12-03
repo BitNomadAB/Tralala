@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/features/auth/useAuth";
 import { api } from "@/lib/api";
+import type { Actor, UserPreferences } from "@/lib/types";
 import {
   applyTheme,
   readStoredKit,
@@ -56,15 +57,39 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     setKit(preferences?.theme_kit ?? "carenomad");
   }, [actor]);
 
+  // The saves still to be sent, one after the other, and the account they are for.
+  const saves = useRef<Promise<void>>(Promise.resolve());
+  const signedIn = useRef<string | null>(null);
+  useEffect(() => {
+    signedIn.current = actor?.id ?? null;
+  }, [actor]);
+
+  /**
+   * Saves one choice to the account: only the field that changed, which the server merges into
+   * what it holds, so a quick theme and a quick mode never undo each other. The saves go one at a
+   * time in the order they were made, so the last choice of a field is the one the server keeps.
+   * A save still waiting when the account changes is dropped, never sent for the next account.
+   */
   const persist = useCallback(
-    (nextMode: ThemeMode, nextKit: ThemeKit) => {
+    (change: Partial<UserPreferences>) => {
       if (!actor) return;
-      queryClient.setQueryData(["me"], {
-        ...actor,
-        preferences: { theme_mode: nextMode, theme_kit: nextKit },
-      });
-      void api
-        .updatePreferences({ theme_mode: nextMode, theme_kit: nextKit })
+      const owner = actor.id;
+      queryClient.setQueryData<Actor>(["me"], (current) =>
+        current
+          ? {
+              ...current,
+              preferences: {
+                theme_mode: current.preferences?.theme_mode ?? null,
+                theme_kit: current.preferences?.theme_kit ?? null,
+                ...change,
+              },
+            }
+          : current,
+      );
+      saves.current = saves.current
+        .then(async () => {
+          if (signedIn.current === owner) await api.updatePreferences(change);
+        })
         .catch(() => undefined);
     },
     [actor, queryClient],
@@ -73,16 +98,16 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const updateMode = useCallback(
     (next: ThemeMode) => {
       setMode(next);
-      persist(next, kit);
+      persist({ theme_mode: next });
     },
-    [kit, persist],
+    [persist],
   );
   const updateKit = useCallback(
     (next: ThemeKit) => {
       setKit(next);
-      persist(mode, next);
+      persist({ theme_kit: next });
     },
-    [mode, persist],
+    [persist],
   );
   const value = useMemo(
     () => ({ mode, kit, resolved, setMode: updateMode, setKit: updateKit }),
