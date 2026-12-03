@@ -2,7 +2,7 @@ import { http } from "msw";
 import type { LoopWorkInstruction, SavedWorkInstruction } from "@/lib/types";
 import { apiPath, failure, ok } from "./envelope";
 import { LOOP_PATH, NOW } from "./loops";
-import { DEFAULT_INSTRUCTION } from "./workInstructionDefault";
+import { DEFAULT_INSTRUCTION, DEFAULT_TEXT } from "./workInstructionDefault";
 
 /** One of the person's own saved instructions; `extra` replaces any field. */
 export function savedInstruction(
@@ -74,8 +74,14 @@ export function workInstructionHandlers(
       const text = (body.text ?? "").trim();
       state.loop =
         body.mode === "custom"
-          ? { mode: "custom", name: body.name ?? "", text, is_default: false }
-          : { mode: "temporary", name: null, text, is_default: false };
+          ? {
+              mode: "custom",
+              name: body.name ?? "",
+              text,
+              is_default: false,
+              default_text: DEFAULT_TEXT,
+            }
+          : { mode: "temporary", name: null, text, is_default: false, default_text: DEFAULT_TEXT };
       return ok(state.loop);
     }),
     http.get(apiPath("/auth/work-instructions"), () => ok(state.saved)),

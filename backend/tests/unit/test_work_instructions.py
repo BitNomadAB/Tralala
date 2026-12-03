@@ -13,7 +13,10 @@ from pydantic import ValidationError
 from app.core.context import ActorContext
 from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailure
 from app.schemas.work_instructions import SavedWorkInstructionCreate, SavedWorkInstructionUpdate
-from app.services.loop_work_instruction import LoopWorkInstructionService
+from app.services.loop_work_instruction import (
+    DEFAULT_WORK_INSTRUCTION,
+    LoopWorkInstructionService,
+)
 from app.services.work_instructions import SAVED_WORK_INSTRUCTIONS_MAX, WorkInstructionService
 from tests.unit.fakes.board import (
     BOARD_ID,
@@ -196,6 +199,7 @@ def test_a_loop_keeps_its_copy_when_the_saved_instruction_changes_or_goes() -> N
         "name": "Merge",
         "text": MERGE,
         "is_default": False,
+        "default_text": DEFAULT_WORK_INSTRUCTION,
     }
 
 

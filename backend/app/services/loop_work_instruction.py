@@ -76,6 +76,14 @@ class WorkInstruction(TypedDict):
     is_default: bool
 
 
+class WorkInstructionView(WorkInstruction):
+    """The instruction as the REST answer gives a person: ``default_text`` is always the default's
+    text, whatever the Loop holds, so the person who writes a text for the Loop alone sees what it
+    replaces. ``read_loop`` gives an agent the instruction alone."""
+
+    default_text: str
+
+
 class WorkInstructionProblemEntry(TypedDict):
     field: str
     rule: str
@@ -128,6 +136,17 @@ def parse_work_instruction(raw: str | None) -> WorkInstruction:
 
 def loop_work_instruction(loop: LoopsRow) -> WorkInstruction:
     return parse_work_instruction(loop.work_instruction_json)
+
+
+def work_instruction_view(instruction: WorkInstruction) -> WorkInstructionView:
+    """``instruction`` with the default's text beside it."""
+    return {
+        "mode": instruction["mode"],
+        "name": instruction["name"],
+        "text": instruction["text"],
+        "is_default": instruction["is_default"],
+        "default_text": DEFAULT_WORK_INSTRUCTION,
+    }
 
 
 def stored_work_instruction(instruction: WorkInstruction) -> str | None:
@@ -273,11 +292,11 @@ class LoopWorkInstructionService:
         self._clock = clock
         self._new_id = new_id
 
-    def read(self, actor: ActorContext, board_id: str, loop_id: str) -> WorkInstruction:
+    def read(self, actor: ActorContext, board_id: str, loop_id: str) -> WorkInstructionView:
         actor.require("loops:read")
         self.boards.require_row(board_id)
         with self.store.reader(board_id) as repos:
-            return loop_work_instruction(require_loop(repos, loop_id))
+            return work_instruction_view(loop_work_instruction(require_loop(repos, loop_id)))
 
     def write(
         self,
@@ -288,7 +307,7 @@ class LoopWorkInstructionService:
         *,
         name: str | None = None,
         text: str | None = None,
-    ) -> WorkInstruction:
+    ) -> WorkInstructionView:
         """The person's choice replaces the Loop's; choosing what it already holds changes
         nothing. ``default`` stores NULL. The activity entry names the mode, never the text."""
         actor.require_human("Writing the work instruction")
@@ -300,7 +319,7 @@ class LoopWorkInstructionService:
             ensure_writable(loop)
             before = loop_work_instruction(loop)
             if before == chosen:
-                return before
+                return work_instruction_view(before)
             now = iso_utc(self._clock())
             repos.loops.set_work_instruction(loop_id, stored_work_instruction(chosen), now=now)
             repos.activity.add(
@@ -314,7 +333,7 @@ class LoopWorkInstructionService:
                     timestamp=now,
                 )
             )
-        return chosen
+        return work_instruction_view(chosen)
 
 
 __all__ = [
@@ -328,6 +347,7 @@ __all__ = [
     "WorkInstruction",
     "WorkInstructionProblem",
     "WorkInstructionRefusal",
+    "WorkInstructionView",
     "checked_work_instruction",
     "default_work_instruction",
     "loop_work_instruction",
@@ -336,4 +356,5 @@ __all__ = [
     "stored_work_instruction",
     "text_problems",
     "work_instruction_problems",
+    "work_instruction_view",
 ]

@@ -10,4 +10,5 @@ export const DEFAULT_INSTRUCTION: LoopWorkInstruction = {
   name: null,
   text: DEFAULT_TEXT,
   is_default: true,
+  default_text: DEFAULT_TEXT,
 };

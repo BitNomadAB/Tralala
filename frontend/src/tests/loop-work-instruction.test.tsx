@@ -24,6 +24,7 @@ const HOLDS_FIRST: LoopWorkInstruction = {
   name: FIRST.name,
   text: FIRST.text,
   is_default: false,
+  default_text: DEFAULT_TEXT,
 };
 
 async function renderSection(
@@ -124,6 +125,17 @@ describe("the work instruction under Info", () => {
     expect(await select(section)).toHaveDisplayValue("Temporary");
   });
 
+  it("offers the default text as Temporary's placeholder while another instruction holds", async () => {
+    const { section, user } = await renderSection({ loop: HOLDS_FIRST, saved: [FIRST] });
+    const field = await select(section);
+    await waitFor(() => expect(field).toHaveDisplayValue("Branch only"));
+    expect(within(section).queryByText(DEFAULT_TEXT)).toBeNull();
+    await user.selectOptions(field, "Temporary");
+    const text = within(section).getByRole("textbox", { name: "Temporary work instruction" });
+    expect(text).toHaveAttribute("placeholder", DEFAULT_TEXT);
+    expect(text).toHaveValue("");
+  });
+
   it("puts the Select back to what the Loop holds on Cancel", async () => {
     const { section, state, user } = await renderSection();
     const field = await select(section);
@@ -164,6 +176,7 @@ describe("the work instruction under Info", () => {
       name: null,
       text: "Push the branch.",
       is_default: false,
+      default_text: DEFAULT_TEXT,
     };
     const { section, user } = await renderSection({ loop });
     expect(await select(section)).toHaveDisplayValue("Temporary");
@@ -183,6 +196,7 @@ describe("the work instruction under Info", () => {
       name: "Team rule",
       text: "Only ever a branch.",
       is_default: false,
+      default_text: DEFAULT_TEXT,
     };
     const { section } = await renderSection({ loop, saved: [FIRST] });
     const field = await select(section);

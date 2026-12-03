@@ -7,13 +7,15 @@ export type WorkInstructionMode = "default" | "custom" | "temporary";
 
 /**
  * A Loop's work instruction. `name` only for `custom`; `text` is the default text while
- * `is_default`. The Loop holds a copy of a saved instruction's name and text, never a link to it.
+ * `is_default`, and `default_text` is the default text whatever the Loop holds. The Loop holds a
+ * copy of a saved instruction's name and text, never a link to it.
  */
 export interface LoopWorkInstruction {
   mode: WorkInstructionMode;
   name: string | null;
   text: string;
   is_default: boolean;
+  default_text: string;
 }
 
 /** What a person chooses for a Loop. */

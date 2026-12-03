@@ -67,9 +67,6 @@ export function useWorkInstructionChoice(
   const [pending, setPending] = useState<string | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [problems, setProblems] = useState<WorkInstructionProblems>(NO_PROBLEMS);
-  // The default text is known only from an answer that held it; kept for Temporary's placeholder.
-  const [defaultText, setDefaultText] = useState<string | null>(null);
-  if (held?.is_default && held.text !== defaultText) setDefaultText(held.text);
 
   const save = useMutation({
     mutationFn: (choice: LoopWorkInstructionChoice) =>
@@ -144,7 +141,7 @@ export function useWorkInstructionChoice(
   const pendingEntry = saved.find((item) => savedValue(item.id) === pending);
   /** The text under the Select: the choice being saved, else what the Loop holds. */
   const shownText =
-    pending === DEFAULT_VALUE ? defaultText : pendingEntry ? pendingEntry.text : held?.text;
+    pending === DEFAULT_VALUE ? held?.default_text : pendingEntry ? pendingEntry.text : held?.text;
 
   return {
     instruction,
@@ -153,7 +150,6 @@ export function useWorkInstructionChoice(
     held,
     value,
     shownText: shownText ?? null,
-    defaultText,
     draft,
     setDraft,
     problems,

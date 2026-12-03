@@ -20,8 +20,6 @@ import {
 /** What the work instruction is for and what Tralala cannot do about it, in one line. */
 export const WORK_INSTRUCTION_RULE =
   "An agent keeps its work within this. Tralala cannot check it, so give the agent's machine no more access than this allows.";
-/** Temporary's placeholder while no answer has given the default text. */
-const PLACEHOLDER_FALLBACK = "Say how far the work goes: a branch, a merge, a push, a deploy.";
 
 /** The instruction's text as it is stored: plain text, never Markdown or HTML. */
 function InstructionText({ text }: { text: string }) {
@@ -155,7 +153,7 @@ export function LoopWorkInstruction({
                     autoFocus
                     rows={4}
                     maxLength={WORK_INSTRUCTION_TEXT_MAX}
-                    placeholder={choice.defaultText ?? PLACEHOLDER_FALLBACK}
+                    placeholder={held.default_text}
                     value={draft}
                     onChange={(event) => choice.setDraft(event.target.value)}
                   />

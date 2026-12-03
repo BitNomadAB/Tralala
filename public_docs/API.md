@@ -452,22 +452,24 @@ a branch, a merge, a push, a deploy. Tralala never sees the repository, so it ca
 agent keeps the instruction: it is an instruction to the agent, as the stop list is, and the stop
 list still stops what it names whatever the work instruction says.
 
-`GET .../work-instruction` answers `{mode, name, text, is_default}`. `mode` is `default` while no
-person chose another (`name` null, `is_default: true`, and `text` the default: "Work on a branch of
-this Loop's own: build and commit there as far as you can, and do not merge it, push it or deploy
-it. Then go on with the other Loops that have Tickets assigned to you, each on a branch of its
-own."), `custom` for one of a person's saved instructions (its `name` and `text`) or `temporary`
-for a text written for this Loop alone (`name` null). `PUT .../work-instruction` takes
+`GET .../work-instruction` answers `{mode, name, text, is_default, default_text}`. `mode` is
+`default` while no person chose another (`name` null, `is_default: true`, and `text` the default:
+"Work on a branch of this Loop's own: build and commit there as far as you can, and do not merge it,
+push it or deploy it. Then go on with the other Loops that have Tickets assigned to you, each on a
+branch of its own."), `custom` for one of a person's saved instructions (its `name` and `text`) or
+`temporary` for a text written for this Loop alone (`name` null). `PUT .../work-instruction` takes
 `{"mode": "default"}`, `{"mode": "custom", "name", "text"}` or `{"mode": "temporary", "text"}` and
-answers the same shape. A name is 1 to 60 characters on one line and a text 1 to 1 000 characters,
+answers the same shape. `default_text` is always the default's text, whatever the Loop holds, so a
+person writing a text for the Loop alone sees what it replaces; `read_loop` gives an agent the
+instruction without it. A name is 1 to 60 characters on one line and a text 1 to 1 000 characters,
 both once trimmed; the text is for an agent, so paths and code are fine in it. A breach, or a field
 the mode does not take, is `422 work_instruction_invalid` with `details.errors`,
 `details.error_count` and `details.fields`, each `{field, rule}` with the field `mode`, `name` or
 `text` and the rule `unknown`, `missing`, `not_allowed`, `lines` or `chars`. It is a signed-in
 person's at every stage of a Loop that still takes writes (`403 human_action_required` for a key,
 `409 loop_read_only`), and the activity entry names the mode, never the text. The Loop keeps a copy
-of the text: it never refers to a saved instruction, so editing or deleting one changes no Loop,
-and anyone who reads the Loop reads the text.
+of the text: it never refers to a saved instruction, so editing or deleting one changes no Loop, and
+anyone who reads the Loop reads the text.
 
 A person keeps up to 20 saved instructions of their own under `/auth/work-instructions`, whatever
 their role: `{id, name, text, created_at, updated_at}`, listed by name. A name is theirs once,

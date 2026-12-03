@@ -35,10 +35,13 @@ class LoopWorkInstructionUpdate(StrictModel):
 
 
 class WorkInstructionOut(OutModel):
+    """A Loop's work instruction; ``default_text`` is the default's text whatever the Loop holds."""
+
     mode: WorkInstructionMode
     name: str | None
     text: str
     is_default: bool
+    default_text: str
 
 
 class SavedWorkInstructionCreate(StrictModel):

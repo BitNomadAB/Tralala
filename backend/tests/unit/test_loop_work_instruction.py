@@ -25,6 +25,7 @@ from app.services.loop_work_instruction import (
     WORK_INSTRUCTION_TEXT_MAX_CHARS,
     LoopWorkInstructionService,
     WorkInstruction,
+    WorkInstructionView,
     checked_work_instruction,
     name_problems,
     parse_work_instruction,
@@ -62,6 +63,7 @@ DEFAULT: WorkInstruction = {
     "text": DEFAULT_WORK_INSTRUCTION,
     "is_default": True,
 }
+DEFAULT_VIEW: WorkInstructionView = {**DEFAULT, "default_text": DEFAULT_WORK_INSTRUCTION}
 MERGE = "Merge to main when every gate passes, and push; never deploy."
 
 
@@ -191,7 +193,7 @@ def test_a_checked_instruction_is_trimmed_and_a_breach_names_each_field_and_rule
 
 def test_a_loop_nobody_chose_for_reads_the_default_with_loops_read() -> None:
     service, _ = world()
-    assert service.read(KEY, BOARD_ID, LOOP) == DEFAULT
+    assert service.read(KEY, BOARD_ID, LOOP) == DEFAULT_VIEW
     with pytest.raises(Forbidden):
         service.read(KEY.__replace__(scopes=frozenset()), BOARD_ID, LOOP)
 
@@ -199,7 +201,13 @@ def test_a_loop_nobody_chose_for_reads_the_default_with_loops_read() -> None:
 def test_a_person_chooses_each_mode_and_the_loop_holds_a_copy() -> None:
     service, state = world()
     custom = service.write(ADA, BOARD_ID, LOOP, "custom", name=" Merge ", text=MERGE)
-    assert custom == {"mode": "custom", "name": "Merge", "text": MERGE, "is_default": False}
+    assert custom == {
+        "mode": "custom",
+        "name": "Merge",
+        "text": MERGE,
+        "is_default": False,
+        "default_text": DEFAULT_WORK_INSTRUCTION,
+    }
     stored = state.loops[LOOP].work_instruction_json
     assert stored is not None
     assert json.loads(stored) == {"mode": "custom", "name": "Merge", "text": MERGE}
@@ -212,9 +220,26 @@ def test_a_person_chooses_each_mode_and_the_loop_holds_a_copy() -> None:
         "name": None,
         "text": "Only a spike.",
         "is_default": False,
+        "default_text": DEFAULT_WORK_INSTRUCTION,
     }
-    assert service.write(ADA, BOARD_ID, LOOP, "default") == DEFAULT
+    assert service.write(ADA, BOARD_ID, LOOP, "default") == DEFAULT_VIEW
     assert state.loops[LOOP].work_instruction_json is None
+
+
+@pytest.mark.parametrize(
+    ("mode", "name", "text"),
+    [("default", None, None), ("custom", "Merge", MERGE), ("temporary", None, "Only a spike.")],
+)
+def test_the_answer_carries_the_default_text_whatever_the_loop_holds(
+    mode: str, name: str | None, text: str | None
+) -> None:
+    service, _ = world()
+    written = service.write(ADA, BOARD_ID, LOOP, mode, name=name, text=text)
+    read = service.read(KEY, BOARD_ID, LOOP)
+    assert written["default_text"] == read["default_text"] == DEFAULT_WORK_INSTRUCTION
+    assert (written["mode"], read["mode"]) == (mode, mode)
+    # Choosing what the Loop already holds answers the same view.
+    assert service.write(ADA, BOARD_ID, LOOP, mode, name=name, text=text) == written == read
 
 
 def test_the_activity_entry_names_the_mode_and_never_the_text() -> None:
