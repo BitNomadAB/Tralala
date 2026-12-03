@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 
 from ...core.responses import page_meta
 from ...schemas.envelope import Envelope
-from ...schemas.log import LogOutcome, LogPageOut
+from ...schemas.log import LogOutcome, LogPageOut, LogSettingsOut, LogSettingsUpdate
 from ...services.private_log import DEFAULT_SORT, FORM_PUBLIC, ORDER_DESC, LogFilters
 from ..deps import Pagination, RequestContext, get_context, ok, pagination
 
@@ -87,3 +87,23 @@ def export_log(
         media_type="application/json",
         headers={"Content-Disposition": f'attachment; filename="{exported.name}"'},
     )
+
+
+@router.get("/log/settings", response_model=Envelope[LogSettingsOut])
+def read_log_settings(
+    ctx: Annotated[RequestContext, Depends(get_context)], request: Request
+) -> dict[str, object]:
+    """How many days the log keeps its rows, the default and the bounds (403 admin_required for
+    anyone but a signed-in administrator)."""
+    return ok(request, ctx.services.private_log.settings(ctx.actor))
+
+
+@router.put("/log/settings", response_model=Envelope[LogSettingsOut])
+def write_log_settings(
+    payload: LogSettingsUpdate,
+    ctx: Annotated[RequestContext, Depends(get_context)],
+    request: Request,
+) -> dict[str, object]:
+    """Set how many days the log keeps its rows, from 1 to 3650 (422 outside them); the next
+    hourly cleaning uses it."""
+    return ok(request, ctx.services.private_log.save_settings(ctx.actor, payload.keep_days))

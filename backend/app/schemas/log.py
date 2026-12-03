@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from typing import Literal
 
-from .common import OutModel
+from pydantic import StrictInt
+
+from .common import OutModel, StrictModel
 
 LogOutcome = Literal["error", "refused", "ok"]
 LogSource = Literal["server", "web"]
@@ -59,3 +61,20 @@ class LogPageOut(OutModel):
 
     rows: list[LogRowOut]
     log: LogFactsOut
+
+
+class LogSettingsOut(OutModel):
+    """How many days the log keeps its rows, the installation's default, the bounds a person may
+    set it within, and the ceiling of rows (0 when there is none)."""
+
+    keep_days: int
+    default_keep_days: int
+    min_days: int
+    max_days: int
+    max_rows: int
+
+
+class LogSettingsUpdate(StrictModel):
+    """The number of days; one outside ``min_days`` to ``max_days`` is refused with 422."""
+
+    keep_days: StrictInt

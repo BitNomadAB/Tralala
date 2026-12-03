@@ -1,5 +1,5 @@
-"""The installation's own log for its administrator: a page of rows by filter and sort, and the
-selection as a file to attach to a report.
+"""The installation's own log for its administrator: a page of rows by filter and sort, the
+selection as a file to attach to a report, and how many days the log keeps its rows.
 
 The rows are those ``services/log_store.py`` stores. Nothing here ever sends anything out of the
 installation: the file is the administrator's download, and they choose where it goes.
@@ -9,6 +9,12 @@ out who made a request (``actor_id``), the start of an error's text (``error_mes
 remaining fields (``extra``), and every UUID in a path becomes ``{id}``. ``full`` carries every
 column and is chosen explicitly. A file holds at most :data:`EXPORT_MAX_ROWS` rows, newest first,
 and says when more matched (``truncated``).
+
+The administrator sets how many days the log keeps its rows, from :data:`MIN_KEEP_DAYS` to
+:data:`MAX_KEEP_DAYS`; the row in ``log_settings`` names who set it and when, and the change is
+logged as one line (:data:`KEEP_DAYS_CHANGED`). The log's hourly cleaning reads the number each time
+(``LogStore.keep_days_in_force``), so a change applies without a restart and no request removes
+rows itself.
 
 Only a signed-in person with the role admin reaches the log: a member, a key (an administrator's own
 key too) and every internal actor get ``403 admin_required``. The check is the first line of every
@@ -25,6 +31,7 @@ call them with fixed values.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -34,10 +41,10 @@ from typing import Final, TypedDict
 from pydantic import JsonValue
 
 from ..core.context import ActorContext
-from ..core.dates import is_date, parse_moment_filter
+from ..core.dates import is_date, iso_utc, parse_moment_filter
 from ..core.errors import Forbidden, ValidationFailure
-from ..db.generated.registry import LogEntriesRow
-from ..repositories.log_entries import LOG_SORTS, LogQuery
+from ..db.generated.registry import LogEntriesRow, LogSettingsRow
+from ..repositories.log_entries import LOG_SETTINGS_ID, LOG_SORTS, LogQuery
 from ..repositories.registry import RegistryUnitOfWork
 from .log_rows import OUTCOMES, timestamp
 
@@ -58,6 +65,13 @@ EXPORT_MAX_ROWS: Final = 50_000
 """The most rows one file holds; the newest are kept."""
 ID_PLACEHOLDER: Final = "{id}"
 """What every UUID in a path becomes in the public form."""
+MIN_KEEP_DAYS: Final = 1
+MAX_KEEP_DAYS: Final = 3650
+"""The number of days a person may set: from one day up to ten years."""
+KEEP_DAYS_CHANGED: Final = "log_keep_days_changed"
+"""The line a changed number of days is logged as, with the old and the new value."""
+
+logger = logging.getLogger("tralala.private_log")
 
 _UUID = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
@@ -168,6 +182,18 @@ class LogExport(TypedDict):
     rows: list[LogRow] | list[PublicLogRow]
 
 
+class LogSettings(TypedDict):
+    """How many days the log keeps its rows: the number in force, the installation's own default
+    (``TRALALA_LOG_KEEP_DAYS``), the bounds a person may set it within, and the ceiling of rows
+    (0 when there is none)."""
+
+    keep_days: int
+    default_keep_days: int
+    min_days: int
+    max_days: int
+    max_rows: int
+
+
 @dataclass(frozen=True, slots=True)
 class LogExportFile:
     """The file as it is downloaded: its name and its bytes (UTF-8 JSON)."""
@@ -262,6 +288,17 @@ def export_form(form: str) -> str:
             "form must be public or full", details={"form": form, "allowed": list(FORMS)}
         )
     return form
+
+
+def checked_keep_days(keep_days: int) -> int:
+    """``keep_days`` when it is from :data:`MIN_KEEP_DAYS` to :data:`MAX_KEEP_DAYS`; otherwise
+    422."""
+    if not MIN_KEEP_DAYS <= keep_days <= MAX_KEEP_DAYS:
+        raise ValidationFailure(
+            f"keep_days must be from {MIN_KEEP_DAYS} to {MAX_KEEP_DAYS}",
+            details={"keep_days": keep_days, "min_days": MIN_KEEP_DAYS, "max_days": MAX_KEEP_DAYS},
+        )
+    return keep_days
 
 
 def _json(text: str | None) -> JsonValue:
@@ -447,7 +484,7 @@ class PrivateLogService:
             "log": {
                 "row_count": row_count,
                 "oldest_ts": oldest,
-                "keep_days": self.default_keep_days if settings is None else settings.keep_days,
+                "keep_days": self._keep_days(settings),
                 "max_rows": self.max_rows,
                 "build": self.installation["build"],
             },
@@ -479,6 +516,50 @@ class PrivateLogService:
             name=export_file_name(exported_at, chosen), content=export_bytes(export)
         )
 
+    def _keep_days(self, row: LogSettingsRow | None) -> int:
+        """The number a person set, or the installation's default while nobody has."""
+        return self.default_keep_days if row is None else row.keep_days
+
+    def _settings(self, row: LogSettingsRow | None) -> LogSettings:
+        return {
+            "keep_days": self._keep_days(row),
+            "default_keep_days": self.default_keep_days,
+            "min_days": MIN_KEEP_DAYS,
+            "max_days": MAX_KEEP_DAYS,
+            "max_rows": self.max_rows,
+        }
+
+    def settings(self, actor: ActorContext) -> LogSettings:
+        """How many days the log keeps its rows, and the bounds a person may set it within."""
+        require_admin(actor)
+        with self.store.reader() as repos:
+            row = repos.log.settings()
+        return self._settings(row)
+
+    def save_settings(self, actor: ActorContext, keep_days: int) -> LogSettings:
+        """Store ``keep_days`` with who set it and when, and log the change as one line with the
+        old and the new number. The log's next hourly cleaning uses it; nothing is removed now."""
+        require_admin(actor)
+        days = checked_keep_days(keep_days)
+        saved = LogSettingsRow(
+            id=LOG_SETTINGS_ID,
+            keep_days=days,
+            updated_at=iso_utc(self._clock()),
+            updated_by=actor.actor_id,
+        )
+        with self.store.writer() as repos:
+            before = repos.log.settings()
+            repos.log.save_settings(saved)
+        logger.info(
+            KEEP_DAYS_CHANGED,
+            extra={
+                "actor_id": actor.actor_id,
+                "old_keep_days": self._keep_days(before),
+                "new_keep_days": days,
+            },
+        )
+        return self._settings(saved)
+
 
 __all__ = [
     "BUILD_UNKNOWN",
@@ -486,6 +567,9 @@ __all__ = [
     "FORMS",
     "FORM_FULL",
     "FORM_PUBLIC",
+    "KEEP_DAYS_CHANGED",
+    "MAX_KEEP_DAYS",
+    "MIN_KEEP_DAYS",
     "ExportFilters",
     "Installation",
     "LogExport",
@@ -494,9 +578,11 @@ __all__ = [
     "LogFilters",
     "LogPage",
     "LogRow",
+    "LogSettings",
     "LogTraceFrame",
     "PrivateLogService",
     "PublicLogRow",
+    "checked_keep_days",
     "export_bytes",
     "export_file_name",
     "export_filters",

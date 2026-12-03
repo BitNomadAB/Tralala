@@ -1,22 +1,28 @@
 """The administrator's reading of the installation's own log, on the fakes: who may read it, the
-filters, the free text taken literally, the stable sorting and the pages."""
+filters, the free text taken literally, the stable sorting and the pages; the file in its two forms
+and its ceiling; and the number of days, its bounds, who set it and the line its change logs."""
 
 from __future__ import annotations
 
 import json
+import logging
 from datetime import UTC, datetime
 
 import pytest
 from pydantic import JsonValue
+from pydantic import ValidationError as PydanticValidationError
 
 from app.core.context import ROLE_ADMIN, ROLE_MEMBER, ActorContext
 from app.core.errors import Forbidden, ValidationFailure
 from app.db.generated.registry import LogSettingsRow
 from app.repositories.log_entries import LOG_SETTINGS_ID, LogQuery, NewLogEntry
+from app.schemas.log import LogSettingsUpdate
 from app.services import private_log
+from app.services.log_store import LogStore
 from app.services.private_log import (
     BUILD_UNKNOWN,
     EXPORT_MAX_ROWS,
+    KEEP_DAYS_CHANGED,
     Installation,
     LogFilters,
     PrivateLogService,
@@ -28,6 +34,7 @@ from app.services.private_log import (
     trace_frames,
 )
 from tests.unit.fakes.registry import FakeRegistryUnitOfWork, RegistryState, actor_row
+from tests.unit.log_lines import events
 
 ADMIN = ActorContext(actor_id="user-ada", actor_type="user", actor_name="Ada", role=ROLE_ADMIN)
 MEMBER = ActorContext(actor_id="user-bo", actor_type="user", actor_name="Bo", role=ROLE_MEMBER)
@@ -570,3 +577,113 @@ def test_an_unknown_form_is_refused() -> None:
     with pytest.raises(ValidationFailure) as refused:
         log.export(ADMIN, LogFilters(), form="private")
     assert refused.value.details == {"form": "private", "allowed": ["public", "full"]}
+
+
+# --- the number of days --------------------------------------------------------------------------
+
+
+def settings_service() -> tuple[PrivateLogService, RegistryState, FakeRegistryUnitOfWork]:
+    state = RegistryState()
+    state.actors[ADMIN.actor_id] = actor_row(ADMIN.actor_id)
+    store = FakeRegistryUnitOfWork(state)
+    log = PrivateLogService(
+        store,
+        default_keep_days=90,
+        max_rows=1_000_000,
+        installation=INSTALLATION,
+        clock=lambda: EXPORTED_AT,
+    )
+    return log, state, store
+
+
+def test_the_settings_say_the_default_and_the_bounds_while_nobody_set_a_number() -> None:
+    log, _, _ = settings_service()
+    assert log.settings(ADMIN) == {
+        "keep_days": 90,
+        "default_keep_days": 90,
+        "min_days": 1,
+        "max_days": 3650,
+        "max_rows": 1_000_000,
+    }
+
+
+def test_a_saved_number_is_stored_with_who_and_when_and_is_in_force() -> None:
+    log, state, _ = settings_service()
+    answer = log.save_settings(ADMIN, 30)
+    assert answer["keep_days"] == 30
+    assert answer["default_keep_days"] == 90
+    assert state.log_settings == LogSettingsRow(
+        id=LOG_SETTINGS_ID, keep_days=30, updated_at="2026-12-03T23:30:00Z", updated_by="user-ada"
+    )
+    assert log.settings(ADMIN)["keep_days"] == 30
+    assert log.read(ADMIN, LogFilters(), limit=1, offset=0)["log"]["keep_days"] == 30
+
+
+def test_the_next_cleaning_uses_the_saved_number_without_a_restart() -> None:
+    log, _, store = settings_service()
+    cleaning = LogStore(store, keep_days=90)
+    assert cleaning.keep_days_in_force() == 90
+    log.save_settings(ADMIN, 7)
+    assert cleaning.keep_days_in_force() == 7
+
+
+def test_a_change_is_logged_as_one_line_with_the_old_and_the_new_number(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log, _, _ = settings_service()
+    with caplog.at_level(logging.INFO, logger="tralala.private_log"):
+        log.save_settings(ADMIN, 30)
+        log.save_settings(ADMIN, 365)
+    assert events(caplog.records) == [
+        {
+            "event": KEEP_DAYS_CHANGED,
+            "actor_id": "user-ada",
+            "old_keep_days": 90,
+            "new_keep_days": 30,
+        },
+        {
+            "event": KEEP_DAYS_CHANGED,
+            "actor_id": "user-ada",
+            "old_keep_days": 30,
+            "new_keep_days": 365,
+        },
+    ]
+
+
+@pytest.mark.parametrize("days", [1, 90, 3650])
+def test_a_number_within_the_bounds_is_saved(days: int) -> None:
+    log, state, _ = settings_service()
+    assert log.save_settings(ADMIN, days)["keep_days"] == days
+    assert state.log_settings is not None
+    assert state.log_settings.keep_days == days
+
+
+@pytest.mark.parametrize("days", [0, -1, 3651, 100_000])
+def test_a_number_outside_the_bounds_is_refused_and_nothing_is_stored(days: int) -> None:
+    log, state, _ = settings_service()
+    with pytest.raises(ValidationFailure) as refused:
+        log.save_settings(ADMIN, days)
+    assert refused.value.status_code == 422
+    assert refused.value.details == {"keep_days": days, "min_days": 1, "max_days": 3650}
+    assert state.log_settings is None
+
+
+@pytest.mark.parametrize(
+    "actor", [MEMBER, ADMIN_KEY, AGENT_KEY, SYSTEM], ids=["member", "admin key", "key", "system"]
+)
+def test_anyone_but_a_signed_in_administrator_is_refused_the_settings(
+    actor: ActorContext,
+) -> None:
+    log, state, _ = settings_service()
+    with pytest.raises(Forbidden):
+        log.settings(actor)
+    with pytest.raises(Forbidden):
+        log.save_settings(actor, 30)
+    assert state.log_settings is None
+
+
+def test_the_request_refuses_unknown_fields_and_a_number_that_is_no_integer() -> None:
+    assert LogSettingsUpdate.model_validate({"keep_days": 30}).keep_days == 30
+    for body in ({"keep_days": 30, "max_rows": 5}, {"keep_days": "30"}, {"keep_days": 30.5}, {}):
+        with pytest.raises(PydanticValidationError):
+            LogSettingsUpdate.model_validate(body)
