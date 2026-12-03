@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import platform
+import sqlite3
 
 from ..core.config import Settings
 from ..repositories.sql.backups import SqliteBoardSnapshots
@@ -48,7 +50,7 @@ from .mentions import MentionService
 from .orchestrator import Orchestrator
 from .organisation_overview import OrganisationOverviewService
 from .poc_decisions import PocDecisionService
-from .private_log import PrivateLogService
+from .private_log import BUILD_UNKNOWN, PrivateLogService
 from .repo_archive_cache import ArchiveCache, ArchiveFilesOnDisk
 from .repo_mirror import MirrorService
 from .repo_mirror_files import DiskMirrorFiles
@@ -263,11 +265,21 @@ class Services:
             keep_days=settings.log_keep_days,
             max_rows=settings.log_max_rows,
         )
-        # What a signed-in administrator reads of that log.
+        # What a signed-in administrator reads of that log, and what its file says about the
+        # installation that wrote it.
+        schema = self.migrations.status()
         self.private_log = PrivateLogService(
             self.registry_store,
             default_keep_days=settings.log_keep_days,
             max_rows=settings.log_max_rows,
+            installation={
+                "build": BUILD_UNKNOWN,
+                "registry_schema": str(schema["registry_head"]),
+                "board_schema": str(schema["board_head"]),
+                "python": platform.python_version(),
+                "sqlite": sqlite3.sqlite_version,
+                "platform": settings.file_profile,
+            },
         )
         self.data_lock = DataDirectoryLock(settings.data_dir)
         self.migration_reports: list[MigrationReport] = []

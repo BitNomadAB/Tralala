@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 
 from ...core.responses import page_meta
 from ...schemas.envelope import Envelope
 from ...schemas.log import LogOutcome, LogPageOut
-from ...services.private_log import DEFAULT_SORT, ORDER_DESC, LogFilters
+from ...services.private_log import DEFAULT_SORT, FORM_PUBLIC, ORDER_DESC, LogFilters
 from ..deps import Pagination, RequestContext, get_context, ok, pagination
 
 router = APIRouter(tags=["log"])
@@ -54,4 +54,36 @@ def read_log(
         request,
         {"rows": found["rows"], "log": found["log"]},
         page_meta(found["total"], page.limit, page.offset),
+    )
+
+
+@router.get(
+    "/log/export",
+    responses={
+        200: {"content": {"application/json": {}}, "description": "The selection as a file"}
+    },
+)
+def export_log(
+    ctx: Annotated[RequestContext, Depends(get_context)],
+    since: From = None,
+    to: To = None,
+    outcome: Outcome = None,
+    status: Status = None,
+    q: Text = None,
+    form: Annotated[str, Query(max_length=8, description="public (default) or full")] = (
+        FORM_PUBLIC
+    ),
+) -> Response:
+    """The rows the filters match as a JSON file, newest first and at most 50 000 of them, not an
+    envelope; `public` leaves out who, the error's text and the extra fields and hides the ids in
+    a path (403 admin_required for anyone but a signed-in administrator)."""
+    exported = ctx.services.private_log.export(
+        ctx.actor,
+        LogFilters(since=since, until=to, outcome=outcome, status=status, q=q),
+        form=form,
+    )
+    return Response(
+        content=exported.content,
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{exported.name}"'},
     )

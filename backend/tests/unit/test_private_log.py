@@ -3,17 +3,26 @@ filters, the free text taken literally, the stable sorting and the pages."""
 
 from __future__ import annotations
 
+import json
+from datetime import UTC, datetime
+
 import pytest
+from pydantic import JsonValue
 
 from app.core.context import ROLE_ADMIN, ROLE_MEMBER, ActorContext
 from app.core.errors import Forbidden, ValidationFailure
 from app.db.generated.registry import LogSettingsRow
 from app.repositories.log_entries import LOG_SETTINGS_ID, LogQuery, NewLogEntry
+from app.services import private_log
 from app.services.private_log import (
     BUILD_UNKNOWN,
+    EXPORT_MAX_ROWS,
+    Installation,
     LogFilters,
     PrivateLogService,
     extra_object,
+    log_export,
+    public_path,
     row_out,
     selection,
     trace_frames,
@@ -70,12 +79,30 @@ def entry(
     )
 
 
+INSTALLATION: Installation = {
+    "build": BUILD_UNKNOWN,
+    "registry_schema": "0023_private_log",
+    "board_schema": "0040_board",
+    "python": "3.13.1",
+    "sqlite": "3.45.3",
+    "platform": "posix",
+}
+EXPORTED_AT = datetime(2026, 12, 3, 23, 30, 0, 123456, tzinfo=UTC)
+
+
 def service(*entries: NewLogEntry) -> tuple[PrivateLogService, RegistryState]:
     state = RegistryState()
     store = FakeRegistryUnitOfWork(state)
     with store.writer() as repos:
         repos.log.append(entries)
-    return PrivateLogService(store, default_keep_days=90, max_rows=1_000_000), state
+    log = PrivateLogService(
+        store,
+        default_keep_days=90,
+        max_rows=1_000_000,
+        installation=INSTALLATION,
+        clock=lambda: EXPORTED_AT,
+    )
+    return log, state
 
 
 def read(
@@ -382,3 +409,164 @@ def test_a_trace_keeps_only_frames_it_can_read(
 @pytest.mark.parametrize("text", [None, "not json", "[1, 2]", '"text"'])
 def test_extra_that_is_no_object_is_null(text: str | None) -> None:
     assert extra_object(text) is None
+
+
+# --- the file ------------------------------------------------------------------------------------
+
+BOARD = "0b6c7c38-2f43-4cbe-9d4a-1f7ab3a1c0de"
+CARD = "7BC79E2C-603B-5201-813F-648EDE192206"
+
+
+def exported(
+    log: PrivateLogService, filters: LogFilters | None = None, form: str = "public"
+) -> tuple[str, dict[str, JsonValue]]:
+    found = log.export(ADMIN, filters or LogFilters(), form=form)
+    content: JsonValue = json.loads(found.content)
+    assert isinstance(content, dict)
+    return found.name, content
+
+
+def detailed(minute: int) -> NewLogEntry:
+    return entry(
+        minute,
+        outcome="error",
+        status=500,
+        path=f"/api/v1/boards/{BOARD}/cards/{CARD}/move",
+        texts={
+            "request_id": "req-1",
+            "tool": "move_ticket",
+            "error_code": "internal_error",
+            "error_message": "Ada's card failed",
+            "error_type": "OperationalError",
+        },
+        actor_id="user-ada",
+    ).__replace__(
+        trace_json='[{"file":"app/services/cards.py","line":12,"function":"move"}]',
+        extra_json='{"board_id":"b-1"}',
+    )
+
+
+def test_the_file_names_its_day_and_form_and_its_head_the_selection() -> None:
+    log, _ = service(entry(1, outcome="refused", status=404), entry(2), entry(3, status=404))
+    name, content = exported(
+        log, LogFilters(since="2026-12-03", until="2026-12-03", status=404, q=" ok ")
+    )
+    assert name == "tralala-log-2026-12-03-public.json"
+    head = {key: value for key, value in content.items() if key != "rows"}
+    assert head == {
+        "exported_at": "2026-12-03T23:30:00.123Z",
+        "form": "public",
+        "filters": {
+            "from": "2026-12-03T00:00:00.000Z",
+            "to": "2026-12-03T23:59:59.999Z",
+            "outcome": None,
+            "status": 404,
+            "q": "ok",
+        },
+        "row_count": 0,
+        "truncated": False,
+        "installation": dict(INSTALLATION),
+    }
+
+
+def test_the_file_holds_the_rows_the_filters_match_newest_first() -> None:
+    log, _ = service(entry(1, status=404), entry(2), entry(3, status=404))
+    _, content = exported(log, LogFilters(status=404))
+    rows = content["rows"]
+    assert isinstance(rows, list)
+    assert [row["id"] for row in rows if isinstance(row, dict)] == [3, 1]
+    assert content["row_count"] == 2
+
+
+def test_the_public_form_leaves_out_who_the_error_text_and_extra_and_hides_ids() -> None:
+    log, _ = service(detailed(1))
+    _, content = exported(log)
+    rows = content["rows"]
+    assert isinstance(rows, list)
+    row = rows[0]
+    assert isinstance(row, dict)
+    assert "actor_id" not in row
+    assert "error_message" not in row
+    assert "extra" not in row
+    assert row["path"] == "/api/v1/boards/{id}/cards/{id}/move"
+    assert row["request_id"] == "req-1"
+    assert row["error_code"] == "internal_error"
+    assert row["error_type"] == "OperationalError"
+    assert row["tool"] == "move_ticket"
+    assert row["trace"] == [{"file": "app/services/cards.py", "line": 12, "function": "move"}]
+
+
+def test_the_full_form_carries_every_column() -> None:
+    log, state = service(detailed(1))
+    name, content = exported(log, form="full")
+    assert name == "tralala-log-2026-12-03-full.json"
+    assert content["form"] == "full"
+    rows = content["rows"]
+    assert isinstance(rows, list)
+    assert rows == [dict(row_out(state.log_entries[1]))]
+    row = rows[0]
+    assert isinstance(row, dict)
+    assert row["actor_id"] == "user-ada"
+    assert row["error_message"] == "Ada's card failed"
+    assert row["extra"] == {"board_id": "b-1"}
+    assert row["path"] == f"/api/v1/boards/{BOARD}/cards/{CARD}/move"
+
+
+def test_a_path_without_an_id_is_kept_and_a_missing_path_stays_missing() -> None:
+    assert public_path("/api/v1/boards") == "/api/v1/boards"
+    assert public_path(None) is None
+    assert public_path(f"/x/{BOARD}{BOARD}") == "/x/{id}{id}"
+
+
+def test_a_file_over_the_ceiling_keeps_the_newest_rows_and_says_it_was_cut(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(private_log, "EXPORT_MAX_ROWS", 3)
+    log, _ = service(*(entry(minute) for minute in range(1, 6)))
+    _, content = exported(log)
+    rows = content["rows"]
+    assert isinstance(rows, list)
+    assert [row["id"] for row in rows if isinstance(row, dict)] == [5, 4, 3]
+    assert (content["row_count"], content["truncated"]) == (3, True)
+
+
+def test_a_file_exactly_at_the_ceiling_is_not_cut(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(private_log, "EXPORT_MAX_ROWS", 3)
+    log, _ = service(*(entry(minute) for minute in range(1, 4)))
+    _, content = exported(log)
+    assert (content["row_count"], content["truncated"]) == (3, False)
+
+
+def test_the_file_holds_at_most_fifty_thousand_rows() -> None:
+    assert EXPORT_MAX_ROWS == 50_000
+    _, state = service(entry(1))
+    row = row_out(state.log_entries[1])
+    export = log_export(
+        [row] * (EXPORT_MAX_ROWS + 1),
+        form="public",
+        query=LogQuery(),
+        truncated=False,
+        installation=INSTALLATION,
+        exported_at=EXPORTED_AT,
+    )
+    assert (export["row_count"], export["truncated"], len(export["rows"])) == (
+        EXPORT_MAX_ROWS,
+        True,
+        EXPORT_MAX_ROWS,
+    )
+
+
+@pytest.mark.parametrize(
+    "actor", [MEMBER, ADMIN_KEY, AGENT_KEY, SYSTEM], ids=["member", "admin key", "key", "system"]
+)
+def test_anyone_but_a_signed_in_administrator_is_refused_the_file(actor: ActorContext) -> None:
+    log, _ = service(entry(1))
+    with pytest.raises(Forbidden):
+        log.export(actor, LogFilters(), form="full")
+
+
+def test_an_unknown_form_is_refused() -> None:
+    log, _ = service(entry(1))
+    with pytest.raises(ValidationFailure) as refused:
+        log.export(ADMIN, LogFilters(), form="private")
+    assert refused.value.details == {"form": "private", "allowed": ["public", "full"]}

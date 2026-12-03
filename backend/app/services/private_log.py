@@ -1,7 +1,14 @@
-"""The installation's own log for its administrator: a page of rows by filter and sort.
+"""The installation's own log for its administrator: a page of rows by filter and sort, and the
+selection as a file to attach to a report.
 
 The rows are those ``services/log_store.py`` stores. Nothing here ever sends anything out of the
-installation.
+installation: the file is the administrator's download, and they choose where it goes.
+
+The file comes in two forms. ``public``, the default, may be posted where anyone reads it: it leaves
+out who made a request (``actor_id``), the start of an error's text (``error_message``) and the
+remaining fields (``extra``), and every UUID in a path becomes ``{id}``. ``full`` carries every
+column and is chosen explicitly. A file holds at most :data:`EXPORT_MAX_ROWS` rows, newest first,
+and says when more matched (``truncated``).
 
 Only a signed-in person with the role admin reaches the log: a member, a key (an administrator's own
 key too) and every internal actor get ``403 admin_required``. The check is the first line of every
@@ -9,15 +16,19 @@ method (:func:`require_admin`), so no route can forget it. There is no scope for
 tool.
 
 What a request asks for is checked by pure functions before the repository sees it
-(:func:`selection`, :func:`sort_column`, :func:`is_descending`), and a stored row is turned into its
-answer by :func:`row_out`; the unit tests call them with fixed values.
+(:func:`selection`, :func:`sort_column`, :func:`is_descending`, :func:`export_form`), a stored row
+is turned into its answer by :func:`row_out` (:func:`public_row` for the public form), and the file
+is built by :func:`log_export`, :func:`export_file_name` and :func:`export_bytes`; the unit tests
+call them with fixed values.
 """
 
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Final, TypedDict
 
 from pydantic import JsonValue
@@ -39,6 +50,22 @@ ORDER_DESC: Final = "desc"
 ORDERS: Final = (ORDER_ASC, ORDER_DESC)
 
 _LAST_MILLISECOND: Final = timedelta(days=1, milliseconds=-1)
+
+FORM_PUBLIC: Final = "public"
+FORM_FULL: Final = "full"
+FORMS: Final = (FORM_PUBLIC, FORM_FULL)
+EXPORT_MAX_ROWS: Final = 50_000
+"""The most rows one file holds; the newest are kept."""
+ID_PLACEHOLDER: Final = "{id}"
+"""What every UUID in a path becomes in the public form."""
+
+_UUID = re.compile(
+    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+)
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
 
 
 class LogTraceFrame(TypedDict):
@@ -80,6 +107,73 @@ class LogFacts(TypedDict):
     keep_days: int
     max_rows: int
     build: str
+
+
+class PublicLogRow(TypedDict):
+    """A row in the public form: without ``actor_id``, ``error_message`` and ``extra``."""
+
+    id: int
+    ts: str
+    level: str
+    outcome: str
+    source: str
+    event: str
+    logger: str
+    request_id: str | None
+    method: str | None
+    path: str | None
+    status: int | None
+    duration_ms: float | None
+    tool: str | None
+    error_code: str | None
+    error_type: str | None
+    trace: list[LogTraceFrame] | None
+
+
+class Installation(TypedDict):
+    """What a file says about the installation that wrote it: the build, the schema revisions of
+    the registry and of a board, the Python and SQLite versions and the platform profile."""
+
+    build: str
+    registry_schema: str
+    board_schema: str
+    python: str
+    sqlite: str
+    platform: str
+
+
+# ``from`` is a keyword, so the selection in the file's head is declared in the functional form.
+ExportFilters = TypedDict(
+    "ExportFilters",
+    {
+        "from": str | None,
+        "to": str | None,
+        "outcome": str | None,
+        "status": int | None,
+        "q": str | None,
+    },
+)
+
+
+class LogExport(TypedDict):
+    """The file: its head (when, which form, the selection, how many rows, whether more matched,
+    the installation) and its rows, newest first."""
+
+    exported_at: str
+    form: str
+    filters: ExportFilters
+    row_count: int
+    truncated: bool
+    installation: Installation
+    rows: list[LogRow] | list[PublicLogRow]
+
+
+@dataclass(frozen=True, slots=True)
+class LogExportFile:
+    """The file as it is downloaded: its name and its bytes (UTF-8 JSON)."""
+
+    name: str
+    content: bytes
 
 
 class LogPage(TypedDict):
@@ -161,6 +255,15 @@ def is_descending(order: str) -> bool:
     return order == ORDER_DESC
 
 
+def export_form(form: str) -> str:
+    """``public`` or ``full``; otherwise 422."""
+    if form not in FORMS:
+        raise ValidationFailure(
+            "form must be public or full", details={"form": form, "allowed": list(FORMS)}
+        )
+    return form
+
+
 def _json(text: str | None) -> JsonValue:
     if text is None:
         return None
@@ -223,6 +326,79 @@ def row_out(row: LogEntriesRow) -> LogRow:
     }
 
 
+def public_path(path: str | None) -> str | None:
+    """``path`` with every UUID replaced by :data:`ID_PLACEHOLDER`."""
+    return None if path is None else _UUID.sub(ID_PLACEHOLDER, path)
+
+
+def public_row(row: LogRow) -> PublicLogRow:
+    """``row`` in the public form: who made the request, the error's text and the remaining
+    fields are left out, and the ids in its path are hidden. The request's id, the error's code
+    and type, the tool and the trace stay, so a report can still be followed."""
+    return {
+        "id": row["id"],
+        "ts": row["ts"],
+        "level": row["level"],
+        "outcome": row["outcome"],
+        "source": row["source"],
+        "event": row["event"],
+        "logger": row["logger"],
+        "request_id": row["request_id"],
+        "method": row["method"],
+        "path": public_path(row["path"]),
+        "status": row["status"],
+        "duration_ms": row["duration_ms"],
+        "tool": row["tool"],
+        "error_code": row["error_code"],
+        "error_type": row["error_type"],
+        "trace": row["trace"],
+    }
+
+
+def export_filters(query: LogQuery) -> ExportFilters:
+    """The selection as the file's head names it: the bounds as they were applied."""
+    return {
+        "from": query.since,
+        "to": query.until,
+        "outcome": query.outcome,
+        "status": query.status,
+        "q": query.contains,
+    }
+
+
+def log_export(
+    rows: Sequence[LogRow],
+    *,
+    form: str,
+    query: LogQuery,
+    truncated: bool,
+    installation: Installation,
+    exported_at: datetime,
+) -> LogExport:
+    """The file for ``rows`` in ``form``: at most :data:`EXPORT_MAX_ROWS` of them, in the order
+    given; ``truncated`` when more matched than it holds."""
+    kept = list(rows[:EXPORT_MAX_ROWS])
+    return {
+        "exported_at": timestamp(exported_at),
+        "form": form,
+        "filters": export_filters(query),
+        "row_count": len(kept),
+        "truncated": truncated or len(rows) > EXPORT_MAX_ROWS,
+        "installation": installation,
+        "rows": kept if form == FORM_FULL else [public_row(row) for row in kept],
+    }
+
+
+def export_file_name(exported_at: datetime, form: str) -> str:
+    """``tralala-log-2026-12-03-public.json``: the day (UTC) the file was made and its form."""
+    return f"tralala-log-{exported_at.astimezone(UTC):%Y-%m-%d}-{form}.json"
+
+
+def export_bytes(export: LogExport) -> bytes:
+    """The file's content: indented UTF-8 JSON, so a person can read it before attaching it."""
+    return json.dumps(export, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
+
+
 class PrivateLogService:
     """Reads the installation's own log for a signed-in administrator."""
 
@@ -232,13 +408,15 @@ class PrivateLogService:
         *,
         default_keep_days: int,
         max_rows: int,
-        build: str = BUILD_UNKNOWN,
+        installation: Installation,
+        clock: Callable[[], datetime] = _now,
     ) -> None:
         self.store = store
         self.default_keep_days = default_keep_days
         """The number of days while no person has set one (``TRALALA_LOG_KEEP_DAYS``)."""
         self.max_rows = max_rows
-        self.build = build
+        self.installation = installation
+        self._clock = clock
 
     def read(
         self,
@@ -271,22 +449,63 @@ class PrivateLogService:
                 "oldest_ts": oldest,
                 "keep_days": self.default_keep_days if settings is None else settings.keep_days,
                 "max_rows": self.max_rows,
-                "build": self.build,
+                "build": self.installation["build"],
             },
             "total": total,
         }
 
 
+    def export(self, actor: ActorContext, filters: LogFilters, *, form: str) -> LogExportFile:
+        """The rows the filters match as a file in ``form`` (``public`` or ``full``), newest
+        first, at most :data:`EXPORT_MAX_ROWS` of them."""
+        require_admin(actor)
+        chosen = export_form(form)
+        query = selection(filters)
+        with self.store.reader() as repos:
+            # One row past the ceiling says whether more matched, without counting them all.
+            found = repos.log.page(
+                query, sort=DEFAULT_SORT, descending=True, limit=EXPORT_MAX_ROWS + 1, offset=0
+            )
+        exported_at = self._clock()
+        export = log_export(
+            [row_out(row) for row in found[:EXPORT_MAX_ROWS]],
+            form=chosen,
+            query=query,
+            truncated=len(found) > EXPORT_MAX_ROWS,
+            installation=self.installation,
+            exported_at=exported_at,
+        )
+        return LogExportFile(
+            name=export_file_name(exported_at, chosen), content=export_bytes(export)
+        )
+
+
 __all__ = [
     "BUILD_UNKNOWN",
+    "EXPORT_MAX_ROWS",
+    "FORMS",
+    "FORM_FULL",
+    "FORM_PUBLIC",
+    "ExportFilters",
+    "Installation",
+    "LogExport",
+    "LogExportFile",
     "LogFacts",
     "LogFilters",
     "LogPage",
     "LogRow",
     "LogTraceFrame",
     "PrivateLogService",
+    "PublicLogRow",
+    "export_bytes",
+    "export_file_name",
+    "export_filters",
+    "export_form",
     "extra_object",
     "is_descending",
+    "log_export",
+    "public_path",
+    "public_row",
     "require_admin",
     "row_out",
     "selection",
