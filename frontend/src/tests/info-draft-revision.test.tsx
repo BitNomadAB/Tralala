@@ -35,11 +35,16 @@ function withInfo(number: number, content: string): Record<DocumentKind, LoopDoc
 
 /**
  * The Info tab over documents the test changes. The first read of the documents waits for
- * `answerDocuments`; a save is refused as the server refuses it when the revision it names is not
- * the current one, and `saves` records the revision each save named.
+ * `answerDocuments`, and a later one for `state.held` while it is set; a save is refused as the
+ * server refuses it when the revision it names is not the current one, otherwise it writes the next
+ * revision and answers with it. `saves` records the revision each save named.
  */
 function openInfo(first: Record<DocumentKind, LoopDocument>) {
-  const state = { documents: first, saves: [] as (string | null)[] };
+  const state = {
+    documents: first,
+    saves: [] as (string | null)[],
+    held: null as Promise<void> | null,
+  };
   let answerDocuments: () => void = () => undefined;
   const firstAnswer = new Promise<void>((resolve) => {
     answerDocuments = resolve;
@@ -49,6 +54,7 @@ function openInfo(first: Record<DocumentKind, LoopDocument>) {
   server.use(
     http.get(apiPath(`${LOOP_PATH}/documents`), async () => {
       await firstAnswer;
+      if (state.held) await state.held;
       return ok({ loop_id: LOOP_ID, loop_version: 1, documents: state.documents, approvals: {} });
     }),
     http.put(apiPath(`${LOOP_PATH}/documents/info`), async ({ request }) => {
@@ -66,6 +72,9 @@ function openInfo(first: Record<DocumentKind, LoopDocument>) {
           current_revision_id: current,
         });
       }
+      const content =
+        typeof body === "object" && body !== null && "content" in body ? String(body.content) : "";
+      state.documents = withInfo((state.documents.info.current_revision_number ?? 0) + 1, content);
       return ok({ loop_id: LOOP_ID, loop_version: 1, documents: state.documents, approvals: {} });
     }),
   );
@@ -120,6 +129,34 @@ describe("the Info draft and the revision it started from", () => {
     await user.click(screen.getByRole("button", { name: "Save as new revision" }));
     expect(await screen.findByText("Info saved as a new revision")).toBeInTheDocument();
     expect(state.saves).toEqual(["info-rev-1", "info-rev-2"]);
+  });
+
+  it("starts a draft begun right after a save from the revision that save wrote", async () => {
+    const { state, answerDocuments, user } = openInfo(withInfo(1, "First intent."));
+    answerDocuments();
+    await waitFor(() => {
+      expect(field()).toHaveValue("First intent.");
+    });
+    // The documents are not read again until the test lets them.
+    let release: () => void = () => undefined;
+    state.held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    await user.type(field(), " Mine.");
+    await user.click(screen.getByRole("button", { name: "Save as new revision" }));
+    expect(await screen.findByText("Info saved as a new revision")).toBeInTheDocument();
+    await user.type(field(), " More.");
+    await user.click(screen.getByRole("button", { name: "Save as new revision" }));
+
+    await waitFor(() => {
+      expect(state.saves).toEqual(["info-rev-1", "info-rev-2"]);
+    });
+    await waitFor(() => {
+      expect(state.documents.info.current_revision_number).toBe(3);
+    });
+    expect(screen.queryByText(INFO_STALE_TITLE)).not.toBeInTheDocument();
+    release();
   });
 
   it("names no revision for the first Info", async () => {

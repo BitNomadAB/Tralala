@@ -1,8 +1,9 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useToast } from "@/components/ui/useToast";
 import { ApiError, api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
+import { keys } from "@/lib/queries";
 import type { DocumentKind, Loop, LoopDocuments } from "@/lib/types";
 import type { PlanScope } from "./loopUi";
 
@@ -26,7 +27,9 @@ function currentRevision(details: unknown): string | null | undefined {
  * started from (at its first change) and is saved over that one, so a revision someone else saved
  * meanwhile is refused (`document_stale`) instead of overwritten, also after "Show the latest" read
  * it. The refusal keeps the draft, reads the latest Info and moves the draft onto it, so the next
- * save is the person's choice to replace what they now see.
+ * save is the person's choice to replace what they now see. A save's answer is the Loop's
+ * documents with the revision it wrote, and it goes into the documents' query at once, so a draft
+ * begun before they are read again starts from that revision, not from the one the save replaced.
  */
 export function usePlanReview({
   boardId,
@@ -40,6 +43,7 @@ export function usePlanReview({
   invalidate: () => void;
 }) {
   const toast = useToast();
+  const queryClient = useQueryClient();
   const [infoDraft, setInfoDraft] = useState<string | null>(null);
   const [infoBase, setInfoBase] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
@@ -51,7 +55,8 @@ export function usePlanReview({
         content: infoDraft ?? "",
         expected_revision_id: infoBase,
       }),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      queryClient.setQueryData(keys.loopDocuments(boardId, loop.id), saved);
       setInfoDraft(null);
       setInfoBase(null);
       invalidate();
