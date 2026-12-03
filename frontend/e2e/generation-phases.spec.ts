@@ -1,5 +1,5 @@
 import type http from "node:http";
-import { expect, test } from "playwright/test";
+import { expect, test, type Locator } from "playwright/test";
 import {
   BROKEN_MODEL,
   PATIENT_MODEL,
@@ -18,6 +18,21 @@ import { boardWithLoop, csrfToken, login, openPlanDocument, showTab, uniqueName 
  * but slow enough that the intermediate steps are visible.
  */
 let server: http.Server | null = null;
+
+/** The lock's phase lines, which stand in for the document while a board agent writes it. */
+const LOCK_LINES = /^(Generating the AI-based analysis|Rewriting it for people)…$/;
+
+/**
+ * The analysis once both runs are done: the brief for people the board agent wrote, or, when the
+ * board agent that writes for people failed, the view rendered from the structure. Which agent
+ * writes for people depends on the agents earlier journeys left behind.
+ */
+function analysisDraft(scope: Locator): Locator {
+  return scope
+    .getByText("Yes: idle sessions can end by themselves.")
+    .or(scope.getByText(/Sessions never time out today/))
+    .first();
+}
 
 test.beforeAll(async () => {
   server = await startStandInModel();
@@ -77,6 +92,8 @@ test.describe("generation progress", () => {
     await expect(busy).toBeVisible();
     await expect(busy).toBeDisabled();
     await expect(busy).toHaveAttribute("data-generating", "true");
+    // The document is locked until both its versions are written: first the one for AI.
+    await expect(analysis.getByText("Generating the AI-based analysis…")).toBeVisible();
 
     const panel = page.locator('section[aria-label="Generation progress"]:visible');
     await expect(panel).toBeVisible();
@@ -93,10 +110,9 @@ test.describe("generation progress", () => {
     ).toBeVisible();
     await expect(panel.getByText(`Asked ${agentName} for the analysis in one call`)).toBeVisible();
 
-    // It finishes without a reload, and the draft replaces the progress panel.
-    await expect(analysis.getByText(/Sessions never time out today/)).toBeVisible({
-      timeout: 30_000,
-    });
+    // It finishes without a reload, and the draft replaces the lock and the progress panel.
+    await expect(analysisDraft(analysis)).toBeVisible({ timeout: 30_000 });
+    await expect(analysis.getByText(LOCK_LINES)).toHaveCount(0);
     await expect(analysis.getByRole("button", { name: /Generate analysis/ })).toBeEnabled();
     await expect(page.locator('section[aria-label="Generation progress"]:visible')).toHaveCount(0);
   });
@@ -193,9 +209,7 @@ test.describe("generation progress", () => {
     await expect(
       panel.getByText("No enabled repository is linked to this board; no code was read"),
     ).toBeVisible();
-    await expect(analysis.getByText(/Sessions never time out today/)).toBeVisible({
-      timeout: 30_000,
-    });
+    await expect(analysisDraft(analysis)).toBeVisible({ timeout: 30_000 });
     const generation = received.filter((entry) => entry.model === TOOL_MODEL && entry.analysis);
     expect(generation).toHaveLength(1);
     expect(generation[0]?.tools).toEqual([]);
@@ -268,6 +282,6 @@ test.describe("generation progress", () => {
       timeout: 30_000,
     });
     await expect(kept).toHaveCount(0);
-    await expect(dialog.getByText(/Sessions never time out today/)).toBeVisible();
+    await expect(analysisDraft(dialog)).toBeVisible({ timeout: 30_000 });
   });
 });

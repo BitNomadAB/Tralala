@@ -220,7 +220,9 @@ describe("the RoadMap review", () => {
   it("writes the RoadMap again with the feedback, which the run is given", async () => {
     const { user } = open();
     const started: unknown[] = [];
-    const run = generationRun("queued", null, { purpose: "roadmap" });
+    // The run fails at once: while a run works, the review gives way to the lock
+    // (plan-lock.test.tsx), and this one hands it back for the next decision.
+    const run = generationRun("failed", null, { purpose: "roadmap" });
     server.use(
       http.post(apiPath(`${LOOP_PATH}/generation-runs`), async ({ request }) => {
         started.push(await request.json());

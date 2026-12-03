@@ -1,11 +1,10 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
 import { viewAuthorship } from "@/features/loops/loopUi";
 import { stageLabel, traceStages } from "@/lib/runTrace";
 import type { DocumentKind, GenerationRun, LoopDocument } from "@/lib/types";
-import { announcer } from "./announcer";
 import { apiPath, ok } from "./msw/envelope";
 import {
   DOCUMENTS,
@@ -121,22 +120,17 @@ describe("the analysis written for people", () => {
     openAnalysis({ rendered: true }, [
       generationRun("running", "writing_for_people", { id: "run-7", purpose: "analysis_human" }),
     ]);
-    // The analysis is there and complete, so only the run keeps it from being approved.
-    expect(await screen.findByText("Rendered from the structure")).toBeInTheDocument();
-    expect(
-      await screen.findByText(/A board agent is writing the brief of this analysis for people/),
-    ).toBeInTheDocument();
-    // The line appears with its text, so the announcer reads it out as well.
-    await waitFor(() => {
-      expect(announcer()).toHaveTextContent(
-        "A board agent is writing the brief of this analysis for people. It can be approved when that is done.",
-      );
-    });
-    expect(screen.getByRole("button", { name: "Approve analysis" })).toBeDisabled();
+    // The analysis is there and complete, but the lock stands in for it and its review.
+    const line = await screen.findByText("Rewriting it for people…");
+    expect(screen.queryByText("Rendered from the structure")).not.toBeInTheDocument();
+    expect(screen.queryByText("People confirm by e-mail [F-02].")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve analysis" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Rewrite for people/ })).toHaveAttribute(
       "aria-disabled",
       "true",
     );
+    // The lock's own status region says it, so the page announces it no other way.
+    expect(line.closest('[role="status"]')).not.toBeNull();
   });
 
   it("can be approved once nobody is writing it", async () => {
@@ -145,8 +139,6 @@ describe("the analysis written for people", () => {
     ]);
     expect(await screen.findByText("Written by Alpha")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Approve analysis" })).toBeEnabled();
-    expect(
-      screen.queryByText(/A board agent is writing the brief of this analysis for people/),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Rewriting it for people…")).not.toBeInTheDocument();
   });
 });
