@@ -138,6 +138,15 @@ class CardRepository(Protocol):
         """The card that carries this Ticket key (unique on the board), archived or not."""
         ...
 
+    def by_key_any_case(self, ticket_key: str) -> CardsRow | None:
+        """``by_key`` with ASCII letter case ignored (``COLLATE NOCASE``)."""
+        ...
+
+    def by_id_prefix(self, prefix: str) -> list[CardsRow]:
+        """The cards whose id starts with ``prefix`` (a whole id is its own start), archived ones
+        included, by id."""
+        ...
+
     def count(self, query: CardQuery) -> int: ...
 
     def page(

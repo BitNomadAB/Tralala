@@ -11,6 +11,7 @@ import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { TralalaLogo } from "@/components/ui/tralala-logo";
 import { useAuth } from "@/features/auth/useAuth";
+import { FindField } from "@/features/find/FindField";
 import { cn } from "@/lib/utils";
 import type { ThemeMode } from "@/themes/theme";
 import { useTheme } from "@/themes/useTheme";
@@ -98,6 +99,7 @@ export function AppLayout() {
               <Settings size={15} /> Settings
             </NavLink>
           </nav>
+          <FindField />
           <div className="ml-auto flex items-center gap-2">
             <span className="hidden text-xs text-[var(--muted-foreground)] sm:inline">
               {actor?.name}

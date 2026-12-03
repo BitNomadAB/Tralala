@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from ...schemas.cards import CardOut
 from ...schemas.envelope import Envelope
+from ...schemas.find import FindOut
 from ...schemas.subresources import ActivityOut
 from ..deps import Pagination, RequestContext, get_context, ok, pagination
 
@@ -74,6 +75,15 @@ def search_all_boards(
             "query": q,
         },
     )
+
+
+@router.get("/find", response_model=Envelope[FindOut])
+def find(
+    ctx: Annotated[RequestContext, Depends(get_context)],
+    request: Request,
+    q: Annotated[str, Query(min_length=1, max_length=200)],
+) -> dict[str, object]:
+    return ok(request, ctx.services.find.find(ctx.actor, q))
 
 
 @router.get("/boards/{board_id}/activity", response_model=Envelope[list[ActivityOut]])

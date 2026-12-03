@@ -68,6 +68,14 @@ Read this one before upgrading an installation that a coding agent connects to:
 
 Worth knowing when you look at the dashboard:
 
+- **One search field for every board, in the header.** Write a Ticket key, a Loop key, a POC
+  decision key, an id or words in **Search all boards**, on any page. The list shows what the id
+  names under **Go to**, the discussions that point at it or mention it, and the other Tickets that
+  mention it; **Enter** opens the highlighted row. **Ctrl+E** moves to the field from anywhere, and
+  **Ctrl+K** or **Shift** twice outside a text field. The search reads the 25 most recently changed
+  boards that are not archived, and it does not search the global threads. A coding agent's
+  `search_tickets` now also takes a key or an id, finds the Ticket that bears it first, and takes a
+  Loop's key where it took its id. See [Search](Loops.md#search).
 - **A RoadMap handed in for review is listed under Waits for you.** The dashboard, the board page
   and the Loop's header said "Waits for the RoadMap" while a RoadMap a worker had handed in waited
   for a person; they now say "Waits for you to approve the RoadMap" and open it on the Plan tab. An

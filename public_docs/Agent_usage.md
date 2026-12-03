@@ -238,7 +238,7 @@ In the order the catalogue, `tools/list` and `/llms.txt` give them:
 | `read_ticket` | `cards:read` | one Ticket in full: its face for people, summary, description, criteria, state, wait (with its `stop`), a person's notes (`person_notes`), its newest 50 files, the keys of the POC decisions taken on it and what you may do next; `decision_link` where a person clears its wait or confirms it |
 | `list_attachments` | `cards:read` | every file attached to a Ticket, newest first; `text` says whether `read_attachment` can read it |
 | `read_attachment` | `cards:read` | a `.txt`, `.md` or `.json` file as text, a page at a time; for any other file, the route that downloads it |
-| `search_tickets` | `cards:read` | find Tickets by words: in one Loop, a board's open Loops or every active board |
+| `search_tickets` | `cards:read` | find Tickets by words: in one Loop, a board's open Loops or every active board; a Ticket key or id gives the Ticket that bears it first, then the Tickets that mention it; `loop_id` takes a Loop's id or key |
 | `list_tickets` | `cards:read`, `loops:read` | which Tickets there are and where they stand, never their text; filter by column, `assignee: me`, Phase, `state`, `workplace`, `needs_person` and more; `unreported` names the Tickets you took and have not reported on, whatever the filters |
 | `write_ticket_summaries` | `cards:write` | write the short summaries `read_ticket` shows first, up to 100 at a time |
 | `set_ticket_wait` | `cards:write` | stop a Ticket for a real stop, a line of the Loop's stop list given in `stop`, with what is needed; a person clears it |
@@ -442,7 +442,7 @@ list_tickets(filters)           -> the Tickets by key and title, e.g. the work f
 read_ticket                     -> the one your person chose, in full, including its version
 read_attachment                 -> a specification, log or sample a person attached to it
 read_document                   -> the Info, the analysis or the RoadMap you need, a page at a time
-search_tickets                  -> find a Ticket by words when you know what, not where
+search_tickets                  -> find a Ticket by words, its key or its id when you know what, not where
 move_ticket                     -> to the column that means "in progress"
   ... the work, in the person's session ...
 comment_ticket                  -> what you found or what you changed, as you go

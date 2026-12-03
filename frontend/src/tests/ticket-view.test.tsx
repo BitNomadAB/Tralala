@@ -142,10 +142,16 @@ describe("the Ticket over the Kanban", () => {
   it("edits the title inline: Enter saves with the version, Escape keeps it", async () => {
     const { view, user, onClose } = await renderTicket();
     await user.click(screen.getByRole("button", { name: TITLE }));
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveAttribute("data-keeps-escape");
     await user.keyboard("{Escape}");
     expect(screen.getByRole("heading", { name: TITLE })).toBeInTheDocument();
     // Escape in the field is the field's: the dialog stays open.
     expect(onClose).not.toHaveBeenCalled();
+    // The field is gone with its edit, so it keeps Escape no longer: the next one closes the dialog.
+    expect(screen.getByRole("button", { name: TITLE })).toHaveFocus();
+    expect(document.querySelector("[data-keeps-escape]")).toBeNull();
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledOnce();
     await user.click(screen.getByRole("button", { name: TITLE }));
     const field = screen.getByRole("textbox", { name: "Title" });
     await user.clear(field);

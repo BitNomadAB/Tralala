@@ -34,11 +34,13 @@ from .agent_tools_filters import (
     ticket_filters,
 )
 from .agent_tools_read import (
+    LoopFinding,
     ToolArguments,
     ToolResult,
     _require,
     _text,
     _whole_number,
+    find_loop,
     report_first,
     unreported_rows,
 )
@@ -59,13 +61,6 @@ FIELDS: Final = ("standard", "brief")
 # Refusals one Ticket's summary may meet without stopping the others: an unknown id, a read-only
 # Loop or board, a summary the schema refuses.
 _PER_TICKET_REFUSALS = (NotFound, ValidationFailure)
-
-
-class LoopFinding(Protocol):
-    """What naming a Loop by its id or its key uses of the composition root."""
-
-    @property
-    def loop(self) -> LoopService: ...
 
 
 class TicketListing(Protocol):
@@ -89,22 +84,6 @@ class SummaryWriting(Protocol):
 
 
 # --- naming a Loop -------------------------------------------------------------------------------
-
-
-def find_loop(services: LoopFinding, board_id: str, reference: str) -> LoopEntry:
-    """The Loop a worker named by its id or by its key (``AN001``, in any case), completed and
-    archived ones included; an unknown one is refused with the keys there are."""
-    loops = services.loop.list(board_id, include_completed=True, include_archived=True)
-    for entry in loops:
-        if entry["id"] == reference:
-            return entry
-    for entry in loops:
-        if entry["key"].casefold() == reference.casefold():
-            return entry
-    raise NotFound(
-        "Loop not found",
-        details={"loop_id": reference, "loop_keys": [entry["key"] for entry in loops]},
-    )
 
 
 def loop_id_of(services: LoopFinding, args: ToolArguments) -> str:
