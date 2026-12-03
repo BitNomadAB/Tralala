@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { answered, type Answerable } from "@/lib/answered";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "./skeleton";
 import { useAnnounceWhen } from "./useAnnounce";
@@ -32,6 +33,26 @@ export function Placeholder({
       </div>
     </div>
   );
+}
+
+/**
+ * Draws `shape` in a Placeholder until every query has answered (`answered` in @/lib/answered),
+ * then what `children` returns. `children` is a function, so nothing in it reads a query's data,
+ * or a default in its place, before the data has come.
+ */
+export function WhenAnswered({
+  queries,
+  what,
+  shape,
+  children,
+}: {
+  queries: readonly Answerable[];
+  what: string;
+  shape: ReactNode;
+  children: () => ReactNode;
+}) {
+  if (!answered(...queries)) return <Placeholder what={what}>{shape}</Placeholder>;
+  return children();
 }
 
 /** One line of text; `className` sets its width (`w-2/3`) or height. */

@@ -79,6 +79,109 @@ const SHARED_SYNTAX_RESTRICTIONS = [
 const DIALOG_MESSAGE =
   "Build a dialog from Dialog with DialogContent or DialogFrame (@/components/ui/dialog): Escape closes it, Tab stays inside it and the focus goes back on closing (WCAG 2.1.1, 2.1.2, 2.4.3).";
 
+/**
+ * The `no-restricted-syntax` entries of the app's own files, tests left out.
+ *
+ * @type {{ selector: string; message: string }[]}
+ */
+const APP_SYNTAX_RESTRICTIONS = [
+  // No dialog built by hand: a literal role="dialog" or "alertdialog", or a native <dialog>, has
+  // none of the shared dialog's Escape, focus trap and focus return, so a keyboard user can be
+  // stuck in it (WCAG 2.1.2).
+  {
+    selector:
+      "JSXAttribute[name.name='role']:matches([value.value=/^\\s*(alert)?dialog\\s*$/i], [value.expression.value=/^\\s*(alert)?dialog\\s*$/i])",
+    message: DIALOG_MESSAGE,
+  },
+  {
+    selector: "JSXOpeningElement[name.name='dialog']",
+    message: DIALOG_MESSAGE,
+  },
+  // A view that holds a person's drafts is keyed on what it shows, so a route or dialog that keeps
+  // it for another Ticket, discussion or Loop starts it empty, and Save never sends a draft written
+  // for the one before.
+  {
+    selector:
+      "JSXOpeningElement[name.name=/^(TicketView|DiscussionView|LoopContent)$/]:not(:has(> JSXAttribute[name.name='key']))",
+    message:
+      "Give this view key={its id}: without it a draft of the Ticket, discussion or Loop shown before follows to the next one.",
+  },
+  // A yes or no read from a query with a default (`data?.can_close ?? false`) is the default
+  // until the query answers, so a button is offered or withheld on a guess. Only a boolean
+  // default on query data is caught; `?? []` or `?? ""` is as often a harmless display default.
+  {
+    selector:
+      "LogicalExpression[operator=/^(\\?\\?|\\|\\|)$/]:matches([right.value=true], [right.value=false])[left.type='ChainExpression']:has(MemberExpression:matches([property.name='data'], [object.name='data']))",
+    message:
+      "Decide only once the query has answered (answered() in @/lib/answered), then read the value without a default: a default is a guess until then.",
+  },
+];
+
+/** A text that starts with "Loading" or "Reading" and ends with an ellipsis: "Loading boards…". */
+const LOADING_TEXT = "/^\\s*(Loading|Reading)\\b.*(…|\\.\\.\\.)\\s*$/";
+const LOADING_MESSAGE =
+  "Draw a Placeholder (@/components/ui/placeholder) until the query has answered (@/lib/answered): it says what loads once to a screen reader, and no view writes loading words of its own.";
+
+/**
+ * A loading text of a view's own: a string, a template or JSX text. The words live in the shared
+ * placeholder, so every section waits the same way and a screen reader hears it once. Not for the
+ * placeholder itself, PlanBusy, or LOADING_TEXT_NOT_YET_CONVERTED.
+ *
+ * @type {{ selector: string; message: string }[]}
+ */
+const LOADING_TEXT_RESTRICTIONS = [
+  { selector: `Literal[value=${LOADING_TEXT}]`, message: LOADING_MESSAGE },
+  { selector: `JSXText[value=${LOADING_TEXT}]`, message: LOADING_MESSAGE },
+  {
+    selector:
+      "TemplateLiteral:has(> TemplateElement[value.raw=/^\\s*(Loading|Reading)\\b/]):has(> TemplateElement[tail=true][value.raw=/(…|\\.\\.\\.)\\s*$/])",
+    message: LOADING_MESSAGE,
+  },
+];
+
+/**
+ * The files that still write a loading text of their own, from before the shared placeholder.
+ * Each Ticket of the roll-out draws the Placeholder in its area and takes its files off this list;
+ * src/tests/loading-text-list.test.ts fails on a listed file that no longer has one.
+ */
+const LOADING_TEXT_NOT_YET_CONVERTED = [
+  "src/app/App.tsx",
+  "src/app/RouteErrorBoundary.tsx",
+  "src/features/activity/ActivityPanel.tsx",
+  "src/features/boards/AgentPicker.tsx",
+  "src/features/boards/BoardTile.tsx",
+  "src/features/boards/DashboardPage.tsx",
+  "src/features/boards/RepositoryPicker.tsx",
+  "src/features/cards/TicketDiscussions.tsx",
+  "src/features/cards/TicketFiles.tsx",
+  "src/features/cards/TicketView.tsx",
+  "src/features/discussions/AskAgentsDialog.tsx",
+  "src/features/discussions/BoardDiscussions.tsx",
+  "src/features/discussions/DiscussionRoute.tsx",
+  "src/features/discussions/DiscussionView.tsx",
+  "src/features/discussions/DiscussionsPage.tsx",
+  "src/features/discussions/GlobalThreads.tsx",
+  "src/features/discussions/NewDiscussionDialog.tsx",
+  "src/features/history/HistoryPage.tsx",
+  "src/features/loops/BoardLoopsPage.tsx",
+  "src/features/loops/LoopPage.tsx",
+  "src/features/loops/LoopStops.tsx",
+  "src/features/loops/LoopWorkInstruction.tsx",
+  "src/features/loops/PocDecisionsPanel.tsx",
+  "src/features/settings/AgentEditorPage.tsx",
+  "src/features/settings/AgentsCard.tsx",
+  "src/features/settings/BoardTemplatesCard.tsx",
+  "src/features/settings/InteractionAccessCard.tsx",
+  "src/features/settings/LogKeepDays.tsx",
+  "src/features/settings/LogPage.tsx",
+  "src/features/settings/RepositoriesPage.tsx",
+  "src/features/settings/RoleTemplateEditorPage.tsx",
+  "src/features/settings/RoleTemplatesCard.tsx",
+  "src/features/settings/TemplateEditorPage.tsx",
+  "src/features/settings/UsersCard.tsx",
+  "src/features/settings/WorkInstructionsCard.tsx",
+];
+
 export default allErrors(
   defineConfig(
     globalIgnores(["dist/", "coverage/", "playwright-report/", "test-results/", "e2e/.data/"]),
@@ -174,30 +277,13 @@ export default allErrors(
         ],
         // On: the browser console is not the app's log; the one reporter is allowed below.
         "no-console": "error",
-        // On: the shared restrictions (sign-out, MSW), and no dialog built by hand: a literal
-        // role="dialog" or "alertdialog", or a native <dialog>, has none of the shared dialog's
-        // Escape, focus trap and focus return, so a keyboard user can be stuck in it (WCAG 2.1.2).
+        // On: the shared restrictions (sign-out, MSW), the app's own (APP_SYNTAX_RESTRICTIONS) and
+        // no loading text of a view's own (LOADING_TEXT_RESTRICTIONS).
         "no-restricted-syntax": [
           "error",
           ...SHARED_SYNTAX_RESTRICTIONS,
-          {
-            selector:
-              "JSXAttribute[name.name='role']:matches([value.value=/^\\s*(alert)?dialog\\s*$/i], [value.expression.value=/^\\s*(alert)?dialog\\s*$/i])",
-            message: DIALOG_MESSAGE,
-          },
-          {
-            selector: "JSXOpeningElement[name.name='dialog']",
-            message: DIALOG_MESSAGE,
-          },
-          // A view that holds a person's drafts is keyed on what it shows, so a route or dialog
-          // that keeps it for another Ticket, discussion or Loop starts it empty, and Save never
-          // sends a draft written for the one before.
-          {
-            selector:
-              "JSXOpeningElement[name.name=/^(TicketView|DiscussionView|LoopContent)$/]:not(:has(> JSXAttribute[name.name='key']))",
-            message:
-              "Give this view key={its id}: without it a draft of the Ticket, discussion or Loop shown before follows to the next one.",
-          },
+          ...APP_SYNTAX_RESTRICTIONS,
+          ...LOADING_TEXT_RESTRICTIONS,
         ],
         // On: Radix's dialog and alert dialog are reached only through src/components/ui/dialog.tsx
         // (exempt below), so every dialog closes on Escape, keeps Tab inside and returns the focus
@@ -219,6 +305,22 @@ export default allErrors(
       files: ["src/components/ui/dialog.tsx"],
       rules: {
         "no-restricted-imports": "off",
+      },
+    },
+    {
+      // Without the loading-text entries: the placeholder and PlanBusy are where the words that
+      // something is under way belong, and the listed files are not converted yet.
+      files: [
+        "src/components/ui/placeholder.tsx",
+        "src/features/loops/PlanBusy.tsx",
+        ...LOADING_TEXT_NOT_YET_CONVERTED,
+      ],
+      rules: {
+        "no-restricted-syntax": [
+          "error",
+          ...SHARED_SYNTAX_RESTRICTIONS,
+          ...APP_SYNTAX_RESTRICTIONS,
+        ],
       },
     },
     {
