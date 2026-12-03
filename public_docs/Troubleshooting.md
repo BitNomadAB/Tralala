@@ -192,6 +192,9 @@ exception adds its traceback as `exc_info`.
   successful health check is not stored, and neither is a traceback, an IP address, a header, a
   body or a user name. When the registry cannot be written the request still succeeds, the line
   `log_write_failed` says so here, and the next stored row `log_rows_dropped` counts the rows lost.
+  At start and then every hour the log removes its rows older than `TRALALA_LOG_KEEP_DAYS`
+  (default 90), then its oldest rows over `TRALALA_LOG_MAX_ROWS` (default 1 000 000, about three
+  months on a small installation; `0` switches the ceiling off), a few thousand rows at a time.
 - **`backup_created` has no `name`** — the snapshot's file name is `backup_name`: a log field cannot
   be called `name`.
 - **A line that is not JSON** — it is uvicorn's, in uvicorn's format: the startup banner, the access

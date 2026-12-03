@@ -275,9 +275,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         anyio.to_thread.current_default_thread_limiter().total_tokens = THREADPOOL_TOKENS
         app.state.services.initialize()
         purged = app.state.services.auth.purge_expired_sessions()
+        # The log's rows older than its number of days or over its ceiling; never stops the start.
+        purged_log = app.state.services.log_store.purge_safely()
         logger.info(
             "startup",
-            extra={"data_dir": str(settings.data_dir), "purged_sessions": purged},
+            extra={
+                "data_dir": str(settings.data_dir),
+                "purged_sessions": purged,
+                "purged_log_rows": None
+                if purged_log is None
+                else purged_log["older"] + purged_log["over_ceiling"],
+            },
         )
         try:
             yield

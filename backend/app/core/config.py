@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
@@ -146,6 +146,12 @@ class Settings(BaseSettings):
     platform_profile: str = "auto"
     # The lowest level the backend log writes: DEBUG, INFO, WARNING or ERROR.
     log_level: str = "INFO"
+    # The installation's own log in the registry: rows older than this many days are removed at
+    # start and every hour (TRALALA_LOG_KEEP_DAYS), unless a person has set another number.
+    log_keep_days: int = Field(default=90, ge=1)
+    # The most rows the log keeps; the oldest go first (TRALALA_LOG_MAX_ROWS). About ten thousand
+    # rows a day on a small installation; 0 switches the ceiling off.
+    log_max_rows: int = Field(default=1_000_000, ge=0)
 
     @field_validator("log_level", mode="after")
     @classmethod

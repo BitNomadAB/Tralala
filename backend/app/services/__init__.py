@@ -257,7 +257,11 @@ class Services:
         self.comment.mentions = self.mention
         # The installation's own log: every line is also stored in the registry, in the
         # background; nothing in it ever leaves the installation.
-        self.log_store = LogStore(self.registry_store)
+        self.log_store = LogStore(
+            self.registry_store,
+            keep_days=settings.log_keep_days,
+            max_rows=settings.log_max_rows,
+        )
         self.data_lock = DataDirectoryLock(settings.data_dir)
         self.migration_reports: list[MigrationReport] = []
 

@@ -19,8 +19,15 @@ cannot feed itself. They still reach stderr through the stderr handler.
 
 The handler is attached after the start has migrated the registry (``Services.initialize``) and
 detached at shutdown, after which the queue is written out within :data:`DRAIN_SECONDS`.
-``flush`` and ``drain`` are plain methods, so the unit tests run them on the fakes without the
-thread, and the thread's loop stays thin.
+
+The log cleans itself (:meth:`LogStore.purge`): at start (the lifespan in ``app/main.py``) and then
+every :data:`PURGE_SECONDS` on the same thread, rows older than the number of days are removed, then
+the oldest rows over the ceiling of rows, :data:`PURGE_BATCH` rows per transaction so no other
+writer waits long. The number of days is the one a person set (``log_settings``) and otherwise the
+setting ``TRALALA_LOG_KEEP_DAYS``; the ceiling is ``TRALALA_LOG_MAX_ROWS`` (0 switches it off).
+
+``flush``, ``drain`` and ``purge`` are plain methods, so the unit tests run them on the fakes
+without the thread, and the thread's loop stays thin.
 """
 
 from __future__ import annotations
@@ -31,14 +38,14 @@ import threading
 import time
 from collections import Counter, deque
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from threading import Event, Lock, Thread
-from typing import Final, TextIO
+from typing import Final, TextIO, TypedDict
 
 from ..core.logging import ROOT_LOGGER, JsonFormatter
-from ..repositories.log_entries import NewLogEntry
+from ..repositories.log_entries import LogRepository, NewLogEntry
 from ..repositories.registry import RegistryUnitOfWork
-from .log_rows import WRITER_LOGGER, dropped_entry, entry_from_record
+from .log_rows import WRITER_LOGGER, dropped_entry, entry_from_record, timestamp
 
 QUEUE_CAPACITY: Final = 10_000
 """The most rows waiting to be written; a row beyond it is dropped and counted."""
@@ -48,6 +55,13 @@ FLUSH_SECONDS: Final = 2.0
 """How long a row waits at most before the writer stores it."""
 DRAIN_SECONDS: Final = 3.0
 """How long the writer goes on storing the queue after the server is told to stop."""
+PURGE_SECONDS: Final = 3600.0
+"""How often the writer removes what the log no longer keeps."""
+PURGE_BATCH: Final = 2_000
+"""The most rows one purge transaction removes."""
+
+DEFAULT_KEEP_DAYS: Final = 90
+DEFAULT_MAX_ROWS: Final = 1_000_000
 
 DROPPED_QUEUE_FULL: Final = "queue_full"
 DROPPED_UNREADABLE: Final = "unreadable"
@@ -117,6 +131,14 @@ class LogQueue:
             self._lost.update(lost)
 
 
+class PurgeReport(TypedDict):
+    """What one purge removed: rows older than ``keep_days`` and rows over the ceiling."""
+
+    keep_days: int
+    older: int
+    over_ceiling: int
+
+
 class LogHandler(logging.Handler):
     """Puts a row for every record on the queue; never raises and never waits."""
 
@@ -147,11 +169,19 @@ class LogStore:
         self,
         store: RegistryUnitOfWork,
         *,
+        keep_days: int = DEFAULT_KEEP_DAYS,
+        max_rows: int = DEFAULT_MAX_ROWS,
+        purge_batch: int = PURGE_BATCH,
         queue: LogQueue | None = None,
         clock: Callable[[], datetime] = _now,
         stream: TextIO | None = None,
     ) -> None:
         self.store = store
+        self.keep_days = keep_days
+        """The number of days while no person has set one."""
+        self.max_rows = max_rows
+        """The ceiling of rows; 0 switches it off."""
+        self.purge_batch = max(1, purge_batch)
         # An empty queue is falsy (it has a length), so ``queue or ...`` would replace it.
         self.queue = queue if queue is not None else LogQueue()
         self.handler = LogHandler(self.queue)
@@ -197,10 +227,17 @@ class LogStore:
 
     def _loop(self) -> None:
         self.handler.writer_thread = threading.get_ident()
+        # The start has purged already (the lifespan), so the first purge here is an hour later.
+        next_purge = time.monotonic() + PURGE_SECONDS
         while not self._stop.is_set():
             self.queue.ready.wait(FLUSH_SECONDS)
             self.queue.ready.clear()
             self.flush()
+            if len(self.queue) >= self.queue.batch_size:
+                self.queue.ready.set()  # a full batch is still waiting: write it at once
+            if time.monotonic() >= next_purge:
+                self.purge_safely()
+                next_purge = time.monotonic() + PURGE_SECONDS
         self.drain(time.monotonic() + DRAIN_SECONDS, clock=time.monotonic)
 
     # --- the work, without the thread --------------------------------------------------------
@@ -235,6 +272,51 @@ class LogStore:
             stored += written
         return stored
 
+    def keep_days_in_force(self) -> int:
+        """The number of days a person set, or the setting while nobody has."""
+        with self.store.reader() as repos:
+            row = repos.log.settings()
+        return self.keep_days if row is None else row.keep_days
+
+    def _remove_in_batches(self, remove: Callable[[LogRepository], int]) -> int:
+        """Run ``remove`` in one write transaction after another until it removes less than a
+        batch; how many rows it removed in all."""
+        removed = 0
+        while True:
+            with self.store.writer() as repos:
+                count = remove(repos.log)
+            removed += count
+            if count < self.purge_batch:
+                return removed
+
+    def purge(self) -> PurgeReport:
+        """Remove the rows older than the number of days, then the oldest rows over the ceiling,
+        :attr:`purge_batch` rows per transaction. Raises what the registry raises."""
+        keep_days = self.keep_days_in_force()
+        before = timestamp(self._clock() - timedelta(days=keep_days))
+        limit = self.purge_batch
+        ceiling = self.max_rows
+        older = self._remove_in_batches(lambda log: log.delete_older_than(before, limit=limit))
+        over_ceiling = (
+            self._remove_in_batches(lambda log: log.delete_oldest_over(ceiling, limit=limit))
+            if ceiling > 0
+            else 0
+        )
+        return {"keep_days": keep_days, "older": older, "over_ceiling": over_ceiling}
+
+    def purge_safely(self) -> PurgeReport | None:
+        """:meth:`purge`, logged; a failure is logged with the error's type and never raises, so it
+        never stops the start or the writer. The writer's logger is never stored, so these lines
+        reach stderr only."""
+        try:
+            report = self.purge()
+        except Exception as error:  # noqa: BLE001 - a failed purge waits for the next one
+            logger.error("log_purge_failed", extra={"error_type": type(error).__name__})
+            return None
+        if report["older"] or report["over_ceiling"]:
+            logger.info("log_purged", extra={**report})
+        return report
+
     def _report_failure(self, error: Exception, rows: int) -> None:
         """One line on stderr, built by the formatter but never through a logger, so it is never
         offered to the handler."""
@@ -261,10 +343,15 @@ class LogStore:
 
 __all__ = [
     "BATCH_SIZE",
+    "DEFAULT_KEEP_DAYS",
+    "DEFAULT_MAX_ROWS",
     "DRAIN_SECONDS",
     "FLUSH_SECONDS",
+    "PURGE_BATCH",
+    "PURGE_SECONDS",
     "QUEUE_CAPACITY",
     "LogHandler",
     "LogQueue",
     "LogStore",
+    "PurgeReport",
 ]
