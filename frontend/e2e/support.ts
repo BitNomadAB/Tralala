@@ -183,6 +183,21 @@ export async function csrfToken(page: Page): Promise<string> {
 }
 
 /**
+ * Puts the signed-in account's appearance back on the default, CareNomad dark, which the other
+ * specs expect of the shared administrator. For an `afterEach`, so it runs when a check failed
+ * too; without a session (the test never signed in) there is nothing to put back.
+ */
+export async function restoreAppearance(page: Page): Promise<void> {
+  const cookies = await page.context().cookies();
+  const csrf = cookies.find((cookie) => cookie.name === "tralala_csrf");
+  if (!csrf) return;
+  await page.request.put("/api/v1/auth/preferences", {
+    headers: { "X-CSRF-Token": csrf.value },
+    data: { theme_mode: "dark", theme_kit: "carenomad" },
+  });
+}
+
+/**
  * Issues an access key in the signed-in person's name, as Settings -> New access key does, and
  * returns the token (shown once). The key expires after a day.
  */

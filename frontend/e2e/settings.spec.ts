@@ -1,7 +1,13 @@
 import { expect, test } from "playwright/test";
-import { ADMIN, login, settingsLink, uniqueName } from "./support";
+import { ADMIN, login, restoreAppearance, settingsLink, uniqueName } from "./support";
 
 test.describe("settings", () => {
+  // The appearance belongs to the shared administrator account. Put it back on the default even
+  // when a check fails, so the specs after this one start from CareNomad, dark, as they expect.
+  test.afterEach(async ({ page }) => {
+    await restoreAppearance(page);
+  });
+
   test("switches themes and persists the choice across reloads", async ({ page }) => {
     await login(page);
     await settingsLink(page).click();
@@ -67,11 +73,6 @@ test.describe("settings", () => {
     // And the administrator's own choice is still there.
     await signIn(ADMIN.username, ADMIN.password);
     await expect(page.locator("html")).toHaveAttribute("data-theme-kit", "matchmap");
-
-    // Leave the shared administrator account on its default for the other specs.
-    await settingsLink(page).click();
-    await page.getByRole("radio", { name: /CareNomad/ }).click();
-    await expect(page.locator("html")).toHaveAttribute("data-theme-kit", "carenomad");
   });
 
   test("issues and revokes an interaction agent access", async ({ page }) => {
