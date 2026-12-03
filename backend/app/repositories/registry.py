@@ -23,6 +23,7 @@ from .board_rows import BoardRowRepository, BoardStatsRepository
 from .board_work import BoardWorkRepository
 from .code_repositories import CodeRepositoryRepository, RepositoryLinkRepository
 from .idempotency import RegistryIdempotencyRepository
+from .log_entries import LogRepository
 from .templates import BoardTemplateRepository
 
 
@@ -73,6 +74,9 @@ class RegistryRepositories(Protocol):
 
     @property
     def idempotency(self) -> RegistryIdempotencyRepository: ...
+
+    @property
+    def log(self) -> LogRepository: ...
 
 
 class RegistryUnitOfWork(Protocol):

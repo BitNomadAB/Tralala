@@ -20,6 +20,7 @@ from ..board_rows import BoardRowRepository, BoardStatsRepository
 from ..board_work import BoardWorkRepository
 from ..code_repositories import CodeRepositoryRepository, RepositoryLinkRepository
 from ..idempotency import RegistryIdempotencyRepository
+from ..log_entries import LogRepository
 from ..registry import RegistryUnitOfWork
 from ..templates import BoardTemplateRepository
 from .accounts import (
@@ -34,6 +35,7 @@ from .board_rows import SqlBoardRowRepository, SqlBoardStatsRepository
 from .board_work import SqlBoardWorkRepository
 from .code_repositories import SqlCodeRepositoryRepository, SqlRepositoryLinkRepository
 from .idempotency import SqlRegistryIdempotencyRepository
+from .log_entries import SqlLogRepository
 from .templates import SqlBoardTemplateRepository
 
 
@@ -60,6 +62,7 @@ class SqlRegistryRepositories:
         self.idempotency: RegistryIdempotencyRepository = SqlRegistryIdempotencyRepository(
             connection
         )
+        self.log: LogRepository = SqlLogRepository(connection)
 
 
 class SqlRegistryUnitOfWork(RegistryUnitOfWork):

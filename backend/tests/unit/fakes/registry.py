@@ -19,6 +19,8 @@ from app.db.generated.registry import (
     BoardTemplatesRow,
     BoardWorkRow,
     IdempotencyRecordsRow,
+    LogEntriesRow,
+    LogSettingsRow,
     RepositoriesRow,
     RoleTemplatesRow,
     SessionsRow,
@@ -60,6 +62,7 @@ from app.repositories.code_repositories import (
 )
 from app.repositories.errors import ConstraintViolationError
 from app.repositories.idempotency import RegistryIdempotencyRepository
+from app.repositories.log_entries import LOG_SETTINGS_ID, LogRepository, NewLogEntry
 from app.repositories.registry import RegistryUnitOfWork
 from app.repositories.templates import BoardTemplateRepository
 
@@ -98,7 +101,7 @@ class RegistryState:
     Dictionaries keep insertion order, which stands in for SQLite's row order where a statement has
     no ``ORDER BY``. A board link is keyed by ``(board_id, agent_id | repository_id)``, an
     idempotency record by ``(actor_id, idempotency_key)``, a key's work on a board by
-    ``(actor_id, board_id)``.
+    ``(actor_id, board_id)``, a row of the log by its id; ``log_settings`` is its one row or None.
     """
 
     actors: dict[str, ActorsRow] = field(default_factory=dict[str, ActorsRow])
@@ -130,6 +133,8 @@ class RegistryState:
         default_factory=dict[LinkKey, IdempotencyRecordsRow]
     )
     board_work: dict[LinkKey, BoardWorkRow] = field(default_factory=dict[LinkKey, BoardWorkRow])
+    log_entries: dict[int, LogEntriesRow] = field(default_factory=dict[int, LogEntriesRow])
+    log_settings: LogSettingsRow | None = None
 
     def snapshot(self) -> RegistryState:
         return RegistryState(
@@ -148,6 +153,8 @@ class RegistryState:
             dict(self.repository_links),
             dict(self.idempotency),
             dict(self.board_work),
+            dict(self.log_entries),
+            self.log_settings,
         )
 
     def restore(self, snapshot: RegistryState) -> None:
@@ -166,6 +173,8 @@ class RegistryState:
         self.repository_links = snapshot.repository_links
         self.idempotency = snapshot.idempotency
         self.board_work = snapshot.board_work
+        self.log_entries = snapshot.log_entries
+        self.log_settings = snapshot.log_settings
 
 
 def _require_actor(state: RegistryState, actor_id: str) -> None:
@@ -1249,6 +1258,84 @@ class FakeRegistryIdempotencyRepository:
         self._state.idempotency[(row.actor_id, row.idempotency_key)] = row
 
 
+def _oldest_first(rows: Collection[LogEntriesRow]) -> list[LogEntriesRow]:
+    """``ORDER BY ts, id``."""
+    return sorted(rows, key=lambda row: (row.ts, row.id))
+
+
+class FakeLogRepository:
+    def __init__(self, state: RegistryState) -> None:
+        self._state = state
+
+    def append(self, entries: Sequence[NewLogEntry]) -> None:
+        stored = self._state.log_entries
+        for entry in entries:
+            # CHECK (outcome IN ...) and CHECK (source IN ...).
+            if entry.outcome not in ("error", "refused", "ok"):
+                raise ConstraintError(f"log_entries.outcome {entry.outcome!r} fails its CHECK")
+            if entry.source not in ("server", "web"):
+                raise ConstraintError(f"log_entries.source {entry.source!r} fails its CHECK")
+            # An INTEGER PRIMARY KEY left out of the INSERT: one more than the largest id.
+            row_id = max(stored, default=0) + 1
+            stored[row_id] = LogEntriesRow(
+                id=row_id,
+                ts=entry.ts,
+                level=entry.level,
+                outcome=entry.outcome,
+                source=entry.source,
+                event=entry.event,
+                logger=entry.logger,
+                request_id=entry.request_id,
+                method=entry.method,
+                path=entry.path,
+                status=entry.status,
+                duration_ms=entry.duration_ms,
+                actor_id=entry.actor_id,
+                tool=entry.tool,
+                error_code=entry.error_code,
+                error_message=entry.error_message,
+                error_type=entry.error_type,
+                trace_json=entry.trace_json,
+                extra_json=entry.extra_json,
+            )
+
+    def count(self) -> int:
+        return len(self._state.log_entries)
+
+    def oldest_ts(self) -> str | None:
+        return min((row.ts for row in self._state.log_entries.values()), default=None)
+
+    def _delete(self, rows: Sequence[LogEntriesRow]) -> int:
+        for row in rows:
+            del self._state.log_entries[row.id]
+        return len(rows)
+
+    def delete_older_than(self, before: str, *, limit: int) -> int:
+        if limit <= 0:
+            return 0
+        older = [row for row in self._state.log_entries.values() if row.ts < before]
+        return self._delete(_oldest_first(older)[:limit])
+
+    def delete_oldest_over(self, ceiling: int, *, limit: int) -> int:
+        excess = min(limit, self.count() - max(0, ceiling))
+        if excess <= 0:
+            return 0
+        return self._delete(_oldest_first(self._state.log_entries.values())[:excess])
+
+    def settings(self) -> LogSettingsRow | None:
+        return self._state.log_settings
+
+    def save_settings(self, row: LogSettingsRow) -> None:
+        # CHECK (id = 1), CHECK (keep_days >= 1) and the foreign key on actors.
+        if row.id != LOG_SETTINGS_ID:
+            raise ConstraintError(f"log_settings.id {row.id} fails its CHECK")
+        if row.keep_days < 1:
+            raise ConstraintError(f"log_settings.keep_days {row.keep_days} fails its CHECK")
+        if row.updated_by is not None:
+            _require_actor(self._state, row.updated_by)
+        self._state.log_settings = row
+
+
 class FakeRegistryRepositories:
     def __init__(self, state: RegistryState) -> None:
         # Typed as the Protocols: pyright proves each fake implements its repository here.
@@ -1269,6 +1356,7 @@ class FakeRegistryRepositories:
         self.idempotency: RegistryIdempotencyRepository = FakeRegistryIdempotencyRepository(
             state
         )
+        self.log: LogRepository = FakeLogRepository(state)
 
 
 class FakeRegistryUnitOfWork:
