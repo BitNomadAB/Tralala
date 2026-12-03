@@ -9,8 +9,11 @@ redacted. Its frame (``ts``, ``level``, ``event``, ``logger``, ``request_id``) a
 in :data:`COLUMN_FIELDS` become columns when their value has the column's type; every other
 ``extra`` key goes into ``extra_json``, each value bounded (:data:`EXTRA_VALUE_CHARS`,
 :data:`EXTRA_ITEMS`, :data:`EXTRA_DEPTH`) and the whole at most :data:`EXTRA_JSON_CHARS`
-characters. A traceback (``exc_info``, ``stack_info``) is not stored: it can carry the values of a
-statement, and the trace's frames get their own column later.
+characters. A traceback's text (``exc_info``, ``stack_info``) is not stored: its message and source
+lines can carry the values of a statement. Where the error happened is: a line's ``trace``, the
+frames :func:`app.core.trace.trace_frames` builds (file, line, function), becomes ``trace_json``
+in exactly that shape, and a record logged with an exception (``logger.exception``) that names no
+``trace`` or ``error_type`` gets them from the exception (:func:`entry_from_record`).
 
 A row never holds an IP address, a header, a body, a user name or a token: the formatter has
 already redacted the token, key, authorization and password keys, a key in :data:`WITHHELD_KEYS`
@@ -26,13 +29,14 @@ import ipaddress
 import json
 import logging
 import math
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Final, TypeGuard
 
 from pydantic import JsonValue
 
 from ..core.logging import FIELDS, JsonFormatter
+from ..core.trace import TRACE_FRAMES, TraceFrame, trace_frames
 from ..repositories.log_entries import NewLogEntry
 
 OUTCOME_ERROR: Final = "error"
@@ -56,8 +60,10 @@ WRITER_LOGGER: Final = "tralala.log_store"
 DROPPED_EVENT: Final = "log_rows_dropped"
 """The row that says how many rows the log lost, and why, since the last one it wrote."""
 
-TEXT_FIELDS: Final = ("method", "path", "actor_id", "error_code", "error_message")
-COLUMN_FIELDS: Final = (*TEXT_FIELDS, "status", "duration_ms")
+TEXT_FIELDS: Final = ("method", "path", "actor_id", "error_code", "error_message", "error_type")
+TRACE_FIELD: Final = "trace"
+"""The field of a line that holds its frames; stored as ``trace_json``."""
+COLUMN_FIELDS: Final = (*TEXT_FIELDS, "status", "duration_ms", TRACE_FIELD)
 """The fields of a line that become columns of their own."""
 NOT_EXTRA: Final = frozenset({*FIELDS, "exc_info", "stack_info"})
 """The fields of a line that never go into ``extra_json``."""
@@ -87,6 +93,10 @@ WITHHELD: Final = "[withheld]"
 
 TEXT_COLUMN_CHARS: Final = 500
 """At most this many characters of a text column."""
+TRACE_TEXT_CHARS: Final = 300
+"""At most this many characters of a frame's file or function."""
+TRACE_KEYS: Final = frozenset({"file", "line", "function"})
+"""The keys of a frame in ``trace_json``, and no others."""
 EXTRA_VALUE_CHARS: Final = 300
 EXTRA_ITEMS: Final = 20
 """At most this many items of a list or keys of an object inside ``extra_json``."""
@@ -164,6 +174,40 @@ def _is_collection(value: object) -> TypeGuard[Collection[object]]:
     return isinstance(value, list | tuple | set | frozenset)
 
 
+def _is_sequence(value: object) -> TypeGuard[Sequence[object]]:
+    return isinstance(value, list | tuple)
+
+
+def _frame(value: object) -> TraceFrame | None:
+    """``value`` as a frame when it is exactly a ``file`` (text), a ``line`` (an integer) and a
+    ``function`` (text); None otherwise."""
+    if not _is_mapping(value) or len(value) != len(TRACE_KEYS):
+        return None
+    file, line, function = value.get("file"), value.get("line"), value.get("function")
+    if not isinstance(file, str) or not isinstance(function, str):
+        return None
+    if isinstance(line, bool) or not isinstance(line, int):
+        return None
+    return {
+        "file": _bounded(file, TRACE_TEXT_CHARS),
+        "line": line,
+        "function": _bounded(function, TRACE_TEXT_CHARS),
+    }
+
+
+def trace_column(value: object) -> str | None:
+    """``value`` as ``trace_json`` when it is a list of frames (``app.core.trace.TraceFrame``), its
+    :data:`TRACE_FRAMES` innermost kept; None when it is anything else, which then stays in
+    ``extra_json``."""
+    if not _is_sequence(value):
+        return None
+    frames = [_frame(item) for item in value]
+    kept = [frame for frame in frames if frame is not None]
+    if len(kept) != len(frames):
+        return None
+    return json.dumps(kept[-TRACE_FRAMES:], ensure_ascii=False, separators=(",", ":"))
+
+
 def _withheld(key: object) -> bool:
     return str(key).lower() in WITHHELD_KEYS
 
@@ -215,11 +259,14 @@ def entry_from_fields(fields: Mapping[str, object], *, level: int) -> NewLogEntr
     status = _integer_column(fields.get("status"))
     duration_ms = _real_column(fields.get("duration_ms"))
     texts = {name: _text_column(fields.get(name)) for name in TEXT_FIELDS}
+    trace_json = trace_column(fields.get(TRACE_FIELD))
     taken = {name for name, value in texts.items() if value is not None}
     if status is not None:
         taken.add("status")
     if duration_ms is not None:
         taken.add("duration_ms")
+    if trace_json is not None:
+        taken.add(TRACE_FIELD)
     extra = {
         key: value for key, value in fields.items() if key not in NOT_EXTRA and key not in taken
     }
@@ -239,6 +286,8 @@ def entry_from_fields(fields: Mapping[str, object], *, level: int) -> NewLogEntr
         actor_id=texts["actor_id"],
         error_code=texts["error_code"],
         error_message=texts["error_message"],
+        error_type=texts["error_type"],
+        trace_json=trace_json,
         extra_json=extra_json(extra),
     )
     return entry if is_stored(entry) else None
@@ -246,8 +295,16 @@ def entry_from_fields(fields: Mapping[str, object], *, level: int) -> NewLogEntr
 
 def entry_from_record(record: logging.LogRecord, formatter: JsonFormatter) -> NewLogEntry | None:
     """The row for ``record``, built from the line the formatter writes for it; None when the row
-    is not stored. Called on the thread that logs, so the line names that thread's request."""
-    return entry_from_fields(formatter.fields(record), level=record.levelno)
+    is not stored. Called on the thread that logs, so the line names that thread's request.
+
+    A record logged with an exception (``logger.exception``) whose line names no ``error_type`` or
+    ``trace`` gets them from the exception: its type's name and its frames, never its message."""
+    fields = formatter.fields(record)
+    error = record.exc_info[1] if record.exc_info else None
+    if error is not None:
+        fields.setdefault("error_type", type(error).__name__)
+        fields.setdefault(TRACE_FIELD, trace_frames(error.__traceback__))
+    return entry_from_fields(fields, level=record.levelno)
 
 
 def dropped_entry(counts: Mapping[str, int], *, at: datetime) -> NewLogEntry:
@@ -278,4 +335,5 @@ __all__ = [
     "outcome",
     "plain",
     "timestamp",
+    "trace_column",
 ]
