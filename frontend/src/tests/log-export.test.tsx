@@ -37,6 +37,16 @@ describe("what the log holds", () => {
       "The log holds no rows yet and keeps at most 500,000. This build carries no stamp.",
     );
   });
+
+  it("leaves the ceiling out when there is none", () => {
+    const day = formatDay(LOG_FACTS.oldest_ts ?? "");
+    expect(factsText({ ...LOG_FACTS, max_rows: 0 })).toBe(
+      `The log holds 1,234 rows, back to ${day}. Build 2334d0f1a2b3 2026-12-03.`,
+    );
+    expect(factsText({ ...LOG_FACTS, row_count: 0, oldest_ts: null, max_rows: 0 })).toBe(
+      "The log holds no rows yet. Build 2334d0f1a2b3 2026-12-03.",
+    );
+  });
 });
 
 describe("exporting the log", () => {

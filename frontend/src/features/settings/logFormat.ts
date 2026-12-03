@@ -44,14 +44,15 @@ export function formatDay(ts: string): string {
 
 /**
  * What the log holds as a whole, in a line: how many rows, how far back, its ceiling, and the
- * build that wrote it ("unknown" when the build carries no stamp).
+ * build that wrote it ("unknown" when the build carries no stamp). A ceiling of 0 means there is
+ * none, so the sentence leaves it out.
  */
 export function factsText(facts: LogFacts): string {
-  const ceiling = `at most ${formatCount(facts.max_rows)}`;
+  const keeps = facts.max_rows > 0 ? ` and keeps at most ${formatCount(facts.max_rows)}` : "";
   const holds =
     facts.row_count === 0 || facts.oldest_ts === null
-      ? `The log holds no rows yet and keeps ${ceiling}.`
-      : `The log holds ${formatCount(facts.row_count)} ${facts.row_count === 1 ? "row" : "rows"}, back to ${formatDay(facts.oldest_ts)}, and keeps ${ceiling}.`;
+      ? `The log holds no rows yet${keeps}.`
+      : `The log holds ${formatCount(facts.row_count)} ${facts.row_count === 1 ? "row" : "rows"}, back to ${formatDay(facts.oldest_ts)}${keeps ? `,${keeps}` : ""}.`;
   const build =
     facts.build === "unknown" ? "This build carries no stamp." : `Build ${facts.build}.`;
   return `${holds} ${build}`;
