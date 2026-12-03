@@ -65,7 +65,7 @@ The UI is at <http://localhost:8080>. Two containers run:
 | Container | Job |
 | --- | --- |
 | `backend` | FastAPI, the SQLite databases, the backup scheduler |
-| `frontend` | Caddy: serves the built SPA, proxies `/api`, `/docs`, `/openapi.json`, `/mcp` and `/llms.txt` |
+| `frontend` | Caddy: serves the built SPA and the licence files, proxies `/api`, `/docs`, `/openapi.json`, `/mcp` and `/llms.txt` |
 
 Volumes, so `docker compose down` keeps your work and `docker compose down -v` removes it:
 
@@ -74,6 +74,29 @@ Volumes, so `docker compose down` keeps your work and `docker compose down -v` r
 | `tralala-data` | `registry.sqlite`, every board database, its files, backups |
 | `tralala-caddy-data` | TLS certificates and ACME state |
 | `tralala-caddy-config` | Caddy's autosaved configuration |
+
+### Building the images
+
+Both images are built with the repository root as their build context, so each can carry the
+licence files. `docker-compose.yml` names the context (`.`) and the Dockerfile
+(`backend/Dockerfile`, `frontend/Dockerfile`), and `.dockerignore` at the root keeps the context to
+what the images use, so `docker compose build` and `docker compose up -d --build` need nothing new.
+To build an image by hand, run `docker build` from the repository root and name the Dockerfile:
+
+```bash
+docker build -f backend/Dockerfile -t tralala-backend .
+docker build -f frontend/Dockerfile -t tralala-web .
+```
+
+`docker build ./backend` or `./frontend` no longer works. An override file of your own that sets
+`build.context` for a service must set the same context and Dockerfile; one that leaves `build`
+alone needs no change.
+
+### The notice and the licences
+
+Every image carries `NOTICE`, `LICENSE` and `LICENSE-FREE-TRIAL` in `/licenses/`. The web tier
+serves them as plain text at `/licenses/NOTICE`, `/licenses/LICENSE` and
+`/licenses/LICENSE-FREE-TRIAL`, for example <http://localhost:8080/licenses/NOTICE>.
 
 ### The build stamp
 
@@ -89,7 +112,8 @@ TRALALA_BUILD="$(git log -1 --format='%h %cs')" docker compose up -d --build
 or, building the backend image by hand:
 
 ```bash
-docker build --build-arg TRALALA_BUILD="$(git log -1 --format='%h %cs')" -t tralala-backend ./backend
+docker build --build-arg TRALALA_BUILD="$(git log -1 --format='%h %cs')" \
+  -f backend/Dockerfile -t tralala-backend .
 ```
 
 Without it the build is `unknown`, and Tralala works the same. The stamp is a build argument, read

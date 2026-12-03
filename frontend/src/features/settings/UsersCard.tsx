@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Placeholder, SkeletonRows } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
@@ -11,6 +12,7 @@ import { InvitationDialog } from "./InvitationDialog";
 import { NewUserDialog } from "./NewUserDialog";
 import { entryControlId, focusById } from "./removalFocus";
 import { ResetPasswordDialog } from "./ResetPasswordDialog";
+import { useUsers } from "./settingsQueries";
 import { UserRow } from "./UserRow";
 
 const roleSelectId = (userId: string) => entryControlId("user-role", userId);
@@ -36,7 +38,7 @@ function disableQuestion(user: UserAccount, isSelf: boolean): Confirmation {
 export function UsersCard({ currentUserId }: { currentUserId: string }) {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const usersQuery = useQuery({ queryKey: ["users"], queryFn: () => api.listUsers() });
+  const usersQuery = useUsers();
   const [creating, setCreating] = useState(false);
   const [resetting, setResetting] = useState<UserAccount | null>(null);
   const [invited, setInvited] = useState<InviteCreated | null>(null);
@@ -121,40 +123,47 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
         access that was revoked stays revoked.
       </p>
 
-      <ul className="mt-3 divide-y divide-[var(--border)]">
-        {usersQuery.isLoading ? (
-          <li className="py-2.5 text-xs text-[var(--muted-foreground)]">Loading users…</li>
-        ) : null}
-        {users.map((user) => (
-          <UserRow
-            key={user.id}
-            user={user}
-            isSelf={user.id === currentUserId}
-            role={roles[user.id] ?? user.role}
-            roleSelectId={roleSelectId(user.id)}
-            saving={roleMutation.isPending && roleMutation.variables.userId === user.id}
-            inviting={inviting(user.id)}
-            roleHintId={roleHintId}
-            disableHintId={disableHintId}
-            onRoleChange={(role) => setRoles((current) => ({ ...current, [user.id]: role }))}
-            onSaveRole={() => {
-              const role = roles[user.id];
-              if (role) roleMutation.mutate({ userId: user.id, role });
-            }}
-            onInvite={() => inviteMutation.mutate(user.id)}
-            onResetPassword={() => setResetting(user)}
-            onToggleDisabled={() => {
-              // Enabling is undone by disabling again, so it needs no question; disabling
-              // revokes agent access for good, so it asks first (WCAG 3.3.4).
-              if (user.disabled) accessMutation.mutate({ userId: user.id, disabled: false });
-              else setDisabling(user);
-            }}
-          />
-        ))}
-        {!usersQuery.isLoading && users.length === 0 ? (
-          <li className="py-2.5 text-xs text-[var(--muted-foreground)]">No users yet.</li>
-        ) : null}
-      </ul>
+      {usersQuery.isPending ? (
+        <Placeholder what="the users" className="mt-3">
+          <SkeletonRows count={3} />
+        </Placeholder>
+      ) : (
+        <ul className="mt-3 divide-y divide-[var(--border)]">
+          {users.map((user) => (
+            <UserRow
+              key={user.id}
+              user={user}
+              isSelf={user.id === currentUserId}
+              role={roles[user.id] ?? user.role}
+              roleSelectId={roleSelectId(user.id)}
+              saving={roleMutation.isPending && roleMutation.variables.userId === user.id}
+              inviting={inviting(user.id)}
+              roleHintId={roleHintId}
+              disableHintId={disableHintId}
+              onRoleChange={(role) => setRoles((current) => ({ ...current, [user.id]: role }))}
+              onSaveRole={() => {
+                const role = roles[user.id];
+                if (role) roleMutation.mutate({ userId: user.id, role });
+              }}
+              onInvite={() => inviteMutation.mutate(user.id)}
+              onResetPassword={() => setResetting(user)}
+              onToggleDisabled={() => {
+                // Enabling is undone by disabling again, so it needs no question; disabling
+                // revokes agent access for good, so it asks first (WCAG 3.3.4).
+                if (user.disabled) accessMutation.mutate({ userId: user.id, disabled: false });
+                else setDisabling(user);
+              }}
+            />
+          ))}
+          {users.length === 0 ? (
+            <li className="py-2.5 text-xs text-[var(--muted-foreground)]">
+              {usersQuery.isError
+                ? describeError(usersQuery.error, "The users could not be read.")
+                : "No users yet."}
+            </li>
+          ) : null}
+        </ul>
+      )}
 
       <ConfirmDialog
         question={disabling ? disableQuestion(disabling, disabling.id === currentUserId) : null}

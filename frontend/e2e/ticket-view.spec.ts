@@ -189,6 +189,8 @@ test.describe("the Ticket view", () => {
       await expect(crumbs.getByText(new RegExp(`^${loopKey}-`))).toBeVisible();
       await expect(page.getByRole("heading", { name: tickets.FIVE_STEPS, level: 1 })).toBeVisible();
       await expect(page.getByRole("list", { name: "Steps" }).getByRole("listitem")).toHaveCount(5);
+      // A Ticket with a face keeps Your notes closed until it is opened, notes or not.
+      await page.getByText(/^Your notes\d/).click();
       await expect(page.getByRole("list", { name: "Your notes" })).toContainText(
         tickets.NOTE_EDITED,
       );

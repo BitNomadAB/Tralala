@@ -17,6 +17,8 @@ import { useTicketData } from "./useTicketData";
  * the head with the decision, the main column, and the rail with the column, the state and the
  * facts. The hosts only draw the frame around it. The title is the host's h1 on the page and the
  * dialog's h2, so every section under it is one level deeper: h2 on the page, h3 in the dialog.
+ * One placeholder speaks for the Ticket; the parts that come after it (files, notes, history, the
+ * agents' mentions) hold their places silently.
  */
 export function TicketView({
   boardId,
@@ -66,7 +68,10 @@ export function TicketView({
   const Heading = host === "page" ? "h1" : "h2";
   const sectionLevel = host === "page" ? 2 : 3;
 
-  if (!answered(data.card)) {
+  // A Ticket that came is drawn once what its buttons and menus decide on has come as well
+  // (`settled`), so Mark complete is never shown where Start work belongs, and Edit, Archive and
+  // the upload surface never stand on a Loop that turns out to take no writes.
+  if (!answered(data.card) || (card && !data.settled)) {
     return (
       <div>
         {/* Keeps the outline (and the dialog's name) until the title comes; route focus waits. */}

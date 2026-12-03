@@ -145,22 +145,6 @@ const LOADING_TEXT_RESTRICTIONS = [
  * src/tests/loading-text-list.test.ts fails on a listed file that no longer has one.
  */
 const LOADING_TEXT_NOT_YET_CONVERTED = [
-  "src/features/cards/TicketDiscussions.tsx",
-  "src/features/cards/TicketFiles.tsx",
-  "src/features/discussions/AskAgentsDialog.tsx",
-  "src/features/discussions/DiscussionRoute.tsx",
-  "src/features/discussions/DiscussionsPage.tsx",
-  "src/features/discussions/GlobalThreads.tsx",
-  "src/features/discussions/NewDiscussionDialog.tsx",
-  "src/features/settings/AgentsCard.tsx",
-  "src/features/settings/BoardTemplatesCard.tsx",
-  "src/features/settings/InteractionAccessCard.tsx",
-  "src/features/settings/LogKeepDays.tsx",
-  "src/features/settings/LogPage.tsx",
-  "src/features/settings/RepositoriesPage.tsx",
-  "src/features/settings/RoleTemplatesCard.tsx",
-  "src/features/settings/UsersCard.tsx",
-  "src/features/settings/WorkInstructionsCard.tsx",
 ];
 
 export default allErrors(

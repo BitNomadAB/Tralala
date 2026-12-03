@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { answered } from "@/lib/answered";
 import { ApiError, api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
@@ -107,6 +108,9 @@ export function useTicketNotes({
   return {
     notes: list.data ?? [],
     loaded: list.isSuccess,
+    /** The list has answered, with the notes or with a failure. */
+    answered: answered(list),
+    listError: list.error,
     text,
     setText,
     editing,

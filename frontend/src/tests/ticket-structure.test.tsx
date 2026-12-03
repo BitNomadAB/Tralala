@@ -54,8 +54,17 @@ describe("the Ticket's structure", () => {
   it("puts the sections one level under the title: h3 in the dialog", async () => {
     await renderTicket(ticketCard({ acceptance_criteria: ["It rotates"] }));
     expect(headings(2)).toEqual([TITLE]);
-    expect(headings(3)).toEqual(
-      expect.arrayContaining(["What will be done", "Files 0", "Activity", "Details", "Checklists"]),
+    // The count comes with the list of files, after the Ticket.
+    await waitFor(() =>
+      expect(headings(3)).toEqual(
+        expect.arrayContaining([
+          "What will be done",
+          "Files 0",
+          "Activity",
+          "Details",
+          "Checklists",
+        ]),
+      ),
     );
   });
 
@@ -65,8 +74,16 @@ describe("the Ticket's structure", () => {
       TICKET_URL,
     );
     expect(headings(1)).toEqual([TITLE]);
-    expect(headings(2)).toEqual(
-      expect.arrayContaining(["What will be done", "Files 0", "Activity", "Details", "Checklists"]),
+    await waitFor(() =>
+      expect(headings(2)).toEqual(
+        expect.arrayContaining([
+          "What will be done",
+          "Files 0",
+          "Activity",
+          "Details",
+          "Checklists",
+        ]),
+      ),
     );
     await user.click(screen.getByRole("tab", { name: "Raw text" }));
     const raw = screen.getByRole("tabpanel", { name: "Raw text" });

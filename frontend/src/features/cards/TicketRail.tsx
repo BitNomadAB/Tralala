@@ -30,6 +30,7 @@ export function TicketRail({
   loopId,
   card,
   lists,
+  columnsFailed,
   readiness,
   people,
   labels,
@@ -50,6 +51,8 @@ export function TicketRail({
   loopId: string;
   card: Card;
   lists: readonly BoardList[];
+  /** The columns could not be read: the menu has nothing to offer, and says so. */
+  columnsFailed: boolean;
   readiness: LoopReadiness | undefined;
   people: readonly BoardPerson[];
   labels: readonly Label[];
@@ -91,6 +94,11 @@ export function TicketRail({
             if (!actions.pending) void actions.move(listId);
           }}
         />
+        {columnsFailed ? (
+          <p role="alert" className="m-0 text-xs text-[var(--destructive)]">
+            The columns could not be read, so Start work and Mark complete are not offered.
+          </p>
+        ) : null}
         <TicketState
           boardId={boardId}
           loopId={loopId}

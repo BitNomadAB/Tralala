@@ -45,6 +45,7 @@ export function TicketBody({
   live,
   comments,
   history,
+  historyError,
   discussions,
   discussionHref,
   onAsk,
@@ -68,7 +69,9 @@ export function TicketBody({
   actorId: string | undefined;
   live: boolean;
   comments: ReturnType<typeof useCardComments>;
-  history: ActivityEntry[];
+  /** Undefined until the history has answered. */
+  history: ActivityEntry[] | undefined;
+  historyError: unknown;
   discussions: TicketDiscussions;
   discussionHref: (discussionId: string) => string;
   /** Opens "Ask the agents"; absent on a read-only Ticket. */
@@ -206,6 +209,7 @@ export function TicketBody({
         live={live}
         comments={comments}
         history={history}
+        historyError={historyError}
         nameOf={(id) => names.get(id) ?? null}
         discussions={discussions}
         discussionHref={discussionHref}

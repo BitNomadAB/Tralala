@@ -63,6 +63,20 @@ describe("Expander", () => {
     expect(details().open).toBe(false);
   });
 
+  it("starts where defaultOpen says and is not opened later by it", () => {
+    const { rerender } = render(
+      <Expander title="Why it is needed" defaultOpen={false}>
+        <p>Because.</p>
+      </Expander>,
+    );
+    rerender(
+      <Expander title="Why it is needed" defaultOpen>
+        <p>Because.</p>
+      </Expander>,
+    );
+    expect(details().open).toBe(false);
+  });
+
   it("starts open with defaultOpen", () => {
     render(
       <Expander title="Why it is needed" defaultOpen>

@@ -172,6 +172,8 @@ describe("the sign-in after a session in the app ended", () => {
     expect(
       await screen.findByRole("heading", { name: "Settings" }, { timeout: 10_000 }),
     ).toBeInTheDocument();
+    // The cards come together once every query the page reads has answered.
+    await screen.findByLabelText("Current password");
     return userEvent.setup();
   }
 

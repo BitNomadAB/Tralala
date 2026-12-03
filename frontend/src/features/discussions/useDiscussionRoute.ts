@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/useToast";
+import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
@@ -40,7 +41,7 @@ export function useDiscussionRoute(boardId: string, discussionId: string, choosi
   return {
     boards: choosing ? routableBoards(boards.data?.items ?? []) : [],
     /** The boards are still being read, so the choice is not offered yet. */
-    loading: choosing && boards.isLoading,
+    loading: choosing && !answered(boards),
     save: (value: string) => {
       save.mutate(value);
     },

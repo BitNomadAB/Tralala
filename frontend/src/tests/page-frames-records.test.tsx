@@ -99,18 +99,20 @@ describe("the Ticket's page while it loads", () => {
     ]);
   });
 
-  it("keeps the names back until the plan has named the Phase, so they come in one step", async () => {
+  it("keeps the names and the Ticket back until the plan has named the Phase, so they come in one step", async () => {
     const card = ticketCard();
     server.use(...ticketViewHandlers(card).handlers);
     const answers = holdGet(`${LOOP_PATH}/readiness`, READINESS);
     const { container } = renderAt(TICKET_URL, TICKET_ROUTE, <TicketPage />);
 
-    expect(await screen.findByRole("heading", { level: 1, name: card.title })).toBeInTheDocument();
     await waitFor(() => expect(answers.holding()).toBeGreaterThan(0));
+    // The plan names the Phase in the head and what the Ticket depends on in its Details too.
+    expect(screen.getByText("Loading the Ticket…")).toBeInTheDocument();
     expect(crumbNames()).toEqual([]);
     expect(container.querySelector('[data-shape="crumbs"]')).not.toBeNull();
 
     answers.release();
+    expect(await screen.findByRole("heading", { level: 1, name: card.title })).toBeInTheDocument();
     await waitFor(() => expect(crumbNames()).toHaveLength(4));
     expect(crumbNames()[2]).toBe(`Phase 1 · ${PHASE_NAME}`);
     expect(container.querySelector('[data-shape="crumbs"]')).toBeNull();

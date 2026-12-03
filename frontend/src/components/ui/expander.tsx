@@ -1,12 +1,13 @@
 import { ChevronRight } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 /**
  * A section that opens on request, on the platform's `<details>`: the title (and a muted `hint`
  * after it, "3 for, 3 against") is the button, the chevron turns when open. Pass `open` and
  * `onToggle` to control it; without `open` the browser keeps the state, `defaultOpen` sets where
- * it starts.
+ * it starts. Only where: a `defaultOpen` that changes later neither opens nor closes it, so a
+ * section never opens by itself when its content comes.
  */
 export function Expander({
   title,
@@ -25,9 +26,11 @@ export function Expander({
   children: ReactNode;
   className?: string | undefined;
 }) {
+  // Read once: React sets `open` again whenever the value it renders changes.
+  const [start] = useState(defaultOpen);
   return (
     <details
-      open={open ?? defaultOpen}
+      open={open ?? start}
       onToggle={(event) => onToggle?.(event.currentTarget.open)}
       className={cn(
         "group rounded-lg border border-[var(--border)] bg-[var(--surface)]",

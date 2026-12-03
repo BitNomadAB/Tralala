@@ -5,9 +5,11 @@ import { CheckChip } from "@/components/ui/chip";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field, Textarea } from "@/components/ui/input";
 import { ReasonButton } from "@/components/ui/reason-button";
+import { answered } from "@/lib/answered";
 import { describeError } from "@/lib/describeError";
 import { useAskableAgents } from "@/lib/queries";
-import { ASK_SENTENCE, askBlocked, NO_ASKABLE_AGENT } from "./inboxRules";
+import { AgentsPending } from "./AgentsPending";
+import { AGENTS_NOT_YET, ASK_SENTENCE, askBlocked, NO_ASKABLE_AGENT } from "./inboxRules";
 import { useAskAgents } from "./useAskAgents";
 
 const LEGEND = "text-xs font-medium uppercase tracking-wide text-[var(--muted-foreground)]";
@@ -17,7 +19,7 @@ const LEGEND = "text-xs font-medium uppercase tracking-wide text-[var(--muted-fo
  * roles, the board's askable agents, all chosen to begin with. Ask creates the discussion, starts
  * one round and hands its id to `onAsked`, which opens it. A board where no agent can answer says
  * so, with the way to Settings. Until Ask can be pressed it says why beside it, and stays
- * focusable. Mount it with a `key` per opening so the question and the choice start fresh.
+ * focusable. While the agents load their place holds chips, and the dialog says once what loads. Mount it with a `key` per opening so the question and the choice start fresh.
  */
 export function AskAgentsDialog({
   open,
@@ -45,7 +47,7 @@ export function AskAgentsDialog({
     ? (blocked ?? (ask.isPending ? "Asking the agents…" : null))
     : agents.error
       ? "The agents could not be read"
-      : "Reading the agents…";
+      : AGENTS_NOT_YET;
 
   function toggle(agentId: string, checked: boolean) {
     const next = new Set(left);
@@ -76,8 +78,8 @@ export function AskAgentsDialog({
           </Field>
           <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
             <legend className={`mb-2 ${LEGEND}`}>Agents</legend>
-            {agents.isLoading ? (
-              <p className="m-0 text-sm text-[var(--muted-foreground)]">Reading the agents…</p>
+            {!answered(agents) ? (
+              <AgentsPending />
             ) : agents.error ? (
               <p role="alert" className="m-0 text-sm text-[var(--destructive)]">
                 {describeError(agents.error, "Could not read the agents.")}

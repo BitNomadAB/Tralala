@@ -2,7 +2,9 @@ import { useId, useRef } from "react";
 import { Expander } from "@/components/ui/expander";
 import { HeldButton } from "@/components/ui/held-button";
 import { Textarea } from "@/components/ui/input";
+import { QuietPlaceholder, SkeletonRows } from "@/components/ui/placeholder";
 import { useAnnounce } from "@/components/ui/useAnnounce";
+import { describeError } from "@/lib/describeError";
 import { afterDeletedRow, rowIndex, rowOf } from "./afterDelete";
 import { NoteRow } from "./NoteRow";
 import { notesHint } from "./ticketText";
@@ -11,8 +13,11 @@ import { useTicketNotes } from "./useTicketNotes";
 
 /**
  * "Your notes": what people wrote on the Ticket, each with its author and date, and Edit for the
- * person who wrote it; a composer under the list. Open from the start when there is a note or the
- * Ticket has no face. A read-only Ticket shows its notes and says why there is no composer.
+ * person who wrote it; a composer under the list. Open from the start when the Ticket has no face;
+ * otherwise closed, with the count in its line once the notes have come. Whether it opens is never
+ * decided by the notes, so it does not open by itself when they come. Until they have, the list's
+ * place holds a row, silently (it loads with the Ticket, whose placeholder spoke). A read-only
+ * Ticket shows its notes and says why there is no composer.
  * Saving and deleting are announced, and the focus goes on (WCAG 2.4.3): back to the note's Edit
  * after a save or a cancel, to the next note after a delete, to the composer after a new note.
  */
@@ -34,7 +39,7 @@ export function TicketNotes({
   readOnly: boolean;
   /** Why nothing can be written, shown in place of the composer. */
   readOnlyText: string;
-  /** Open without a note too (a Ticket without a face). */
+  /** Open from the start: a Ticket without a face. */
   openByDefault: boolean;
   onChanged: () => void;
 }) {
@@ -64,10 +69,14 @@ export function TicketNotes({
     <Expander
       title="Your notes"
       hint={notes.loaded ? notesHint(notes.notes.length) : undefined}
-      defaultOpen={openByDefault || notes.notes.length > 0}
+      defaultOpen={openByDefault}
     >
       <div ref={root} className="grid gap-2.5">
-        {notes.notes.length > 0 ? (
+        {!notes.answered ? (
+          <QuietPlaceholder>
+            <SkeletonRows count={1} />
+          </QuietPlaceholder>
+        ) : notes.notes.length > 0 ? (
           <ul aria-label="Your notes" className="m-0 grid list-none gap-2.5 p-0">
             {notes.notes.map((note) => (
               <NoteRow
@@ -100,6 +109,11 @@ export function TicketNotes({
               />
             ))}
           </ul>
+        ) : null}
+        {notes.listError ? (
+          <p role="alert" className="m-0 text-xs text-[var(--destructive)]">
+            {describeError(notes.listError, "Could not read the notes.")}
+          </p>
         ) : null}
         {notes.error ? (
           <p role="alert" className="m-0 text-xs text-[var(--destructive)]">

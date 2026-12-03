@@ -4,7 +4,14 @@ import { useNavigate } from "react-router-dom";
 import { usePageTitle } from "@/app/usePageTitle";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import {
+  Placeholder,
+  QuietPlaceholder,
+  SkeletonLine,
+  SkeletonRows,
+} from "@/components/ui/placeholder";
 import { Section } from "@/components/ui/section";
+import { answered } from "@/lib/answered";
 import { describeError } from "@/lib/describeError";
 import { useDiscussionInbox } from "@/lib/queries";
 import type { DiscussionInboxRow } from "@/lib/types";
@@ -48,12 +55,15 @@ function item(row: DiscussionInboxRow): InboxItem {
  * board starts there; a question that belongs to no project starts here with Ask globally, which
  * opens a thread on the global board, listed under Global threads (`GlobalThreads`). Without the
  * global board the page offers no button.
+ *
+ * Until the inbox has come, its three sections are one placeholder, the one that says what the
+ * page loads; Ask globally's place is held until the global board has answered, so the button
+ * neither comes in late beside the title nor stands where there is no global board.
  */
 export function DiscussionsPage() {
   const inbox = useDiscussionInbox();
   usePageTitle({ page: "discussions" });
   const rows = inbox.data?.items ?? [];
-  const total = inbox.data?.total ?? 0;
   const { ref, held } = useHeldSections(rows);
   const global = useGlobalBoard();
   const globalId = global.data?.id ?? null;
@@ -71,7 +81,11 @@ export function DiscussionsPage() {
             no project.
           </p>
         </div>
-        {globalId === null ? null : (
+        {!answered(global) ? (
+          <QuietPlaceholder>
+            <SkeletonLine className="h-9 w-36" />
+          </QuietPlaceholder>
+        ) : globalId === null ? null : (
           <Button onClick={() => setAsking(true)}>
             <Plus size={15} aria-hidden="true" /> {ASK_GLOBALLY}
           </Button>
@@ -79,8 +93,15 @@ export function DiscussionsPage() {
       </div>
 
       <div ref={ref} className="flex flex-col gap-8">
-        {inbox.isLoading ? (
-          <p className="m-0 text-sm text-[var(--muted-foreground)]">Reading your discussions…</p>
+        {!answered(inbox) ? (
+          <Placeholder what="your discussions">
+            {INBOX_GROUPS.map((group) => (
+              <div key={group.waitsFor} className="flex flex-col gap-2.5">
+                <SkeletonLine className="h-3.5 w-40" />
+                <SkeletonRows count={2} />
+              </div>
+            ))}
+          </Placeholder>
         ) : inbox.error ? (
           <p role="alert" className="m-0 text-sm text-[var(--destructive)]">
             {describeError(inbox.error, "Could not read the discussions.")}
@@ -111,9 +132,9 @@ export function DiscussionsPage() {
                 </Section>
               );
             })}
-            {total > rows.length ? (
+            {inbox.data && inbox.data.total > rows.length ? (
               <p className="m-0 text-xs text-[var(--foreground-faint)]">
-                {rows.length} of {total} discussions are listed.
+                {rows.length} of {inbox.data.total} discussions are listed.
               </p>
             ) : null}
           </>

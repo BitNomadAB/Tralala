@@ -1,4 +1,5 @@
-# Tralala's web tier: the built SPA, the API and the worker surface, in front of one backend.
+# Tralala's web tier: the built SPA, the API, the worker surface and the licence files, in front of
+# one backend.
 #
 # TRALALA_SITE_ADDRESS decides what Caddy listens on and how it gets a certificate:
 #   :80                  plain HTTP (default; behind Tailscale Serve or another TLS terminator)
@@ -59,6 +60,15 @@
 
 	handle /openapi.json {
 		reverse_proxy {$TRALALA_BACKEND:backend:8000}
+	}
+
+	# The notice and the licences the image carries in /licenses, as plain text: /licenses/NOTICE,
+	# /licenses/LICENSE and /licenses/LICENSE-FREE-TRIAL. Matched before the SPA fallback, so a
+	# name that is not there answers 404 instead of the shell.
+	handle_path /licenses/* {
+		root * /licenses
+		header Content-Type "text/plain; charset=utf-8"
+		file_server
 	}
 
 	@assets path /assets/*

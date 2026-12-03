@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { HeldButton } from "@/components/ui/held-button";
+import { Placeholder, SkeletonRows } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
@@ -19,7 +20,8 @@ const editId = (templateId: string) => entryControlId("template-edit", templateI
 export function BoardTemplatesCard() {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const { data: templates = [], isLoading } = useTemplates();
+  const templatesQuery = useTemplates();
+  const templates = templatesQuery.data ?? [];
   const [deleting, setDeleting] = useState<BoardTemplate | null>(null);
   const removalFocus = useRemovalFocus();
 
@@ -62,58 +64,69 @@ export function BoardTemplatesCard() {
         description, lists and labels.
       </p>
 
-      <div className="mt-3 max-h-72 overflow-y-auto rounded-lg border border-[var(--border)]">
-        {isLoading ? (
-          <p className="p-3 text-xs text-[var(--muted-foreground)]">Loading templates…</p>
-        ) : templates.length === 0 ? (
-          <p className="p-3 text-xs text-[var(--muted-foreground)]">
-            No templates yet. Create one here or save a board as a template from its header.
-          </p>
-        ) : (
-          <ul className="divide-y divide-[var(--border)]">
-            {templates.map((template) => (
-              <li key={template.id} className="flex items-start gap-3 p-3">
-                <div className="min-w-0 flex-1">
-                  <p className="flex items-center gap-1.5 text-sm font-medium">
-                    <LayoutTemplate size={14} className="shrink-0 text-[var(--muted-foreground)]" />
-                    <span className="min-w-0 break-words">{template.name}</span>
-                  </p>
-                  {template.description ? (
-                    <p className="mt-0.5 line-clamp-2 text-xs text-[var(--muted-foreground)]">
-                      {template.description}
+      {templatesQuery.isPending ? (
+        <Placeholder what="the board templates" className="mt-3">
+          <SkeletonRows count={3} />
+        </Placeholder>
+      ) : (
+        <div className="mt-3 max-h-72 overflow-y-auto rounded-lg border border-[var(--border)]">
+          {templatesQuery.error ? (
+            <p role="alert" className="p-3 text-xs text-[var(--destructive)]">
+              {describeError(templatesQuery.error, "The board templates could not be read.")}
+            </p>
+          ) : templates.length === 0 ? (
+            <p className="p-3 text-xs text-[var(--muted-foreground)]">
+              No templates yet. Create one here or save a board as a template from its header.
+            </p>
+          ) : (
+            <ul className="divide-y divide-[var(--border)]">
+              {templates.map((template) => (
+                <li key={template.id} className="flex items-start gap-3 p-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="flex items-center gap-1.5 text-sm font-medium">
+                      <LayoutTemplate
+                        size={14}
+                        className="shrink-0 text-[var(--muted-foreground)]"
+                      />
+                      <span className="min-w-0 break-words">{template.name}</span>
                     </p>
-                  ) : null}
-                  <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-                    {template.list_count > 0 ? template.lists.join(" · ") : "Default lists"} ·{" "}
-                    {template.labels.length} label{template.labels.length === 1 ? "" : "s"} ·
-                    updated {formatDateTime(template.updated_at)}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <ButtonLink
-                    id={editId(template.id)}
-                    to={`/settings/templates/${template.id}`}
-                    size="sm"
-                    variant="secondary"
-                    aria-label={`Edit ${template.name}`}
-                  >
-                    <Pencil size={14} /> Edit
-                  </ButtonLink>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    title="Delete template"
-                    aria-label={`Delete ${template.name}`}
-                    onClick={() => setDeleting(template)}
-                  >
-                    <Trash2 size={14} />
-                  </Button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+                    {template.description ? (
+                      <p className="mt-0.5 line-clamp-2 text-xs text-[var(--muted-foreground)]">
+                        {template.description}
+                      </p>
+                    ) : null}
+                    <p className="mt-1 text-xs text-[var(--muted-foreground)]">
+                      {template.list_count > 0 ? template.lists.join(" · ") : "Default lists"} ·{" "}
+                      {template.labels.length} label{template.labels.length === 1 ? "" : "s"} ·
+                      updated {formatDateTime(template.updated_at)}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <ButtonLink
+                      id={editId(template.id)}
+                      to={`/settings/templates/${template.id}`}
+                      size="sm"
+                      variant="secondary"
+                      aria-label={`Edit ${template.name}`}
+                    >
+                      <Pencil size={14} /> Edit
+                    </ButtonLink>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      title="Delete template"
+                      aria-label={`Delete ${template.name}`}
+                      onClick={() => setDeleting(template)}
+                    >
+                      <Trash2 size={14} />
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       <Dialog open={Boolean(deleting)} onOpenChange={(open) => !open && setDeleting(null)}>
         <DialogContent

@@ -97,6 +97,7 @@ export function TicketActivity({
   live,
   comments,
   history,
+  historyError,
   nameOf,
   discussions,
   discussionHref,
@@ -110,7 +111,9 @@ export function TicketActivity({
   card: CardDetail;
   live: boolean;
   comments: ReturnType<typeof useCardComments>;
-  history: readonly ActivityEntry[];
+  /** Undefined until the history has answered. */
+  history: readonly ActivityEntry[] | undefined;
+  historyError: unknown;
   nameOf: (actorId: string) => string | null;
   discussions: TicketDiscussionsState;
   /** Where a discussion's row leads: the Ticket's dialog or the discussion's page. */
@@ -145,14 +148,11 @@ export function TicketActivity({
           <Tab value="comments">Comments</Tab>
           <Tab value="discussions">
             Discussions
-            {discussions.count === undefined ? null : (
-              <>
-                {/* The space keeps the accessible name "Discussions 2". */}{" "}
-                <span className="ml-1 tabular-nums text-[var(--foreground-faint)]">
-                  {discussions.count}
-                </span>
-              </>
-            )}
+            {/* The space keeps the accessible name "Discussions 2". The count's place is held
+                while it is not known, so the tabs after it stay where they are. */}{" "}
+            <span className="ml-1 inline-block min-w-[2ch] tabular-nums text-[var(--foreground-faint)]">
+              {discussions.count}
+            </span>
           </Tab>
           <Tab value="history">History</Tab>
           <Tab value="work">Work</Tab>
@@ -177,10 +177,20 @@ export function TicketActivity({
           />
         </TabPanel>
         <TabPanel value="discussions">
-          <TicketDiscussions discussions={discussions} hrefFor={discussionHref} onAsk={onAsk} />
+          <TicketDiscussions
+            discussions={discussions}
+            hrefFor={discussionHref}
+            onAsk={onAsk}
+            shown={shown === "discussions"}
+          />
         </TabPanel>
         <TabPanel value="history">
-          <CardHistory entries={history} nameOf={nameOf} />
+          <CardHistory
+            entries={history}
+            error={historyError}
+            shown={shown === "history"}
+            nameOf={nameOf}
+          />
         </TabPanel>
         <TabPanel value="work">
           <TicketWork card={card} level={level === 2 ? 3 : 4} ticketHref={ticketHref} />

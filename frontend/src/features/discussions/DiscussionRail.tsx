@@ -5,8 +5,10 @@ import { Button } from "@/components/ui/button";
 import { ToneMark } from "@/components/ui/chip";
 import { Expander } from "@/components/ui/expander";
 import { Fact, Facts } from "@/components/ui/facts";
+import { QuietPlaceholder, SkeletonLine } from "@/components/ui/placeholder";
 import { ReasonButton } from "@/components/ui/reason-button";
 import { SectionHeader } from "@/components/ui/section";
+import { answered } from "@/lib/answered";
 import { useBoard } from "@/lib/queries";
 import type { Discussion } from "@/lib/types";
 import { cn, formatDate } from "@/lib/utils";
@@ -36,7 +38,7 @@ const LINK = "text-[13px] text-[var(--primary)] hover:underline";
  * who asked, the agents, the rounds, the tokens, when it started and when it was closed), and More
  * (Pause or Resume and Stop the run while the agents answer, Copy link, Cancel discussion). Status
  * and Facts are named groups, not landmarks: the rail is the one landmark. Their headings sit at
- * `level`, under the view's heading.
+ * `level`, under the view's heading. The board's name holds its place until it has come.
  */
 export function DiscussionRail({
   boardId,
@@ -75,9 +77,15 @@ export function DiscussionRail({
         <Facts>
           {discussion.card_id === null ? (
             <Fact label="Board">
-              <Link to={boardPagePath(boardId)} className={LINK}>
-                {board.data?.name ?? "Board"}
-              </Link>
+              {answered(board) ? (
+                <Link to={boardPagePath(boardId)} className={LINK}>
+                  {board.data?.name ?? "Board"}
+                </Link>
+              ) : (
+                <QuietPlaceholder>
+                  <SkeletonLine className="w-28" />
+                </QuietPlaceholder>
+              )}
             </Fact>
           ) : (
             <Fact label="Ticket">

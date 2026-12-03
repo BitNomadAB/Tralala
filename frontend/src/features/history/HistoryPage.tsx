@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { usePageTitle } from "@/app/usePageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Input, Select } from "@/components/ui/input";
+import { KeptAnswer } from "@/components/ui/kept-answer";
 import {
   Placeholder,
   QuietPlaceholder,
@@ -23,6 +24,12 @@ function recordCountWords(total: number): string {
   return total === 1 ? "1 record" : `${total} records`;
 }
 
+/**
+ * A board's history: the records of its closed Loops, found by words, source and QA result. Until
+ * the first answer the list is a placeholder; a new search keeps the records found until its own
+ * answer comes, dimmed and inert, so the list is not emptied on every key and no record of the
+ * previous search is opened as if it were a result of the new one.
+ */
 export function HistoryPage() {
   const { boardId = "" } = useParams();
   const boardQuery = useBoard(boardId);
@@ -109,13 +116,13 @@ export function HistoryPage() {
           {describeError(historyQuery.error, "Could not read the history.")}
         </p>
       ) : (
-        <>
+        <KeptAnswer stale={historyQuery.isPlaceholderData} className="flex flex-col gap-4">
           <p className="text-xs text-[var(--muted-foreground)]">
             {recordCountWords(total)} ·{" "}
             {(historyQuery.data?.meta as { engine?: string } | undefined)?.engine ?? "like"} search
           </p>
           <HistoryList items={items} onOpen={setSelected} />
-        </>
+        </KeptAnswer>
       )}
 
       {selected ? (

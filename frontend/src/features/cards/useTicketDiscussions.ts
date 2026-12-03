@@ -1,6 +1,7 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { isTalking } from "@/features/discussions/discussionRules";
 import { ticketDiscussionsInOrder } from "@/features/discussions/inboxRules";
+import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
 import { keys } from "@/lib/queries";
 import type { Discussion } from "@/lib/types";
@@ -18,8 +19,9 @@ function talkingIn(data: Discussion | Discussion[] | undefined): number | false 
  * Discussions tab's count is right at once, and, while the tab shows (`detailed`), each thread
  * under its own key (`keys.discussion`, the key the discussion view reads), because the list
  * carries no verdict and no sides. `rows` are the threads in the tab's order, each the detail
- * once it is read; `ready` once every detail has answered (or failed, when the row keeps the
- * list's fields). While the agents answer in one of them it looks again every 15 s.
+ * once it is read; `loading` until the list and, while the tab shows, every detail has answered
+ * (a failed detail keeps the list's fields). While the agents answer in one of them it looks again
+ * every 15 s.
  */
 export function useTicketDiscussions(boardId: string, cardId: string, detailed: boolean) {
   const list = useQuery({
@@ -42,7 +44,8 @@ export function useTicketDiscussions(boardId: string, cardId: string, detailed: 
   );
   return {
     count: list.data?.length,
-    loading: list.isLoading || (detailed && details.some((detail) => detail.isPending)),
+    // The details are switched off until the tab shows, and a query switched off stays pending.
+    loading: !answered(list) || (detailed && !answered(...details)),
     error: list.error,
     rows,
   };

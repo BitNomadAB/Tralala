@@ -10,6 +10,7 @@ import type { HistoryDetail, HistorySummary } from "@/lib/types";
 import { announcer } from "./announcer";
 import { board } from "./msw/boards";
 import { apiPath, failure, ok } from "./msw/envelope";
+import { heldAnswers } from "./msw/held";
 import { server } from "./msw/server";
 
 function record(id: string, loopName: string): HistorySummary {
@@ -172,5 +173,32 @@ describe("the board history", () => {
     const dialog = await screen.findByRole("dialog", { name: "Checkout" });
     expect(await within(dialog).findByText("QA accepted")).toBeInTheDocument();
     expect(within(dialog).queryByText("Decisions asked from a coding session")).toBeNull();
+  });
+
+  it("keeps the records found while a search is answered, inert, and never says 0 before it", async () => {
+    const user = renderHistory();
+    expect(await screen.findByText(/^2 records ·/)).toBeInTheDocument();
+    const answers = heldAnswers();
+    server.use(
+      http.get(apiPath("/boards/:boardId/history"), async () => {
+        await answers.wait();
+        return ok([RECORDS[1]], { total: 1, limit: 50, offset: 0, has_more: false });
+      }),
+    );
+
+    await user.type(screen.getByRole("textbox", { name: "Search history" }), "s");
+    await waitFor(() => expect(answers.holding()).toBeGreaterThan(0));
+    // The previous answer stays, not emptied and not read as the new one.
+    const kept = screen.getByText(/^2 records ·/).closest("[data-stale]");
+    expect(kept).toHaveAttribute("inert");
+    expect(kept).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByText("Checkout")).toBeInTheDocument();
+    expect(screen.queryByText(/^0 records/)).toBeNull();
+    expect(screen.queryByText("No historical records match this search.")).toBeNull();
+
+    answers.release();
+    expect(await screen.findByText(/^1 record ·/)).toBeInTheDocument();
+    expect(screen.getByText(/^1 record ·/).closest("[data-stale]")).toBeNull();
+    expect(screen.queryByText("Checkout")).toBeNull();
   });
 });

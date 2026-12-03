@@ -1,7 +1,10 @@
 services:
   backend:
     build:
-      context: ./backend
+      # The repository root, so the image can carry NOTICE and the licences; .dockerignore at the
+      # root keeps the context to what the two images use.
+      context: .
+      dockerfile: backend/Dockerfile
       # The build stamp, the commit and its date; empty leaves the build "unknown". It is a build
       # argument and not in environment below, where an empty value would replace the image's.
       args:
@@ -57,7 +60,8 @@ services:
 
   frontend:
     build:
-      context: ./frontend
+      context: .
+      dockerfile: frontend/Dockerfile
     environment:
       # `:80` serves plain HTTP (behind Tailscale Serve or another TLS terminator). A hostname makes
       # Caddy obtain a certificate itself: a public CA for a public name, its local CA otherwise.
