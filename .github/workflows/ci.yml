@@ -211,8 +211,16 @@ jobs:
           [[ "$trusted" == "203.0.113.7, "* ]]
           [[ -n "$untrusted" && "$untrusted" != *203.0.113.7* ]]
           [[ -n "$default" && "$default" != *203.0.113.7* ]]
+      # The image is stamped with the commit and its date, which the log page and its exported
+      # file name; the check reads the stamp the way the backend does at start.
       - name: Build the backend image
-        run: docker build -t tralala-backend:ci ./backend
+        run: |
+          docker build --build-arg TRALALA_BUILD="$(git log -1 --format='%h %cs')" \
+            -t tralala-backend:ci ./backend
+      - name: The backend image carries its build stamp
+        run: |
+          docker run --rm tralala-backend:ci python -c \
+            "import os, sys; from app.core.build import BUILD_UNKNOWN, checked_build; stamp = checked_build(os.environ.get('TRALALA_BUILD')); print(stamp); sys.exit(stamp == BUILD_UNKNOWN)"
       # A git_https repository is read through a mirror the backend keeps with git.
       - name: The backend image has git
         run: docker run --rm tralala-backend:ci git --version

@@ -75,6 +75,30 @@ Volumes, so `docker compose down` keeps your work and `docker compose down -v` r
 | `tralala-caddy-data` | TLS certificates and ACME state |
 | `tralala-caddy-config` | Caddy's autosaved configuration |
 
+### The build stamp
+
+An image you build yourself says which version it runs only when you stamp it. The stamp is the
+commit and its date, `2334d0f1a2b3 2026-12-03`, and names nothing else. It shows on the log page
+under **Settings**, at the top of every exported log file and in the backend's `startup` line, so a
+fault report says which version it is about. Build with it from the checkout:
+
+```bash
+TRALALA_BUILD="$(git log -1 --format='%h %cs')" docker compose up -d --build
+```
+
+or, building the backend image by hand:
+
+```bash
+docker build --build-arg TRALALA_BUILD="$(git log -1 --format='%h %cs')" -t tralala-backend ./backend
+```
+
+Without it the build is `unknown`, and Tralala works the same. The stamp is a build argument, read
+from the environment variable `TRALALA_BUILD` at start, so set it in the shell for the build rather
+than in `.env`, where it would stay behind after the next `git pull`. The backend refuses to start
+with a stamp that is not a commit (7 to 40 hexadecimal characters), one space and a date
+(`YYYY-MM-DD`). From source, set `TRALALA_BUILD` the same way before you start the backend, or leave
+it out.
+
 ### TLS
 
 TLS is configuration in the web container, not a second service. `TRALALA_SITE_ADDRESS` decides:
@@ -324,8 +348,11 @@ git pull
 pip install -r backend/requirements-dev.txt    # backend dependencies
 (cd backend && ../.venv/bin/python -m tools.dbgen)  # rows for any new migration
 cd frontend && pnpm install && cd ..           # frontend dependencies
-docker compose up -d --build                   # Docker installs only
+TRALALA_BUILD="$(git log -1 --format='%h %cs')" docker compose up -d --build   # Docker installs only
 ```
+
+The first part of the last line stamps the new images with their version, as
+[The build stamp](#the-build-stamp) explains.
 
 Schema migrations run at startup before requests are served, each board is snapshotted first, and a
 board that fails is marked `migration_failed` with an admin retry endpoint. There is no ad-hoc DDL

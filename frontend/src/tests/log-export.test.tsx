@@ -27,7 +27,7 @@ describe("what the log holds", () => {
     await openLog();
     expect(
       screen.getByText(
-        `The log holds 1,234 rows, back to ${formatDay(LOG_FACTS.oldest_ts ?? "")}, and keeps at most 500,000. Build 2026.12.1.`,
+        `The log holds 1,234 rows, back to ${formatDay(LOG_FACTS.oldest_ts ?? "")}, and keeps at most 500,000. Build 2334d0f1a2b3 2026-12-03.`,
       ),
     ).toBeInTheDocument();
   });

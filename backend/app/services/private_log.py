@@ -40,6 +40,7 @@ from typing import Final, TypedDict
 
 from pydantic import JsonValue
 
+from ..core.build import BUILD_UNKNOWN
 from ..core.context import ActorContext
 from ..core.dates import is_date, iso_utc, parse_moment_filter
 from ..core.errors import Forbidden, ValidationFailure
@@ -47,9 +48,6 @@ from ..db.generated.registry import LogEntriesRow, LogSettingsRow
 from ..repositories.log_entries import LOG_SETTINGS_ID, LOG_SORTS, LogQuery
 from ..repositories.registry import RegistryUnitOfWork
 from .log_rows import OUTCOMES, timestamp
-
-BUILD_UNKNOWN: Final = "unknown"
-"""The build the log names until the build is stamped."""
 
 DEFAULT_SORT: Final = "ts"
 ORDER_ASC: Final = "asc"

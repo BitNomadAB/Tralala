@@ -7,6 +7,8 @@ from urllib.parse import urlsplit
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from .build import BUILD_UNKNOWN, checked_build
+
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
 PUBLIC_URL_SCHEMES = ("http", "https")
 
@@ -152,6 +154,9 @@ class Settings(BaseSettings):
     # The most rows the log keeps; the oldest go first (TRALALA_LOG_MAX_ROWS). About ten thousand
     # rows a day on a small installation; 0 switches the ceiling off.
     log_max_rows: int = Field(default=1_000_000, ge=0)
+    # The build stamp (TRALALA_BUILD): the commit and its date, "2334d0f1a2b3 2026-12-03", written
+    # into the image as a build argument (backend/Dockerfile). Unset, the build is "unknown".
+    build: str = BUILD_UNKNOWN
 
     @field_validator("log_level", mode="after")
     @classmethod
@@ -160,6 +165,11 @@ class Settings(BaseSettings):
         if cleaned not in LOG_LEVELS:
             raise ValueError(f"log_level must be one of {', '.join(LOG_LEVELS)}")
         return cleaned
+
+    @field_validator("build", mode="after")
+    @classmethod
+    def _stamped_build(cls, value: str) -> str:
+        return checked_build(value)
 
     @field_validator("public_url", mode="after")
     @classmethod

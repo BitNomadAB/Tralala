@@ -97,9 +97,13 @@ board after the snapshot was taken is gone, so take a fresh snapshot first if yo
 
 ```bash
 git pull                         # or unpack the new release in place of the old one
-docker compose up -d --build
+TRALALA_BUILD="$(git log -1 --format='%h %cs')" docker compose up -d --build
 docker compose ps                # backend and frontend "healthy"
 ```
+
+`TRALALA_BUILD` stamps the images with the commit and its date, which the log page and every
+exported log file then name; without a Git checkout leave it out and the build is `unknown`
+([Installation](Installation.md#the-build-stamp)).
 
 The data directory is not touched by the upgrade itself. When the backend starts, it applies any new
 schema revision to the registry and to every board, each one after a verified pre-migration snapshot.

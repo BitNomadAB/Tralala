@@ -50,7 +50,7 @@ from .mentions import MentionService
 from .orchestrator import Orchestrator
 from .organisation_overview import OrganisationOverviewService
 from .poc_decisions import PocDecisionService
-from .private_log import BUILD_UNKNOWN, PrivateLogService
+from .private_log import PrivateLogService
 from .repo_archive_cache import ArchiveCache, ArchiveFilesOnDisk
 from .repo_mirror import MirrorService
 from .repo_mirror_files import DiskMirrorFiles
@@ -273,7 +273,7 @@ class Services:
             default_keep_days=settings.log_keep_days,
             max_rows=settings.log_max_rows,
             installation={
-                "build": BUILD_UNKNOWN,
+                "build": settings.build,
                 "registry_schema": str(schema["registry_head"]),
                 "board_schema": str(schema["board_head"]),
                 "python": platform.python_version(),
