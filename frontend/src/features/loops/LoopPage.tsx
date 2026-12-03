@@ -7,6 +7,7 @@ import { useToast } from "@/components/ui/useToast";
 import { ActivityPanel } from "@/features/activity/ActivityPanel";
 import { useAuth } from "@/features/auth/useAuth";
 import { TicketModal } from "@/features/cards/TicketModal";
+import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { keys, useBoard, useLists, useLoop, useLoopSummaries } from "@/lib/queries";
@@ -18,12 +19,13 @@ import { LoopHeader } from "./LoopHeader";
 import { LoopKanban } from "./LoopKanban";
 import { LoopNotesPanel } from "./LoopNotesPanel";
 import { LoopNotices } from "./LoopNotices";
+import { LoopPagePlaceholder } from "./LoopPagePlaceholder";
 import { LoopPlanTab } from "./LoopPlanTab";
 import { LoopToolbar } from "./LoopToolbar";
 import { PocDecisionsPanel } from "./PocDecisionsPanel";
 import { PocNotices } from "./PocNotices";
 import { emptyColumnText, NO_FILTERS, useLoopCards, type TicketFilters } from "./useLoopCards";
-import { parseTab, useLoopView } from "./useLoopView";
+import { parseTab, TAB_LABELS, useLoopView } from "./useLoopView";
 import { useTicketDialog } from "./useTicketDialog";
 
 /**
@@ -107,9 +109,7 @@ function LoopContent({ boardId, loopId }: { boardId: string; loopId: string }) {
     onOpenCard: dialog.openCard,
   });
 
-  if (boardQuery.isLoading || loopQuery.isLoading) {
-    return <p className="text-sm text-[var(--muted-foreground)]">Loading loop…</p>;
-  }
+  if (!answered(boardQuery, loopQuery)) return <LoopPagePlaceholder tab={view.tab} />;
 
   if (boardQuery.error || !boardQuery.data || loopQuery.error || !loopQuery.data) {
     const error = boardQuery.error ?? loopQuery.error;
@@ -170,11 +170,11 @@ function LoopContent({ boardId, loopId }: { boardId: string; loopId: string }) {
           className="flex min-h-0 min-w-0 flex-1 flex-col"
         >
           <TabList label="Loop views" className="mb-1">
-            <Tab value="kanban">Kanban</Tab>
-            <Tab value="plan">Plan</Tab>
-            <Tab value="notes">Notes</Tab>
+            <Tab value="kanban">{TAB_LABELS.kanban}</Tab>
+            <Tab value="plan">{TAB_LABELS.plan}</Tab>
+            <Tab value="notes">{TAB_LABELS.notes}</Tab>
             <Tab value="decisions">
-              Decisions
+              {TAB_LABELS.decisions}
               {openDecisions > 0 ? (
                 <>
                   {/* The space keeps the accessible name "Decisions 2", not "Decisions2". */}{" "}

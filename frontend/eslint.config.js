@@ -145,8 +145,6 @@ const LOADING_TEXT_RESTRICTIONS = [
  * src/tests/loading-text-list.test.ts fails on a listed file that no longer has one.
  */
 const LOADING_TEXT_NOT_YET_CONVERTED = [
-  "src/app/App.tsx",
-  "src/app/RouteErrorBoundary.tsx",
   "src/features/activity/ActivityPanel.tsx",
   "src/features/boards/AgentPicker.tsx",
   "src/features/boards/BoardTile.tsx",
@@ -154,24 +152,12 @@ const LOADING_TEXT_NOT_YET_CONVERTED = [
   "src/features/boards/RepositoryPicker.tsx",
   "src/features/cards/TicketDiscussions.tsx",
   "src/features/cards/TicketFiles.tsx",
-  "src/features/cards/TicketView.tsx",
   "src/features/discussions/AskAgentsDialog.tsx",
   "src/features/discussions/BoardDiscussions.tsx",
   "src/features/discussions/DiscussionRoute.tsx",
-  "src/features/discussions/DiscussionView.tsx",
   "src/features/discussions/DiscussionsPage.tsx",
   "src/features/discussions/GlobalThreads.tsx",
   "src/features/discussions/NewDiscussionDialog.tsx",
-  "src/features/history/HistoryPage.tsx",
-  "src/features/loops/BoardLoopsPage.tsx",
-  "src/features/loops/InfoEditor.tsx",
-  "src/features/loops/LoopPage.tsx",
-  "src/features/loops/LoopStops.tsx",
-  "src/features/loops/LoopWorkInstruction.tsx",
-  "src/features/loops/PocDecisionsPanel.tsx",
-  "src/features/settings/AgentEditorPage.tsx",
-  "src/features/settings/RoleTemplateEditorPage.tsx",
-  "src/features/settings/TemplateEditorPage.tsx",
 ];
 
 export default allErrors(

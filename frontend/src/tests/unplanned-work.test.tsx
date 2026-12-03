@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
-import { http } from "msw";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { ToastProvider } from "@/components/ui/toast";
@@ -8,10 +7,8 @@ import { LoopKanban } from "@/features/loops/LoopKanban";
 import { openUnplanned } from "@/features/loops/loopUi";
 import { TicketCard } from "@/features/loops/TicketCard";
 import { UnplannedWarning } from "@/features/loops/Unplanned";
-import type { Card, LoopReadiness, UnplannedTicket } from "@/lib/types";
-import { apiPath, ok } from "./msw/envelope";
-import { BOARD_ID, LOOP_ID, LOOP_PATH, NOW } from "./msw/loops";
-import { server } from "./msw/server";
+import type { Card, UnplannedTicket } from "@/lib/types";
+import { BOARD_ID, LOOP_ID, NOW } from "./msw/loops";
 import { COLUMNS } from "./msw/ticketView";
 
 function unplanned(
@@ -37,20 +34,6 @@ const OUTSIDE: UnplannedTicket[] = [
   unplanned("SES-1-UNP-002", "Fix the date", { completed_at: NOW }),
   unplanned("SES-1-UNP-003", "Dropped idea", { archived_at: NOW }),
 ];
-
-function answerReadiness(tickets: UnplannedTicket[]) {
-  const readiness: LoopReadiness = {
-    loop_id: LOOP_ID,
-    stage: "in_progress",
-    execution_allowed: true,
-    blocked_reason: null,
-    items: [],
-    phases: [],
-    unplanned: tickets,
-    open_delivery: [],
-  };
-  server.use(http.get(apiPath(`${LOOP_PATH}/readiness`), () => ok(readiness)));
-}
 
 function withQueries(children: ReactNode) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -138,13 +121,10 @@ function Kanban({ cards, withoutPlan }: { cards: Card[]; withoutPlan: boolean })
 }
 
 describe("work outside the plan", () => {
-  it("warns at completion about what is still open, and only then", async () => {
+  it("warns at completion about what is still open, and only then", () => {
     expect(openUnplanned(OUTSIDE).map((ticket) => ticket.key)).toEqual(["SES-1-UNP-001"]);
-    answerReadiness(OUTSIDE);
-    withQueries(<UnplannedWarning boardId={BOARD_ID} loopId={LOOP_ID} />);
-    expect(await screen.findByText(/outside the plan are still open/)).toHaveTextContent(
-      "SES-1-UNP-001",
-    );
+    render(<UnplannedWarning tickets={OUTSIDE} />);
+    expect(screen.getByText(/outside the plan are still open/)).toHaveTextContent("SES-1-UNP-001");
     expect(screen.getByText(/do not block acceptance/)).toBeInTheDocument();
   });
 

@@ -23,6 +23,7 @@ export function ScopeReview({
   resetPending,
   onReset,
   resetTickets = 0,
+  canRequestChanges,
   canReview,
   approveInBrief = false,
   approved,
@@ -46,6 +47,12 @@ export function ScopeReview({
   onReset: () => void;
   /** The plan's Tickets on the Kanban, which a RoadMap reset takes off. */
   resetTickets?: number | undefined;
+  /**
+   * There is text to send back, the runs list has answered and no board agent is writing the
+   * version for people that would replace it. A decision binds to the revisions on screen.
+   */
+  canRequestChanges: boolean;
+  /** As `canRequestChanges`, and both versions are current: approvable. */
   canReview: boolean;
   /** The brief above carries the approve button (an analysis brief), so it is not repeated here. */
   approveInBrief?: boolean | undefined;
@@ -141,7 +148,7 @@ export function ScopeReview({
           <HeldButton
             variant="outline"
             held={reviewPending}
-            disabled={readOnly || !isHuman}
+            disabled={readOnly || !canRequestChanges}
             onClick={() => onDecision("changes_requested")}
           >
             Request changes

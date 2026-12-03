@@ -24,7 +24,8 @@ import {
  * a person in a Loop that takes writes "Edit stops", which opens the list as one line a stop with
  * "Save stops" and "Cancel". The server checks the list (`422 stops_invalid` names each line and
  * rule) and its message is shown as it words it. A save is announced and hands the focus back to
- * "Edit stops".
+ * "Edit stops". It is drawn once the list has answered: the Info tab's one placeholder stands in for
+ * it until then (`PlanInfoView`).
  */
 export function LoopStops({
   boardId,
@@ -76,9 +77,7 @@ export function LoopStops({
           <p role="alert" className="m-0 text-[var(--destructive)]">
             {describeError(stops.error, "The stops could not be read.")}
           </p>
-        ) : !list ? (
-          <p className="m-0 text-[var(--muted-foreground)]">Loading stops…</p>
-        ) : draft === null ? (
+        ) : !list ? null : draft === null ? (
           <>
             {list.is_default ? (
               <p className="m-0 text-xs text-[var(--foreground-faint)]">{STOPS_DEFAULT}</p>

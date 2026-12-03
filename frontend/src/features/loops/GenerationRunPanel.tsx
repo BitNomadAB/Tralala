@@ -34,16 +34,18 @@ export function GenerationRunAside({ scope, run, onDismiss }: RunPanelProps) {
 /**
  * One line on the scope's last run: its outcome, when, by whom and from which repositories. Not a
  * live region: a working run is announced once per stage (`useRunAnnouncement`) and its end by a
- * toast, so this line changing with every poll would only say it all again.
+ * toast, so this line changing with every poll would only say it all again. It is drawn once the
+ * runs list has answered; until then the scope's placeholder stands in for it.
  */
 export function LastRunStatus({
   scope,
   lastRun,
-  loading,
+  unread = false,
 }: {
   scope: PlanScope;
   lastRun: GenerationRun | undefined;
-  loading: boolean;
+  /** The runs list failed, so whether a run was made is not known. */
+  unread?: boolean | undefined;
 }) {
   return (
     <p
@@ -53,9 +55,7 @@ export function LastRunStatus({
           : "text-[var(--muted-foreground)]"
       }`}
     >
-      {loading ? (
-        "Checking the last run…"
-      ) : lastRun ? (
+      {lastRun ? (
         <>
           Last {scope} run {lastRun.status}
           {lastRun.error_message ? ` — ${lastRun.error_message}` : ""} ·{" "}
@@ -69,6 +69,8 @@ export function LastRunStatus({
             </>
           ) : null}
         </>
+      ) : unread ? (
+        "The runs of this Loop could not be read."
       ) : (
         `No ${scope} run yet for this Loop.`
       )}

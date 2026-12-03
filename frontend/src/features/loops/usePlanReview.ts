@@ -80,13 +80,18 @@ export function usePlanReview({
 
   const review = useMutation({
     mutationFn: (args: { scope: PlanScope; decision: "approved" | "changes_requested" }) => {
+      // A decision binds to the revisions on screen (rule 11a): without them it would bind to
+      // whatever the server holds, so none is sent. The review is not drawn before they came.
+      if (!documents) {
+        return Promise.reject(new Error("The planning documents have not been read yet."));
+      }
       const revisions: Record<string, string> = {};
       const kinds =
         args.scope === "analysis"
           ? (["info", "analysis_ai", "analysis"] as DocumentKind[])
           : (["info", "analysis_ai", "analysis", "roadmap_ai", "roadmap"] as DocumentKind[]);
       kinds.forEach((kind) => {
-        const revision = documents?.[kind].current_revision_id;
+        const revision = documents[kind].current_revision_id;
         if (revision) revisions[kind] = revision;
       });
       const payload = {

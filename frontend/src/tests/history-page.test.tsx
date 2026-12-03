@@ -103,8 +103,8 @@ describe("the board history", () => {
   it("counts the records in words, and says the count again after each search", async () => {
     const user = renderHistory();
     expect(await screen.findByText(/^2 records ·/)).toBeInTheDocument();
-    // What the page opens with is shown, not announced.
-    expect(announcer()).toBeEmptyDOMElement();
+    // What the page opens with is shown, not announced: the announcer only says that it loads.
+    expect(announcer()).not.toHaveTextContent(/record/);
 
     await user.type(screen.getByRole("textbox", { name: "Search history" }), "check");
     await waitFor(() => expect(announcer()).toHaveTextContent("1 record."));

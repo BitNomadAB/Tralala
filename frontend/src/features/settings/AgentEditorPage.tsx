@@ -1,13 +1,13 @@
-import { ArrowLeft, Copy, PlugZap, Trash2 } from "lucide-react";
+import { Copy, PlugZap, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { usePageTitle } from "@/app/usePageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ButtonLink } from "@/components/ui/button-link";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { HeldButton } from "@/components/ui/held-button";
 import { ReasonButton } from "@/components/ui/reason-button";
+import { answered } from "@/lib/answered";
 import { describeError, fieldErrors } from "@/lib/describeError";
 import { fieldProblems } from "@/lib/fieldProblems";
 import { presetById, presetRequirements } from "@/lib/providers";
@@ -25,7 +25,11 @@ import {
 } from "./agentForm";
 import { AgentIdentityFields } from "./AgentIdentityFields";
 import { AgentTestResultPanel } from "./AgentTestResultPanel";
+import { EditorFrame, EditorPending } from "./EditorFrame";
 import { useAgentActions } from "./useAgentActions";
+
+const DESCRIPTION =
+  "The agent is its own resource: it has a stable id, its own connection and credentials, and references a shared role template. Discussions snapshot the effective prompt, so central template edits never rewrite history.";
 
 export function AgentEditorPage() {
   const { agentId } = useParams();
@@ -72,8 +76,10 @@ export function AgentEditorPage() {
     if (first) document.getElementById(first.id)?.focus();
   }, [saveError]);
 
-  if (!isNew && agentQuery.isLoading) {
-    return <p className="text-sm text-[var(--muted-foreground)]">Loading agent…</p>;
+  // An agent and the role templates its form shows its role from come together, under one
+  // placeholder. A new agent's role starts as none, an option that is there before the list.
+  if (!isNew && !answered(agentQuery, rolesQuery)) {
+    return <EditorPending what="the agent" description={DESCRIPTION} fields={6} />;
   }
   if (!isNew && agentQuery.error) {
     return (
@@ -128,11 +134,9 @@ export function AgentEditorPage() {
   );
 
   return (
-    <section className="flex max-w-3xl flex-col gap-6">
-      <div>
-        <ButtonLink to="/settings" variant="back" size="none">
-          <ArrowLeft size={14} aria-hidden="true" /> Settings
-        </ButtonLink>
+    <EditorFrame
+      description={DESCRIPTION}
+      heading={
         <h1 className="mt-1 flex items-center gap-2 text-xl font-semibold">
           {isNew ? "New AI agent" : `Edit ${form.name || "agent"}`}
           {stored ? (
@@ -141,13 +145,8 @@ export function AgentEditorPage() {
             </Badge>
           ) : null}
         </h1>
-        <p className="text-xs text-[var(--muted-foreground)]">
-          The agent is its own resource: it has a stable id, its own connection and credentials, and
-          references a shared role template. Discussions snapshot the effective prompt, so central
-          template edits never rewrite history.
-        </p>
-      </div>
-
+      }
+    >
       <form
         className="card-surface flex flex-col gap-4 p-5"
         onSubmit={(event) => {
@@ -254,6 +253,6 @@ export function AgentEditorPage() {
           </div>
         </DialogContent>
       </Dialog>
-    </section>
+    </EditorFrame>
   );
 }

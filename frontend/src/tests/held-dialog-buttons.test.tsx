@@ -91,7 +91,7 @@ describe("a dialog's button while its request runs", () => {
         onChanged={() => undefined}
       />,
     );
-    const accept = screen.getByRole("button", { name: "Accept implementation" });
+    const accept = await screen.findByRole("button", { name: "Accept implementation" });
     await user.click(accept);
     expectHeld(accept);
     release();

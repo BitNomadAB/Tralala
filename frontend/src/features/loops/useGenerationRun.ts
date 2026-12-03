@@ -204,7 +204,8 @@ export function useGenerationRun({
     activeRunId: generating ? runId : (runsQuery.data?.find(inFlight)?.id ?? null),
     cancelRun,
     lastRun,
-    lastRunLoading: runsQuery.isLoading,
+    /** The runs list failed before it ever answered, so the runs are not known. */
+    runsUnread: runsQuery.data === undefined && runsQuery.isError,
     /** A board agent is writing the open scope's brief for people; it is not approved meanwhile. */
     writingForPeople,
     /** Why the open document is locked until both its versions are written; null when it is not. */
