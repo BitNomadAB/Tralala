@@ -259,7 +259,8 @@ export function LoopDocumentsPanel({
             <>
               <InfoEditor
                 value={planReview.infoDraft ?? documents?.info.current_content ?? ""}
-                onChange={planReview.setInfoDraft}
+                onChange={planReview.changeInfo}
+                loading={!documents}
                 isHuman={isHuman}
                 readOnly={readOnly}
                 saving={planReview.saveInfo.isPending}

@@ -299,15 +299,19 @@ class LoopDocumentService:
                     details={"stage": loop.stage, "action": "Editing Loop Info"},
                 )
             current = repos.documents.current(loop_id, "info")
-            if payload.expected_revision_id is not None and (
-                current is None or current.id != payload.expected_revision_id
-            ):
+            current_id = current.id if current else None
+            # A signed-in person saves a draft over the revision it started from, so once Info has
+            # one a save that names none is refused: it would overwrite a text nobody here has seen.
+            # A key keeps the optional check `write_info` has always had.
+            person = actor.is_user and actor.credential_id is None
+            checked = payload.expected_revision_id is not None or (person and current is not None)
+            if checked and current_id != payload.expected_revision_id:
                 raise VersionConflict(
                     "Info changed since it was loaded",
                     code="document_stale",
                     details={
                         "expected_revision_id": payload.expected_revision_id,
-                        "current_revision_id": current.id if current else None,
+                        "current_revision_id": current_id,
                     },
                 )
             document = self._write_revision(

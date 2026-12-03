@@ -68,7 +68,8 @@ function Comments() {
         onMentionIndexChange={comments.setMentionIndex}
         onChooseAgent={comments.chooseAgent}
         commentField={comments.commentField}
-        onSubmitComment={(content) => comments.addComment.mutate(content)}
+        onSubmitComment={comments.submitComment}
+        sending={comments.sending}
       />
     </>
   );

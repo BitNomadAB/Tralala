@@ -6,7 +6,9 @@ back at the work it replaced (rule 11b); one written after the Loop was complete
 services reach the board database only through the board unit of work, the registry (who wrote a
 comment) only through the registry unit of work and the board's registry row through
 ``BoardChecks``; the clock and the id source are passed in, so every rule here runs in a unit test
-without a database. A comment that mentions someone is handed to ``MentionQueue``, best effort.
+without a database. A comment that mentions someone is handed to ``MentionQueue``, best effort. A
+comment sent with an idempotency key is written once: the same key and text from the same actor
+answer the comment it wrote (``services.idempotency``), so a double press or a retry adds none.
 """
 
 from __future__ import annotations
@@ -41,12 +43,17 @@ from ..schemas.subresources import (
     LabelCreate,
     LabelUpdate,
 )
+from . import idempotency
 from .activity import activity_entry
 from .lists import BoardChecks
 from .loops import after_completion, ensure_ticket_commentable, ensure_ticket_writable, ticket_loop
 from .ordering import place
 
 logger = logging.getLogger("tralala.subresources")
+
+# How long a comment's idempotency key answers with the comment it wrote; the composition root
+# passes the installation's ``idempotency_ttl_seconds``, which has the same default.
+COMMENT_KEY_SECONDS = 24 * 60 * 60
 
 
 class LabelEntry(TypedDict):
@@ -472,9 +479,11 @@ class CommentService(_BoardParts):
         *,
         clock: Callable[[], datetime] = _now,
         new_id: Callable[[], str] = _new_id,
+        idempotency_ttl_seconds: int = COMMENT_KEY_SECONDS,
     ) -> None:
         super().__init__(boards, store, clock=clock, new_id=new_id)
         self.accounts = accounts
+        self.idempotency_ttl_seconds = idempotency_ttl_seconds
         # Set by the composition root once the mention service exists.
         self.mentions: MentionQueue | None = None
 
@@ -533,35 +542,100 @@ class CommentService(_BoardParts):
     def create(
         self, actor: ActorContext, board_id: str, card_id: str, payload: CommentCreate
     ) -> CommentEntry:
+        return self.create_once(actor, board_id, card_id, payload)[0]
+
+    def create_once(
+        self,
+        actor: ActorContext,
+        board_id: str,
+        card_id: str,
+        payload: CommentCreate,
+        *,
+        idempotency_key: str | None = None,
+    ) -> tuple[CommentEntry, bool]:
+        """The new comment and False, or, for a key this actor already wrote a comment with, that
+        comment as it is now and True. The same key with another text or Ticket is refused
+        (``409 idempotency_key_reused``); a key whose comment was deleted since answers ``404``."""
         actor.require("comments:write")
         self.boards.ensure_active(board_id)
-        comment_id = self._new_id()
+        fingerprint = idempotency.request_fingerprint(
+            {
+                "op": "comment.create",
+                "board_id": board_id,
+                "card_id": card_id,
+                "content": payload.content,
+            }
+        )
+        with self.store.writer(board_id) as repos:
+            loop = ensure_ticket_commentable(repos, card_id)
+            first = (
+                self._written_with(repos, actor, idempotency_key, fingerprint)
+                if idempotency_key
+                else None
+            )
+            replayed = first is not None
+            row = first if first is not None else self._write(repos, actor, card_id, payload)
+            if idempotency_key and not replayed:
+                idempotency.remember(
+                    repos.idempotency,
+                    actor_id=actor.actor_id,
+                    key=idempotency_key,
+                    fingerprint=fingerprint,
+                    answer={"comment_id": row.id},
+                    now=self._clock(),
+                    ttl_seconds=self.idempotency_ttl_seconds,
+                )
+        if replayed:
+            return self._decorate([row], loop)[0], True
+        if self.mentions is not None and "@" in payload.content:
+            try:
+                self.mentions.queue(actor, board_id, card_id, row.id, payload.content)
+            except Exception:  # the comment is saved; mentions are best effort
+                logger.exception("Could not queue mentions for comment %s", row.id)
+        return self._decorate([row], loop)[0], False
+
+    def _write(
+        self, repos: BoardRepositories, actor: ActorContext, card_id: str, payload: CommentCreate
+    ) -> CommentsRow:
+        """A new comment by ``actor`` on the Ticket, with its activity entry."""
         now = self._now()
         row = CommentsRow(
-            id=comment_id,
+            id=self._new_id(),
             card_id=card_id,
             actor_id=actor.actor_id,
             content=payload.content,
             created_at=now,
             updated_at=now,
         )
-        with self.store.writer(board_id) as repos:
-            loop = ensure_ticket_commentable(repos, card_id)
-            repos.comments.add(row)
-            self._log(
-                repos,
-                actor,
-                action="comment.created",
-                entity_type="comment",
-                entity_id=comment_id,
-                changes={"card_id": card_id},
-            )
-        if self.mentions is not None and "@" in payload.content:
-            try:
-                self.mentions.queue(actor, board_id, card_id, comment_id, payload.content)
-            except Exception:  # the comment is saved; mentions are best effort
-                logger.exception("Could not queue mentions for comment %s", comment_id)
-        return self._decorate([row], loop)[0]
+        repos.comments.add(row)
+        self._log(
+            repos,
+            actor,
+            action="comment.created",
+            entity_type="comment",
+            entity_id=row.id,
+            changes={"card_id": card_id},
+        )
+        return row
+
+    def _written_with(
+        self, repos: BoardRepositories, actor: ActorContext, key: str, fingerprint: str
+    ) -> CommentsRow | None:
+        """The comment the actor wrote with ``key``, or None when the key has written none yet."""
+        stored = idempotency.stored_answer(
+            repos.idempotency,
+            actor_id=actor.actor_id,
+            key=key,
+            fingerprint=fingerprint,
+            now=self._clock(),
+        )
+        if stored is None:
+            return None
+        comment_id = stored.get("comment_id")
+        first = repos.comments.get(comment_id) if isinstance(comment_id, str) else None
+        if first is None:
+            raise NotFound("The comment this idempotency key wrote has been deleted")
+        return first
 
     def update(
         self, actor: ActorContext, board_id: str, comment_id: str, payload: CommentCreate

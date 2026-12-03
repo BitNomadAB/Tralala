@@ -21,6 +21,7 @@ export function withItemToggled(card: CardDetail, itemId: string): CardDetail {
  * The card's checklist forms and mutations. Called by the dialog, so text typed into a form lives
  * as long as the dialog does. A tick shows at once (the checkbox a person just pressed reads its
  * new state), and the refetch afterwards puts back what the server holds, also after a refusal.
+ * A new checklist or item is sent once: its Add is held while it is on its way.
  */
 export function useCardChecklists({
   boardId,
@@ -78,11 +79,14 @@ export function useCardChecklists({
       setItemText((current) => ({ ...current, [checklistId]: text }));
     },
     addChecklist: (title: string) => {
-      checklistMutation.mutate(title);
+      if (!checklistMutation.isPending) checklistMutation.mutate(title);
     },
+    addingChecklist: checklistMutation.isPending,
     addItem: (checklistId: string, text: string) => {
-      itemMutation.mutate({ checklistId, text });
+      if (!itemMutation.isPending) itemMutation.mutate({ checklistId, text });
     },
+    /** The checklist an item is being added to, while it is on its way. */
+    addingItemTo: itemMutation.isPending ? itemMutation.variables.checklistId : null,
     toggleItem: (item: ChecklistItem) => {
       toggleItemMutation.mutate(item);
     },

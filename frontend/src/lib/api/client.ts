@@ -60,6 +60,16 @@ function readCookie(name: string): string | null {
  */
 export type QueryValue = string | number | boolean | undefined;
 
+/**
+ * A new `Idempotency-Key`: 128 random bits as hex. The server answers a request that repeats a key
+ * with what the first one wrote. `crypto.randomUUID` needs a secure context, which an installation
+ * served over plain HTTP is not; `getRandomValues` does not.
+ */
+export function newIdempotencyKey(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 /** Where every route below is served; a link to a route (a download) starts with it too. */
 export const API_BASE = "/api/v1";
 

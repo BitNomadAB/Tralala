@@ -194,7 +194,9 @@ class World:
         return row.id
 
     def info(self, content: str = "Users must confirm their address.") -> None:
-        self.loop_document.save_info(HUMAN, BOARD_ID, LOOP, InfoRevisionWrite(content=content))
+        read = self.repos.documents.current(LOOP, "info")
+        write = InfoRevisionWrite(content=content, expected_revision_id=read.id if read else None)
+        self.loop_document.save_info(HUMAN, BOARD_ID, LOOP, write)
 
     def review(self, scope: str, decision: str = "approved") -> None:
         version = self.state.loops[LOOP].version
