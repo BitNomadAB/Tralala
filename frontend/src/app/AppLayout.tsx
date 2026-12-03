@@ -9,12 +9,14 @@ import {
 } from "lucide-react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { QuietPlaceholder, SkeletonLine } from "@/components/ui/placeholder";
 import { TralalaLogo } from "@/components/ui/tralala-logo";
 import { useAuth } from "@/features/auth/useAuth";
 import { FindField } from "@/features/find/FindField";
 import { cn } from "@/lib/utils";
 import type { ThemeMode } from "@/themes/theme";
 import { useTheme } from "@/themes/useTheme";
+import { PagePending } from "./PagePending";
 import { RefreshButton } from "./RefreshButton";
 
 /** Each mode's label and icon, and the mode the toggle switches to next. */
@@ -24,7 +26,12 @@ const themeOptions: Record<ThemeMode, { label: string; Icon: typeof Sun; next: T
   system: { label: "System theme", Icon: MonitorSmartphone, next: "dark" },
 };
 
-export function AppLayout() {
+/**
+ * The header and the page under it. `pending` is the layout while the session is read
+ * (`RequireAuth`): the header stands, the person's name is a placeholder and the page's frame
+ * stands in for the page, which renders once the session has come.
+ */
+export function AppLayout({ pending = false }: { pending?: boolean | undefined }) {
   const { actor, logout } = useAuth();
   const { mode, setMode } = useTheme();
   const navigate = useNavigate();
@@ -101,9 +108,15 @@ export function AppLayout() {
           </nav>
           <FindField />
           <div className="ml-auto flex items-center gap-2">
-            <span className="hidden text-xs text-[var(--muted-foreground)] sm:inline">
-              {actor?.name}
-            </span>
+            {pending ? (
+              <QuietPlaceholder className="hidden sm:block">
+                <SkeletonLine className="h-3 w-20" />
+              </QuietPlaceholder>
+            ) : (
+              <span className="hidden text-xs text-[var(--muted-foreground)] sm:inline">
+                {actor?.name}
+              </span>
+            )}
             <RefreshButton />
             <Button
               variant="ghost"
@@ -130,7 +143,7 @@ export function AppLayout() {
         </div>
       </header>
       <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-6">
-        <Outlet />
+        {pending ? <PagePending /> : <Outlet />}
       </main>
     </div>
   );

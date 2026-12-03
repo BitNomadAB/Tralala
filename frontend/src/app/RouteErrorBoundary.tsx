@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { AuthContext } from "@/features/auth/useAuth";
 import { ApiError } from "@/lib/api";
 import { isReloadingForStaleChunk } from "./chunkLoading";
+import { PagePending, SignInPending } from "./PagePending";
 import { usePageTitle } from "./usePageTitle";
 
 /**
@@ -17,15 +18,20 @@ import { usePageTitle } from "./usePageTitle";
  * Logging happens at the root, in `reportCaughtError`.
  *
  * Pages are lazy (`lazyPage`), so the boundary also holds the `Suspense` that shows while a page's
- * chunk loads, and catches the import's error if the chunk cannot be loaded.
+ * chunk loads, and catches the import's error if the chunk cannot be loaded. What it shows is the
+ * frame of what loads: a page's (`PagePending`) inside the layout, the sign-in card
+ * (`SignInPending`) at the top level, where only the login and enrol pages are lazy. React Router
+ * puts a navigation in a transition, so on an ordinary navigation the page that was shown stays
+ * until the next one's chunk is there; the frame shows on a cold load and when a boundary is new
+ * (the layout's, after the sign-in).
  */
-export function RouteErrorBoundary() {
+export function RouteErrorBoundary({ pending = "page" }: { pending?: "page" | "sign-in" }) {
   const location = useLocation();
   return (
     <QueryErrorResetBoundary>
       {({ reset }) => (
         <ErrorBoundary resetKey={location.key} onReset={reset}>
-          <Suspense fallback={<PageLoading />}>
+          <Suspense fallback={pending === "sign-in" ? <SignInPending /> : <PagePending />}>
             <Outlet />
           </Suspense>
         </ErrorBoundary>
@@ -75,17 +81,6 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   }
 }
 
-function PageLoading() {
-  return (
-    <div
-      role="status"
-      className="flex justify-center px-4 py-12 text-sm text-[var(--muted-foreground)]"
-    >
-      Loading page…
-    </div>
-  );
-}
-
 function reloadPage() {
   window.location.reload();
 }
@@ -94,8 +89,9 @@ function RouteErrorFallback({ error, onRetry }: { error: unknown; onRetry: () =>
   if (isReloadingForStaleChunk(error)) {
     // Not an error to report: the page's chunk is gone after an upgrade and the tab is reloading
     // (chunkLoading.ts). No "Try again": React keeps a failed lazy import, so it would fail again.
+    // The note stands over the page's frame, which the reloaded page draws again in the same place.
     return (
-      <div className="flex justify-center px-4 py-12">
+      <div className="flex flex-col gap-6">
         <div role="status" className="card-surface flex w-full max-w-md flex-col gap-3 p-6">
           <h1 className="text-lg font-semibold text-[var(--foreground)]">
             Loading the new version
@@ -109,6 +105,7 @@ function RouteErrorFallback({ error, onRetry }: { error: unknown; onRetry: () =>
             </Button>
           </div>
         </div>
+        <PagePending />
       </div>
     );
   }

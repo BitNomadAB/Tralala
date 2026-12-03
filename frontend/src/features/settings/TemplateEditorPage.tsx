@@ -1,19 +1,23 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { usePageTitle } from "@/app/usePageTitle";
 import { Button } from "@/components/ui/button";
-import { ButtonLink } from "@/components/ui/button-link";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { HeldButton } from "@/components/ui/held-button";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { useToast } from "@/components/ui/useToast";
+import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import type { BoardTemplate } from "@/lib/types";
+import { EditorFrame, EditorPending } from "./EditorFrame";
 import { TemplateLabelsField, type LabelDraft } from "./TemplateLabelsField";
 import { TemplateListsField } from "./TemplateListsField";
+
+const DESCRIPTION =
+  "Stored in the registry database. Boards created from this template start with these lists and labels, and inherit the description unless one is typed.";
 
 export function TemplateEditorPage() {
   const { templateId } = useParams();
@@ -93,8 +97,8 @@ export function TemplateEditorPage() {
     },
   });
 
-  if (!isNew && templateQuery.isLoading) {
-    return <p className="text-sm text-[var(--muted-foreground)]">Loading template…</p>;
+  if (!isNew && !answered(templateQuery)) {
+    return <EditorPending what="the template" description={DESCRIPTION} fields={4} />;
   }
 
   if (!isNew && templateQuery.error) {
@@ -106,20 +110,14 @@ export function TemplateEditorPage() {
   }
 
   return (
-    <section className="flex max-w-3xl flex-col gap-6">
-      <div>
-        <ButtonLink to="/settings" variant="back" size="none">
-          <ArrowLeft size={14} aria-hidden="true" /> Settings
-        </ButtonLink>
+    <EditorFrame
+      description={DESCRIPTION}
+      heading={
         <h1 className="mt-1 text-xl font-semibold">
           {isNew ? "New board template" : `Edit ${name || "template"}`}
         </h1>
-        <p className="text-xs text-[var(--muted-foreground)]">
-          Stored in the registry database. Boards created from this template start with these lists
-          and labels, and inherit the description unless one is typed.
-        </p>
-      </div>
-
+      }
+    >
       <form
         className="card-surface flex flex-col gap-4 p-5"
         onSubmit={(event) => {
@@ -198,6 +196,6 @@ export function TemplateEditorPage() {
           </div>
         </DialogContent>
       </Dialog>
-    </section>
+    </EditorFrame>
   );
 }

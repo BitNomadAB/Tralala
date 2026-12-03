@@ -1,6 +1,8 @@
 import type { ReactElement } from "react";
+import { Placeholder, SkeletonDetail } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { useAuth } from "@/features/auth/useAuth";
+import { answered } from "@/lib/answered";
 import { describeError } from "@/lib/describeError";
 import type { MarkdownOptions } from "@/lib/markdown";
 import { useCardTools } from "@/webmcp/useWebMcp";
@@ -64,16 +66,18 @@ export function TicketView({
   const Heading = host === "page" ? "h1" : "h2";
   const sectionLevel = host === "page" ? 2 : 3;
 
-  if (data.card.isLoading) {
+  if (!answered(data.card)) {
     return (
-      <div className="p-7">
+      <div>
         {/* Keeps the outline (and the dialog's name) until the title comes; route focus waits. */}
         {wrap(
           <Heading className="sr-only" data-heading-placeholder="">
             Ticket
           </Heading>,
         )}
-        <p className="text-sm text-[var(--muted-foreground)]">Loading Ticket…</p>
+        <Placeholder what="the Ticket">
+          <SkeletonDetail page={host === "page"} />
+        </Placeholder>
       </div>
     );
   }

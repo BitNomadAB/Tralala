@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState, type ReactElement } from "react";
+import { Placeholder, SkeletonDetail } from "@/components/ui/placeholder";
 import { SectionHeader } from "@/components/ui/section";
 import { Segmented, SegmentedPanel } from "@/components/ui/segmented";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
+import { answered } from "@/lib/answered";
 import { describeError } from "@/lib/describeError";
 import type { Discussion } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -73,11 +75,13 @@ export function DiscussionView({
   const discussion = view.query.data;
   const wrap = titleWrap ?? ((heading: ReactElement) => heading);
 
-  if (view.query.isLoading) {
+  if (!answered(view.query)) {
     return (
-      <div className="p-7">
+      <div>
         {wrap(<h2 className="sr-only">Discussion</h2>)}
-        <p className="text-sm text-[var(--muted-foreground)]">Loading discussion…</p>
+        <Placeholder what="the discussion">
+          <SkeletonDetail page={host === "page"} />
+        </Placeholder>
       </div>
     );
   }

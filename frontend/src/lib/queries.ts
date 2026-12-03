@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 
 export const keys = {
@@ -252,6 +252,9 @@ export function useHistory(
     queryKey: keys.history(boardId, params),
     queryFn: () => api.searchHistory(boardId, { ...params, limit: 100 }),
     enabled: Boolean(boardId),
+    // A new search keeps the records found until its own answer comes: the list does not fall back
+    // to its placeholder on every key the person types.
+    placeholderData: keepPreviousData,
   });
 }
 

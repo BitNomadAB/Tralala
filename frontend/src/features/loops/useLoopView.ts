@@ -5,6 +5,17 @@ import type { LoopTab } from "./loopNextAction";
 import type { PlanTab } from "./loopUi";
 
 const TABS: readonly LoopTab[] = ["kanban", "plan", "notes", "decisions"];
+
+/** The words on the Loop page's tabs, the row the page draws and its placeholder draws before it. */
+export const TAB_LABELS: Readonly<Record<LoopTab, string>> = {
+  kanban: "Kanban",
+  plan: "Plan",
+  notes: "Notes",
+  decisions: "Decisions",
+};
+
+/** The labels of the Loop page's tabs, in their order. */
+export const TAB_ROW: readonly string[] = TABS.map((tab) => TAB_LABELS[tab]);
 const DOCUMENTS: readonly PlanTab[] = ["info", "analysis", "roadmap"];
 const DIALOGS = ["completion"] as const;
 

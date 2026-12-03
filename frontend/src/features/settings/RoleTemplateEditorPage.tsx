@@ -1,21 +1,22 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Copy, RotateCcw, Trash2 } from "lucide-react";
+import { Copy, RotateCcw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { usePageTitle } from "@/app/usePageTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ButtonLink } from "@/components/ui/button-link";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { HeldButton } from "@/components/ui/held-button";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { ReasonButton } from "@/components/ui/reason-button";
 import { useToast } from "@/components/ui/useToast";
+import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { useRoleTemplate } from "@/lib/queries";
 import type { RoleTemplate } from "@/lib/types";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { EditorFrame, EditorPending } from "./EditorFrame";
 
 /** Restoring writes the factory prompt at once, over the person's own (WCAG 3.3.4). */
 const RESTORE_QUESTION = {
@@ -24,6 +25,9 @@ const RESTORE_QUESTION = {
     "The factory prompt replaces yours and is saved at once. Your own prompt, and any changes to it you have not saved, are lost.",
   confirmLabel: "Replace prompt",
 };
+
+const DESCRIPTION =
+  "Agents pick a role template. Saving changes here affects future discussions; existing discussions keep the snapshot they started with.";
 
 export function RoleTemplateEditorPage() {
   const { roleId } = useParams();
@@ -125,8 +129,8 @@ export function RoleTemplateEditorPage() {
     },
   });
 
-  if (!isNew && roleQuery.isLoading) {
-    return <p className="text-sm text-[var(--muted-foreground)]">Loading role template…</p>;
+  if (!isNew && !answered(roleQuery)) {
+    return <EditorPending what="the role template" description={DESCRIPTION} fields={3} />;
   }
   if (!isNew && roleQuery.error) {
     return (
@@ -139,22 +143,16 @@ export function RoleTemplateEditorPage() {
   const role = roleQuery.data;
 
   return (
-    <section className="flex max-w-3xl flex-col gap-6">
-      <div>
-        <ButtonLink to="/settings" variant="back" size="none">
-          <ArrowLeft size={14} aria-hidden="true" /> Settings
-        </ButtonLink>
+    <EditorFrame
+      description={DESCRIPTION}
+      heading={
         <h1 className="mt-1 flex items-center gap-2 text-xl font-semibold">
           {isNew ? "New role template" : `Edit ${name || "role"}`}
           {role?.built_in ? <Badge tone="neutral">built-in</Badge> : null}
           {role?.customized ? <Badge tone="brand">customized</Badge> : null}
         </h1>
-        <p className="text-xs text-[var(--muted-foreground)]">
-          Agents pick a role template. Saving changes here affects future discussions; existing
-          discussions keep the snapshot they started with.
-        </p>
-      </div>
-
+      }
+    >
       <form
         className="card-surface flex flex-col gap-4 p-5"
         onSubmit={(event) => {
@@ -276,6 +274,6 @@ export function RoleTemplateEditorPage() {
           </div>
         </DialogContent>
       </Dialog>
-    </section>
+    </EditorFrame>
   );
 }
