@@ -2,6 +2,7 @@ import { Lock, PenLine, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { HeldButton } from "@/components/ui/held-button";
 import { Select } from "@/components/ui/input";
+import { SkeletonLine } from "@/components/ui/placeholder";
 import { ReasonButton } from "@/components/ui/reason-button";
 import type { GenerationCandidates } from "@/lib/boardAgents";
 import type { PlanScope, PlanTab } from "./loopUi";
@@ -12,6 +13,10 @@ import type { PlanScope, PlanTab } from "./loopUi";
  * buttons (`aria-pressed`), so a screen reader hears which document is open, not only a colour
  * (WCAG 4.1.2). `generateId` names the Generate button, where the focus goes after a reset.
  * While `generateBusy` (a run starting or followed) Generate is unavailable but keeps the focus.
+ * Until `controlsReady` (the agents, the board's agents, the Loop's choices and the runs list have
+ * answered) the agent choice and Generate are drawn as their shapes: the choice would show a default
+ * it does not know yet, and Generate would start a run with it. The scope's placeholder below says
+ * what is loading, so the shapes here are hidden from a screen reader.
  */
 export function LoopPlanTabs({
   tab,
@@ -30,6 +35,7 @@ export function LoopPlanTabs({
   onRewrite,
   rewriteBlocked = null,
   generateId,
+  controlsReady = true,
 }: {
   tab: PlanTab;
   onTabChange: (tab: PlanTab) => void;
@@ -49,6 +55,7 @@ export function LoopPlanTabs({
   /** Why the rewrite cannot start, shown beside the button; null when it can. */
   rewriteBlocked?: string | null;
   generateId?: string | undefined;
+  controlsReady?: boolean | undefined;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-2">
@@ -91,7 +98,13 @@ export function LoopPlanTabs({
           <PenLine size={14} /> Rewrite for people
         </ReasonButton>
       ) : null}
-      {tab !== "info" ? (
+      {tab !== "info" && !controlsReady ? (
+        <span aria-hidden="true" className="ml-auto flex items-center gap-2">
+          <SkeletonLine className="h-9 w-64" />
+          <SkeletonLine className="h-8 w-40" />
+        </span>
+      ) : null}
+      {tab !== "info" && controlsReady ? (
         <label className="ml-auto flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
           Agent
           <Select
@@ -121,7 +134,7 @@ export function LoopPlanTabs({
           </Select>
         </label>
       ) : null}
-      {tab !== "info" ? (
+      {tab !== "info" && controlsReady ? (
         <HeldButton
           id={generateId}
           size="sm"

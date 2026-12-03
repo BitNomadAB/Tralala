@@ -37,7 +37,9 @@ function InstructionText({ text }: { text: string }) {
  * once; Temporary opens a text for this Loop alone that only Save sends. A custom instruction that
  * matches none of the reader's own is offered as kept in this Loop. Choosing it is not an edit of
  * Info, so it makes no revision and invalidates no analysis. Without `canEdit` the mode and the
- * text show, with no controls.
+ * text show, with no controls. It is drawn once the work instruction and the person's saved ones
+ * have answered: the Info tab's one placeholder stands in for it until then (`PlanInfoView`), so the
+ * Select never shows Default before it knows what the Loop holds.
  */
 export function LoopWorkInstruction({
   boardId,
@@ -57,7 +59,7 @@ export function LoopWorkInstruction({
     focusAfter(() => focusTarget(root.current, "work-instruction")),
   );
   const { held, draft, problems } = choice;
-  const loading = !held || (canEdit && choice.savedList.isPending);
+  const answered = held !== undefined && !(canEdit && choice.savedList.isPending);
   const unchanged = held?.mode === "temporary" && draft?.trim() === held.text;
   const saveReason = choice.saving
     ? "Saving…"
@@ -75,9 +77,7 @@ export function LoopWorkInstruction({
           <p role="alert" className="m-0 text-[var(--destructive)]">
             {describeError(choice.instruction.error, "The work instruction could not be read.")}
           </p>
-        ) : loading ? (
-          <p className="m-0 text-[var(--muted-foreground)]">Loading the work instruction…</p>
-        ) : !canEdit ? (
+        ) : !answered ? null : !canEdit ? (
           <>
             <p className="m-0 font-medium">{modeLabel(held)}</p>
             <InstructionText text={held.text} />

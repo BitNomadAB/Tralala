@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Expander } from "@/components/ui/expander";
+import { Placeholder, SkeletonLine, SkeletonRows } from "@/components/ui/placeholder";
 import { Section } from "@/components/ui/section";
 import { describeError } from "@/lib/describeError";
 import { keys, usePocDecisions } from "@/lib/queries";
@@ -63,7 +64,10 @@ export function PocDecisionsPanel({
   return (
     <Section title="POC decisions" level={2} className="max-w-4xl">
       {decisions.isPending ? (
-        <p className="text-sm text-[var(--muted-foreground)]">Loading decisions…</p>
+        <Placeholder what="the decisions">
+          <SkeletonLine className="w-1/3" />
+          <SkeletonRows count={3} />
+        </Placeholder>
       ) : decisions.error ? (
         <p role="alert" className="text-sm text-[var(--destructive)]">
           {describeError(decisions.error, "The decisions could not be read.")}

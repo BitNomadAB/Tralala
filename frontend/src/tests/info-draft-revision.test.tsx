@@ -88,20 +88,18 @@ function openInfo(first: Record<DocumentKind, LoopDocument>) {
 const field = () => screen.getByRole("textbox", { name: "Write or revise Info" });
 
 describe("the Info draft and the revision it started from", () => {
-  it("takes no text before the documents have answered", async () => {
-    const { answerDocuments, user } = openInfo(withInfo(1, "First intent."));
-    expect(field()).toBeDisabled();
-    await user.type(field(), "typed too early");
-    expect(field()).toHaveValue("");
-    expect(
-      screen.getByRole("button", { name: "Save as new revision", description: "Loading Info…" }),
-    ).toBeInTheDocument();
+  it("offers no field to type in before the documents have answered", async () => {
+    const { answerDocuments } = openInfo(withInfo(1, "First intent."));
+    expect(screen.getByText("Loading Info…")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Write or revise Info" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save as new revision" })).toBeNull();
 
     answerDocuments();
     await waitFor(() => {
       expect(field()).toBeEnabled();
     });
     expect(field()).toHaveValue("First intent.");
+    expect(screen.queryByText("Loading Info…")).toBeNull();
   });
 
   it("is refused after someone else saved, says so and keeps the text", async () => {

@@ -20,6 +20,7 @@ function review(props: Partial<ReviewProps>) {
     onConfirmResetChange: () => undefined,
     resetPending: false,
     onReset: () => undefined,
+    canRequestChanges: true,
     canReview: true,
     approved: false,
     reviewPending: false,

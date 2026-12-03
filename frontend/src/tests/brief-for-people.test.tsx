@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { rewriteBlockedReason } from "@/features/loops/loopUi";
@@ -101,13 +101,13 @@ describe("the brief for people", () => {
   });
 
   // Before the runs list answers, nobody knows whether a brief is being written, and the server
-  // refuses an approval while one is.
+  // refuses an approval while one is: the document and its approval wait for it together.
   it.each([
-    ["roadmap", ROADMAP_GOAL, /^Approve RoadMap/],
-    ["analysis", "Yes, with conditions", /^Approve analysis/],
+    ["roadmap", ROADMAP_GOAL, /^Approve RoadMap/, "Loading the RoadMap…"],
+    ["analysis", "Yes, with conditions", /^Approve analysis/, "Loading the analysis…"],
   ] as const)(
     "offers the %s approval once the runs list has answered",
-    async (tab, shown, name) => {
+    async (tab, shown, name, loading) => {
       let answer: (runs: GenerationRun[]) => void = () => undefined;
       open(
         briefDocuments(),
@@ -116,10 +116,12 @@ describe("the brief for people", () => {
           answer = resolve;
         }),
       );
-      expect(await screen.findByText(shown)).toBeInTheDocument();
-      expect(screen.getByRole("button", { name })).toBeDisabled();
+      expect(await screen.findByText(loading)).toBeInTheDocument();
+      expect(screen.queryByText(shown)).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
       answer([]);
-      await waitFor(() => expect(screen.getByRole("button", { name })).toBeEnabled());
+      expect(await screen.findByText(shown)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name })).toBeEnabled();
     },
   );
 
