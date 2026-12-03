@@ -19,6 +19,12 @@ export interface Board {
   agent_ids: string[];
   /** The globs of each linked repository that has any; a repository without an entry is read whole. */
   repository_paths: Record<string, RepositoryPaths>;
+  /**
+   * The installation's board for global threads, the ones that belong to no project. It is never
+   * in the board list, and the server refuses to archive, delete, export, duplicate or rename it,
+   * to make a template from it or to give it a Loop (`409 global_board_reserved`).
+   */
+  is_global: boolean;
 }
 
 /** Which files of one linked repository a Loop's analysis reads; both empty reads all of them. */

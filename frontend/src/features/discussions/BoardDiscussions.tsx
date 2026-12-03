@@ -13,7 +13,6 @@ import {
   boardDiscussionMark,
   boardDiscussionMeta,
   noBoardDiscussion,
-  type BoardDiscussionFilter,
 } from "./boardDiscussionRules";
 import { DiscussionRows, type DiscussionRowItem } from "./DiscussionRows";
 import { boardDiscussionPath } from "./discussionRules";
@@ -31,16 +30,19 @@ function item(discussion: Discussion): DiscussionRowItem {
   };
 }
 
-/** The rows under one filter, or what is said while there are none. */
-function FilterRows({
+/**
+ * The rows under one filter, or `empty` while there are none: the board's own threads on its page,
+ * and the global board's under Global threads on the Discussions page. `label` names the list.
+ */
+export function FilterRows({
   boardId,
-  filter,
-  readOnly,
+  empty,
+  label,
   state,
 }: {
   boardId: string;
-  filter: BoardDiscussionFilter;
-  readOnly: boolean;
+  empty: string;
+  label: string;
   state: ReturnType<typeof useBoardDiscussions>["query"];
 }) {
   if (state.isLoading) {
@@ -55,17 +57,12 @@ function FilterRows({
   }
   const rows = (state.data ?? []).map(item);
   if (rows.length === 0) {
-    return (
-      <EmptyState
-        className="card-surface px-4 py-3.5"
-        message={noBoardDiscussion(filter, readOnly)}
-      />
-    );
+    return <EmptyState className="card-surface px-4 py-3.5" message={empty} />;
   }
   return (
     <DiscussionRows
       rows={rows}
-      label={filter === "open" ? "Open discussions" : "Closed discussions"}
+      label={label}
       hrefFor={(row) => boardDiscussionPath(boardId, row.id)}
     />
   );
@@ -105,7 +102,12 @@ export function BoardDiscussions({ boardId, readOnly }: { boardId: string; readO
       {BOARD_DISCUSSION_FILTERS.map(({ value }) => (
         <SegmentedPanel key={value} idBase={idBase} value={value} active={board.filter}>
           {value === board.filter ? (
-            <FilterRows boardId={boardId} filter={value} readOnly={readOnly} state={board.query} />
+            <FilterRows
+              boardId={boardId}
+              empty={noBoardDiscussion(value, readOnly)}
+              label={value === "open" ? "Open discussions" : "Closed discussions"}
+              state={board.query}
+            />
           ) : null}
         </SegmentedPanel>
       ))}

@@ -35,6 +35,7 @@ from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.discussions import MentioningThread, MentionReason, ThreadState
 from ..repositories.registry import RegistryUnitOfWork
 from ..repositories.search import FoundIn, MentioningCard
+from .boards_registry import project_boards
 from .loop_identifiers import LOOP_KEY_PATTERN, POC_KEY_PATTERN, TICKET_KEY_PATTERN
 
 MAX_BOARDS: Final = 25
@@ -130,12 +131,15 @@ class BoardSelection:
 
 
 def searchable_boards(accounts: RegistryUnitOfWork, *, limit: int) -> BoardSelection:
-    """The boards a search across boards reads: the active ones (an archived board never), the most
-    recently updated first, at most ``limit``, ``truncated`` when more were left out. Every search
-    across boards takes its boards here, so a rule that narrows them is one change."""
+    """The boards a search across boards reads: the active project boards (an archived board and
+    the global one never), the most recently updated first, at most ``limit``, ``truncated`` when
+    more were left out. Every search across boards takes its boards here, so a rule that narrows
+    them is one change."""
     with accounts.reader() as registry:
-        rows = registry.boards.most_recent(status="active", limit=limit + 1)
-    return BoardSelection(boards=rows[:limit], truncated=len(rows) > limit)
+        rows, total = project_boards(
+            registry.boards, status="active", sort="updated_at", limit=limit
+        )
+    return BoardSelection(boards=rows, truncated=total > limit)
 
 
 def named_board(accounts: RegistryUnitOfWork, board_id: str) -> BoardSelection:

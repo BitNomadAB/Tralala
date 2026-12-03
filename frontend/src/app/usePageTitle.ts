@@ -29,6 +29,7 @@ export type TitledPage =
   | { page: "discussions" }
   | { page: "settings" }
   | { page: "repositories" }
+  | { page: "log" }
   | { page: "board-template"; isNew: boolean; template: Name }
   | { page: "role-template"; isNew: boolean; role: Name }
   | { page: "agent"; isNew: boolean; agent: Name }
@@ -78,6 +79,8 @@ function parts(page: TitledPage): string[] {
       return ["Settings"];
     case "repositories":
       return ["Repositories", "Settings"];
+    case "log":
+      return ["Log", "Settings"];
     case "board-template":
       return editor(page.isNew, "New board template", page.template, "Board template");
     case "role-template":

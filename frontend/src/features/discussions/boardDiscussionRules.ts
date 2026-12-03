@@ -1,7 +1,15 @@
 import type { MarkTone } from "@/components/ui/chip";
 import type { Discussion } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
-import { countText, isTalking, positionLabel, positionTone, stateOf } from "./discussionRules";
+import {
+  answersText,
+  countText,
+  isTalking,
+  NO_ANSWER,
+  positionLabel,
+  positionTone,
+  stateOf,
+} from "./discussionRules";
 
 /**
  * The words of the board's own discussions: the list on the board's page (its filter, its rows
@@ -32,8 +40,9 @@ export function newestFirst(discussions: readonly Discussion[]): Discussion[] {
 
 /**
  * The mark in front of a row: Closed, the state while the agents answer, the suggested verdict
- * once there is one; Open for a thread no agent takes part in, which people answer; No answer yet
- * before the agents' first round.
+ * once there is one; else the answers anyone but the opener wrote ("1 answer from codex-desktop",
+ * "3 answers, latest from Mike"); Open for a thread no agent takes part in and nobody answered
+ * yet; No answer yet while nobody but the opener wrote in a thread with agents.
  */
 export function boardDiscussionMark(discussion: Discussion): { word: string; tone: MarkTone } {
   if (discussion.status === "closed") return { word: "Closed", tone: "neutral" };
@@ -43,8 +52,10 @@ export function boardDiscussionMark(discussion: Discussion): { word: string; ton
   }
   const verdict = discussion.synthesis?.suggestion.verdict;
   if (verdict) return { word: positionLabel(verdict), tone: positionTone(verdict) };
+  const answers = answersText(discussion);
+  if (answers) return { word: answers, tone: "neutral" };
   if (discussion.participant_count === 0) return { word: "Open", tone: "neutral" };
-  return { word: "No answer yet", tone: "neutral" };
+  return { word: NO_ANSWER, tone: "neutral" };
 }
 
 /** The line under a row: "Asked by Mike · 2 agents · 5 messages", or "no agents". */

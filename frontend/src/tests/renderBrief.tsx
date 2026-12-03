@@ -99,17 +99,23 @@ export const briefDocuments = (analysis: Partial<LoopDocument> = {}) => ({
   }),
 });
 
-/** The planning dialog over `documents`, as a person who may review, on `initialTab`. */
+/**
+ * The planning dialog over `documents`, as a person who may review, on `initialTab`. `runs` given as
+ * a promise keeps the runs list on its way until the promise settles.
+ */
 export function openBrief(
   documents: Record<DocumentKind, LoopDocument>,
   initialTab: "analysis" | "roadmap" = "analysis",
-  runs: GenerationRun[] = [],
+  runs: GenerationRun[] | Promise<GenerationRun[]> = [],
 ) {
-  const { handlers } = planningDialogHandlers(runs);
+  const { handlers } = planningDialogHandlers(Array.isArray(runs) ? runs : []);
   server.use(
     http.get(apiPath(`${LOOP_PATH}/documents`), () =>
       ok({ loop_id: LOOP_ID, loop_version: 1, documents, approvals: {} }),
     ),
+    ...(Array.isArray(runs)
+      ? []
+      : [http.get(apiPath(`${LOOP_PATH}/generation-runs`), async () => ok(await runs))]),
     ...handlers,
   );
   // The documents live in the Plan tab's panel since UX-007; renderDocuments opens it there.

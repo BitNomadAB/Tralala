@@ -125,6 +125,10 @@ class BoardOut(OutModel):
         default_factory=dict,
         description="The globs of each linked repository that has any; absent means all files",
     )
+    is_global: bool = Field(
+        default=False,
+        description="The installation's board for global threads, which is not a project board",
+    )
 
 
 class BoardListOut(OutModel):

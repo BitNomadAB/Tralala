@@ -12,8 +12,10 @@ from ...db import values
 from ...db.generated.registry import BOARD_STATS_COLUMNS, BOARDS_COLUMNS, BoardsRow, BoardStatsRow
 from ..board_rows import BOARD_EDITABLE, BOARD_SORTS, BoardChanges
 
-# What the board list formats into its SQL text (see core/sql.py).
+# What the board list formats into its SQL text (see core/sql.py). ``projects`` is always chosen:
+# the list never sees the global board.
 _BOARD_FILTERS: sql.Filters = (
+    ("projects", "is_global = :projects"),
     ("status", "status = :status"),
     ("contains", "(name LIKE :contains OR description LIKE :contains)"),
 )
@@ -23,17 +25,15 @@ _SELECT_BOARDS = (
     " FROM boards"
 )
 _BOARD = text(f"{_SELECT_BOARDS} WHERE id = :id")
+_GLOBAL_BOARD = text(f"{_SELECT_BOARDS} WHERE is_global = 1")
 _ALL_BOARDS = text(_SELECT_BOARDS)
 _WITH_STATUS = text(f"{_SELECT_BOARDS} WHERE status = :status")
-_MOST_RECENT = text(
-    f"{_SELECT_BOARDS} WHERE status = :status ORDER BY updated_at DESC LIMIT :limit"
-)
 _ADD_BOARD = text(
     "INSERT INTO boards"
     " (id, name, description, status, created_at, updated_at, archived_at, schema_version,"
-    "  schema_revision)"
+    "  schema_revision, is_global)"
     " VALUES (:id, :name, :description, :status, :created_at, :updated_at, :archived_at,"
-    "         :schema_version, :schema_revision)"
+    "         :schema_version, :schema_revision, :is_global)"
 )
 _DELETE_BOARD = text("DELETE FROM boards WHERE id = :id")
 
@@ -61,16 +61,20 @@ class SqlBoardRowRepository:
         row = self._connection.execute(_BOARD, {"id": board_id}).mappings().first()
         return None if row is None else BoardsRow.from_mapping(row)
 
+    def get_global(self) -> BoardsRow | None:
+        row = self._connection.execute(_GLOBAL_BOARD).mappings().first()
+        return None if row is None else BoardsRow.from_mapping(row)
+
     @staticmethod
-    def _filters(status: str | None, contains: str | None) -> dict[str, str]:
-        parameters: dict[str, str] = {}
+    def _filters(status: str | None, contains: str | None) -> dict[str, str | int]:
+        parameters: dict[str, str | int] = {"projects": 0}
         if status is not None:
             parameters["status"] = status
         if contains is not None:
             parameters["contains"] = f"%{contains}%"
         return parameters
 
-    def count(self, *, status: str | None, contains: str | None) -> int:
+    def count_projects(self, *, status: str | None, contains: str | None) -> int:
         parameters = self._filters(status, contains)
         where = sql.where(_BOARD_FILTERS, parameters)
         statement = text(
@@ -79,7 +83,7 @@ class SqlBoardRowRepository:
         row = self._connection.execute(statement, parameters).mappings().one()
         return values.integer(row, "total")
 
-    def page(
+    def page_projects(
         self,
         *,
         status: str | None,
@@ -110,11 +114,6 @@ class SqlBoardRowRepository:
         result = self._connection.execute(_WITH_STATUS, {"status": status}).mappings()
         return [BoardsRow.from_mapping(row) for row in result]
 
-    def most_recent(self, *, status: str, limit: int) -> list[BoardsRow]:
-        parameters = {"status": status, "limit": limit}
-        result = self._connection.execute(_MOST_RECENT, parameters).mappings()
-        return [BoardsRow.from_mapping(row) for row in result]
-
     def add(self, row: BoardsRow) -> None:
         self._connection.execute(
             _ADD_BOARD,
@@ -128,6 +127,7 @@ class SqlBoardRowRepository:
                 "archived_at": row.archived_at,
                 "schema_version": row.schema_version,
                 "schema_revision": row.schema_revision,
+                "is_global": row.is_global,
             },
         )
 

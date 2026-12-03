@@ -1,5 +1,6 @@
 """Startup recovery over plain functions: every board is visited, and one board that cannot be read,
-is mid-repair or has no database never stops the others or the start."""
+is mid-repair or has no database never stops the others or the start; nor does a global board that
+cannot be made."""
 
 from __future__ import annotations
 
@@ -10,7 +11,9 @@ from dataclasses import dataclass, field
 import pytest
 
 from app.core.errors import BoardUnreadable, NotFound, ServiceUnavailable
-from app.services.recovery import recover_async_work
+from app.db.generated.registry import BoardsRow
+from app.services.recovery import recover_async_work, start_global_board
+from tests.unit.fakes.registry import board_row
 from tests.unit.log_lines import events
 
 FIRST = "6a1b0000-0000-4000-8000-000000000001"
@@ -103,3 +106,20 @@ def test_any_other_error_is_not_swallowed() -> None:
 
     with pytest.raises(RuntimeError, match="a bug while recovering"):
         recover_async_work([FIRST], (failing,))
+
+
+def test_the_global_board_the_start_finds_or_makes_is_returned() -> None:
+    row = board_row(FIRST, name="Global threads", is_global=True)
+    assert start_global_board(lambda: row) is row
+
+
+def test_a_global_board_that_cannot_be_made_is_logged_by_type_and_the_start_goes_on(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def failing() -> BoardsRow:
+        raise OSError("disk full under C:/secret/path")
+
+    with caplog.at_level(logging.INFO, logger="tralala"):
+        assert start_global_board(failing) is None
+    assert _events(caplog) == [{"event": "global_board_unavailable", "error": "OSError"}]
+    assert "secret" not in caplog.text

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "playwright/test";
 import { blockingViolations } from "./axe";
-import { activityTab, askOnly, CLOSED_ENDPOINT, createAgent } from "./discussion";
+import { activityTab, askOnly, createAgent } from "./discussion";
+import { closedEndpoint } from "./ports";
 import {
   addCard,
   boardWithLoop,
@@ -124,7 +125,7 @@ test.describe("accessibility", () => {
     const { boardId, loopId } = await boardWithLoop(page, uniqueName("Accessible board"));
     await addCard(page, "Todo", "An accessible question");
     const agentName = uniqueName("Accessible Agent");
-    await createAgent(page, agentName, CLOSED_ENDPOINT);
+    await createAgent(page, agentName, await closedEndpoint());
     await page.goto(`/boards/${boardId}/loops/${loopId}`);
     const ticket = await openCard(page, "Todo", "An accessible question");
     await activityTab(ticket, /^Discussions/);
@@ -172,6 +173,34 @@ test.describe("accessibility", () => {
     await expect(page.getByRole("button", { name: "Change password" })).toBeVisible();
 
     expect(await blockingViolations(page, testInfo)).toEqual([]);
+  });
+
+  test("the log page has no serious or critical axe violations", async ({ page }, testInfo) => {
+    await login(page);
+    // The sign-in's own requests reach the log through its background writer within seconds.
+    await expect
+      .poll(
+        async () => {
+          const response = await page.request.get("/api/v1/log?limit=1");
+          if (!response.ok()) return 0;
+          return ((await response.json()) as { meta: { total: number } }).meta.total;
+        },
+        { timeout: 15_000 },
+      )
+      .toBeGreaterThan(0);
+    await page.getByRole("link", { name: "Settings" }).click();
+    await page.getByRole("link", { name: "Open the log" }).click();
+    await expect(page.getByRole("heading", { name: "Log", exact: true, level: 1 })).toBeVisible();
+    const table = page.getByRole("table", { name: "The installation's log" });
+    await expect(table).toBeVisible();
+    await expect(page.getByLabel("Days to keep")).toBeVisible();
+
+    expect(await blockingViolations(page, testInfo, "axe-log")).toEqual([]);
+    await table.locator("tbody > tr").first().getByRole("button").click();
+    await expect(
+      table.locator("tbody > tr").nth(1).getByText("request_id", { exact: true }),
+    ).toBeVisible();
+    expect(await blockingViolations(page, testInfo, "axe-log-row")).toEqual([]);
   });
 });
 

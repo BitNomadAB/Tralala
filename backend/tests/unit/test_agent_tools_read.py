@@ -64,6 +64,7 @@ ALPHA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 BETA = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 OLD = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 REPAIR = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+GLOBAL = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
 FIRST = "11111111-1111-4111-8111-111111111111"
 SECOND = "22222222-2222-4222-8222-222222222222"
 READER = ActorContext(
@@ -199,6 +200,20 @@ def test_list_boards_lists_archived_boards_on_request_and_narrows_by_text_or_sta
         list_boards(world, READER, {"status": "closed"})
     with pytest.raises(Forbidden):
         list_boards(world, NOBODY, {})
+
+
+def test_list_boards_names_the_global_board_beside_the_project_boards_never_among_them(
+    settings: Settings, tmp_path: Path
+) -> None:
+    world = board_world(settings, tmp_path)
+    assert list_boards(world, READER, {})["global_board"] is None
+    with world.board.store.writer() as repos:
+        repos.boards.add(board_row(GLOBAL, name="Global threads", is_global=True))
+    for args in ({}, {"include_archived": True}, {"query": "Global"}, {"status": "active"}):
+        answer = list_boards(world, READER, args)
+        assert GLOBAL not in [board["id"] for board in rows(answer, "boards")]
+        assert answer["global_board"] == {"id": GLOBAL, "name": "Global threads"}
+    assert list_boards(world, READER, {})["count"] == 3
 
 
 # --- search_tickets ------------------------------------------------------------------------------

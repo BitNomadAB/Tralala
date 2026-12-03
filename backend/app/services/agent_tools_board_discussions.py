@@ -8,6 +8,16 @@ state, what is new for the caller and who opened them, never with a message's te
 opened a thread closes it (``close_discussion``); the opener or a signed-in person opens it again
 (``reopen_discussion``), and the service refuses anyone else (``403 not_opener``).
 
+A question that belongs to no project goes to the global threads (``ask_globally``): the same kind
+of discussion, on the one global board, whose id the answer gives, so the other tools work on it.
+The organisation's roles (Coordinator, Architect) are started on it at once with one round when any
+is set up (``DiscussionService.create``), and the answer says where they stand (``roles``).
+Every key with ``discussions:read`` sees it among the notices of its next tool answer, whatever
+board that call names, and its opener sees there when someone has answered. The roles' answers point
+out where the question belongs (``route``: project boards, repositories, agents); the key that
+opened the thread changes that route with ``route_discussion`` (a signed-in person in Tralala), and
+another key is refused (``403 not_opener``).
+
 Each handler is public and typed on the attribute of the composition root it uses
 (``BoardDiscussing``), so a unit test runs it with the real service on the typed fakes. Their
 catalogue entries are built here too (``board_discussion_tools``) and placed by
@@ -22,7 +32,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 from ..core.context import ActorContext
 from ..core.errors import ValidationFailure
 from ..repositories.discussions import ThreadState
-from ..schemas.discussions import DiscussionCreate, DiscussionScope
+from ..schemas.discussions import DiscussionCreate, DiscussionRouteSet, DiscussionScope
 from .agent_tools_discussions import OTHERS_WORDS, flag, thread_state, thread_view, validated
 from .agent_tools_read import ToolArguments, ToolResult, _require, _text, _whole_number
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
@@ -39,6 +49,15 @@ STATES: Final[Mapping[str, ThreadState]] = {"open": "open", "closed": "closed"}
 OPEN_NEXT_STEP: Final = (
     "Others find the thread with list_discussions and answer with reply_discussion; read their "
     "answers with read_discussion."
+)
+GLOBAL_NEXT_STEP: Final = (
+    "Other keys see the thread in the notices of their next tool answer, and people in Global "
+    "threads; they answer with reply_discussion and this board_id. Your next tool answer after "
+    "theirs names it in notices: read it with read_discussion and close it with close_discussion."
+)
+GLOBAL_PLACE: Final = (
+    "A global thread is the place to ask what belongs to no project, and to tell everyone that a "
+    "shared resource is busy or a service is not available."
 )
 
 
@@ -63,8 +82,9 @@ def _choice[Value](args: ToolArguments, key: str, choices: Mapping[str, Value]) 
 
 
 def listed_row(entry: Mapping[str, object]) -> ToolResult:
-    """One thread as list_discussions names it: where it lives and stands, never what was said."""
-    return {
+    """One thread as list_discussions names it: where it lives and stands, never what was said;
+    a global thread also says where the organisation's roles stand (``roles``)."""
+    row: ToolResult = {
         "discussion_id": entry["id"],
         "title": entry["title"],
         "status": entry["status"],
@@ -75,8 +95,15 @@ def listed_row(entry: Mapping[str, object]) -> ToolResult:
         "opened_by_me": bool(entry.get("opened_by_me")),
         "last_activity_at": entry.get("last_activity_at"),
         "message_count": entry.get("message_count"),
+        "reply_count": entry.get("reply_count", 0),
+        "last_reply_by": entry.get("last_reply_by"),
         "unread": bool(entry.get("unread")),
     }
+    if "roles" in entry:
+        row["roles"] = entry["roles"]
+    if "route" in entry:
+        row["route"] = entry["route"]
+    return row
 
 
 def open_discussion(
@@ -97,6 +124,27 @@ def open_discussion(
     view = thread_view(created)
     view["next_step"] = OPEN_NEXT_STEP
     return view
+
+
+def ask_globally(services: BoardDiscussing, actor: ActorContext, args: ToolArguments) -> ToolResult:
+    actor.require("discussions:write")
+    title = _require(args, "title")
+    question = _require(args, "question")
+    payload = validated(
+        DiscussionCreate,
+        {"title": title, "goal": question, "mode": "manual", "participant_ids": []},
+        {"goal": "question"},
+    )
+    board_id, created = services.discussion.create_global(actor, payload)
+    return {
+        "discussion_id": created["id"],
+        "board_id": board_id,
+        "title": created["title"],
+        "status": created["status"],
+        "state": thread_state(created["status"]),
+        "roles": created.get("roles"),
+        "next_step": GLOBAL_NEXT_STEP,
+    }
 
 
 def list_discussions(
@@ -147,6 +195,31 @@ def reopen_discussion(
     return thread_view(services.discussion.reopen(actor, board_id, discussion_id))
 
 
+ROUTE_ARGUMENTS: Final = ("boards", "repositories", "agents")
+
+
+def route_discussion(
+    services: BoardDiscussing, actor: ActorContext, args: ToolArguments
+) -> ToolResult:
+    actor.require("discussions:write")
+    board_id = _require(args, "board_id")
+    discussion_id = _require(args, "discussion_id")
+    payload = validated(
+        DiscussionRouteSet,
+        {key: args[key] for key in ROUTE_ARGUMENTS if args.get(key) is not None},
+        {},
+    )
+    return thread_view(services.discussion.set_route(actor, board_id, discussion_id, payload))
+
+
+def _names_argument(description: str) -> ArgumentSchema:
+    return {
+        "type": "array",
+        "items": {"type": "string"},
+        "description": f"{description}, at most three",
+    }
+
+
 def _flag_argument(description: str) -> ArgumentSchema:
     return {"type": "boolean", "description": description}
 
@@ -178,11 +251,40 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
             handler=open_discussion,
         ),
         AgentTool(
+            name="ask_globally",
+            description=(
+                "Ask a question that belongs to no project, under a title, in the global threads: "
+                "a discussion on the global board, which list_boards names as global_board. The "
+                "organisation's roles (Coordinator, Architect) answer it with one round when any "
+                "is set up; roles in the answer says whether they are answering, none is set up "
+                "(no_roles: people and other keys answer) or they could not start. "
+                + GLOBAL_PLACE
+                + " The answer gives discussion_id "
+                "and board_id, and the discussion tools work on that board as on any other. Every "
+                "other key that reads discussions sees the thread in the notices of its next tool "
+                "answer, and your own next answer after a reply names it there; you close it with "
+                "close_discussion. "
+                "Before the global board exists the call is refused with 404 "
+                "global_board_missing. " + OTHERS_WORDS
+            ),
+            scopes=("discussions:write",),
+            input_schema=object_schema(
+                {
+                    "title": string_argument("What the thread is about, at most 200 characters"),
+                    "question": string_argument("Your question or status, Markdown"),
+                },
+                required=["title", "question"],
+            ),
+            handler=ask_globally,
+        ),
+        AgentTool(
             name="list_discussions",
             description=(
                 "List a board's discussions, newest activity first: id, title, status, state "
                 "(open or closed), the Ticket if any, who opened it and whether you did, the "
-                "last activity, the message count and whether something is new for you (unread). "
+                "last activity, the message count, how many messages anyone but the opener wrote "
+                "(reply_count) and who wrote the newest (last_reply_by: name and type, null "
+                "before any) and whether something is new for you (unread). "
                 "Never a message's text; read one with read_discussion. " + OTHERS_WORDS
             ),
             scopes=("discussions:read",),
@@ -233,15 +335,46 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
             ),
             handler=reopen_discussion,
         ),
+        AgentTool(
+            name="route_discussion",
+            description=(
+                "Change where a global thread is routed: the project boards, code repositories "
+                "and registered agents its question belongs to, at most three of each, by name "
+                "(a board or agent also by id, a repository also by address). Leave all three "
+                "out to clear the route, so the thread stays global. The organisation's roles "
+                "point out a route in their answers (route on the thread, routing on each of "
+                "their messages); the one who opened the thread, or a person, decides. Only the "
+                "key that opened it may; another key is refused with 403 not_opener. A name "
+                "Tralala does not know is refused with 422 route_unknown, a thread outside the "
+                "global threads with 409 route_not_global. A routed agent with an address of its "
+                "own joins the thread, so the next round asks it."
+            ),
+            scopes=("discussions:write",),
+            input_schema=object_schema(
+                {
+                    "board_id": board_id,
+                    "discussion_id": discussion_id,
+                    "boards": _names_argument("Project boards by name or id"),
+                    "repositories": _names_argument("Code repositories by name, address or id"),
+                    "agents": _names_argument("Registered agents by name or id"),
+                },
+                required=["board_id", "discussion_id"],
+            ),
+            handler=route_discussion,
+        ),
     ]
 
 
 __all__ = [
+    "GLOBAL_NEXT_STEP",
+    "GLOBAL_PLACE",
     "BoardDiscussing",
+    "ask_globally",
     "board_discussion_tools",
     "close_discussion",
     "list_discussions",
     "listed_row",
     "open_discussion",
     "reopen_discussion",
+    "route_discussion",
 ]

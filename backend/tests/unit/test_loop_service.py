@@ -1011,6 +1011,22 @@ def test_creation_needs_the_scope_and_an_active_board_before_anything_is_written
     assert w.store.commits == 0
 
 
+def test_the_global_board_never_gets_a_loop(settings: Settings) -> None:
+    w = world(settings)
+    w.checks.global_boards = frozenset({BOARD_ID})
+    with pytest.raises(Conflict) as refused:
+        w.service.create(HUMAN, BOARD_ID, LoopCreate(name="Loop"), idempotency_key="k")
+    assert (refused.value.status_code, refused.value.code, refused.value.details) == (
+        409,
+        "global_board_reserved",
+        {"board_id": BOARD_ID, "action": "new_loop"},
+    )
+    assert ("require_project_board", BOARD_ID) in w.checks.calls
+    assert w.state.loops == {}
+    assert w.state.idempotency == {}
+    assert w.store.commits == 0
+
+
 def test_a_replayed_key_answers_the_stored_loop_and_another_payload_is_refused(
     settings: Settings,
 ) -> None:

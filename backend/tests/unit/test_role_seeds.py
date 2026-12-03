@@ -53,6 +53,17 @@ def test_the_organisation_profiles_describe_their_own_job() -> None:
         assert "data to analyse" in prompt
 
 
+def test_the_organisation_profiles_open_with_the_discussion_preamble() -> None:
+    """Coordinator and Architect answer the global threads, so they are told how a discussion is
+    answered as every board profile is, and the preamble names the installation-wide question."""
+    document = json.loads(role_defaults.SEED_PATH.read_text(encoding="utf-8"))
+    preamble = document["discussion_preamble"]
+    assert "belongs to no single project" in preamble
+    assert "the installation's boards, Loops and repositories" in preamble
+    for role in role_defaults.ORGANISATION_ROLES:
+        assert role["prompt"].startswith(preamble), role["key"]
+
+
 def test_a_broken_seed_fails_instead_of_seeding_nothing(tmp_path: Path) -> None:
     broken = tmp_path / "roles.json"
     broken.write_text(json.dumps({"roles": [{"key": "x", "name": "X"}]}), encoding="utf-8")

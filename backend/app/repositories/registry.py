@@ -20,8 +20,10 @@ from .accounts import (
 )
 from .agents import AgentLinkRepository, AgentRepository, RoleTemplateRepository
 from .board_rows import BoardRowRepository, BoardStatsRepository
+from .board_work import BoardWorkRepository
 from .code_repositories import CodeRepositoryRepository, RepositoryLinkRepository
 from .idempotency import RegistryIdempotencyRepository
+from .log_entries import LogRepository
 from .templates import BoardTemplateRepository
 
 
@@ -50,6 +52,9 @@ class RegistryRepositories(Protocol):
     def board_stats(self) -> BoardStatsRepository: ...
 
     @property
+    def board_work(self) -> BoardWorkRepository: ...
+
+    @property
     def board_templates(self) -> BoardTemplateRepository: ...
 
     @property
@@ -69,6 +74,9 @@ class RegistryRepositories(Protocol):
 
     @property
     def idempotency(self) -> RegistryIdempotencyRepository: ...
+
+    @property
+    def log(self) -> LogRepository: ...
 
 
 class RegistryUnitOfWork(Protocol):

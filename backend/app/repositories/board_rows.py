@@ -38,14 +38,22 @@ class BoardChanges(TypedDict, total=False):
 
 
 class BoardRowRepository(Protocol):
+    """Board rows. A project board is every board that is not the global one (``is_global``): the
+    list and its count only ever see project boards, while ``all`` and ``with_status`` see every
+    board, the global one included."""
+
     def get(self, board_id: str) -> BoardsRow | None: ...
 
-    def count(self, *, status: str | None, contains: str | None) -> int:
-        """Boards with that status (any when None) whose name or description contains the text
-        (SQLite ``LIKE``: ASCII letters ignore case, ``%`` and ``_`` are wildcards)."""
+    def get_global(self) -> BoardsRow | None:
+        """The global board, the one row with ``is_global`` 1 (the schema allows at most one)."""
         ...
 
-    def page(
+    def count_projects(self, *, status: str | None, contains: str | None) -> int:
+        """Project boards with that status (any when None) whose name or description contains the
+        text (SQLite ``LIKE``: ASCII letters ignore case, ``%`` and ``_`` are wildcards)."""
+        ...
+
+    def page_projects(
         self,
         *,
         status: str | None,
@@ -55,21 +63,16 @@ class BoardRowRepository(Protocol):
         limit: int,
         offset: int,
     ) -> list[BoardsRow]:
-        """The boards ``count`` counts, ordered by ``sort`` (one of ``BOARD_SORTS``) and then by
-        name, ``limit`` of them from ``offset``."""
+        """The project boards ``count_projects`` counts, ordered by ``sort`` (one of
+        ``BOARD_SORTS``) and then by name, ``limit`` of them from ``offset``."""
         ...
 
     def all(self) -> list[BoardsRow]:
-        """Every board, in the table's own order."""
+        """Every board, the global one included, in the table's own order."""
         ...
 
     def with_status(self, status: str) -> list[BoardsRow]:
-        """Every board in that status, in the table's own order."""
-        ...
-
-    def most_recent(self, *, status: str, limit: int) -> list[BoardsRow]:
-        """At most ``limit`` boards in that status, the most recently updated first (boards
-        updated at the same moment in SQLite's own order)."""
+        """Every board in that status, the global one included, in the table's own order."""
         ...
 
     def add(self, row: BoardsRow) -> None: ...

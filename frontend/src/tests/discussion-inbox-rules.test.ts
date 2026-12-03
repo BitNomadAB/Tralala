@@ -31,7 +31,8 @@ describe("the inbox's words", () => {
       word: "No",
       tone: "danger",
     });
-    expect(inboxMark(inboxRow("a", { verdict: null }))).toEqual({
+    const unanswered = { verdict: null, reply_count: 0, last_reply_by: null };
+    expect(inboxMark(inboxRow("a", unanswered))).toEqual({
       word: "No answer yet",
       tone: "neutral",
     });
@@ -39,6 +40,23 @@ describe("the inbox's words", () => {
     expect(inboxMark(talking)).toEqual({ word: "Round 2 of 4", tone: "neutral" });
     // The last round never reads past the cap.
     expect(inboxMark({ ...talking, round_count: 4 }).word).toBe("Round 4 of 4");
+  });
+
+  it("marks a row without a verdict by the plain answers anyone but the opener wrote", () => {
+    const people = { verdict: null, participant_count: 0, round_count: 0 };
+    const key = { name: "codex-desktop", type: "user" };
+    expect(inboxMark(inboxRow("a", { ...people, reply_count: 1, last_reply_by: key }))).toEqual({
+      word: "1 answer from codex-desktop",
+      tone: "neutral",
+    });
+    const mike = { name: "Mike", type: "user" };
+    expect(inboxMark(inboxRow("a", { ...people, reply_count: 3, last_reply_by: mike })).word).toBe(
+      "3 answers, latest from Mike",
+    );
+    // A round's verdict keeps the mark: the agents' positions come first.
+    expect(inboxMark(inboxRow("a", { reply_count: 1, last_reply_by: key })).word).toBe(
+      "Yes, with conditions",
+    );
   });
 
   it("says at the right when, that the agents answer now, or who decided", () => {

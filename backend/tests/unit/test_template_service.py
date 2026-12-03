@@ -289,7 +289,7 @@ def test_a_loop_snapshot_takes_its_open_lists_in_order_once_and_every_board_labe
         {"name": "Alpha", "color": "#123456"},
         {"name": "Bug", "color": "#ff0000"},
     ]
-    assert templates.checks.calls == [("require_row", BOARD_ID)]
+    assert templates.checks.calls == [("require_project_board", BOARD_ID)]
 
 
 def test_lists_on_one_position_are_taken_in_the_order_they_were_made(
@@ -312,6 +312,18 @@ def test_a_snapshot_needs_a_registered_board_and_a_loop_of_it(templates: Templat
     templates.checks.unregistered = frozenset({BOARD_ID})
     with pytest.raises(NotFound, match="Board not found"):
         templates.service.create_from_loop(WRITER, BOARD_ID, LOOP, TemplateFromBoard(name="T"))
+    assert templates.registry.board_templates.keys() == {"scrum"}
+
+
+def test_a_template_never_comes_from_the_global_board(templates: Templates) -> None:
+    templates.checks.global_boards = frozenset({BOARD_ID})
+    with pytest.raises(Conflict) as refused:
+        templates.service.create_from_loop(WRITER, BOARD_ID, LOOP, TemplateFromBoard(name="T"))
+    assert (refused.value.status_code, refused.value.code, refused.value.details) == (
+        409,
+        "global_board_reserved",
+        {"board_id": BOARD_ID, "action": "save_as_template"},
+    )
     assert templates.registry.board_templates.keys() == {"scrum"}
 
 

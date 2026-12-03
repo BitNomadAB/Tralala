@@ -1,5 +1,6 @@
 import http from "node:http";
 import { expect, test, type Page } from "playwright/test";
+import { listeningPort } from "./ports";
 import { login, uniqueName } from "./support";
 
 /**
@@ -7,10 +8,11 @@ import { login, uniqueName } from "./support";
  * completion for any model it does not know, which is exactly the failure that used to hide behind
  * a green connection test.
  */
-const PORT = 8099;
 const KNOWN_MODEL = "stub-model-a";
 
 let server: http.Server | null = null;
+// The stub's address, on the port the system gave it.
+let baseUrl = "";
 // What the last request carried, so the test can prove that "no key" really means no header.
 let lastAuthorization: string | undefined;
 
@@ -46,7 +48,9 @@ test.beforeAll(async () => {
     response.writeHead(404, { "content-type": "application/json" });
     response.end(JSON.stringify({ error: { message: "not found" } }));
   });
-  await new Promise<void>((resolve) => server?.listen(PORT, "127.0.0.1", () => resolve()));
+  const listening = server;
+  await new Promise<void>((resolve) => listening.listen(0, "127.0.0.1", () => resolve()));
+  baseUrl = `http://127.0.0.1:${String(listeningPort(listening))}/v1`;
 });
 
 test.afterAll(async () => {
@@ -75,7 +79,7 @@ test.describe("agent connection test", () => {
     await expect(page.getByRole("heading", { name: "New AI agent", level: 1 })).toBeVisible();
     await page.getByLabel("Agent name").fill(agentName);
     await page.getByLabel("Role template").selectOption({ label: "QA Engineer" });
-    await page.getByLabel("API base URL").fill(`http://127.0.0.1:${PORT}/v1`);
+    await page.getByLabel("API base URL").fill(baseUrl);
     await page.getByLabel(/Model identifier/).fill("typo-model");
 
     const status = page.getByRole("status", { name: "Connection test result" });

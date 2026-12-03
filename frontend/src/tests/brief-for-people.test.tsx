@@ -1,7 +1,8 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { rewriteBlockedReason } from "@/features/loops/loopUi";
+import type { GenerationRun } from "@/lib/types";
 import { generationRun } from "./msw/loops";
 import {
   briefDocuments,
@@ -96,6 +97,29 @@ describe("the brief for people", () => {
     // The approval counts the Tickets it publishes ("Approve RoadMap · 1 Ticket").
     expect(screen.getByRole("button", { name: /^Approve RoadMap/ })).toBeDisabled();
   });
+
+  // Before the runs list answers, nobody knows whether a brief is being written, and the server
+  // refuses an approval while one is.
+  it.each([
+    ["roadmap", ROADMAP_GOAL, /^Approve RoadMap/],
+    ["analysis", "Yes, with conditions", /^Approve analysis/],
+  ] as const)(
+    "offers the %s approval once the runs list has answered",
+    async (tab, shown, name) => {
+      let answer: (runs: GenerationRun[]) => void = () => undefined;
+      open(
+        briefDocuments(),
+        tab,
+        new Promise<GenerationRun[]>((resolve) => {
+          answer = resolve;
+        }),
+      );
+      expect(await screen.findByText(shown)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+      answer([]);
+      await waitFor(() => expect(screen.getByRole("button", { name })).toBeEnabled());
+    },
+  );
 
   it("names the reasons in the order a person meets them", () => {
     const base = { approved: false, writing: false, generating: false, hasTechnical: true };

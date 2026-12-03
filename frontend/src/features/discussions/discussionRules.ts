@@ -3,6 +3,7 @@ import { loopPagePath, ticketPagePath } from "@/features/cards/ticketRules";
 import type {
   Discussion,
   DiscussionPosition,
+  DiscussionReplyAuthor,
   DiscussionRun,
   DiscussionSynthesis,
 } from "@/lib/types";
@@ -121,7 +122,8 @@ export function by(word: string, name: string | null | undefined): string {
 
 /**
  * Where a discussion stands, in the words of the rail's Status and the sign: closed, decided, the
- * agents answering, paused or stopped, waiting for the person's decision, or no answer yet.
+ * agents answering, paused or stopped, waiting for the person's decision, the answers anyone but
+ * the opener wrote ("1 answer from codex-desktop"), or no answer yet.
  */
 export function stateOf(discussion: Discussion, names: StateNames = {}): DiscussionState {
   const { status, run_state: run } = discussion;
@@ -155,7 +157,39 @@ export function stateOf(discussion: Discussion, names: StateNames = {}): Discuss
       tone: "warning",
     };
   }
-  return { word: "No answer yet", reason: null, tone: "neutral" };
+  return { word: answersWord(discussion), reason: null, tone: "neutral" };
+}
+
+/** What anyone but the opener wrote, as a thread and an inbox row both carry it. */
+export interface ReplyFacts {
+  reply_count: number;
+  last_reply_by: DiscussionReplyAuthor | null;
+}
+
+/** What a thread says while nobody but its opener has written in it. */
+export const NO_ANSWER = "No answer yet";
+
+/**
+ * The answers a thread has had in plain messages as well as in rounds, by anyone but its opener:
+ * "1 answer from codex-desktop", "3 answers, latest from Mike"; null while nobody else wrote.
+ */
+export function answersText(facts: ReplyFacts): string | null {
+  if (facts.reply_count <= 0) return null;
+  const count = countText(facts.reply_count, "answer");
+  const name = facts.last_reply_by?.name;
+  if (!name) return count;
+  return facts.reply_count === 1 ? `${count} from ${name}` : `${count}, latest from ${name}`;
+}
+
+/** The answers as `answersText` says them, or "No answer yet" while there are none. */
+export function answersWord(facts: ReplyFacts): string {
+  return answersText(facts) ?? NO_ANSWER;
+}
+
+/** What "Who stands where" says in a thread no agent takes part in: the answers, and where. */
+export function noAgentsLine(facts: ReplyFacts): string {
+  const answers = answersText(facts);
+  return `No agents in this discussion. ${answers ? `${answers}, under Comments` : NO_ANSWER}.`;
 }
 
 /** The discussion as a page of its Ticket, where "Open as page" and "Copy link" go. */

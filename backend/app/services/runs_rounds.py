@@ -8,7 +8,7 @@ the order the service always did, and return the events to publish once the writ
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 
 from ..core.context import ActorContext
 from ..db.generated.board import DiscussionOutcomesRow, DiscussionRoundsRow, DiscussionRunsRow
@@ -23,7 +23,7 @@ from .events import (
     Event,
     EventService,
 )
-from .orchestrator import RoundOutcome
+from .orchestrator import Failure, RoundOutcome
 from .runs_views import require_run
 
 
@@ -44,6 +44,12 @@ def classify(run: DiscussionRunsRow, outcome: RoundOutcome) -> tuple[str, str | 
     if budget is not None and elapsed > budget * 1000:
         return "budget_exhausted", "time_budget"
     return "completed", None
+
+
+def failed_calls(failures: Sequence[Failure], *, limit: int = 2000) -> str:
+    """Every failed call of a round as ``agent: error``, joined, at most ``limit`` characters:
+    what a run whose every participant failed records as its error."""
+    return "; ".join(f"{failure['agent']}: {failure['error']}" for failure in failures)[:limit]
 
 
 def time_exhausted(run: DiscussionRunsRow) -> bool:
@@ -237,12 +243,14 @@ def finish_run(
     new_id: Callable[[], str],
     events: EventService | None,
     run_states: Mapping[str, str],
+    error: str | None = None,
 ) -> tuple[Event | None, ...]:
-    """End (or pause) the run; the events to publish, none while the run is still running."""
+    """End (or pause) the run, with ``error`` when it failed; the events to publish, none while
+    the run is still running."""
     if status == "paused":
         repos.runs.pause(run_id, reason)
     else:
-        repos.runs.end(run_id, status=status, reason=reason, now=now)
+        repos.runs.end(run_id, status=status, reason=reason, now=now, error=error)
     run = require_run(repos, discussion_id, run_id)
     if run.status == "running":
         return ()

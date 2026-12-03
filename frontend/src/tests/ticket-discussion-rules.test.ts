@@ -69,10 +69,25 @@ describe("a row of the Ticket's Discussions tab", () => {
       word: "Yes, with conditions",
       tone: "warning",
     });
-    expect(ticketDiscussionMark(discussion({ synthesis: null }))).toEqual({
+    const unanswered = { synthesis: null, reply_count: 0, last_reply_by: null };
+    expect(ticketDiscussionMark(discussion(unanswered))).toEqual({
       word: "No answer yet",
       tone: "neutral",
     });
+  });
+
+  it("marks a row without a verdict by the plain answers anyone but the opener wrote", () => {
+    const key = { name: "codex-desktop", type: "user" };
+    const answered = { synthesis: null, reply_count: 1, last_reply_by: key };
+    expect(ticketDiscussionMark(discussion(answered))).toEqual({
+      word: "1 answer from codex-desktop",
+      tone: "neutral",
+    });
+    const grace = { name: "Grace Hopper", type: "user" };
+    expect(
+      ticketDiscussionMark(discussion({ synthesis: null, reply_count: 2, last_reply_by: grace }))
+        .word,
+    ).toBe("2 answers, latest from Grace Hopper");
   });
 
   it.each([

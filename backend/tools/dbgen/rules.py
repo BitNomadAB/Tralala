@@ -221,15 +221,37 @@ CROSS_DATABASE: Final = _board(
     }
 )
 
-NOT_REFERENCES: Final = _board(
+def _registry(columns: Mapping[tuple[str, str], str]) -> Exceptions:
+    return MappingProxyType(
+        {("registry", table, column): why for (table, column), why in columns.items()}
+    )
+
+
+NOT_REFERENCES: Final = MappingProxyType(
     {
-        ("activity_log", "entity_id"): (
-            "names a row of whichever table entity_type says, and the audit entry outlives it"
+        **_board(
+            {
+                ("activity_log", "entity_id"): (
+                    "names a row of whichever table entity_type says, and the audit entry"
+                    " outlives it"
+                ),
+                ("activity_log", "request_id"): "the request's correlation id, not a row",
+                ("loop_dependencies", "source_id"): "a phase or a Ticket, as source_type says",
+                ("loop_dependencies", "target_id"): "a phase or a Ticket, as target_type says",
+                ("loop_qa_results", "scenario_id"): (
+                    "a scenario inside the QA cycle's instructions JSON"
+                ),
+            }
         ),
-        ("activity_log", "request_id"): "the request's correlation id, not a row",
-        ("loop_dependencies", "source_id"): "a phase or a Ticket, as source_type says",
-        ("loop_dependencies", "target_id"): "a phase or a Ticket, as target_type says",
-        ("loop_qa_results", "scenario_id"): "a scenario inside the QA cycle's instructions JSON",
+        **_registry(
+            {
+                ("log_entries", "request_id"): "the request's correlation id, not a row",
+                ("log_entries", "actor_id"): (
+                    "a log line outlives the account it names, and a system actor"
+                    " (system:backup) is no row"
+                ),
+            }
+        ),
     }
 )
 

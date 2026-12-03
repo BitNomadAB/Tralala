@@ -265,9 +265,11 @@ In the order the catalogue, `tools/list` and `/llms.txt` give them:
 | `read_discussion` | `discussions:read` | read a thread: whether it is open or closed, its synthesis and each agent's position, the reasoning with `include_prose`; reading marks it read for you |
 | `reply_discussion` | `discussions:write` | add to a thread, a closed one too; the agents answer in a new round by default only in a thread on a Ticket that can take one |
 | `open_discussion` | `discussions:write` | open a discussion on the board, with a title and no Ticket, for people and other keys |
+| `ask_globally` | `discussions:write` | ask a question that belongs to no project in the global threads, seen by every key in its notices |
 | `list_discussions` | `discussions:read` | list a board's discussions and what is new for you, never their text |
 | `close_discussion` | `discussions:write` | close a discussion you opened |
 | `reopen_discussion` | `discussions:write` | open a closed discussion again |
+| `route_discussion` | `discussions:write` | change where a global thread you opened is routed: boards, repositories, agents |
 
 Tools are filtered by the key's scopes, so a key without `loops:generate` does not see
 `run_analysis` at all. Calling a tool the key may not use is refused rather than downgraded.

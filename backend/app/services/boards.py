@@ -6,6 +6,12 @@ database through the board unit of work (``app/repositories``) and its files thr
 ``BoardFiles``; the clock, the id source and the schema head are passed in, so every rule here runs
 in a unit test without a database.
 
+One board per installation is the global one (``is_global``), the home of threads that belong to
+no project. The start of the application creates it (``ensure_global_board``); every list of
+boards as projects leaves it out (``project_boards``), and what would make it a project or remove
+it (archive, delete, export, duplicate, rename, a template from it, a Loop) is refused with
+``409 global_board_reserved``.
+
 This module is the public import path. ``BoardService`` keeps the queries, the lifecycle and the
 checks other services use, and delegates the use cases that live beside it: the registry entry and
 activity writes they share (``boards_registry``), replaying a creation (``boards_idempotency``) and
@@ -31,7 +37,7 @@ from ..db.generated.board import BoardLoopDefaultsRow, LabelsRow
 from ..db.generated.registry import BoardRepositoriesRow, BoardsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.board_files import BoardFiles, BoardMigrator
-from ..repositories.board_rows import BOARD_SORTS, BoardChanges
+from ..repositories.board_rows import BoardChanges
 from ..repositories.registry import RegistryUnitOfWork
 from ..schemas.boards import BoardCreate, BoardUpdate, RepositoryPaths
 from . import boards_archive, boards_idempotency, boards_registry
@@ -42,7 +48,7 @@ from .boards_archive import (
     MAX_ARCHIVE_ATTACHMENTS,
     ImportRefusal,
 )
-from .boards_registry import BoardEntry, BoardSchema, Counts, JsonObject
+from .boards_registry import BoardEntry, BoardSchema, Counts, JsonObject, project_boards
 from .idempotency import request_fingerprint
 from .repository_links import paths_by_repository
 from .templates import TemplateEntry, default_labels
@@ -50,6 +56,16 @@ from .templates import TemplateEntry, default_labels
 logger = logging.getLogger("tralala")
 
 ALLOWED_STATUSES = {"active", "archived", "maintenance", "error", "migration_failed"}
+
+GLOBAL_BOARD_NAME = "Global threads"
+GLOBAL_BOARD_DESCRIPTION = "Threads that belong to no project."
+GLOBAL_BOARD_RESERVED = "global_board_reserved"
+"""The error code of everything refused on the global board."""
+GLOBAL_BOARD_MISSING = "global_board_missing"
+"""The error code when the global board is asked for before a start made it."""
+
+# Who creates the global board when the application starts: neither a person nor an agent key.
+GLOBAL_BOARD_CREATOR = ActorContext(actor_id="system", actor_type="system", actor_name="Tralala")
 
 
 class BoardCounters(Protocol):
@@ -63,7 +79,7 @@ class BoardCounters(Protocol):
 class AgentSelection(Protocol):
     """What BoardService needs from AgentService: a board's agents, checked and replaced."""
 
-    def validate_ids(self, agent_ids: list[str]) -> None: ...
+    def validate_ids(self, agent_ids: list[str], *, global_board: bool = False) -> None: ...
 
     def set_board_agents(self, board_id: str, agent_ids: list[str]) -> None: ...
 
@@ -193,15 +209,26 @@ class BoardService:
             "repository_ids": [link.repository_id for link in links],
             "agent_ids": agent_ids,
             "repository_paths": paths_by_repository(links),
+            "is_global": row.is_global == 1,
         }
 
     def _repository_links(self, board_id: str) -> list[BoardRepositoriesRow]:
         with self.store.reader() as repos:
             return repos.repository_links.links(board_id)
 
-    def _add_row(self, board_id: str, name: str, description: str) -> None:
+    def _add_row(
+        self, board_id: str, name: str, description: str, *, is_global: bool = False
+    ) -> None:
         """A new board's registry row, in maintenance until its database is ready."""
-        boards_registry.add_row(self.store, self.schema, board_id, name, description, now=self._now)
+        boards_registry.add_row(
+            self.store,
+            self.schema,
+            board_id,
+            name,
+            description,
+            now=self._now,
+            is_global=is_global,
+        )
 
     def _update_row(self, board_id: str, changes: BoardChanges) -> None:
         boards_registry.update_row(self.store, board_id, changes, now=self._now)
@@ -241,11 +268,12 @@ class BoardService:
                 details={"allowed": sorted(ALLOWED_STATUSES)},
             )
         with self.store.reader() as repos:
-            total = repos.boards.count(status=status or None, contains=q or None)
-            page = repos.boards.page(
+            # The project boards only: the global board is reached by ``global_board``.
+            page, total = project_boards(
+                repos.boards,
                 status=status or None,
                 contains=q or None,
-                sort=sort if sort in BOARD_SORTS else "updated_at",
+                sort=sort,
                 descending=order.lower() != "asc",
                 limit=limit,
                 offset=offset,
@@ -269,6 +297,65 @@ class BoardService:
 
     def get(self, board_id: str) -> BoardEntry:
         return self.serialize(self.require_row(board_id))
+
+    # --- the global board ------------------------------------------------------------------------
+
+    def global_board_row(self) -> BoardsRow | None:
+        """The installation's board for global threads; None only before the first start."""
+        with self.store.reader() as repos:
+            return repos.boards.get_global()
+
+    def global_board(self) -> BoardEntry:
+        """The global board as the API returns a board (``GET /boards/global``)."""
+        row = self.global_board_row()
+        if row is None:
+            raise NotFound("The global board does not exist yet", code=GLOBAL_BOARD_MISSING)
+        return self.serialize(row)
+
+    def require_project_board(self, board_id: str, action: str) -> BoardsRow:
+        """The board's row, unless it is the global board, on which ``action`` is refused."""
+        row = self.require_row(board_id)
+        refuse_global(row, action)
+        return row
+
+    def ensure_global_board(self) -> BoardsRow:
+        """The global board, created when it is missing; called once as the application starts.
+
+        A second start finds it and creates nothing, and the schema holds at most one
+        (``ux_boards_global``). A row whose database was never written (a start interrupted after
+        the row was added, which ``recover`` marked ``error``) gets its database now, so the one
+        global board is repaired instead of a second one being added.
+        """
+        with self.store.reader() as repos:
+            row = repos.boards.get_global()
+        if row is not None and (row.status == "active" or self.boards.exists(row.id)):
+            return row
+        if row is None:
+            board_id = self._new_id()
+            self._add_row(board_id, GLOBAL_BOARD_NAME, GLOBAL_BOARD_DESCRIPTION, is_global=True)
+            action = "board.created"
+        else:
+            board_id = row.id
+            self._update_row(board_id, {"status": "maintenance"})
+            action = "board.repaired"
+        try:
+            self.files.create_database(board_id, GLOBAL_BOARD_DESCRIPTION)
+            with self.boards.writer(board_id) as board:
+                board.loop_defaults.add(
+                    BoardLoopDefaultsRow(
+                        id=1,
+                        column_names_json=json.dumps(self.settings.list_names),
+                        updated_at=self._now(),
+                    )
+                )
+                changes = {"name": GLOBAL_BOARD_NAME, "global": True}
+                self._log(board, GLOBAL_BOARD_CREATOR, action, board_id, changes)
+            self._activate(board_id)
+        except Exception:
+            self._update_row(board_id, {"status": "error"})
+            raise
+        logger.info("global_board_created", extra={"board_id": board_id, "action": action})
+        return self.require_row(board_id)
 
     # --- lifecycle -------------------------------------------------------------------------------
 
@@ -363,6 +450,8 @@ class BoardService:
     def update(self, actor: ActorContext, board_id: str, payload: BoardUpdate) -> BoardEntry:
         actor.require("boards:write")
         row = self.require_row(board_id)
+        if payload.name is not None and payload.name != row.name:
+            refuse_global(row, "rename")
         changes: BoardChanges = {}
         before: dict[str, str] = {}
         if payload.name is not None:
@@ -380,7 +469,7 @@ class BoardService:
             self.repositories.validate_ids(list(repository_ids), paths)
         agent_ids = payload.agent_ids
         if agent_ids is not None:
-            self.agents.validate_ids(list(agent_ids))
+            self.agents.validate_ids(list(agent_ids), global_board=row.is_global == 1)
         if not changes:
             self._relink(board_id, repository_ids, agent_ids, paths)
             if repository_ids is not None or agent_ids is not None:
@@ -407,7 +496,7 @@ class BoardService:
 
     def archive(self, actor: ActorContext, board_id: str) -> BoardEntry:
         actor.require("boards:write")
-        row = self.require_row(board_id)
+        row = self.require_project_board(board_id, "archive")
         if row.status == "archived":
             return self.serialize(row)
         self._update_row(board_id, {"status": "archived", "archived_at": self._now()})
@@ -439,7 +528,7 @@ class BoardService:
 
     def duplicate(self, actor: ActorContext, board_id: str, name: str | None = None) -> BoardEntry:
         actor.require("boards:write")
-        source = self.require_row(board_id)
+        source = self.require_project_board(board_id, "duplicate")
         if not self.boards.exists(board_id):
             raise NotFound("Board database not found")
         new_id = self._new_id()
@@ -459,7 +548,7 @@ class BoardService:
 
     def delete(self, actor: ActorContext, board_id: str, confirm_name: str) -> None:
         actor.require("boards:admin")
-        row = self.require_row(board_id)
+        row = self.require_project_board(board_id, "delete")
         if row.status != "archived":
             raise Conflict("Archive the board before permanently deleting it")
         if confirm_name.strip() != row.name:
@@ -497,7 +586,7 @@ class BoardService:
 
     def export_archive(self, actor: ActorContext, board_id: str) -> bytes:
         actor.require("boards:write")
-        row = self.require_row(board_id)
+        row = self.require_project_board(board_id, "export")
         if not self.boards.exists(board_id):
             raise NotFound("Board database not found")
         return boards_archive.export_archive(
@@ -555,9 +644,25 @@ class BoardService:
         return row
 
 
+def refuse_global(row: BoardsRow, action: str) -> None:
+    """``409 global_board_reserved`` when ``row`` is the global board: it is not a project, so it
+    is never archived, deleted, exported, duplicated, renamed, made a template or given a Loop."""
+    if row.is_global == 1:
+        raise Conflict(
+            "The global threads board is not a project board, so this is not possible on it",
+            code=GLOBAL_BOARD_RESERVED,
+            details={"board_id": row.id, "action": action},
+        )
+
+
 __all__ = [
     "ALLOWED_STATUSES",
     "EXPORT_FORMAT_VERSION",
+    "GLOBAL_BOARD_CREATOR",
+    "GLOBAL_BOARD_DESCRIPTION",
+    "GLOBAL_BOARD_MISSING",
+    "GLOBAL_BOARD_NAME",
+    "GLOBAL_BOARD_RESERVED",
     "IMPORT_REFUSALS",
     "MANIFEST_MAX_BYTES",
     "MAX_ARCHIVE_ATTACHMENTS",
@@ -571,4 +676,6 @@ __all__ = [
     "JsonObject",
     "RepositorySelection",
     "TemplateResolver",
+    "project_boards",
+    "refuse_global",
 ]

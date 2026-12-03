@@ -1,8 +1,9 @@
 # Running Tralala
 
 The operator's checklist for a Docker install on your own machine or a private server: starting on
-boot, where the data lives, backups and restoring a board, upgrading, rolling back, keeping the disk
-in check, which connections leave the machine, and trusting the certificate of a private name.
+boot, where the data lives, backups and restoring a board, the installation's own log, upgrading,
+rolling back, keeping the disk in check, which connections leave the machine, and trusting the
+certificate of a private name.
 [Installation.md](Installation.md) gets you to a running stack; this page keeps it running.
 
 Commands below run from the directory that holds `docker-compose.yml`. API calls use a token with the
@@ -93,13 +94,35 @@ The snapshot is checked before anything changes (read only, integrity, schema), 
 its files are replaced and checked once more; the answer reports what was restored. Work done on the
 board after the snapshot was taken is gone, so take a fresh snapshot first if you may want it back.
 
+## The installation's log
+
+The backend keeps its own log in the registry, a row for each line it logs, and a signed-in
+administrator reads it under **Settings → Log**. What a row holds and never holds, and who answers
+for it, is in [Security defaults](Security_defaults.md#the-installations-log). The log cleans itself
+at start and then every hour:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `TRALALA_LOG_KEEP_DAYS` | `90` | Days a row is kept, until an administrator sets another number on the log page (1 to 3650); that number then applies |
+| `TRALALA_LOG_MAX_ROWS` | `1000000` | The most rows kept; the oldest go first. `0` switches this ceiling off |
+| `TRALALA_BUILD` | `unknown` | The build stamp, `<commit> <YYYY-MM-DD>`, set when the image is built ([Installation](Installation.md#the-build-stamp)); the log page and every exported file name it |
+
+A small installation writes about ten thousand rows a day, so the ceiling is roughly three months of
+them. The rows live in `registry.sqlite`, so a pre-migration snapshot of the registry holds the rows
+it had when it was taken; delete old snapshots when you no longer need them. Nothing in the log is
+sent anywhere: an export is a file the administrator downloads.
+
 ## Upgrading
 
 ```bash
 git pull                         # or unpack the new release in place of the old one
-docker compose up -d --build
+TRALALA_BUILD="$(git log -1 --format='%h %cs')" docker compose up -d --build
 docker compose ps                # backend and frontend "healthy"
 ```
+
+`TRALALA_BUILD` stamps the images with the commit and its date, which the log page and every
+exported log file then name; without a Git checkout leave it out and the build is `unknown`
+([Installation](Installation.md#the-build-stamp)).
 
 The data directory is not touched by the upgrade itself. When the backend starts, it applies any new
 schema revision to the registry and to every board, each one after a verified pre-migration snapshot.
@@ -136,6 +159,7 @@ Anything written between the upgrade and the rollback is in the `*.after-upgrade
 | Board snapshots | `<data>/backups/<board id>/` | Kept to `TRALALA_BACKUP_KEEP`; lower it, or delete old pre-migration snapshots once an upgrade has proved itself |
 | Repository cache | `<data>/repos/` | Mirrors of the *Git over HTTPS* repositories; a cache only, left out of backups. A mirror goes with its repository or its last board link, and at startup when its repository is gone; *Rebuild mirror* removes one at once. Safe to delete while the stack is stopped: the next run fetches again. See [Repositories.md](Repositories.md) |
 | Old images | Docker | `docker image prune` after an upgrade |
+| The installation's log | `<data>/registry.sqlite` | Kept to `TRALALA_LOG_KEEP_DAYS` (or the number set on the log page) and `TRALALA_LOG_MAX_ROWS`; lower either to keep less |
 | Container logs | Docker | Bound them with Docker's `json-file` options `max-size` and `max-file` in the daemon configuration |
 
 ## Outbound connections
@@ -149,7 +173,7 @@ connection leaving the machine. The backend connects only to:
 
 The web tier reaches out only for a certificate when `TRALALA_SITE_ADDRESS` is a public name (ACME).
 There is no telemetry, no update check and no content delivery network: the browser loads everything
-from your server.
+from your server. The installation's log and the errors a page reports stay on your server too.
 
 ## Trusting the certificate of a private name
 

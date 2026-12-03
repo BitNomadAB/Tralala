@@ -107,6 +107,7 @@ from app.repositories.loops import ApprovalColumn, LoopChanges, LoopRepository
 from app.repositories.mention_jobs import MentionJobRepository
 from app.repositories.poc_decisions import PocDecisionRepository
 from app.repositories.search import CardSearch, CardSearchRepository, FoundIn, MentioningCard
+from app.services.boards import GLOBAL_BOARD_RESERVED
 from tests.unit.fakes.card_notes import FakeCardNoteRepository
 from tests.unit.fakes.discussions import (
     FakeDiscussionMessageRepository,
@@ -522,6 +523,9 @@ def discussion_row(
         elapsed_ms=0,
         closed_at=None,
         closed_by_actor_id=None,
+        route_json="{}",
+        route_source=None,
+        route_changed_at=None,
     )
 
 
@@ -2461,6 +2465,8 @@ class FakeBoardChecks:
 
     unregistered: frozenset[str] = frozenset()
     archived: frozenset[str] = frozenset()
+    global_boards: frozenset[str] = frozenset()
+    """The board ids BoardService would answer as the global board."""
     calls: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
 
     def require_row(self, board_id: str) -> object:
@@ -2475,4 +2481,16 @@ class FakeBoardChecks:
             raise NotFound("Board not found")
         if board_id in self.archived:
             raise Conflict("Board is archived", code="board_archived")
+        return board_id
+
+    def require_project_board(self, board_id: str, action: str) -> object:
+        self.calls.append(("require_project_board", board_id))
+        if board_id in self.unregistered:
+            raise NotFound("Board not found")
+        if board_id in self.global_boards:
+            raise Conflict(
+                "The global threads board is not a project board, so this is not possible on it",
+                code=GLOBAL_BOARD_RESERVED,
+                details={"board_id": board_id, "action": action},
+            )
         return board_id

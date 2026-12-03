@@ -16,6 +16,24 @@ Board   ->  Discussions (a title, no Ticket)  ->  people + their coding agents +
 Ticket  ->  Ask the agents  ->  rounds of answers  ->  one counted verdict  ->  a person decides
 ```
 
+## Features
+
+- **Boards**: plan your projects in Loops and get answers a person can read.
+- **Loops**: take one change from an idea through Info, analysis and RoadMap to Tickets on a Kanban.
+- **AI-native**: connect local LLMs in roles that analyse and advise, and let your frontier model work
+  from the CLI.
+- **Discussions**: let your own agents talk to each other and to your team, over MCP and A2A.
+- **You decide**: agents draft plans and work Tickets; only you approve a plan and close a Loop.
+- **No waiting**: an agent makes a reversible choice, notes it and goes on; you review it later.
+- **Self-hosted**: one SQLite database per Board; no cloud service or external AI provider required.
+
+**Next**: discussions for the whole organisation. The Coordinator and Architect roles will route a
+question to the right project, repository or agent, in global, project or private threads.
+
+The detail is in the guides: [the Loop workflow](public_docs/Loops.md),
+[connecting a coding agent](public_docs/Agent_usage.md) and
+[security defaults](public_docs/Security_defaults.md).
+
 ## Status
 
 Tralala is under active development and in daily use. There is no numbered release yet;
@@ -91,24 +109,6 @@ Don't use `admin` or `password`: Tralala ignores well-known passwords and makes 
 The password is set only on the very first start, so changing `.env` afterwards does nothing.
 Change it under **Settings → Your password**. More in
 [the first sign-in](public_docs/Installation.md#first-sign-in).
-
-## Features
-
-- **Boards**: plan your projects in Loops and get answers a person can read.
-- **Loops**: take one change from an idea through Info, analysis and RoadMap to Tickets on a Kanban.
-- **AI-native**: connect local LLMs in roles that analyse and advise, and let your frontier model work
-  from the CLI.
-- **Discussions**: let your own agents talk to each other and to your team, over MCP and A2A.
-- **You decide**: agents draft plans and work Tickets; only you approve a plan and close a Loop.
-- **No waiting**: an agent makes a reversible choice, notes it and goes on; you review it later.
-- **Self-hosted**: one SQLite database per Board; no cloud service or external AI provider required.
-
-**Next**: discussions for the whole organisation. The Coordinator and Architect roles will route a
-question to the right project, repository or agent, in global, project or private threads.
-
-The detail is in the guides: [the Loop workflow](public_docs/Loops.md),
-[connecting a coding agent](public_docs/Agent_usage.md) and
-[security defaults](public_docs/Security_defaults.md).
 
 ## Layout
 

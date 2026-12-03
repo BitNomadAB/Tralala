@@ -8,6 +8,8 @@ from collections.abc import Collection, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
+from app.core import sql
+from app.core.sql import LIKE_ESCAPE
 from app.db.generated.registry import (
     ActorsRow,
     AgentsRow,
@@ -17,7 +19,10 @@ from app.db.generated.registry import (
     BoardsRow,
     BoardStatsRow,
     BoardTemplatesRow,
+    BoardWorkRow,
     IdempotencyRecordsRow,
+    LogEntriesRow,
+    LogSettingsRow,
     RepositoriesRow,
     RoleTemplatesRow,
     SessionsRow,
@@ -49,6 +54,7 @@ from app.repositories.board_rows import (
     BoardRowRepository,
     BoardStatsRepository,
 )
+from app.repositories.board_work import BoardWorkRepository
 from app.repositories.code_repositories import (
     CodeRepositoryRepository,
     LinkedBoard,
@@ -58,6 +64,13 @@ from app.repositories.code_repositories import (
 )
 from app.repositories.errors import ConstraintViolationError
 from app.repositories.idempotency import RegistryIdempotencyRepository
+from app.repositories.log_entries import (
+    LOG_SETTINGS_ID,
+    LOG_SORTS,
+    LogQuery,
+    LogRepository,
+    NewLogEntry,
+)
 from app.repositories.registry import RegistryUnitOfWork
 from app.repositories.templates import BoardTemplateRepository
 
@@ -78,11 +91,19 @@ def nocase(text: str) -> str:
     return text.translate(_ASCII_FOLD)
 
 
-def like(value: str, pattern: str) -> bool:
-    """SQLite's ``LIKE``: ``%`` is any run, ``_`` one character, ASCII letters ignore case."""
-    parts = [
-        ".*" if char == "%" else "." if char == "_" else re.escape(char) for char in nocase(pattern)
-    ]
+def like(value: str, pattern: str, escape: str | None = None) -> bool:
+    """SQLite's ``LIKE``: ``%`` is any run, ``_`` one character, ASCII letters ignore case. With
+    ``escape`` (``LIKE ... ESCAPE``), the character after it is taken literally."""
+    parts: list[str] = []
+    escaped = False
+    for char in nocase(pattern):
+        if escaped:
+            parts.append(re.escape(char))
+            escaped = False
+        elif escape is not None and char == escape:
+            escaped = True
+        else:
+            parts.append(".*" if char == "%" else "." if char == "_" else re.escape(char))
     return re.fullmatch("".join(parts), nocase(value), flags=re.DOTALL) is not None
 
 
@@ -95,7 +116,8 @@ class RegistryState:
 
     Dictionaries keep insertion order, which stands in for SQLite's row order where a statement has
     no ``ORDER BY``. A board link is keyed by ``(board_id, agent_id | repository_id)``, an
-    idempotency record by ``(actor_id, idempotency_key)``.
+    idempotency record by ``(actor_id, idempotency_key)``, a key's work on a board by
+    ``(actor_id, board_id)``, a row of the log by its id; ``log_settings`` is its one row or None.
     """
 
     actors: dict[str, ActorsRow] = field(default_factory=dict[str, ActorsRow])
@@ -126,6 +148,9 @@ class RegistryState:
     idempotency: dict[LinkKey, IdempotencyRecordsRow] = field(
         default_factory=dict[LinkKey, IdempotencyRecordsRow]
     )
+    board_work: dict[LinkKey, BoardWorkRow] = field(default_factory=dict[LinkKey, BoardWorkRow])
+    log_entries: dict[int, LogEntriesRow] = field(default_factory=dict[int, LogEntriesRow])
+    log_settings: LogSettingsRow | None = None
 
     def snapshot(self) -> RegistryState:
         return RegistryState(
@@ -143,6 +168,9 @@ class RegistryState:
             dict(self.code_repositories),
             dict(self.repository_links),
             dict(self.idempotency),
+            dict(self.board_work),
+            dict(self.log_entries),
+            self.log_settings,
         )
 
     def restore(self, snapshot: RegistryState) -> None:
@@ -160,6 +188,9 @@ class RegistryState:
         self.code_repositories = snapshot.code_repositories
         self.repository_links = snapshot.repository_links
         self.idempotency = snapshot.idempotency
+        self.board_work = snapshot.board_work
+        self.log_entries = snapshot.log_entries
+        self.log_settings = snapshot.log_settings
 
 
 def _require_actor(state: RegistryState, actor_id: str) -> None:
@@ -272,7 +303,9 @@ def invite_row(
     )
 
 
-def board_row(board_id: str, *, name: str = "", status: str = "active") -> BoardsRow:
+def board_row(
+    board_id: str, *, name: str = "", status: str = "active", is_global: bool = False
+) -> BoardsRow:
     return BoardsRow(
         id=board_id,
         name=name or f"Board {board_id}",
@@ -283,6 +316,7 @@ def board_row(board_id: str, *, name: str = "", status: str = "active") -> Board
         archived_at=None,
         schema_version=1,
         schema_revision=None,
+        is_global=int(is_global),
     )
 
 
@@ -718,19 +752,23 @@ class FakeBoardRowRepository:
     def get(self, board_id: str) -> BoardsRow | None:
         return self._state.boards.get(board_id)
 
+    def get_global(self) -> BoardsRow | None:
+        return next((row for row in self._state.boards.values() if row.is_global == 1), None)
+
     def _matching(self, status: str | None, contains: str | None) -> list[BoardsRow]:
         pattern = None if contains is None else f"%{contains}%"
         return [
             row
             for row in self._state.boards.values()
-            if (status is None or row.status == status)
+            if row.is_global == 0
+            and (status is None or row.status == status)
             and (pattern is None or like(row.name, pattern) or like(row.description, pattern))
         ]
 
-    def count(self, *, status: str | None, contains: str | None) -> int:
+    def count_projects(self, *, status: str | None, contains: str | None) -> int:
         return len(self._matching(status, contains))
 
-    def page(
+    def page_projects(
         self,
         *,
         status: str | None,
@@ -755,16 +793,14 @@ class FakeBoardRowRepository:
     def with_status(self, status: str) -> list[BoardsRow]:
         return [row for row in self._state.boards.values() if row.status == status]
 
-    def most_recent(self, *, status: str, limit: int) -> list[BoardsRow]:
-        # ORDER BY updated_at DESC: a stable sort, so equal times keep the table's own order.
-        rows = sorted(
-            self.with_status(status), key=lambda row: row.updated_at, reverse=True
-        )
-        return rows[:limit]
-
     def add(self, row: BoardsRow) -> None:
         if row.id in self._state.boards:
             raise ConstraintError(f"boards.id {row.id} exists")
+        if row.is_global not in (0, 1):
+            raise ConstraintError("ck_boards_is_global")
+        if row.is_global == 1 and self.get_global() is not None:
+            # ux_boards_global: at most one board is the global one.
+            raise ConstraintError("boards.is_global: a global board exists")
         self._state.boards[row.id] = row
 
     def update(self, board_id: str, changes: BoardChanges, *, now: str) -> None:
@@ -784,6 +820,9 @@ class FakeBoardRowRepository:
         self._state.repository_links = {
             key: link for key, link in self._state.repository_links.items() if key[0] != board_id
         }
+        self._state.board_work = {
+            key: work for key, work in self._state.board_work.items() if key[1] != board_id
+        }
 
 
 class FakeBoardStatsRepository:
@@ -801,6 +840,37 @@ class FakeBoardStatsRepository:
 
     def forget(self, board_id: str) -> None:
         self._state.board_stats.pop(board_id, None)
+
+
+class FakeBoardWorkRepository:
+    def __init__(self, state: RegistryState) -> None:
+        self._state = state
+
+    def record(self, row: BoardWorkRow) -> None:
+        # The foreign keys on actors and boards.
+        _require_actor(self._state, row.actor_id)
+        if row.board_id not in self._state.boards:
+            raise ConstraintError(f"boards.id {row.board_id} does not exist")
+        key = (row.actor_id, row.board_id)
+        stored = self._state.board_work.get(key)
+        # ON CONFLICT DO UPDATE SET worked_at = max(stored, new).
+        if stored is None or row.worked_at > stored.worked_at:
+            self._state.board_work[key] = row
+
+    @staticmethod
+    def _newest_first(rows: list[BoardWorkRow]) -> list[BoardWorkRow]:
+        ordered = sorted(rows, key=lambda row: (row.board_id, row.actor_id))
+        return sorted(ordered, key=lambda row: row.worked_at, reverse=True)
+
+    def on_board(self, board_id: str, *, since: str) -> list[BoardWorkRow]:
+        rows = self._state.board_work.values()
+        return self._newest_first(
+            [row for row in rows if row.board_id == board_id and row.worked_at >= since]
+        )
+
+    def everywhere(self, *, since: str) -> list[BoardWorkRow]:
+        rows = self._state.board_work.values()
+        return self._newest_first([row for row in rows if row.worked_at >= since])
 
 
 class FakeBoardTemplateRepository:
@@ -1204,6 +1274,139 @@ class FakeRegistryIdempotencyRepository:
         self._state.idempotency[(row.actor_id, row.idempotency_key)] = row
 
 
+def _oldest_first(rows: Collection[LogEntriesRow]) -> list[LogEntriesRow]:
+    """``ORDER BY ts, id``."""
+    return sorted(rows, key=lambda row: (row.ts, row.id))
+
+
+class FakeLogRepository:
+    def __init__(self, state: RegistryState) -> None:
+        self._state = state
+
+    def append(self, entries: Sequence[NewLogEntry]) -> None:
+        stored = self._state.log_entries
+        for entry in entries:
+            # CHECK (outcome IN ...) and CHECK (source IN ...).
+            if entry.outcome not in ("error", "refused", "ok"):
+                raise ConstraintError(f"log_entries.outcome {entry.outcome!r} fails its CHECK")
+            if entry.source not in ("server", "web"):
+                raise ConstraintError(f"log_entries.source {entry.source!r} fails its CHECK")
+            # An INTEGER PRIMARY KEY left out of the INSERT: one more than the largest id.
+            row_id = max(stored, default=0) + 1
+            stored[row_id] = LogEntriesRow(
+                id=row_id,
+                ts=entry.ts,
+                level=entry.level,
+                outcome=entry.outcome,
+                source=entry.source,
+                event=entry.event,
+                logger=entry.logger,
+                request_id=entry.request_id,
+                method=entry.method,
+                path=entry.path,
+                status=entry.status,
+                duration_ms=entry.duration_ms,
+                actor_id=entry.actor_id,
+                tool=entry.tool,
+                error_code=entry.error_code,
+                error_message=entry.error_message,
+                error_type=entry.error_type,
+                trace_json=entry.trace_json,
+                extra_json=entry.extra_json,
+            )
+
+    def count(self) -> int:
+        return len(self._state.log_entries)
+
+    def oldest_ts(self) -> str | None:
+        return min((row.ts for row in self._state.log_entries.values()), default=None)
+
+    def _delete(self, rows: Sequence[LogEntriesRow]) -> int:
+        for row in rows:
+            del self._state.log_entries[row.id]
+        return len(rows)
+
+    def delete_older_than(self, before: str, *, limit: int) -> int:
+        if limit <= 0:
+            return 0
+        older = [row for row in self._state.log_entries.values() if row.ts < before]
+        return self._delete(_oldest_first(older)[:limit])
+
+    def delete_oldest_over(self, ceiling: int, *, limit: int) -> int:
+        excess = min(limit, self.count() - max(0, ceiling))
+        if excess <= 0:
+            return 0
+        return self._delete(_oldest_first(self._state.log_entries.values())[:excess])
+
+    def _matching(self, query: LogQuery) -> list[LogEntriesRow]:
+        pattern = None if query.contains is None else sql.like_contains(query.contains)
+
+        def found(text: str | None) -> bool:
+            # LIKE on NULL is NULL, which WHERE takes as false.
+            return pattern is not None and text is not None and like(text, pattern, LIKE_ESCAPE)
+
+        return [
+            row
+            for row in self._state.log_entries.values()
+            if (query.since is None or row.ts >= query.since)
+            and (query.until is None or row.ts <= query.until)
+            and (query.outcome is None or row.outcome == query.outcome)
+            and (query.status is None or row.status == query.status)
+            and (
+                pattern is None
+                or any(
+                    found(text)
+                    for text in (
+                        row.event,
+                        row.path,
+                        row.level,
+                        row.error_code,
+                        row.error_message,
+                        row.error_type,
+                        row.tool,
+                        row.request_id,
+                    )
+                )
+            )
+        ]
+
+    def count_matching(self, query: LogQuery) -> int:
+        return len(self._matching(query))
+
+    def page(
+        self, query: LogQuery, *, sort: str, descending: bool, limit: int, offset: int
+    ) -> list[LogEntriesRow]:
+        column = sql.identifier(sort, LOG_SORTS)
+
+        def key(row: LogEntriesRow) -> tuple[tuple[int, str | int | float], str, int]:
+            columns: dict[str, str | int | float | None] = {
+                "ts": row.ts,
+                "status": row.status,
+                "duration_ms": row.duration_ms,
+                "outcome": row.outcome,
+            }
+            value = columns[column]
+            # SQLite sorts NULL before every value; ``reverse`` then puts it last, as DESC does.
+            chosen: tuple[int, str | int | float] = (0, 0) if value is None else (1, value)
+            return chosen, row.ts, row.id
+
+        ordered = sorted(self._matching(query), key=key, reverse=descending)
+        return ordered[offset : offset + limit]
+
+    def settings(self) -> LogSettingsRow | None:
+        return self._state.log_settings
+
+    def save_settings(self, row: LogSettingsRow) -> None:
+        # CHECK (id = 1), CHECK (keep_days >= 1) and the foreign key on actors.
+        if row.id != LOG_SETTINGS_ID:
+            raise ConstraintError(f"log_settings.id {row.id} fails its CHECK")
+        if row.keep_days < 1:
+            raise ConstraintError(f"log_settings.keep_days {row.keep_days} fails its CHECK")
+        if row.updated_by is not None:
+            _require_actor(self._state, row.updated_by)
+        self._state.log_settings = row
+
+
 class FakeRegistryRepositories:
     def __init__(self, state: RegistryState) -> None:
         # Typed as the Protocols: pyright proves each fake implements its repository here.
@@ -1214,6 +1417,7 @@ class FakeRegistryRepositories:
         self.credentials: CredentialRepository = FakeCredentialRepository(state)
         self.boards: BoardRowRepository = FakeBoardRowRepository(state)
         self.board_stats: BoardStatsRepository = FakeBoardStatsRepository(state)
+        self.board_work: BoardWorkRepository = FakeBoardWorkRepository(state)
         self.board_templates: BoardTemplateRepository = FakeBoardTemplateRepository(state)
         self.role_templates: RoleTemplateRepository = FakeRoleTemplateRepository(state)
         self.agents: AgentRepository = FakeAgentRepository(state)
@@ -1223,6 +1427,7 @@ class FakeRegistryRepositories:
         self.idempotency: RegistryIdempotencyRepository = FakeRegistryIdempotencyRepository(
             state
         )
+        self.log: LogRepository = FakeLogRepository(state)
 
 
 class FakeRegistryUnitOfWork:

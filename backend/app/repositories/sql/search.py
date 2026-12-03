@@ -17,7 +17,7 @@ from .cards import LABEL_JOIN
 _LOOP = "loop__"
 # The Tickets that hold a text, in one statement: the CTE gives each card that is not excluded the
 # first place that holds the text (title, description, a comment), NULL when none does; its Loop is
-# joined under its prefix. ``:pattern`` is ``sql.contains_pattern``'s, escaped with ``\``.
+# joined under its prefix. ``:pattern`` is ``sql.like_contains``'s, escaped with ``\``.
 _MENTIONING = text(
     "WITH found AS ("  # noqa: S608 - generated
     f" SELECT {sql.column_list(CARDS_COLUMNS, 'c')}, CASE"
@@ -137,7 +137,7 @@ class SqlCardSearchRepository:
         self, text: str, *, exclude: Sequence[str], limit: int
     ) -> list[MentioningCard]:
         parameters = {
-            "pattern": sql.contains_pattern(text),
+            "pattern": sql.like_contains(text),
             "exclude": list(exclude),
             "limit": limit,
         }

@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A security problem
+    url: https://github.com/BitNomadAB/Tralala/blob/master/CONTRIBUTING.md#reporting-security-issues
+    about: Never in a public issue. Report it privately by e-mail, as this section of CONTRIBUTING.md says.
