@@ -412,14 +412,18 @@ else. State the rule instead of pointing at where it was decided.
 This project is **source-available, not open source**: it ships under the PolyForm Noncommercial
 License 1.0.0, with the PolyForm Free Trial License 1.0.0 beside it for a business's evaluation
 (less than 32 days; BitNomad AB may extend it in writing to 90), and BitNomad AB sells commercial
-licences alongside both, so every line must be owned by the company. The licence analysis and the
-open legal questions are recorded in the local decision log (`docs/decisions/0009`, untracked).
+licences alongside both, so every line must be owned by the company, save the shadcn/ui
+components named below. The licence analysis and the open legal questions are recorded in the
+local decision log (`docs/decisions/0009`, untracked).
 
 - Never describe the project as open source — not in code, docs, UI copy, commit messages or release
   notes.
 - Never paste code from another project into this repository. If a snippet is genuinely needed, name
   its source and licence in the pull request, and never import GPL, AGPL, SSPL or
-  proprietary-licensed code.
+  proprietary-licensed code. The one exception is a shadcn/ui component (MIT), added with shadcn's
+  tool into `frontend/src/components/ui`: its first line is the origin line of
+  `backend/tools/deps/copied_code.toml`, which lists every such file, `NOTICE` holds shadcn's
+  notice, and `tests/unit/test_copied_code.py` holds the list to the tree.
 - Do not remove or edit `LICENSE`, `LICENSE-FREE-TRIAL`, `NOTICE`, `CLA.md` or `CONTRIBUTING.md`
   without an explicit request; the licences and the `Required Notice:` line must survive in every
   redistribution.

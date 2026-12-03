@@ -1,0 +1,10 @@
+# Files copied into the repository from another project: the one exception to the rule against
+# pasted code in AGENTS.md (Licensing invariants). Only shadcn/ui components under MIT, added with
+# shadcn's tool into frontend/src/components/ui, belong here. Each listed file opens with `origin`
+# as its first line, and NOTICE holds shadcn's copyright notice and licence. A unit test
+# (tests/unit/test_copied_code.py) holds this list, the files and NOTICE to each other.
+
+origin = "// Origin: shadcn/ui, MIT License, Copyright (c) 2023 shadcn; see NOTICE."
+
+# Paths from the repository root.
+files = []
