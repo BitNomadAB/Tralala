@@ -26,6 +26,7 @@ from .api.v1 import discussions as discussion_routes
 from .api.v1 import history as history_routes
 from .api.v1 import labels as label_routes
 from .api.v1 import lists as list_routes
+from .api.v1 import log as log_routes
 from .api.v1 import loop_notes as loop_note_routes
 from .api.v1 import loops as loop_routes
 from .api.v1 import poc_decisions as poc_decision_routes
@@ -263,6 +264,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         attachment_routes.router,
         discussion_routes.router,
         user_routes.router,
+        log_routes.router,
     ):
         app.include_router(router, prefix="/api/v1")
     # The worker surface sits at the origin, not under /api/v1: `/mcp` is where an MCP client
