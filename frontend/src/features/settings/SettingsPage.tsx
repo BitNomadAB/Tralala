@@ -1,4 +1,4 @@
-import { GitBranch } from "lucide-react";
+import { GitBranch, ScrollText } from "lucide-react";
 import { Link } from "react-router-dom";
 import { usePageTitle } from "@/app/usePageTitle";
 import { useAuth } from "@/features/auth/useAuth";
@@ -43,6 +43,24 @@ export function SettingsPage() {
             Read-only repository access for the Analytics agent, from GitHub or any allowed HTTPS
             Git host. Several repositories can serve one board; the access token is stored sealed
             and never shown again.
+          </p>
+        </div>
+      ) : null}
+
+      {isAdmin ? (
+        <div className="card-surface p-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-semibold">Log</h2>
+            <Link
+              to="/settings/log"
+              className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 text-xs hover:bg-[var(--surface-raised)]"
+            >
+              <ScrollText size={14} /> Open the log
+            </Link>
+          </div>
+          <p className="mt-1 text-xs text-[var(--muted-foreground)]">
+            What this installation wrote down about its requests, refusals and errors, with the time
+            each took. Only an administrator reads it.
           </p>
         </div>
       ) : null}
