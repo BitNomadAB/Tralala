@@ -4,10 +4,12 @@ import { http } from "msw";
 import { describe, expect, it } from "vitest";
 import {
   awaitingHandover,
+  draftReady,
   INITIAL_TRACK,
   planBusyLine,
   planLockPhase,
   RUNS_POLL_MS,
+  scopeOfPurpose,
   trackFollowedEnd,
   trackRunsAnswer,
   type LockTrack,
@@ -133,6 +135,22 @@ describe("the lock on a planning document", () => {
     expect(lockOf(runs, { track: written, documentsAt: 1500 })).toBe("for_people");
     expect(lockOf(runs, { track: written, documentsAt: 2500 })).toBeNull();
   });
+
+  it("holds a followed run's draft until its own scope is unlocked and the documents came in", () => {
+    expect(scopeOfPurpose("roadmap_human")).toBe("roadmap");
+    expect(scopeOfPurpose("qa")).toBeNull();
+    const pending = { scope: "analysis", endedAt: 2000 } as const;
+    const ended = trackFollowedEnd(INITIAL_TRACK, run("analysis", "completed"), 2000);
+    const later = trackRunsAnswer(ended, [], 2000 + RUNS_POLL_MS);
+    const ready = (runs: GenerationRun[], track: LockTrack, documentsAt: number) =>
+      draftReady({ pending, runs, following: null, track, documentsAt });
+    expect(ready([], ended, 2100)).toBe(false);
+    expect(ready([], later, 2000)).toBe(false);
+    expect(ready([run("analysis_human", "running")], later, 4000)).toBe(false);
+    expect(ready([], later, 4000)).toBe(true);
+    // Its own scope, not the open one: a RoadMap run does not hold an analysis draft.
+    expect(ready([run("roadmap", "running")], later, 4000)).toBe(true);
+  });
 });
 
 describe("the locked document", () => {
@@ -250,4 +268,41 @@ describe("the locked document", () => {
     expect(await screen.findByText(FOR_PEOPLE_LINE, {}, { timeout: 4000 })).toBeInTheDocument();
     expect(screen.queryByText("Yes, with conditions")).not.toBeInTheDocument();
   }, 15_000);
+
+  it("says the draft is ready once, when the brief for people is in, not when the run ends", async () => {
+    let stage: "writing" | "rewriting" | "done" = "writing";
+    let runReads = 0;
+    openWithList(() => {
+      if (stage === "writing") return [run("analysis", "running")];
+      const human = run("analysis_human", stage === "rewriting" ? "running" : "completed");
+      return [human, run("analysis", "completed")];
+    });
+    server.use(
+      http.post(apiPath(`${LOOP_PATH}/generation-runs`), () =>
+        ok(generationRun("queued", null, { purpose: "analysis" })),
+      ),
+      http.get(apiPath(`${LOOP_PATH}/generation-runs/run-1`), () => {
+        runReads += 1;
+        const status = stage === "writing" ? "running" : "completed";
+        return ok(generationRun(status, null, { purpose: "analysis" }));
+      }),
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /Generate analysis/ }));
+    expect(await screen.findByText(ANALYSIS_LINE)).toBeInTheDocument();
+    stage = "rewriting";
+    // The run for AI has ended and the run for people writes: nothing to review yet.
+    expect(await screen.findByText(FOR_PEOPLE_LINE, {}, { timeout: 4000 })).toBeInTheDocument();
+    await waitFor(() => expect(runReads).toBeGreaterThanOrEqual(2));
+    expect(screen.queryByText("Draft ready for review")).not.toBeInTheDocument();
+    // The person opens the RoadMap meanwhile; the analysis's draft is still announced, once.
+    await user.click(screen.getByRole("button", { name: "RoadMap" }));
+    stage = "done";
+    expect(
+      await screen.findByText("Draft ready for review", {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Analysis" }));
+    expect(await screen.findByText("Yes, with conditions")).toBeInTheDocument();
+    expect(screen.getAllByText("Draft ready for review")).toHaveLength(1);
+  }, 20_000);
 });

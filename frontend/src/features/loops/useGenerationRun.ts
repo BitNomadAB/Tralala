@@ -8,12 +8,15 @@ import type { GenerationPurpose, GenerationRun } from "@/lib/types";
 import { FOR_PEOPLE_PURPOSE, type PlanTab } from "./loopUi";
 import {
   awaitingHandover,
+  draftReady,
   inFlight,
   INITIAL_TRACK,
   planLockPhase,
   RUNS_POLL_MS,
+  scopeOfPurpose,
   trackFollowedEnd,
   trackRunsAnswer,
+  type PendingDraft,
 } from "./planLock";
 
 /** A purpose to run, or one with what the person adds to it (a RoadMap written again). */
@@ -123,19 +126,28 @@ export function useGenerationRun({
   // (React: "adjusting state when a prop changes"); the toast and the refresh are side effects and
   // wait for the effect below.
   const [finishedRun, setFinishedRun] = useState<GenerationRun | null>(null);
+  const [pendingDraft, setPendingDraft] = useState<PendingDraft | null>(null);
+  const [draftsReady, setDraftsReady] = useState(0);
+  const announceDraft = useEffectEvent(() => {
+    toast.push({ title: "Draft ready for review", variant: "success" });
+  });
   if (run && runFinished) {
     setFollowed(null);
     setTrack((current) => trackFollowedEnd(current, run, runQuery.dataUpdatedAt));
     setFinishedRun(run);
-    if (run.status === "completed") setFailure(null);
-    else if (run.status === "failed") setFailure(run);
+    if (run.status === "completed") {
+      setFailure(null);
+      const scope = scopeOfPurpose(run.purpose);
+      if (scope) setPendingDraft({ scope, endedAt: runQuery.dataUpdatedAt });
+    } else if (run.status === "failed") setFailure(run);
   }
 
   // Reads the latest toast and callbacks without re-announcing a run when they change.
   const announceFinishedRun = useEffectEvent((finished: GenerationRun) => {
     invalidate();
     if (finished.status === "completed") {
-      toast.push({ title: "Draft ready for review", variant: "success" });
+      // A planning document is ready only once its lock releases (below); QA is ready now.
+      if (!scopeOfPurpose(finished.purpose)) announceDraft();
       return;
     }
     const cancelled = finished.status === "cancelled";
@@ -158,13 +170,17 @@ export function useGenerationRun({
   const generating = Boolean(runId) && !runFinished;
   // A failed run keeps its panel until dismissed, so the step and the provider's answer stay put.
   const visibleRun = generating ? run : tab === "info" ? undefined : failure;
-  const lock = planLockPhase({
-    tab,
-    runs,
-    following: generating ? (followed?.purpose ?? null) : null,
-    track,
-    documentsAt,
-  });
+  const following = generating ? (followed?.purpose ?? null) : null;
+  const lock = planLockPhase({ tab, runs, following, track, documentsAt });
+  // "Draft ready for review" waits until the finished run's scope is unlocked, whichever document
+  // is open by then, and is said once: the count goes up once per run, never with a poll.
+  if (pendingDraft && draftReady({ pending: pendingDraft, runs, following, track, documentsAt })) {
+    setPendingDraft(null);
+    setDraftsReady((count) => count + 1);
+  }
+  useEffect(() => {
+    if (draftsReady > 0) announceDraft();
+  }, [draftsReady]);
 
   const cancelRun = useMutation({
     mutationFn: (id: string) => api.cancelGenerationRun(boardId, loopId, id),

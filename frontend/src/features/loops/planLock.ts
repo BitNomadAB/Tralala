@@ -116,6 +116,40 @@ export function trackFollowedEnd(track: LockTrack, run: RunState, at: number): L
   return ended === track.ended ? track : { ...track, ended };
 }
 
+/** The Plan tab scope a run writes, or null for one outside it (QA). */
+export function scopeOfPurpose(purpose: GenerationPurpose): PlanScope | null {
+  if (purpose === "analysis" || purpose === "analysis_human") return "analysis";
+  if (purpose === "roadmap" || purpose === "roadmap_human") return "roadmap";
+  return null;
+}
+
+/** A completed run this page followed, whose draft is announced once its scope is unlocked. */
+export interface PendingDraft {
+  scope: PlanScope;
+  /** When the run was read as completed. */
+  endedAt: number;
+}
+
+/**
+ * Whether the draft of a followed run is ready for review: its scope's lock has released (after the
+ * handover, the run for people if one follows, and the refetch) and the documents came in after
+ * the run ended. Asked of the run's own scope, whichever document is open.
+ */
+export function draftReady({
+  pending,
+  documentsAt,
+  ...state
+}: {
+  pending: PendingDraft;
+  runs: readonly RunState[];
+  following: GenerationPurpose | null;
+  track: LockTrack;
+  documentsAt: number;
+}): boolean {
+  if (documentsAt <= pending.endedAt) return false;
+  return planLockPhase({ tab: pending.scope, documentsAt, ...state }) === null;
+}
+
 /**
  * Whether the open document is locked, and in which phase. `following` is the purpose of the run
  * this page follows while it is in flight; `documentsAt` when the documents last answered (or
