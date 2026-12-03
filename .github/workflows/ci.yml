@@ -170,9 +170,10 @@ jobs:
       - uses: actions/checkout@v7
       # The web tier is configuration (Caddyfile) plus a static build, and nothing in the unit tests
       # touches it: building the image is what proves the Caddyfile is valid and that the client
-      # build guard can find its script inside the build context.
+      # build guard can find its script inside the build context. Both images build from the
+      # repository root, as docker-compose.yml builds them, so they can carry NOTICE and the licences.
       - name: Build the web image
-        run: docker build -t tralala-web:ci ./frontend
+        run: docker build -f frontend/Dockerfile -t tralala-web:ci .
       - name: Serve the shell and the worker surface
         run: |
           docker run -d --name web -p 8080:80 -e TRALALA_BACKEND=backend:8000 tralala-web:ci
@@ -186,6 +187,13 @@ jobs:
           # The security policy and the removed Server header are part of the contract.
           curl -sI http://127.0.0.1:8080/ | grep -qi "content-security-policy"
           ! curl -sI http://127.0.0.1:8080/ | grep -qi "^server:"
+          # The notice and the licences are served as plain text, and a name that is not there is a
+          # 404, not the shell.
+          curl -fsS http://127.0.0.1:8080/licenses/NOTICE | grep -q "^Required Notice:"
+          for name in NOTICE LICENSE LICENSE-FREE-TRIAL; do
+            curl -fsSI "http://127.0.0.1:8080/licenses/$name" | grep -qi "^content-type: text/plain"
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/licenses/missing)" = "404"
       # Caddy keeps the X-Forwarded-For of an address in TRALALA_TRUSTED_PROXIES and replaces it for
       # anyone else. The stand-in backend is the Caddy base image answering with the header it got;
       # `web` above runs without the variable, as an install that never sets it does.
@@ -216,11 +224,17 @@ jobs:
       - name: Build the backend image
         run: |
           docker build --build-arg TRALALA_BUILD="$(git log -1 --format='%h %cs')" \
-            -t tralala-backend:ci ./backend
+            -f backend/Dockerfile -t tralala-backend:ci .
       - name: The backend image carries its build stamp
         run: |
           docker run --rm tralala-backend:ci python -c \
             "import os, sys; from app.core.build import BUILD_UNKNOWN, checked_build; stamp = checked_build(os.environ.get('TRALALA_BUILD')); print(stamp); sys.exit(stamp == BUILD_UNKNOWN)"
+      - name: Both images carry the notice and the licences
+        run: |
+          for image in tralala-backend:ci tralala-web:ci; do
+            docker run --rm --entrypoint sh "$image" -c \
+              'grep -q "^Required Notice:" /licenses/NOTICE && test -s /licenses/LICENSE && test -s /licenses/LICENSE-FREE-TRIAL'
+          done
       # A git_https repository is read through a mirror the backend keeps with git.
       - name: The backend image has git
         run: docker run --rm tralala-backend:ci git --version

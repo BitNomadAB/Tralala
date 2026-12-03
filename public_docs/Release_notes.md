@@ -107,6 +107,11 @@ Worth knowing when you look at the dashboard:
 - **The web tier is Caddy**, not nginx: TLS, HTTP/2 and the body limit come from
   `frontend/Caddyfile`, and `TRALALA_SITE_ADDRESS` decides whether Caddy serves plain HTTP on `:80`
   or gets a certificate.
+- **The images carry the notice and the licences.** Both are built from the repository root and
+  hold `NOTICE`, `LICENSE` and `LICENSE-FREE-TRIAL` in `/licenses/`; the web tier serves them at
+  `/licenses/NOTICE` and beside it. `docker compose build` works as before; a hand-built image needs
+  `docker build -f backend/Dockerfile .` from the root
+  ([Installation](Installation.md#building-the-images)).
 - **A discussion can be about the board, not only a Ticket.** The board's page has its own
   **Discussions**, with **New discussion** for a title and a question, and the board's agents are
   told the board's name and description instead of a Ticket. People and connected keys can ask each

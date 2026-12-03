@@ -467,11 +467,13 @@ tool may do.
   `TRALALA_BACKUP_INTERVAL_HOURS` (default 24, `0` disables it) and keeps the newest
   `TRALALA_BACKUP_KEEP` (default 10) per board. It runs inside the backend process and logs
   `backup_created` / `backup_failed`; files outside the snapshot pattern are never deleted.
-- Docker Compose mounts a single data volume; the web container (Caddy) serves the built SPA and
-  proxies `/api`, `/docs`, `/openapi.json`, `/mcp` and `/llms.txt` to the backend, adding one security
-  header policy for the whole origin. TLS is configuration there rather than a second service:
-  `TRALALA_SITE_ADDRESS` selects plain HTTP or automatic HTTPS, and certificates live in their own
-  volume so a redeploy does not re-issue them.
+- Docker Compose mounts a single data volume; the web container (Caddy) serves the built SPA and the
+  licence files under `/licenses/`, and proxies `/api`, `/docs`, `/openapi.json`, `/mcp` and
+  `/llms.txt` to the backend, adding one security header policy for the whole origin. TLS is
+  configuration there rather than a second service: `TRALALA_SITE_ADDRESS` selects plain HTTP or
+  automatic HTTPS, and certificates live in their own volume so a redeploy does not re-issue them.
+  Both images are built from the repository root and carry `NOTICE` and the two licences in
+  `/licenses/`.
 - Run exactly one backend process per data directory. SQLite writes, the in-memory rate limiter and
   the per-board locks assume a single writer; horizontal scaling needs a shared coordination store.
   Startup takes an operating-system file lock on `data/.process.lock`, so an overlapping restart or

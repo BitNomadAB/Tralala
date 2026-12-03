@@ -1,3 +1,5 @@
+# Built from the repository root: `docker compose build`, or by hand
+# `docker build -f backend/Dockerfile .` (see public_docs/Installation.md).
 FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -12,12 +14,12 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt ./
+COPY backend/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY app ./app
-COPY migrations ./migrations
-COPY tools ./tools
+COPY backend/app ./app
+COPY backend/migrations ./migrations
+COPY backend/tools ./tools
 # The typed rows the application imports are generated from the migrations here, and every SQL
 # statement is checked against them, so an image cannot be built from an inconsistent tree.
 RUN python -m tools.dbgen
@@ -28,6 +30,9 @@ RUN useradd --create-home --uid 10001 tralala \
 USER tralala
 
 ENV TRALALA_DATA_DIR=/data
+
+# The notice and the licences travel with every image, in the same place in both.
+COPY NOTICE LICENSE LICENSE-FREE-TRIAL /licenses/
 
 # The build stamp: the commit and its date, "2334d0f1a2b3 2026-12-03", and nothing else. The log
 # page, every exported log file and the startup line name it; without it the build is "unknown".
