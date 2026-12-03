@@ -124,6 +124,10 @@ docker compose ps                # backend and frontend "healthy"
 exported log file then name; without a Git checkout leave it out and the build is `unknown`
 ([Installation](Installation.md#the-build-stamp)).
 
+The images build from the repository root, which `docker-compose.yml` names; an image built by hand
+needs `docker build -f backend/Dockerfile .` (or `frontend/Dockerfile`) from the root
+([Installation](Installation.md#building-the-images)).
+
 The data directory is not touched by the upgrade itself. When the backend starts, it applies any new
 schema revision to the registry and to every board, each one after a verified pre-migration snapshot.
 A board whose migration fails is marked `migration_failed`, keeps its snapshot and refuses writes;

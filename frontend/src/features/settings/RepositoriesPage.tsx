@@ -3,8 +3,10 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { usePageTitle } from "@/app/usePageTitle";
 import { Button } from "@/components/ui/button";
+import { Placeholder, SkeletonRows } from "@/components/ui/placeholder";
 import { useAuth } from "@/features/auth/useAuth";
 import { api } from "@/lib/api";
+import { describeError } from "@/lib/describeError";
 import type { Repository } from "@/lib/types";
 import { ConfirmDialog, type Confirmation } from "./ConfirmDialog";
 import { entryControlId, removalFocusTarget, useRemovalFocus } from "./removalFocus";
@@ -115,8 +117,14 @@ export function RepositoriesPage() {
         </Button>
       </div>
 
-      {repositoriesQuery.isLoading ? (
-        <p className="text-xs text-[var(--muted-foreground)]">Loading repositories…</p>
+      {repositoriesQuery.isPending ? (
+        <Placeholder what="the repositories">
+          <SkeletonRows count={3} />
+        </Placeholder>
+      ) : repositoriesQuery.isError ? (
+        <p role="alert" className="text-sm text-[var(--destructive)]">
+          {describeError(repositoriesQuery.error, "The repositories could not be read.")}
+        </p>
       ) : repositories.length === 0 ? (
         <p className="rounded-lg border border-dashed border-[var(--border)] p-4 text-xs text-[var(--muted-foreground)]">
           No repositories yet. Add one and assign it to the board whose Loops should analyse it.

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { HeldButton } from "@/components/ui/held-button";
 import { Field, FieldMessage, Input } from "@/components/ui/input";
+import { SkeletonLine, WhenAnswered } from "@/components/ui/placeholder";
 import { useFieldErrors } from "@/components/ui/useFieldErrors";
 import { useToast } from "@/components/ui/useToast";
 import { DECIDE_LABEL, DECIDE_SCOPE, DECIDE_WARNING } from "@/lib/agentAccess";
@@ -12,6 +13,8 @@ import { api, ApiError } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { fieldProblems, problemAt, type FieldProblem } from "@/lib/fieldProblems";
 import type { Credential } from "@/lib/types";
+import { accessDefaults, type AccessDefaults } from "./accessDefaults";
+import { useApiMeta } from "./settingsQueries";
 
 /** The first scope checkbox: where focus goes when the scopes are what is wrong. */
 const SCOPES_ID = "credential-scopes";
@@ -44,17 +47,26 @@ function refusalProblems(error: unknown): FieldProblem[] {
 
 interface NewAccessProps {
   isAdmin: boolean;
-  /** The scopes this person may grant. */
-  scopeChoices: readonly string[];
-  /** Whether the installation lets this person give the key the right to decide in the editor. */
-  offerDecide: boolean;
-  defaultExpiry: string;
-  expiryHint: string;
   /** The created access, with its token shown once. */
   onIssued: (credential: Credential) => void;
 }
 
-/** The form inside the dialog; it mounts each time the dialog opens, so it starts afresh. */
+/** The form's outline while /meta has not answered: a name, a few scopes, the expiry. */
+const FORM_SHAPE = (
+  <>
+    <SkeletonLine className="h-9" />
+    <SkeletonLine className="w-1/3" />
+    <SkeletonLine className="w-1/2" />
+    <SkeletonLine className="w-1/2" />
+    <SkeletonLine className="h-9" />
+  </>
+);
+
+/**
+ * The form inside the dialog. It mounts each time the dialog opens, and only once /meta has
+ * answered, so it takes the installation's defaults (lifetime, scopes) when it starts, never a
+ * fallback in their place.
+ */
 function NewAccessForm({
   isAdmin,
   scopeChoices,
@@ -63,11 +75,11 @@ function NewAccessForm({
   expiryHint,
   onIssued,
   onCancel,
-}: NewAccessProps & { onCancel: () => void }) {
+}: NewAccessProps & AccessDefaults & { onCancel: () => void }) {
   const toast = useToast();
   const [name, setName] = useState("");
   // Start from the smallest useful set instead of the first N scopes in the catalogue, and keep it
-  // when the scope list is still loading: both are valid for every role.
+  // when /meta could not be read: both are valid for every role.
   const [scopes, setScopes] = useState<string[]>(() => {
     const candidates = ["boards:read", "cards:read"];
     const known = scopeChoices.length > 0 ? scopeChoices : candidates;
@@ -209,19 +221,41 @@ function NewAccessForm({
   );
 }
 
-/** A person issues a key for an interaction agent on their own machine. */
+/**
+ * A person issues a key for an interaction agent on their own machine. Opened before /meta has
+ * answered, the dialog draws the form's outline until it has; a failed /meta is said above the
+ * form, which then offers what it can and leaves the rest to the server.
+ */
 export function NewAccessDialog({
   open,
   onOpenChange,
-  ...props
+  isAdmin,
+  onIssued,
 }: NewAccessProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const metaQuery = useApiMeta();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         title="New interaction agent access"
         description="Scopes decide what the agent may do. Grant what it needs, nothing more."
       >
-        <NewAccessForm {...props} onCancel={() => onOpenChange(false)} />
+        <WhenAnswered queries={[metaQuery]} what="the rights you can give" shape={FORM_SHAPE}>
+          {() => (
+            <>
+              {metaQuery.isError ? (
+                <p role="alert" className="mb-3 text-xs text-[var(--destructive)]">
+                  {describeError(metaQuery.error, "The rights you can give could not be read.")}
+                </p>
+              ) : null}
+              <NewAccessForm
+                isAdmin={isAdmin}
+                {...accessDefaults(isAdmin, metaQuery.data)}
+                onIssued={onIssued}
+                onCancel={() => onOpenChange(false)}
+              />
+            </>
+          )}
+        </WhenAnswered>
       </DialogContent>
     </Dialog>
   );

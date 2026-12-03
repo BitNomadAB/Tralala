@@ -1,20 +1,25 @@
+# Built from the repository root: `docker compose build`, or by hand
+# `docker build -f frontend/Dockerfile .` (see public_docs/Installation.md).
 FROM node:22-alpine AS build
 
 RUN corepack enable
 WORKDIR /app
 
-COPY package.json pnpm-lock.yaml ./
+COPY frontend/package.json frontend/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 
-COPY . .
+COPY frontend/ ./
 RUN pnpm build
 
 # Caddy serves the SPA and proxies the API and worker surface. TLS is configuration rather than a
 # second container: TRALALA_SITE_ADDRESS decides between plain HTTP and automatic HTTPS.
 FROM caddy:2-alpine
 
-COPY Caddyfile /etc/caddy/Caddyfile
+COPY frontend/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/dist /srv
+# The notice and the licences travel with every image, in the same place in both, and Caddy serves
+# them as plain text under /licenses/ (Caddyfile).
+COPY NOTICE LICENSE LICENSE-FREE-TRIAL /licenses/
 
 EXPOSE 80 443
 

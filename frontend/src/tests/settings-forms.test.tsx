@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 import { ToastProvider } from "@/components/ui/toast";
 import { NewAccessDialog } from "@/features/settings/NewAccessDialog";
 import { NewUserDialog } from "@/features/settings/NewUserDialog";
-import { apiPath, failure } from "./msw/envelope";
+import type { ApiMeta } from "@/lib/types";
+import { apiPath, failure, ok } from "./msw/envelope";
 import { server } from "./msw/server";
 
 function renderWithClient(ui: ReactNode) {
@@ -24,19 +25,32 @@ function renderWithClient(ui: ReactNode) {
 
 const renderNewUser = () => renderWithClient(<NewUserDialog open onOpenChange={() => undefined} />);
 
-const renderNewAccess = () =>
-  renderWithClient(
+/** A member's installation: two scopes to grant, keys that last 30 days and at most 365. */
+const META: ApiMeta = {
+  api_version: "v1",
+  scopes: [],
+  token_scopes: ["boards:read", "cards:read"],
+  member_token_scopes: ["boards:read", "cards:read"],
+  member_token_limits: { live: 5, default_days: 30, max_days: 365 },
+  can_issue_tokens: true,
+  editor_decisions: false,
+  features: {},
+};
+
+/** The dialog for a member, once /meta has answered and the form is drawn. */
+async function renderNewAccess() {
+  server.use(http.get(apiPath("/meta"), () => ok(META)));
+  const user = renderWithClient(
     <NewAccessDialog
       open
       onOpenChange={() => undefined}
       isAdmin={false}
-      scopeChoices={["boards:read", "cards:read"]}
-      offerDecide={false}
-      defaultExpiry="30"
-      expiryHint="Expires after 30 days."
       onIssued={() => undefined}
     />,
   );
+  await screen.findByRole("button", { name: "Create access" });
+  return user;
+}
 
 describe("the new user form", () => {
   it("keeps Create user enabled and says what is missing under each field", async () => {
@@ -76,7 +90,7 @@ describe("the new user form", () => {
 
 describe("the new agent access form", () => {
   it("says a missing name and an empty scope list, and focuses the name first", async () => {
-    const user = renderNewAccess();
+    const user = await renderNewAccess();
 
     await user.click(screen.getByRole("checkbox", { name: "boards:read" }));
     await user.click(screen.getByRole("checkbox", { name: "cards:read" }));
@@ -106,7 +120,7 @@ describe("the new agent access form", () => {
         }),
       ),
     );
-    const user = renderNewAccess();
+    const user = await renderNewAccess();
 
     await user.type(screen.getByLabelText("Agent name"), "laptop");
     await user.clear(screen.getByLabelText("Expires in days"));
@@ -115,7 +129,7 @@ describe("the new agent access form", () => {
     const expiry = screen.getByLabelText("Expires in days");
     await waitFor(() => expect(expiry).toHaveFocus());
     expect(expiry).toHaveAccessibleDescription(
-      "Error: A personal agent access needs an expiry date. Expires after 30 days.",
+      "Error: A personal agent access needs an expiry date. Your access expires after 30 days by default and never lasts longer than 365.",
     );
   });
 });

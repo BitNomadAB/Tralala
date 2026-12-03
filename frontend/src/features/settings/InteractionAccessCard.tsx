@@ -1,10 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { KeyRound } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { useId, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Placeholder, SkeletonRows } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
-import { offersDecide, scopeChoicesFor } from "@/lib/agentAccess";
+import { scopeChoicesFor } from "@/lib/agentAccess";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import type { Credential } from "@/lib/types";
@@ -14,6 +15,7 @@ import { COPY_BY_HAND, copyText } from "./copyText";
 import { CredentialRow } from "./CredentialRow";
 import { IssuedTokenDialog } from "./IssuedTokenDialog";
 import { NewAccessDialog } from "./NewAccessDialog";
+import { useApiMeta, useCredentials } from "./settingsQueries";
 
 /** What the two buttons of a key do, said under each list and read as the buttons' description. */
 const ROTATE_AND_REVOKE =
@@ -57,26 +59,8 @@ interface InteractionAccessCardProps {
 export function InteractionAccessCard({ isAdmin, currentUserId }: InteractionAccessCardProps) {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const metaQuery = useQuery({
-    queryKey: ["api-meta"],
-    queryFn: () => api.meta(),
-    staleTime: 5 * 60_000,
-  });
-  const credentialsQuery = useQuery({
-    queryKey: ["credentials", isAdmin ? "all" : "mine"],
-    queryFn: () => (isAdmin ? api.listCredentials() : api.listMyCredentials()),
-  });
-
-  const scopeChoices = useMemo(
-    () => scopeChoicesFor(isAdmin, metaQuery.data),
-    [isAdmin, metaQuery.data],
-  );
-  const offerDecide = offersDecide(isAdmin, metaQuery.data);
-  const limits = metaQuery.data?.member_token_limits;
-  const defaultExpiry = String(isAdmin ? 90 : (limits?.default_days ?? 30));
-  const expiryHint = isAdmin
-    ? "Defaults to 90 days. Use 0 for a token that never expires."
-    : `Your access expires after ${limits?.default_days ?? 30} days by default and never lasts longer than ${limits?.max_days ?? 365}.`;
+  const metaQuery = useApiMeta();
+  const credentialsQuery = useCredentials(isAdmin);
 
   const [creating, setCreating] = useState(false);
   const [issued, setIssued] = useState<Credential | null>(null);
@@ -147,6 +131,29 @@ export function InteractionAccessCard({ isAdmin, currentUserId }: InteractionAcc
     });
   }
 
+  /** A list of keys, its outline until the keys have come, or what the person reads instead. */
+  function renderList(entries: Credential[], showOwner: boolean, what: string, none: string) {
+    if (credentialsQuery.isPending) {
+      return (
+        <Placeholder what={what} className="mt-3">
+          <SkeletonRows count={2} />
+        </Placeholder>
+      );
+    }
+    return (
+      <ul className="mt-3 divide-y divide-[var(--border)]">
+        {entries.map((credential) => renderRow(credential, showOwner))}
+        {entries.length === 0 ? (
+          <li className="py-2.5 text-xs text-[var(--muted-foreground)]">
+            {credentialsQuery.isError
+              ? describeError(credentialsQuery.error, "The agent access could not be read.")
+              : none}
+          </li>
+        ) : null}
+      </ul>
+    );
+  }
+
   function renderRow(credential: Credential, showOwner: boolean) {
     return (
       <CredentialRow
@@ -192,15 +199,7 @@ export function InteractionAccessCard({ isAdmin, currentUserId }: InteractionAcc
             }}
           />
         </div>
-        <ul className="mt-3 divide-y divide-[var(--border)]">
-          {credentialsQuery.isLoading ? (
-            <li className="py-2.5 text-xs text-[var(--muted-foreground)]">Loading…</li>
-          ) : null}
-          {mine.map((credential) => renderRow(credential, false))}
-          {!credentialsQuery.isLoading && mine.length === 0 ? (
-            <li className="py-2.5 text-xs text-[var(--muted-foreground)]">No agent access yet.</li>
-          ) : null}
-        </ul>
+        {renderList(mine, false, "your agent access", "No agent access yet.")}
         <p id={mineHintId} className="mt-2 text-xs text-[var(--muted-foreground)]">
           {ROTATE_AND_REVOKE}
         </p>
@@ -213,20 +212,17 @@ export function InteractionAccessCard({ isAdmin, currentUserId }: InteractionAcc
             Every key in the installation. Disabling a person under Users also revokes their access
             here.
           </p>
-          <ul className="mt-3 divide-y divide-[var(--border)]">
-            {others.map((credential) => renderRow(credential, true))}
-            {!credentialsQuery.isLoading && others.length === 0 ? (
-              <li className="py-2.5 text-xs text-[var(--muted-foreground)]">
-                No other agent access yet.
-              </li>
-            ) : null}
-          </ul>
+          {renderList(others, true, "every agent access", "No other agent access yet.")}
           <p id={othersHintId} className="mt-2 text-xs text-[var(--muted-foreground)]">
             {ROTATE_AND_REVOKE}
           </p>
-          <p className="mt-3 text-xs text-[var(--muted-foreground)]">
-            Yours may hold any grantable scope: <code>{scopeChoices.join(", ")}</code>
-          </p>
+          {/* The scopes come with /meta; until then, or without it, the line is left out. */}
+          {metaQuery.data ? (
+            <p className="mt-3 text-xs text-[var(--muted-foreground)]">
+              Yours may hold any grantable scope:{" "}
+              <code>{scopeChoicesFor(isAdmin, metaQuery.data).join(", ")}</code>
+            </p>
+          ) : null}
         </div>
       ) : null}
 
@@ -245,10 +241,6 @@ export function InteractionAccessCard({ isAdmin, currentUserId }: InteractionAcc
         open={creating}
         onOpenChange={setCreating}
         isAdmin={isAdmin}
-        scopeChoices={scopeChoices}
-        offerDecide={offerDecide}
-        defaultExpiry={defaultExpiry}
-        expiryHint={expiryHint}
         onIssued={(credential) => {
           setReturnFocusId(NEW_ACCESS_ID);
           setIssued(credential);

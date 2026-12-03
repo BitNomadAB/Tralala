@@ -29,7 +29,14 @@ const FORMS: readonly { value: LogExportForm; label: string; holds: string }[] =
  * and a selection larger than one file holds says where the file stops. The file comes from a
  * link, so the browser fetches it with the session, as a board export is.
  */
-export function LogExport({ filters, total }: { filters: LogFilters; total: number }) {
+export function LogExport({
+  filters,
+  total,
+}: {
+  filters: LogFilters;
+  /** How many rows the filters select; undefined while that is not known, so nothing is said. */
+  total: number | undefined;
+}) {
   const id = useId();
   const [form, setForm] = useState<LogExportForm>("public");
   const chosen = FORMS.find((option) => option.value === form) ?? FORMS[0];
@@ -59,7 +66,7 @@ export function LogExport({ filters, total }: { filters: LogFilters; total: numb
       <p id={`${id}-holds`} className="m-0 text-xs text-[var(--muted-foreground)]">
         {chosen?.holds}
       </p>
-      {total > EXPORT_MAX_ROWS ? (
+      {total !== undefined && total > EXPORT_MAX_ROWS ? (
         <p className="m-0 text-xs text-[var(--warning)]">
           The selection holds {formatCount(total)} rows. The file stops at{" "}
           {formatCount(EXPORT_MAX_ROWS)} and says that it was cut; narrow the filters to export the

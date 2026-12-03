@@ -1,10 +1,16 @@
 import { Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
+import { Placeholder, SkeletonLine } from "@/components/ui/placeholder";
+import { useRoleTemplates } from "@/lib/queries";
 import type { RoleTemplate } from "@/lib/types";
 import { fieldMark, randomName, type AgentForm } from "./agentForm";
 
-/** Name, role template, description and the role prompt override. */
+/**
+ * Name, role template, description and the role prompt override. Until the role templates have
+ * answered, the role field is an outline: a select whose stored role has no option yet would show
+ * "No template" in its place, a default the agent does not have.
+ */
 export function AgentIdentityFields({
   form,
   onChange,
@@ -17,6 +23,8 @@ export function AgentIdentityFields({
   /** The request fields the last save was refused for, with what the server said about each. */
   refused: ReadonlyMap<string, string>;
 }) {
+  // The same query `roles` comes from, read here for whether it has answered.
+  const rolesQuery = useRoleTemplates();
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -41,27 +49,34 @@ export function AgentIdentityFields({
             </Button>
           </div>
         </Field>
-        <Field
-          label="Role template"
-          htmlFor="agent-role"
-          hint="Applied to future discussions only."
-          error={refused.get("role_template_id")}
-        >
-          <Select
-            id="agent-role"
-            {...fieldMark(refused, "role_template_id")}
-            value={form.roleTemplateId}
-            onChange={(event) => onChange({ roleTemplateId: event.target.value })}
+        {rolesQuery.isPending ? (
+          <Placeholder what="the role templates">
+            <SkeletonLine className="h-3 w-24" />
+            <SkeletonLine className="h-9" />
+          </Placeholder>
+        ) : (
+          <Field
+            label="Role template"
+            htmlFor="agent-role"
+            hint="Applied to future discussions only."
+            error={refused.get("role_template_id")}
           >
-            <option value="">No template (use override)</option>
-            {roles.map((role) => (
-              <option key={role.id} value={role.id}>
-                {role.name}
-                {role.built_in ? "" : " (custom)"}
-              </option>
-            ))}
-          </Select>
-        </Field>
+            <Select
+              id="agent-role"
+              {...fieldMark(refused, "role_template_id")}
+              value={form.roleTemplateId}
+              onChange={(event) => onChange({ roleTemplateId: event.target.value })}
+            >
+              <option value="">No template (use override)</option>
+              {roles.map((role) => (
+                <option key={role.id} value={role.id}>
+                  {role.name}
+                  {role.built_in ? "" : " (custom)"}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
       </div>
 
       <Field label="Description" htmlFor="agent-description" error={refused.get("description")}>
