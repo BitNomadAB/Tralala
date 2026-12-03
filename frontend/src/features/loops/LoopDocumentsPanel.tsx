@@ -103,10 +103,12 @@ export function LoopDocumentsPanel({
   // A RoadMap emptied while its plan stayed on the Kanban still has that plan to take off.
   const planInForce = tab === "roadmap" && loop.plan !== null;
   const canResetScope = isHuman && !readOnly && (scopeHasText || approvedForScope || planInForce);
-  // The text a person would approve is about to be replaced by the brief written for them.
+  // The text a person would approve is about to be replaced by the brief written for them. Until the
+  // runs list has answered nobody knows whether that is so, and an approval then could be refused.
   const writingForPeople = generation.writingForPeople;
   const canReviewScope =
     isHuman &&
+    generation.runsAnswered &&
     !writingForPeople &&
     scopeHasText &&
     scopeDocuments.every((kind) => {
