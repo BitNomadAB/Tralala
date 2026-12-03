@@ -170,17 +170,8 @@ const LOADING_TEXT_NOT_YET_CONVERTED = [
   "src/features/loops/LoopWorkInstruction.tsx",
   "src/features/loops/PocDecisionsPanel.tsx",
   "src/features/settings/AgentEditorPage.tsx",
-  "src/features/settings/AgentsCard.tsx",
-  "src/features/settings/BoardTemplatesCard.tsx",
-  "src/features/settings/InteractionAccessCard.tsx",
-  "src/features/settings/LogKeepDays.tsx",
-  "src/features/settings/LogPage.tsx",
-  "src/features/settings/RepositoriesPage.tsx",
   "src/features/settings/RoleTemplateEditorPage.tsx",
-  "src/features/settings/RoleTemplatesCard.tsx",
   "src/features/settings/TemplateEditorPage.tsx",
-  "src/features/settings/UsersCard.tsx",
-  "src/features/settings/WorkInstructionsCard.tsx",
 ];
 
 export default allErrors(

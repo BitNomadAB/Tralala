@@ -83,8 +83,6 @@ test.describe("settings", () => {
     await page.getByRole("button", { name: "New access key" }).click();
     const dialog = page.getByRole("dialog", { name: "New interaction agent access" });
     await dialog.getByLabel("Agent name").fill(agentName);
-    // The scope list arrives with /meta; wait for it so the click hits a rendered checkbox.
-    await expect(dialog.getByLabel("boards:read")).toBeVisible();
     await dialog.getByLabel("cards:write").check();
     await dialog.getByRole("button", { name: "Create access" }).click();
 

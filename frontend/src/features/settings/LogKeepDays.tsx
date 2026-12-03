@@ -1,6 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Field, Input } from "@/components/ui/input";
+import { Placeholder, SkeletonLine } from "@/components/ui/placeholder";
 import { ReasonButton } from "@/components/ui/reason-button";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
@@ -9,8 +10,7 @@ import type { LogSettings } from "@/lib/types";
 import { ConfirmDialog, type Confirmation } from "./ConfirmDialog";
 import { formatCount } from "./logFormat";
 import { LOG_KEY } from "./logSelection";
-
-const SETTINGS_KEY = ["log-settings"] as const;
+import { LOG_SETTINGS_KEY, useLogSettings } from "./logSettings";
 
 /** The number of days `draft` names within the limits, or what is wrong with it. */
 function readDays(draft: string, settings: LogSettings): number | string {
@@ -47,13 +47,13 @@ export function LogKeepDays() {
   const [draft, setDraft] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [asking, setAsking] = useState<number | null>(null);
-  const settingsQuery = useQuery({ queryKey: SETTINGS_KEY, queryFn: () => api.getLogSettings() });
+  const settingsQuery = useLogSettings();
   const settings = settingsQuery.data;
 
   const save = useMutation({
     mutationFn: (days: number) => api.saveLogSettings(days),
     onSuccess: (saved) => {
-      queryClient.setQueryData(SETTINGS_KEY, saved);
+      queryClient.setQueryData(LOG_SETTINGS_KEY, saved);
       void queryClient.invalidateQueries({ queryKey: LOG_KEY });
       setDraft(null);
       toast.push({
@@ -83,11 +83,14 @@ export function LogKeepDays() {
       <h2 id={`${id}-heading`} className="text-sm font-semibold">
         How long the log keeps its rows
       </h2>
-      {settings === undefined ? (
+      {settingsQuery.isPending ? (
+        <Placeholder what="the number of days">
+          <SkeletonLine className="h-3 w-24" />
+          <SkeletonLine className="h-9 w-64" />
+        </Placeholder>
+      ) : settings === undefined ? (
         <p className="m-0 text-xs text-[var(--muted-foreground)]">
-          {settingsQuery.isError
-            ? `The number of days could not be read. ${describeError(settingsQuery.error)}`
-            : "Loading…"}
+          {`The number of days could not be read. ${describeError(settingsQuery.error)}`}
         </p>
       ) : (
         <form

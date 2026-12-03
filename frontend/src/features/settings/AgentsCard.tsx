@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { HeldButton } from "@/components/ui/held-button";
+import { Placeholder, SkeletonRows } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
@@ -40,7 +41,8 @@ function ToolCalling({ agent }: { agent: Agent }) {
 export function AgentsCard() {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const { data: agents = [], isLoading } = useAgents();
+  const agentsQuery = useAgents();
+  const agents = agentsQuery.data ?? [];
   const [deleting, setDeleting] = useState<Agent | null>(null);
   const removalFocus = useRemovalFocus();
 
@@ -103,78 +105,86 @@ export function AgentsCard() {
         encrypted on the server and never shown again after saving.
       </p>
 
-      <div className="mt-3 max-h-80 overflow-y-auto rounded-lg border border-[var(--border)]">
-        {isLoading ? (
-          <p className="p-3 text-xs text-[var(--muted-foreground)]">Loading agents…</p>
-        ) : agents.length === 0 ? (
-          <p className="p-3 text-xs text-[var(--muted-foreground)]">
-            No agents yet. Create one to connect a local model or an A2A agent.
-          </p>
-        ) : (
-          <ul className="divide-y divide-[var(--border)]">
-            {agents.map((agent) => (
-              <li key={agent.id} className="flex items-start gap-3 p-3">
-                <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
-                    <Bot size={14} className="shrink-0 text-[var(--muted-foreground)]" />
-                    <span className="min-w-0 break-words">{agent.name}</span>
-                    <Badge tone={agent.enabled ? "success" : "neutral"}>
-                      {agent.enabled ? "enabled" : "disabled"}
-                    </Badge>
-                    {agent.has_role_override ? <Badge tone="brand">override</Badge> : null}
-                    {agent.role_template_scope === "organisation" ? (
-                      <Badge tone="brand">organisation</Badge>
-                    ) : null}
-                  </p>
-                  <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-                    {agent.role_template_name ?? "No role"} ·{" "}
-                    {providerLabelFor(agent.base_url) ??
-                      (agent.connection_type === "a2a" ? "A2A" : "OpenAI-compatible")}{" "}
-                    · {agent.model ?? "no model"} · {agent.base_url}
-                  </p>
-                  <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
-                    <Badge tone={testTone(agent)}>{agent.last_test_status ?? "not tested"}</Badge>
-                    {agent.last_tested_at ? (
-                      <span>tested {formatDateTime(agent.last_tested_at)}</span>
-                    ) : null}
-                    {agent.has_api_key ? <span>key {agent.api_key_hint}</span> : null}
-                    <ToolCalling agent={agent} />
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <ButtonLink
-                    id={editId(agent.id)}
-                    to={`/settings/agents/${agent.id}`}
-                    size="sm"
-                    variant="secondary"
-                    aria-label={`Edit ${agent.name}`}
-                  >
-                    Edit
-                  </ButtonLink>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    title={agent.enabled ? "Disable agent" : "Enable agent"}
-                    aria-label={`${agent.enabled ? "Disable" : "Enable"} ${agent.name}`}
-                    onClick={() => toggleMutation.mutate(agent)}
-                  >
-                    <Power size={14} />
-                  </Button>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    title="Delete agent"
-                    aria-label={`Delete ${agent.name}`}
-                    onClick={() => setDeleting(agent)}
-                  >
-                    <Trash2 size={14} />
-                  </Button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      {agentsQuery.isPending ? (
+        <Placeholder what="the agents" className="mt-3">
+          <SkeletonRows count={3} />
+        </Placeholder>
+      ) : (
+        <div className="mt-3 max-h-80 overflow-y-auto rounded-lg border border-[var(--border)]">
+          {agentsQuery.error ? (
+            <p role="alert" className="p-3 text-xs text-[var(--destructive)]">
+              {describeError(agentsQuery.error, "The agents could not be read.")}
+            </p>
+          ) : agents.length === 0 ? (
+            <p className="p-3 text-xs text-[var(--muted-foreground)]">
+              No agents yet. Create one to connect a local model or an A2A agent.
+            </p>
+          ) : (
+            <ul className="divide-y divide-[var(--border)]">
+              {agents.map((agent) => (
+                <li key={agent.id} className="flex items-start gap-3 p-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                      <Bot size={14} className="shrink-0 text-[var(--muted-foreground)]" />
+                      <span className="min-w-0 break-words">{agent.name}</span>
+                      <Badge tone={agent.enabled ? "success" : "neutral"}>
+                        {agent.enabled ? "enabled" : "disabled"}
+                      </Badge>
+                      {agent.has_role_override ? <Badge tone="brand">override</Badge> : null}
+                      {agent.role_template_scope === "organisation" ? (
+                        <Badge tone="brand">organisation</Badge>
+                      ) : null}
+                    </p>
+                    <p className="mt-1 text-xs text-[var(--muted-foreground)]">
+                      {agent.role_template_name ?? "No role"} ·{" "}
+                      {providerLabelFor(agent.base_url) ??
+                        (agent.connection_type === "a2a" ? "A2A" : "OpenAI-compatible")}{" "}
+                      · {agent.model ?? "no model"} · {agent.base_url}
+                    </p>
+                    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
+                      <Badge tone={testTone(agent)}>{agent.last_test_status ?? "not tested"}</Badge>
+                      {agent.last_tested_at ? (
+                        <span>tested {formatDateTime(agent.last_tested_at)}</span>
+                      ) : null}
+                      {agent.has_api_key ? <span>key {agent.api_key_hint}</span> : null}
+                      <ToolCalling agent={agent} />
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <ButtonLink
+                      id={editId(agent.id)}
+                      to={`/settings/agents/${agent.id}`}
+                      size="sm"
+                      variant="secondary"
+                      aria-label={`Edit ${agent.name}`}
+                    >
+                      Edit
+                    </ButtonLink>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      title={agent.enabled ? "Disable agent" : "Enable agent"}
+                      aria-label={`${agent.enabled ? "Disable" : "Enable"} ${agent.name}`}
+                      onClick={() => toggleMutation.mutate(agent)}
+                    >
+                      <Power size={14} />
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      title="Delete agent"
+                      aria-label={`Delete ${agent.name}`}
+                      onClick={() => setDeleting(agent)}
+                    >
+                      <Trash2 size={14} />
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       <Dialog open={Boolean(deleting)} onOpenChange={(open) => !open && setDeleting(null)}>
         <DialogContent

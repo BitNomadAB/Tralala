@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { HeldButton } from "@/components/ui/held-button";
+import { Placeholder, SkeletonRows } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
@@ -19,7 +20,8 @@ const editId = (roleId: string) => entryControlId("role-edit", roleId);
 export function RoleTemplatesCard() {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const { data: roles = [], isLoading } = useRoleTemplates();
+  const rolesQuery = useRoleTemplates();
+  const roles = rolesQuery.data ?? [];
   const [deleting, setDeleting] = useState<RoleTemplate | null>(null);
   const removalFocus = useRemovalFocus();
 
@@ -63,67 +65,75 @@ export function RoleTemplatesCard() {
         cannot be deleted; their factory prompt can be restored instead.
       </p>
 
-      <div className="mt-3 max-h-72 overflow-y-auto rounded-lg border border-[var(--border)]">
-        {isLoading ? (
-          <p className="p-3 text-xs text-[var(--muted-foreground)]">Loading role templates…</p>
-        ) : roles.length === 0 ? (
-          <p className="p-3 text-xs text-[var(--muted-foreground)]">No role templates yet.</p>
-        ) : (
-          <ul className="divide-y divide-[var(--border)]">
-            {roles.map((role) => (
-              <li key={role.id} className="flex items-start gap-3 p-3">
-                <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
-                    <ShieldHalf size={14} className="shrink-0 text-[var(--muted-foreground)]" />
-                    <span className="min-w-0 break-words">{role.name}</span>
-                    {role.built_in ? <Badge tone="neutral">built-in</Badge> : null}
-                    {role.scope === "organisation" ? (
-                      <Badge tone="success">organisation</Badge>
-                    ) : null}
-                    {role.customized ? <Badge tone="brand">customized</Badge> : null}
-                  </p>
-                  {role.description ? (
-                    <p className="mt-0.5 line-clamp-2 text-xs text-[var(--muted-foreground)]">
-                      {role.description}
+      {rolesQuery.isPending ? (
+        <Placeholder what="the role templates" className="mt-3">
+          <SkeletonRows count={3} />
+        </Placeholder>
+      ) : (
+        <div className="mt-3 max-h-72 overflow-y-auto rounded-lg border border-[var(--border)]">
+          {rolesQuery.error ? (
+            <p role="alert" className="p-3 text-xs text-[var(--destructive)]">
+              {describeError(rolesQuery.error, "The role templates could not be read.")}
+            </p>
+          ) : roles.length === 0 ? (
+            <p className="p-3 text-xs text-[var(--muted-foreground)]">No role templates yet.</p>
+          ) : (
+            <ul className="divide-y divide-[var(--border)]">
+              {roles.map((role) => (
+                <li key={role.id} className="flex items-start gap-3 p-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                      <ShieldHalf size={14} className="shrink-0 text-[var(--muted-foreground)]" />
+                      <span className="min-w-0 break-words">{role.name}</span>
+                      {role.built_in ? <Badge tone="neutral">built-in</Badge> : null}
+                      {role.scope === "organisation" ? (
+                        <Badge tone="success">organisation</Badge>
+                      ) : null}
+                      {role.customized ? <Badge tone="brand">customized</Badge> : null}
                     </p>
-                  ) : null}
-                  <p className="mt-1 break-words text-xs text-[var(--muted-foreground)]">
-                    {role.agent_count} agent{role.agent_count === 1 ? "" : "s"} ·{" "}
-                    {role.system_prompt.slice(0, 90)}
-                    {role.system_prompt.length > 90 ? "…" : ""}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <ButtonLink
-                    id={editId(role.id)}
-                    to={`/settings/roles/${role.id}`}
-                    size="sm"
-                    variant="secondary"
-                    aria-label={`Edit ${role.name}`}
-                  >
-                    Edit
-                  </ButtonLink>
-                  {/* A built-in role cannot be deleted, which the card says in words; a blank
-                      keeps the Edit links of every row in one column. */}
-                  {role.built_in ? (
-                    <span aria-hidden="true" className="h-8 w-8" />
-                  ) : (
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      title="Delete role"
-                      aria-label={`Delete ${role.name}`}
-                      onClick={() => setDeleting(role)}
+                    {role.description ? (
+                      <p className="mt-0.5 line-clamp-2 text-xs text-[var(--muted-foreground)]">
+                        {role.description}
+                      </p>
+                    ) : null}
+                    <p className="mt-1 break-words text-xs text-[var(--muted-foreground)]">
+                      {role.agent_count} agent{role.agent_count === 1 ? "" : "s"} ·{" "}
+                      {role.system_prompt.slice(0, 90)}
+                      {role.system_prompt.length > 90 ? "…" : ""}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <ButtonLink
+                      id={editId(role.id)}
+                      to={`/settings/roles/${role.id}`}
+                      size="sm"
+                      variant="secondary"
+                      aria-label={`Edit ${role.name}`}
                     >
-                      <Trash2 size={14} />
-                    </Button>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+                      Edit
+                    </ButtonLink>
+                    {/* A built-in role cannot be deleted, which the card says in words; a blank
+                      keeps the Edit links of every row in one column. */}
+                    {role.built_in ? (
+                      <span aria-hidden="true" className="h-8 w-8" />
+                    ) : (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        title="Delete role"
+                        aria-label={`Delete ${role.name}`}
+                        onClick={() => setDeleting(role)}
+                      >
+                        <Trash2 size={14} />
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       <Dialog open={Boolean(deleting)} onOpenChange={(open) => !open && setDeleting(null)}>
         <DialogContent

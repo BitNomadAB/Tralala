@@ -283,8 +283,6 @@ test.describe("accessibility in each theme", () => {
       await page.getByRole("button", { name: "New access key" }).click();
       const access = page.getByRole("dialog", { name: "New interaction agent access" });
       await access.getByLabel("Agent name").fill(uniqueName(`${kit} ${mode} agent`));
-      // The scope list arrives with /meta; wait for it so the dialog is complete when it is sent.
-      await expect(access.getByLabel("boards:read")).toBeVisible();
       await access.getByRole("button", { name: "Create access" }).click();
       const issued = page.getByRole("dialog", { name: "Copy this token now" });
       await expect(issued.getByLabel("New API token")).toBeVisible();
