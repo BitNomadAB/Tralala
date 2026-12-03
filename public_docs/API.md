@@ -863,8 +863,9 @@ thread, need an active board (`409 board_archived`) and, on a Ticket, a Loop tha
 **Read markers.** Every thread in the board's list, its detail and every inbox row carry two fields
 for the caller: `unread`, true when someone else wrote a message after the caller's read marker,
 or wrote one at all when the caller has none, and `opened_by_me`. Reading with `GET` never moves a
-marker. `POST .../read` sets it to now and answers `{discussion_id, actor_id, last_read_at}`; it is
-the reader's own bookkeeping, so it needs only `discussions:read` and works on an archived board
+marker. `POST .../read` sets it to now and answers `{discussion_id, actor_id, last_read_at}`. The
+marker also remembers the newest message the thread held when it was set, so a message written after
+it is new even in the same second as `last_read_at`. It is the reader's own bookkeeping, so it needs only `discussions:read` and works on an archived board
 too. The worker tool `read_discussion` sets it as it reads.
 
 `GET /discussions/inbox` is the Discussions page: every thread that is not cancelled, on every

@@ -205,6 +205,31 @@ def test_a_message_at_or_before_the_marker_is_read() -> None:
     assert repos.reads.unread_ids(ADA, ["t1"]) == set()
 
 
+def test_the_marker_names_the_newest_message_and_a_later_one_in_the_same_second_is_new() -> None:
+    state, repos = repositories(discussion_row("t1").__replace__(created_by_actor_id=ADA))
+    state.discussion_messages.append(message("m1", "t1", author=GRACE, created_at=LATER))
+    repos.reads.mark("t1", ADA, now=LATER)
+    marker = repos.reads.get("t1", ADA)
+    assert marker is not None and marker.last_read_message_id == "m1"
+
+    state.discussion_messages.append(message("m2", "t1", author=GRACE, created_at=LATER))
+
+    assert repos.reads.unread_ids(ADA, ["t1"]) == {"t1"}
+    (notice,) = repos.reads.notices(ADA, limit=10)
+    assert notice.news
+
+
+def test_a_marker_set_on_a_thread_without_messages_finds_every_later_message_new() -> None:
+    state, repos = repositories(discussion_row("t1"))
+    repos.reads.mark("t1", ADA, now=LATER)
+    marker = repos.reads.get("t1", ADA)
+    assert marker is not None and marker.last_read_message_id is None
+
+    state.discussion_messages.append(message("m1", "t1", author=GRACE, created_at=EARLY))
+
+    assert repos.reads.unread_ids(ADA, ["t1"]) == {"t1"}
+
+
 def test_a_deleted_message_does_not_make_a_thread_unread() -> None:
     state, repos = repositories(discussion_row("t1"))
     repos.reads.mark("t1", ADA, now=EARLY)

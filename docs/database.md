@@ -73,7 +73,7 @@ and who worked with it.
 | `discussion_threads` | id, card_id → cards, title, goal, mode, status, run_state, round_count, tokens_used, elapsed_ms, created_by_*, max_rounds, origin_comment_id, escalation_depth, created_at, updated_at, last_activity_at, closed_at, closed_by_actor_id (status `closed`: who closed it and when), route_json (a global thread's route: boards, repositories and agents as `{id, name}` lists, `{}` for none), route_source (`role`, `opener`, `person`), route_changed_at |
 | `discussion_participants` | id, discussion_id → discussion_threads, participant_id, participant_type, display_name, role_template_*, role_source, system_prompt, system_prompt_sha256, snapshot_at, joined_at |
 | `discussion_messages` | id, discussion_id → discussion_threads, parent_message_id, author_*, content, status, model, round_number, content_sha256, answer_json (the structured answer, `{}` for none), created_at, deleted_at, after_closed (0/1: written after the thread was closed), ref_card_id → cards (SET NULL: the Ticket the message points at) |
-| `discussion_reads` (STRICT) | discussion_id → discussion_threads, actor_id, last_read_at (PK discussion_id, actor_id: when the actor last read the thread) |
+| `discussion_reads` (STRICT) | discussion_id → discussion_threads, actor_id, last_read_at (PK discussion_id, actor_id: when the actor last read the thread), last_read_message_id → discussion_messages (SET NULL: the thread's newest message then; a later one is new for the actor, NULL: every message is) |
 | `discussion_votes` | id, discussion_id → discussion_threads, participant_id, position, justification, round_number, created_at |
 | `discussion_outcomes` | id, discussion_id → discussion_threads, summary, payload_json, created_at |
 | `discussion_runs` | id, discussion_id → discussion_threads, status, autonomy, rounds_requested, rounds_completed, token_budget, tokens_used, time_budget_seconds, elapsed_ms, stop_reason, error, started_by_*, created_at, started_at, finished_at |
@@ -109,6 +109,13 @@ object, `{"mode": "custom", "name", "text"}` for a copy of one of a person's sav
 alone. A value of neither shape reads as the default (`services/loop_work_instruction.py`). The
 text is a copy, so a later edit of the saved row changes nothing the Loop holds.
 
+Revision `0026_discussion_read_message` adds `discussion_reads.last_read_message_id` (TEXT, NULL,
+→ `discussion_messages`, SET NULL, index `ix_discussion_reads_last_read_message`): the thread's
+newest message when the marker was set, taken in the transaction that writes it. A message is new
+for the reader when its rowid is larger, so a reply in the same second as the marker counts; NULL
+means the thread held no message then, and every message is new. The revision gives each existing
+marker the newest message written by its `last_read_at`.
+
 ### Schema migrations (Alembic)
 
 Two independent Alembic chains live under `backend/migrations`:
@@ -116,7 +123,7 @@ Two independent Alembic chains live under `backend/migrations`:
 | Chain | Database | Version table | Head (current) |
 | --- | --- | --- | --- |
 | `registry` | `data/registry.sqlite` | `alembic_version` | `0024_work_instructions` |
-| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0025_loop_work_instruction` |
+| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0026_discussion_read_message` |
 
 - The baseline revisions (`0001_registry_initial`, `0001_board_initial`) reproduce the schema that
   shipped before Alembic. A database that predates version tracking (no `alembic_version`) is

@@ -353,7 +353,8 @@ class DiscussionListOut(OutModel):
 
 
 class DiscussionReadOut(OutModel):
-    """The reader's marker on a thread: everything written until ``last_read_at`` is read."""
+    """The reader's marker on a thread, set at ``last_read_at``: every message the thread held
+    then is read, and anything written after it is new, in the same second too."""
 
     discussion_id: str
     actor_id: str
