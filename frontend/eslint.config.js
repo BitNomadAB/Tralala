@@ -145,7 +145,6 @@ const LOADING_TEXT_RESTRICTIONS = [
  * src/tests/loading-text-list.test.ts fails on a listed file that no longer has one.
  */
 const LOADING_TEXT_NOT_YET_CONVERTED = [
-  "src/features/activity/ActivityPanel.tsx",
   "src/features/cards/TicketDiscussions.tsx",
   "src/features/cards/TicketFiles.tsx",
   "src/features/discussions/AskAgentsDialog.tsx",

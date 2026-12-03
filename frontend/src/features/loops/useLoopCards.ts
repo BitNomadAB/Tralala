@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { keys } from "@/lib/queries";
 import type { BoardList, Card } from "@/lib/types";
@@ -31,10 +31,16 @@ export function emptyColumnText(filtering: boolean, matchCount: number | null): 
 }
 
 /**
- * The Loop's cards column by column (the query keys the drag and drop writes to), the ids the
- * filters match (null when no filter is set), how many match (null until the search has answered,
- * and when no filter is set) and the resolver that links a Ticket key in a text to that Ticket when
- * this Loop has it.
+ * The Loop's cards column by column (the query keys the drag and drop writes to), the columns whose
+ * cards have not answered yet (`pendingLists`, so a column never shows 0 before its answer), the
+ * ids the filters match, how many match and the resolver that links a Ticket key in a text to that
+ * Ticket when this Loop has it.
+ *
+ * A new filter keeps what the Kanban shows until its own answer comes: the matches of the filter
+ * before, or every card when there was none, so the columns do not empty at every key. Meanwhile
+ * `filtering` is true and `matchCount` null, so nothing counts or announces the old matches as the
+ * new answer. `matchingIds` is null while every card is shown; `searchError` is a search that
+ * failed, which keeps what was shown.
  */
 export function useLoopCards({
   boardId,
@@ -63,6 +69,12 @@ export function useLoopCards({
     return map;
   }, [lists, cardQueries]);
 
+  const pendingLists = useMemo(
+    () =>
+      new Set(lists.filter((_, index) => cardQueries[index]?.isPending !== false).map((l) => l.id)),
+    [lists, cardQueries],
+  );
+
   // A Ticket key in a description links to that Ticket when this Loop has it; others stay text.
   const ticketHref = useMemo(
     () => ticketHrefResolver(boardId, loopId, Object.values(cardsByList).flat()),
@@ -82,12 +94,25 @@ export function useLoopCards({
     enabled: Boolean(boardId && loopId) && filtersActive,
   });
 
-  const matchingIds = useMemo(() => {
-    if (!filtersActive) return null;
-    return new Set((searchQuery.data?.items ?? []).map((card) => card.id));
-  }, [filtersActive, searchQuery.data]);
+  // The matches of the filters as they are now, once their answer has come.
+  const answer = filtersActive && searchQuery.isSuccess ? searchQuery.data.items : undefined;
+  const fresh = useMemo(() => answer && new Set(answer.map((card) => card.id)), [answer]);
+  // What the columns show: the fresh matches, else what they showed before (null: every card).
+  const [shown, setShown] = useState<ReadonlySet<string> | null>(null);
+  const matchingIds = filtersActive ? (fresh ?? shown) : null;
+  if (matchingIds !== shown) setShown(matchingIds);
 
-  const matchCount = filtersActive && searchQuery.isSuccess ? searchQuery.data.items.length : null;
+  const filtering = filtersActive && fresh === undefined && !searchQuery.isError;
+  const matchCount = answer ? answer.length : null;
+  const searchError = filtersActive ? searchQuery.error : null;
 
-  return { cardsByList, ticketHref, matchingIds, matchCount };
+  return {
+    cardsByList,
+    pendingLists,
+    ticketHref,
+    matchingIds,
+    matchCount,
+    filtering,
+    searchError,
+  };
 }

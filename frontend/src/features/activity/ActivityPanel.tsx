@@ -3,8 +3,11 @@ import { History, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Placeholder, SkeletonRows } from "@/components/ui/placeholder";
 import { decisionTrail } from "@/features/history/askedThrough";
+import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
+import { describeError } from "@/lib/describeError";
 import { formatDateTime } from "@/lib/utils";
 
 /** How a decision was taken and asked for, when it was taken through a key or answered a question. */
@@ -17,10 +20,12 @@ function DecisionTrail({ changes }: { changes: Record<string, unknown> | undefin
  * The board's latest activity, a panel beside the Loop's tabs (below them on a narrow screen), so
  * it never covers what the keyboard focuses (WCAG 2.4.11). Opening it moves the focus to its
  * heading; Escape inside it or "Close activity" closes it, and the focus goes back to what opened
- * it, the "Loop actions" button (WCAG 2.4.3).
+ * it, the "Loop actions" button (WCAG 2.4.3). Until the activity has answered its rows are drawn in
+ * the panel and a screen reader hears once what loads; the panel opens on a person's request, so it
+ * is a view of its own.
  */
 export function ActivityPanel({ boardId, onClose }: { boardId: string; onClose: () => void }) {
-  const { data, isLoading } = useQuery({
+  const activity = useQuery({
     queryKey: ["activity", boardId, "board"],
     queryFn: () => api.listActivity(boardId, { limit: 50 }),
   });
@@ -76,13 +81,19 @@ export function ActivityPanel({ boardId, onClose }: { boardId: string; onClose: 
         </Button>
       </header>
       <div className="scrollbar-thin flex-1 overflow-y-auto p-3">
-        {isLoading ? (
-          <p className="text-xs text-[var(--muted-foreground)]">Loading activity…</p>
-        ) : (data ?? []).length === 0 ? (
+        {!answered(activity) ? (
+          <Placeholder what="the board's activity">
+            <SkeletonRows count={5} className="[&>*]:h-12" />
+          </Placeholder>
+        ) : activity.error ? (
+          <p role="alert" className="text-xs text-[var(--destructive)]">
+            {describeError(activity.error, "Could not read the board's activity.")}
+          </p>
+        ) : (activity.data ?? []).length === 0 ? (
           <p className="text-xs text-[var(--muted-foreground)]">No activity yet.</p>
         ) : (
           <ul className="flex flex-col gap-2.5">
-            {(data ?? []).map((entry) => (
+            {(activity.data ?? []).map((entry) => (
               <li key={entry.id} className="border-b border-[var(--border)] pb-2 last:border-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone={entry.actor_type === "agent" ? "brand" : "neutral"}>

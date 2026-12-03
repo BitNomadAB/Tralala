@@ -53,6 +53,19 @@ function twoLoops() {
     ),
     http.get(path(""), ({ params }) => ok(loopOf(params.loopId))),
     http.get(path("/lists"), () => ok([])),
+    // The Loop page waits for its readiness with the Loop, for the header's human tasks.
+    http.get(path("/readiness"), ({ params }) =>
+      ok({
+        loop_id: params.loopId,
+        stage: "draft",
+        execution_allowed: false,
+        blocked_reason: null,
+        items: [],
+        phases: [],
+        unplanned: [],
+        open_delivery: [],
+      }),
+    ),
     http.get(path("/cards"), () => ok([])),
     http.get(path("/notes"), () => ok({ notes: [], count: 0 })),
     http.get(path("/documents"), ({ params }) =>

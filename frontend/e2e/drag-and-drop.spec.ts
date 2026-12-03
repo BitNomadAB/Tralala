@@ -23,6 +23,8 @@ test.describe("drag and drop", () => {
 
     await page.reload();
     await expect(cardTile(page, "In Progress", title)).toBeVisible();
+    // An empty column says so only once its cards have answered; before that it has none to count.
+    await expect(listRegion(page, "Todo").getByText("Drop cards here")).toBeVisible();
     await expect(listRegion(page, "Todo").getByRole("listitem")).toHaveCount(0);
   });
 

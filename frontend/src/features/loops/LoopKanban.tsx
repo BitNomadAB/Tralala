@@ -12,6 +12,7 @@ import {
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { useMutation } from "@tanstack/react-query";
 import { useMemo, useState, type ReactNode } from "react";
+import { Placeholder, QuietPlaceholder, SkeletonColumns } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
@@ -23,19 +24,32 @@ import { cardMoveItems, columnMoveItems, currentTarget, dropTarget, findCard } f
 import { TicketCard } from "./TicketCard";
 import { useKanbanMoves } from "./useKanbanMoves";
 
+/** No column waits for its cards. */
+const NONE_PENDING: ReadonlySet<string> = new Set();
+
 /**
  * The Loop's columns with drag and drop: a card moves between columns optimistically, a column moves
  * by position. The same moves are in the card's and the column's menus, for a single pointer or a
  * keyboard without dragging (WCAG 2.5.7). Archiving a column offers Undo (`useKanbanMoves`).
  * `children` is the slot after the last column ("Add column"). In a Loop without a plan
  * (`withoutPlan`) the cards carry no Unplanned mark: the Loop itself is marked.
+ *
+ * Until the columns (`listsPending`) and every column's cards (`pendingLists`) have answered the
+ * first time, one Placeholder draws the columns and says once what loads (quietly while another tab
+ * is shown, `speaks` false, whose own placeholder speaks). After that a column whose
+ * cards are on their way again (a column just added) draws quiet cards and no count, and while a new
+ * filter is answered (`filtering`) the columns keep what they show and say they are busy.
  */
 export function LoopKanban({
   boardId,
   loopId,
   lists,
+  listsPending = false,
   cardsByList,
+  pendingLists = NONE_PENDING,
   matchingIds,
+  filtering = false,
+  speaks = true,
   emptyText = "Drop cards here",
   readOnly,
   withoutPlan = false,
@@ -47,8 +61,16 @@ export function LoopKanban({
   boardId: string;
   loopId: string;
   lists: BoardList[];
+  /** The columns have not answered yet. */
+  listsPending?: boolean | undefined;
   cardsByList: Record<string, Card[]>;
-  matchingIds: Set<string> | null;
+  /** The columns whose cards have not answered yet. */
+  pendingLists?: ReadonlySet<string> | undefined;
+  matchingIds: ReadonlySet<string> | null;
+  /** A new filter's answer is on its way; the columns show the one before. */
+  filtering?: boolean | undefined;
+  /** The Kanban is the view on screen, so its placeholder says what loads. */
+  speaks?: boolean | undefined;
   /** What a column without cards says (that no Ticket matches, while the filters are set). */
   emptyText?: string;
   readOnly: boolean;
@@ -61,6 +83,9 @@ export function LoopKanban({
 }) {
   const toast = useToast();
   const [activeCard, setActiveCard] = useState<Card | null>(null);
+  // Drawn once every column and its cards have answered; a later read does not undraw it.
+  const [drawn, setDrawn] = useState(false);
+  if (!drawn && !listsPending && pendingLists.size === 0) setDrawn(true);
 
   const createCardMutation = useMutation({
     mutationFn: ({ listId, title, key }: { listId: string; title: string; key: string }) =>
@@ -150,6 +175,17 @@ export function LoopKanban({
     moves.moveCard(card, target, byKeyboard ? { focus: "grip" } : {});
   }
 
+  if (!drawn) {
+    const columns = <SkeletonColumns count={Math.max(lists.length, 3)} />;
+    return speaks ? (
+      <Placeholder what="the Kanban" className="min-h-56 flex-1">
+        {columns}
+      </Placeholder>
+    ) : (
+      <QuietPlaceholder className="min-h-56 flex-1">{columns}</QuietPlaceholder>
+    );
+  }
+
   return (
     // Never squeezed to a sliver when the page around it is short.
     <div className="flex min-h-56 flex-1 gap-4">
@@ -165,6 +201,7 @@ export function LoopKanban({
           className="scrollbar-thin flex min-h-0 flex-1 items-start gap-3 overflow-x-auto pb-2"
           role="region"
           aria-label="Loop Kanban columns"
+          aria-busy={filtering || undefined}
         >
           {lists.map((list: BoardList) => {
             const allCards = cardsByList[list.id] ?? [];
@@ -177,6 +214,7 @@ export function LoopKanban({
                 <KanbanColumn
                   list={list}
                   cards={cards}
+                  pending={pendingLists.has(list.id)}
                   emptyText={emptyText}
                   readOnly={readOnly}
                   withoutPlan={withoutPlan}

@@ -1,13 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, type HttpHandler } from "msw";
 import { describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/ui/toast";
 import { LoopAgentsDialog } from "@/features/loops/LoopAgentsDialog";
 import type { Agent, LoopAgentPreferences } from "@/lib/types";
 import { isRecord } from "./msw/cards";
 import { apiPath, failure, ok } from "./msw/envelope";
+import { heldAnswers } from "./msw/held";
 import { BOARD_ID, LOOP, LOOP_ID, LOOP_PATH, NOW } from "./msw/loops";
 import { server } from "./msw/server";
 
@@ -45,8 +46,9 @@ const AGENTS = [agent("agent-1", "Ada"), agent("agent-2", "Brian"), agent("agent
  * The dialog over a server that keeps the Loop's choices in `state.stored`, merges each PUT into
  * them as the server does (a purpose left out keeps its value), and answers `state.refusal`
  * instead while it is set. `state.puts` is every body sent, `state.reads` every read of the choices.
+ * `later` answers before these, installed after them (a read held back).
  */
-function renderDialog() {
+function renderDialog(later: readonly HttpHandler[] = []) {
   const state = {
     stored: {
       loop_id: LOOP_ID,
@@ -75,6 +77,7 @@ function renderDialog() {
       return ok(state.stored);
     }),
   );
+  server.use(...later);
   const onClose = vi.fn();
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -90,7 +93,8 @@ function renderDialog() {
 }
 
 async function loaded(label: string, value: string) {
-  const select = screen.getByRole("combobox", { name: label });
+  // The choices are drawn once the stored ones, the board and the agents have answered.
+  const select = await screen.findByRole("combobox", { name: label });
   await waitFor(() => expect(select).toHaveValue(value));
   return select;
 }
@@ -140,5 +144,42 @@ describe("the Loop's agents dialog", () => {
     await loaded("Analysis", "agent-2");
     expect(screen.getByRole("combobox", { name: "QA instructions" })).toHaveValue("agent-3");
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("offers no choice and no Save until the stored choices have come, then shows them", async () => {
+    const answers = heldAnswers();
+    const { state, user } = renderDialog([
+      http.get(apiPath(`${LOOP_PATH}/agents`), async () => {
+        await answers.wait();
+        state.reads += 1;
+        return ok(state.stored);
+      }),
+    ]);
+
+    await waitFor(() => expect(answers.holding()).toBe(1));
+    expect(screen.getByText("Loading the Loop's agent choices…")).toBeInTheDocument();
+    // "Board default" would stand in for the stored Ada, and Save would send it.
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save agents" })).toBeNull();
+
+    answers.release();
+    await loaded("Analysis", "agent-1");
+    await user.selectOptions(screen.getByRole("combobox", { name: "RoadMap" }), "agent-2");
+    await user.click(screen.getByRole("button", { name: "Save agents" }));
+    await waitFor(() => expect(state.puts).toEqual([{ roadmap_agent_id: "agent-2" }]));
+  });
+
+  it("holds Save and says why when the stored choices could not be read", async () => {
+    const { state, user } = renderDialog([
+      http.get(apiPath(`${LOOP_PATH}/agents`), () =>
+        failure(500, "internal_error", "The choices could not be read"),
+      ),
+    ]);
+
+    const save = await screen.findByRole("button", { name: "Save agents" });
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    expect(save).toHaveAccessibleDescription("The choices could not be read");
+    await user.click(save);
+    expect(state.puts).toEqual([]);
   });
 });

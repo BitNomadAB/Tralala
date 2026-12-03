@@ -10,7 +10,7 @@ import { TicketModal } from "@/features/cards/TicketModal";
 import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
-import { keys, useBoard, useLists, useLoop, useLoopSummaries } from "@/lib/queries";
+import { keys, useBoard, useLists, useLoop, useLoopSummaries, useReadiness } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { useLoopTools } from "@/webmcp/useWebMcp";
 import { AddColumnForm } from "./AddColumnForm";
@@ -50,6 +50,9 @@ function LoopContent({ boardId, loopId }: { boardId: string; loopId: string }) {
   usePageTitle({ page: "loop", loop: loopQuery.data?.name, board: boardQuery.data?.name });
   const listsQuery = useLists(boardId, loopId);
   const summaries = useLoopSummaries(boardId);
+  // What the header and the notices above the tabs decide on: asked beside the Loop, waited for
+  // with it, so the button, the line and the panels stand with the page and never push the tabs.
+  const readiness = useReadiness(boardId, loopId);
   const { actor } = useAuth();
   const view = useLoopView(loopQuery.data?.stage ?? "draft", loopQuery.data?.without_plan);
   // A search result or a discussion deep-links the Ticket it points at.
@@ -64,7 +67,7 @@ function LoopContent({ boardId, loopId }: { boardId: string; loopId: string }) {
   if (!seen.has(view.tab)) setSeen(new Set([...seen, view.tab]));
 
   const lists = useMemo(() => listsQuery.data ?? [], [listsQuery.data]);
-  const { cardsByList, ticketHref, matchingIds, matchCount } = useLoopCards({
+  const cards = useLoopCards({
     boardId,
     loopId,
     lists,
@@ -105,11 +108,13 @@ function LoopContent({ boardId, loopId }: { boardId: string; loopId: string }) {
     loopId,
     loopName: loopQuery.data?.name ?? "",
     lists,
-    cardsByList,
+    cardsByList: cards.cardsByList,
     onOpenCard: dialog.openCard,
   });
 
-  if (!answered(boardQuery, loopQuery)) return <LoopPagePlaceholder tab={view.tab} />;
+  if (!answered(boardQuery, loopQuery, summaries, readiness)) {
+    return <LoopPagePlaceholder tab={view.tab} />;
+  }
 
   if (boardQuery.error || !boardQuery.data || loopQuery.error || !loopQuery.data) {
     const error = boardQuery.error ?? loopQuery.error;
@@ -146,6 +151,7 @@ function LoopContent({ boardId, loopId }: { boardId: string; loopId: string }) {
         board={board}
         loop={loop}
         summary={summary}
+        summaryError={summaries.error}
         view={view}
         readOnly={readOnly}
         columnCount={lists.length}
@@ -186,14 +192,23 @@ function LoopContent({ boardId, loopId }: { boardId: string; loopId: string }) {
             </Tab>
           </TabList>
           <TabPanel value="kanban" className="flex min-h-0 flex-1 flex-col gap-3">
-            <KanbanFilters filters={filters} onFiltersChange={setFilters} matchCount={matchCount} />
+            <KanbanFilters
+              filters={filters}
+              onFiltersChange={setFilters}
+              matchCount={cards.matchCount}
+              searchError={cards.searchError}
+            />
             <LoopKanban
               boardId={boardId}
               loopId={loopId}
               lists={lists}
-              cardsByList={cardsByList}
-              matchingIds={matchingIds}
-              emptyText={emptyColumnText(matchingIds !== null, matchCount)}
+              listsPending={!answered(listsQuery)}
+              cardsByList={cards.cardsByList}
+              pendingLists={cards.pendingLists}
+              matchingIds={cards.matchingIds}
+              filtering={cards.filtering}
+              speaks={kanban}
+              emptyText={emptyColumnText(cards.matchingIds !== null, cards.matchCount)}
               readOnly={readOnly}
               withoutPlan={loop.without_plan}
               onOpenCard={dialog.openCard}
@@ -252,7 +267,7 @@ function LoopContent({ boardId, loopId }: { boardId: string; loopId: string }) {
           discussionId={dialog.discussionId}
           onClose={dialog.close}
           onBackToTicket={dialog.backToTicket}
-          ticketHref={ticketHref}
+          ticketHref={cards.ticketHref}
           returnFocus={dialog.returnFocus}
         />
       ) : null}

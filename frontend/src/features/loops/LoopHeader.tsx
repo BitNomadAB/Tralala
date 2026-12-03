@@ -6,6 +6,7 @@ import { Chip } from "@/components/ui/chip";
 import { Menu, type MenuItem } from "@/components/ui/menu";
 import { useAuth } from "@/features/auth/useAuth";
 import { api } from "@/lib/api";
+import { describeError } from "@/lib/describeError";
 import { useReadiness } from "@/lib/queries";
 import type { Board, Loop, LoopSummary } from "@/lib/types";
 import {
@@ -32,12 +33,15 @@ function dependentPhasesText(phases: readonly number[]): string {
  * The Loop's header: its name as the page title, the key and the stage under it (with "Without a
  * plan" for a Loop that runs without one), what the Loop waits for (from the board's Loop
  * summaries) and the one primary button for the person's next decision. Everything else is in the
- * quiet "Loop actions" menu.
+ * quiet "Loop actions" menu. The page draws the header once the summaries and the Loop's readiness
+ * have answered, so the button, the line and the human tasks stand from the start; a summary that
+ * could not be read says so where the line goes.
  */
 export function LoopHeader({
   board,
   loop,
   summary,
+  summaryError = null,
   view,
   readOnly,
   columnCount,
@@ -48,6 +52,8 @@ export function LoopHeader({
   loop: Loop;
   /** This Loop's row of `GET /boards/{id}/loop-summaries`; undefined until it arrives. */
   summary: LoopSummary | undefined;
+  /** Why the board's Loop summaries could not be read, when they could not. */
+  summaryError?: Error | null | undefined;
   view: LoopView;
   readOnly: boolean;
   columnCount: number;
@@ -127,7 +133,13 @@ export function LoopHeader({
         </div>
       </div>
 
-      {next ? <p className="text-sm text-[var(--foreground)]">{next.waiting}</p> : null}
+      {next ? (
+        <p className="text-sm text-[var(--foreground)]">{next.waiting}</p>
+      ) : summaryError ? (
+        <p role="alert" className="text-sm text-[var(--destructive)]">
+          {describeError(summaryError, "What the Loop waits for could not be read.")}
+        </p>
+      ) : null}
 
       {loop.goal ? <p className="text-xs text-[var(--muted-foreground)]">{loop.goal}</p> : null}
 

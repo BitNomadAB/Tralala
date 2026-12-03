@@ -1,5 +1,4 @@
-import { useDroppable } from "@dnd-kit/core";
-import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -11,7 +10,7 @@ import { newIdempotencyKey } from "@/lib/api";
 import type { BoardList, Card } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import type { DragData } from "./dragData";
-import { TicketCard } from "./TicketCard";
+import { KanbanColumnCards } from "./KanbanColumnCards";
 import type { CardControl, ColumnControl } from "./useKanbanMoves";
 
 /**
@@ -21,11 +20,13 @@ import type { CardControl, ColumnControl } from "./useKanbanMoves";
  * menu holds `cardActions(card)`. `focus` and `focusCard` hand the focus to this column's grip or
  * menu button, or to a card's control, after a move (see `useKanbanMoves`). A new card is sent
  * once: while it is on its way Enter and "Add card" do nothing, and every send of the same title
- * carries the same idempotency key, so the server answers a repeat with the card it made.
+ * carries the same idempotency key, so the server answers a repeat with the card it made. While its
+ * cards have not answered (`pending`) the column shows no count and quiet cards in their place.
  */
 export function KanbanColumn({
   list,
   cards,
+  pending,
   emptyText,
   readOnly,
   withoutPlan,
@@ -42,6 +43,8 @@ export function KanbanColumn({
 }: {
   list: BoardList;
   cards: Card[];
+  /** The column's cards have not answered yet: no count, no "Drop cards here". */
+  pending: boolean;
   emptyText: string;
   readOnly: boolean;
   /** The Loop runs without a plan, so no card is marked Unplanned. */
@@ -62,10 +65,6 @@ export function KanbanColumn({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: list.id,
     data: { type: "list", listId: list.id } satisfies DragData,
-  });
-  const { setNodeRef: setBodyRef, isOver } = useDroppable({
-    id: `list-body:${list.id}`,
-    data: { type: "list-body", listId: list.id } satisfies DragData,
   });
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState("");
@@ -188,9 +187,11 @@ export function KanbanColumn({
           // A long name wraps instead of being cut off (WCAG 1.4.10).
           <h2 className="m-0 flex min-w-0 flex-1 items-baseline justify-between gap-2 text-[13px] font-semibold text-[var(--muted-foreground)]">
             <span className="min-w-0 break-words">{list.name}</span>
-            <span className="shrink-0 tabular-nums text-[var(--foreground-faint)]">
-              {cards.length}
-            </span>
+            {pending ? null : (
+              <span className="shrink-0 tabular-nums text-[var(--foreground-faint)]">
+                {cards.length}
+              </span>
+            )}
           </h2>
         )}
         <Menu
@@ -218,37 +219,17 @@ export function KanbanColumn({
         />
       </header>
 
-      <div
-        ref={setBodyRef}
-        className={cn(
-          "scrollbar-thin mt-2 flex min-h-[60px] flex-1 flex-col gap-2 overflow-y-auto px-2.5 pb-2",
-          isOver && "bg-[color-mix(in_srgb,var(--primary)_8%,transparent)]",
-        )}
-      >
-        <SortableContext
-          items={cards.map((card) => card.id)}
-          strategy={verticalListSortingStrategy}
-        >
-          <ul className="flex flex-col gap-2">
-            {cards.map((card) => (
-              <TicketCard
-                key={card.id}
-                card={card}
-                onOpen={onOpenCard}
-                withoutPlan={withoutPlan}
-                actions={cardActions(card)}
-                focus={focusCard?.cardId === card.id ? focusCard.control : null}
-                onFocused={onCardFocused}
-              />
-            ))}
-          </ul>
-        </SortableContext>
-        {cards.length === 0 ? (
-          <p className="px-1 py-3 text-center text-xs text-[var(--foreground-faint)]">
-            {emptyText}
-          </p>
-        ) : null}
-      </div>
+      <KanbanColumnCards
+        listId={list.id}
+        cards={cards}
+        pending={pending}
+        emptyText={emptyText}
+        withoutPlan={withoutPlan}
+        cardActions={cardActions}
+        focusCard={focusCard}
+        onCardFocused={onCardFocused}
+        onOpenCard={onOpenCard}
+      />
 
       <div ref={footer} className="px-2.5 pb-2.5">
         {adding ? (
