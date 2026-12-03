@@ -164,6 +164,7 @@ const LOADING_TEXT_NOT_YET_CONVERTED = [
   "src/features/discussions/NewDiscussionDialog.tsx",
   "src/features/history/HistoryPage.tsx",
   "src/features/loops/BoardLoopsPage.tsx",
+  "src/features/loops/InfoEditor.tsx",
   "src/features/loops/LoopPage.tsx",
   "src/features/loops/LoopStops.tsx",
   "src/features/loops/LoopWorkInstruction.tsx",
