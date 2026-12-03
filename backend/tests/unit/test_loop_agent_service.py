@@ -86,6 +86,15 @@ def test_none_clears_one_purpose_and_keeps_the_others() -> None:
     assert stored == {"analysis": None, "roadmap": "agent-2", "qa": None}
 
 
+def test_two_people_who_change_different_purposes_meanwhile_keep_both_choices() -> None:
+    # Both read the same choices; each sends only the purpose it changed, as the dialog does.
+    service, _, _ = make()
+    service.set(WRITER, BOARD_ID, LOOP, {"analysis": "agent-1", "qa": "agent-1"})
+    service.set(WRITER, BOARD_ID, LOOP, {"analysis": "agent-2"})
+    stored = service.set(WRITER, BOARD_ID, LOOP, {"qa": "agent-3"})
+    assert stored == {"analysis": "agent-2", "roadmap": None, "qa": "agent-3"}
+
+
 def test_set_writes_one_activity_entry_with_the_assignments() -> None:
     service, state, _ = make()
     service.set(WRITER, BOARD_ID, LOOP, {"qa": "agent-3"})

@@ -9,6 +9,10 @@ comment) only through the registry unit of work and the board's registry row thr
 without a database. A comment that mentions someone is handed to ``MentionQueue``, best effort. A
 comment sent with an idempotency key is written once: the same key and text from the same actor
 answer the comment it wrote (``services.idempotency``), so a double press or a retry adds none.
+A checklist's title and an item's text are renamed over the value the caller read
+(``expected_title``, ``expected_text``): a rename of what somebody else renamed meanwhile is refused
+(``409 checklist_stale``) instead of overwriting it unseen. Every other checklist write names only
+its own field (a tick, a place) or its own row, so two of them never undo each other.
 """
 
 from __future__ import annotations
@@ -21,7 +25,7 @@ from uuid import uuid4
 
 from ..core.context import ActorContext
 from ..core.dates import iso_utc
-from ..core.errors import Conflict, Forbidden, NotFound
+from ..core.errors import Conflict, Forbidden, NotFound, ValidationFailure, VersionConflict
 from ..db.generated.board import (
     CardsRow,
     ChecklistItemsRow,
@@ -148,6 +152,28 @@ def _position(
     if placement.renumbered:
         renumber(placement.renumbered)
     return placement.position
+
+
+def _replacing(field: str, new: str | None, expected: str | None, current: str) -> None:
+    """A rename names the value it replaces; one that somebody else changed meanwhile is refused.
+
+    ``field`` is ``title`` or ``text``. Nothing to rename (``new`` is ``None``) passes; a rename
+    without ``expected_<field>`` is ``422``; a rename to what is already stored passes, since it
+    overwrites nothing; otherwise ``expected`` must be what is stored (``409 checklist_stale``).
+    """
+    if new is None:
+        return
+    if expected is None:
+        raise ValidationFailure(
+            f"Send the {field} you are replacing as expected_{field}",
+            details={"field": f"expected_{field}"},
+        )
+    if new != current and expected != current:
+        raise VersionConflict(
+            f"The {field} was changed by somebody else since it was read",
+            code="checklist_stale",
+            details={f"expected_{field}": expected, f"current_{field}": current},
+        )
 
 
 def _now() -> datetime:
@@ -352,6 +378,7 @@ class ChecklistService(_BoardParts):
         with self.store.writer(board_id) as repos:
             checklist = self._checklist(repos, checklist_id)
             ensure_ticket_writable(repos, checklist.card_id)
+            _replacing("title", payload.title, payload.expected_title, checklist.title)
             if payload.title is not None and payload.title != checklist.title:
                 repos.checklists.rename(checklist_id, payload.title)
                 self._log(
@@ -428,6 +455,7 @@ class ChecklistService(_BoardParts):
         self.boards.ensure_active(board_id)
         with self.store.writer(board_id) as repos:
             item = self._item(repos, item_id)
+            _replacing("text", payload.text, payload.expected_text, item.text)
             changes: ChecklistItemChanges = {}
             if payload.text is not None:
                 changes["text"] = payload.text

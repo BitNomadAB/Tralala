@@ -28,6 +28,8 @@ class ChecklistItemCreate(StrictModel):
 
 class ChecklistItemUpdate(StrictModel):
     text: Name | None = None
+    # The text the caller read and is replacing; required with ``text`` (``409 checklist_stale``).
+    expected_text: str | None = Field(default=None, max_length=200)
     completed: bool | None = None
     position: int | None = Field(default=None, ge=0)
 
@@ -46,6 +48,8 @@ class ChecklistCreate(StrictModel):
 
 class ChecklistUpdate(StrictModel):
     title: Name | None = None
+    # The title the caller read and is replacing; required with ``title`` (``409 checklist_stale``).
+    expected_title: str | None = Field(default=None, max_length=200)
 
 
 class ChecklistOut(OutModel):
