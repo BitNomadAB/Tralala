@@ -1,8 +1,5 @@
 import { expect, type Locator, type Page } from "playwright/test";
 
-/** A local port nothing listens on: an agent pointed at it fails at once. */
-export const CLOSED_ENDPOINT = "http://127.0.0.1:8099/v1";
-
 /** An agent created in Settings; at an endpoint that never answers, every round fails. */
 export async function createAgent(page: Page, name: string, url: string): Promise<void> {
   await page.getByRole("link", { name: "Settings" }).click();

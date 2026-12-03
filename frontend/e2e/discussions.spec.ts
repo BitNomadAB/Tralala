@@ -1,8 +1,8 @@
 import http from "node:http";
-import type { AddressInfo } from "node:net";
 import { expect, test } from "playwright/test";
 import { blockingViolations } from "./axe";
 import { activityTab, askOnly, createAgent } from "./discussion";
+import { listeningPort } from "./ports";
 import { addCard, boardWithLoop, login, openCard, uniqueName } from "./support";
 
 /** How long the endpoint holds a request before it hangs up, so the first state can be seen. */
@@ -19,9 +19,8 @@ async function hangUpEndpoint(): Promise<{ url: string; close: () => Promise<voi
     setTimeout(() => request.socket.destroy(), HOLD_MS);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
-  const { port } = server.address() as AddressInfo;
   return {
-    url: `http://127.0.0.1:${String(port)}/v1`,
+    url: `http://127.0.0.1:${String(listeningPort(server))}/v1`,
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();

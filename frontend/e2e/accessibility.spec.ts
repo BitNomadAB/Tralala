@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "playwright/test";
 import { blockingViolations } from "./axe";
-import { activityTab, askOnly, CLOSED_ENDPOINT, createAgent } from "./discussion";
+import { activityTab, askOnly, createAgent } from "./discussion";
+import { closedEndpoint } from "./ports";
 import {
   addCard,
   boardWithLoop,
@@ -124,7 +125,7 @@ test.describe("accessibility", () => {
     const { boardId, loopId } = await boardWithLoop(page, uniqueName("Accessible board"));
     await addCard(page, "Todo", "An accessible question");
     const agentName = uniqueName("Accessible Agent");
-    await createAgent(page, agentName, CLOSED_ENDPOINT);
+    await createAgent(page, agentName, await closedEndpoint());
     await page.goto(`/boards/${boardId}/loops/${loopId}`);
     const ticket = await openCard(page, "Todo", "An accessible question");
     await activityTab(ticket, /^Discussions/);

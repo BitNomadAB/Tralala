@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "playwright/test";
+import { closedEndpoint } from "./ports";
 import { login, uniqueName } from "./support";
 
 function roleRow(page: Page, name: string) {
@@ -97,7 +98,7 @@ test.describe("role templates and agents", () => {
     const agentName = uniqueName("E2E Agent");
     await page.getByLabel("Agent name").fill(agentName);
     await page.getByLabel("Role template").selectOption({ label: "QA Engineer" });
-    await page.getByLabel("API base URL").fill("http://127.0.0.1:8099/v1");
+    await page.getByLabel("API base URL").fill(await closedEndpoint());
     await page.getByLabel("Model identifier").fill("local-test-model");
     await page.getByLabel("API key (optional)").fill("sk-e2e-secret-9999");
     await page.getByRole("button", { name: "Save agent" }).click();
