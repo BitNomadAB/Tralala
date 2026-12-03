@@ -34,6 +34,7 @@ export function CardComments({
   onChooseAgent,
   commentField,
   onSubmitComment,
+  sending,
 }: {
   live: boolean;
   mentions: MentionJob[];
@@ -49,6 +50,8 @@ export function CardComments({
   onChooseAgent: (agent: AgentDirectoryEntry) => void;
   commentField: RefObject<HTMLTextAreaElement | null>;
   onSubmitComment: (content: string) => void;
+  /** A comment is on its way: Send is held. */
+  sending: boolean;
 }) {
   return (
     <div>
@@ -123,6 +126,7 @@ export function CardComments({
         onChooseAgent={onChooseAgent}
         commentField={commentField}
         onSubmitComment={onSubmitComment}
+        sending={sending}
       />
     </div>
   );

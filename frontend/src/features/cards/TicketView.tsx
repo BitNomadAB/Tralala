@@ -109,9 +109,11 @@ export function TicketView({
           checklistTitle={checklists.checklistTitle}
           onChecklistTitleChange={checklists.setChecklistTitle}
           onAddChecklist={checklists.addChecklist}
+          addingChecklist={checklists.addingChecklist}
           itemText={checklists.itemText}
           onItemTextChange={checklists.changeItemText}
           onAddItem={checklists.addItem}
+          addingItemTo={checklists.addingItemTo}
           onToggleItem={checklists.toggleItem}
         />
       }

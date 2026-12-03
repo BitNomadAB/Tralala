@@ -18,7 +18,7 @@ import { templatesApi } from "./templates";
 import { ticketWorkApi } from "./ticketWork";
 import { workInstructionsApi } from "./workInstructions";
 
-export { ApiError, type ApiResult } from "./client";
+export { ApiError, newIdempotencyKey, type ApiResult } from "./client";
 export type { AgentPayload } from "./agents";
 export type { RoleTemplatePayload, TemplatePayload } from "./templates";
 

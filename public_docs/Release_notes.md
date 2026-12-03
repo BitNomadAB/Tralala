@@ -94,6 +94,11 @@ Worth knowing when you look at the dashboard:
   is shown above it, and saving again replaces it. A signed-in person's
   `PUT .../documents/info` now sends `expected_revision_id` once Info has a revision and gets
   `409 document_stale` without it; a key's `write_info` and its REST call are unchanged.
+- **A comment and a new card are sent once.** **Send** under a comment and **Add card** on the
+  Kanban are held while they send, so a second press adds nothing, and each sends an
+  `Idempotency-Key`, so a retry of the same request is answered with what the first one wrote.
+  `POST .../cards/{card_id}/comments` now takes that header as card creation does; without it a
+  comment is written as before. The checklist **Add** buttons are held while they send too.
 - **The list of keys says "never expires"** beside a key an administrator issued without an expiry.
 - **Board counters are cached**, because they live in each board's own database. A write through the
   app refreshes them immediately; a board file changed behind the app's back can show a number up to

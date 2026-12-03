@@ -1253,7 +1253,7 @@ key's Tickets never hold it back, and sessions that share one key share its Tick
 | PATCH/DELETE | `/boards/{board_id}/checklists/{checklist_id}` | `cards:write` |
 | POST | `/boards/{board_id}/checklists/{checklist_id}/items` | `cards:write` |
 | PATCH/DELETE | `/boards/{board_id}/checklist-items/{item_id}` | `cards:write` |
-| GET/POST | `/boards/{board_id}/loops/{loop_id}/cards/{card_id}/comments` | `cards:read` / `comments:write` |
+| GET/POST | `/boards/{board_id}/loops/{loop_id}/cards/{card_id}/comments` (`POST`: `Idempotency-Key`; the same key and text from the same actor answer the comment it wrote, another text or Ticket `409 idempotency_key_reused`, a deleted one `404`) | `cards:read` / `comments:write` |
 | PATCH/DELETE | `/boards/{board_id}/comments/{comment_id}` | `comments:write` (agents: own comments only) |
 | GET | `/boards/{board_id}/loops/{loop_id}/cards/{card_id}/mentions` | `cards:read` |
 | POST | `/boards/{board_id}/loops/{loop_id}/cards/{card_id}/mentions/{job_id}/retry` (`202`) | `comments:write` |

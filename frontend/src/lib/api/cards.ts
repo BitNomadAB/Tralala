@@ -151,11 +151,14 @@ export const cardsApi = {
       due_at?: string | null;
       labels?: string[];
     },
+    /** Sent as `Idempotency-Key`: a repeat with the same key answers the card the first wrote. */
+    idempotencyKey?: string,
   ): Promise<Card> {
     return json(
       await request<Card>(`/boards/${boardId}/loops/${loopId}/cards`, {
         method: "POST",
         body: payload,
+        ...(idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : {}),
       }),
     );
   },
@@ -265,11 +268,14 @@ export const cardsApi = {
     loopId: string,
     cardId: string,
     content: string,
+    /** Sent as `Idempotency-Key`: a repeat with the same key answers the comment it wrote. */
+    idempotencyKey?: string,
   ): Promise<Comment> {
     return json(
       await request<Comment>(`/boards/${boardId}/loops/${loopId}/cards/${cardId}/comments`, {
         method: "POST",
         body: { content },
+        ...(idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : {}),
       }),
     );
   },

@@ -267,9 +267,16 @@ def add_comment(
     payload: CommentCreate,
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
+    key: Annotated[str | None, Depends(idempotency_key)] = None,
 ) -> dict[str, object]:
+    """A comment; with an ``Idempotency-Key`` the same key and text answer the first one."""
     ctx.services.card.require_membership(board_id, loop_id, card_id)
-    return ok(request, ctx.services.comment.create(ctx.actor, board_id, card_id, payload))
+    comment, replayed = ctx.services.comment.create_once(
+        ctx.actor, board_id, card_id, payload, idempotency_key=key
+    )
+    if replayed:
+        request.state.replayed = True
+    return ok(request, comment)
 
 
 @router.get(

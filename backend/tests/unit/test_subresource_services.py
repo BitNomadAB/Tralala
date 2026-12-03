@@ -823,6 +823,89 @@ def test_without_a_mention_queue_a_mention_is_only_a_comment() -> None:
     assert entry["content"] == "@Helper"
 
 
+def test_the_same_key_answers_the_first_comment_and_writes_no_second() -> None:
+    w = world()
+    text = CommentCreate(content="@Helper once")
+    first, replayed = w.comments.create_once(PERSON, BOARD_ID, "c1", text, idempotency_key="k-1")
+    assert (first["id"], replayed) == ("new-1", False)
+    again, replayed = w.comments.create_once(PERSON, BOARD_ID, "c1", text, idempotency_key="k-1")
+    assert (again, replayed) == (first, True)
+    assert list(w.state.comments) == ["new-1"]
+    assert w.actions() == [("comment.created", "comment", "new-1", {"card_id": "c1"})]
+    # The mention went out once, with the first comment.
+    assert w.queue.calls == [("person", BOARD_ID, "c1", "new-1", "@Helper once")]
+
+
+def test_a_replayed_key_answers_the_comment_as_it_is_now() -> None:
+    w = world()
+    text = CommentCreate(content="Draft")
+    w.comments.create_once(PERSON, BOARD_ID, "c1", text, idempotency_key="k-1")
+    w.comments.update(PERSON, BOARD_ID, "new-1", CommentCreate(content="Edited"))
+    again, replayed = w.comments.create_once(PERSON, BOARD_ID, "c1", text, idempotency_key="k-1")
+    assert (again["id"], again["content"], replayed) == ("new-1", "Edited", True)
+
+
+def test_another_key_or_no_key_writes_another_comment() -> None:
+    w = world()
+    text = CommentCreate(content="Same words")
+    first, _ = w.comments.create_once(PERSON, BOARD_ID, "c1", text, idempotency_key="k-1")
+    second, replayed = w.comments.create_once(
+        PERSON, BOARD_ID, "c1", text, idempotency_key="k-2"
+    )
+    assert replayed is False
+    third = w.comments.create(PERSON, BOARD_ID, "c1", text)
+    # A key is the actor's own: another actor's same key writes its own comment.
+    other, replayed = w.comments.create_once(
+        WORKER, BOARD_ID, "c1", text, idempotency_key="k-1"
+    )
+    assert replayed is False
+    written = [first["id"], second["id"], third["id"], other["id"]]
+    assert list(w.state.comments) == written
+    assert len(set(written)) == 4
+
+
+def test_a_key_sent_again_with_another_text_or_ticket_is_refused() -> None:
+    w = world()
+    w.comments.create_once(
+        PERSON, BOARD_ID, "c1", CommentCreate(content="First"), idempotency_key="k-1"
+    )
+    for card_id, content in (("c1", "Changed"), ("c2", "First")):
+        with pytest.raises(Conflict) as raised:
+            w.comments.create_once(
+                PERSON, BOARD_ID, card_id, CommentCreate(content=content), idempotency_key="k-1"
+            )
+        assert raised.value.code == "idempotency_key_reused"
+    assert list(w.state.comments) == ["new-1"]
+
+
+def test_a_key_whose_comment_was_deleted_is_not_found() -> None:
+    w = world()
+    text = CommentCreate(content="Gone soon")
+    w.comments.create_once(PERSON, BOARD_ID, "c1", text, idempotency_key="k-1")
+    w.comments.delete(PERSON, BOARD_ID, "new-1")
+    with pytest.raises(NotFound, match="has been deleted"):
+        w.comments.create_once(PERSON, BOARD_ID, "c1", text, idempotency_key="k-1")
+    assert w.state.comments == {}
+
+
+def test_an_expired_key_writes_the_comment_again() -> None:
+    w = world()
+    text = CommentCreate(content="Later")
+    w.comments.create_once(PERSON, BOARD_ID, "c1", text, idempotency_key="k-1")
+    record = w.state.idempotency[("person", "k-1")]
+    assert record.expires_at == "2026-11-04T10:00:00Z"
+    # A day later the record has run out (the fixed clock stands still, so it is moved back).
+    w.state.idempotency[("person", "k-1")] = record.__replace__(
+        expires_at="2026-11-03T09:59:59Z"
+    )
+    again, replayed = w.comments.create_once(PERSON, BOARD_ID, "c1", text, idempotency_key="k-1")
+    assert replayed is False
+    assert len(w.state.comments) == 2
+    assert w.state.idempotency[("person", "k-1")].response_json == json.dumps(
+        {"comment_id": again["id"]}
+    )
+
+
 def test_a_comment_needs_its_scope_a_ticket_and_a_board_that_is_not_archived() -> None:
     w = world()
     no_comments = ActorContext(
