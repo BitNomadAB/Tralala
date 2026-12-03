@@ -1,4 +1,5 @@
 import type {
+  ClientErrorReport,
   LogExportForm,
   LogFilters,
   LogPageData,
@@ -67,5 +68,13 @@ export const logApi = {
     return json(
       await request<LogSettings>("/log/settings", { method: "PUT", body: { keep_days: keepDays } }),
     );
+  },
+
+  /**
+   * Tells the installation's own server about an error a page caught; the one log route a member
+   * calls too. A session only (403 for a key), a few a minute (429 past them); answers 204.
+   */
+  async reportClientError(report: ClientErrorReport): Promise<void> {
+    await request<undefined>("/log/client-errors", { method: "POST", body: report });
   },
 };

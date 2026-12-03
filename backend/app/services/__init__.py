@@ -63,6 +63,7 @@ from .search import SearchService
 from .subresources import ChecklistService, CommentService, LabelService
 from .templates import TemplateService
 from .ticket_work import TicketWorkService
+from .web_errors import WebErrorService
 
 logger = logging.getLogger("tralala")
 
@@ -265,6 +266,8 @@ class Services:
             keep_days=settings.log_keep_days,
             max_rows=settings.log_max_rows,
         )
+        # An error a page of the web caught, put on that log's queue as a row from the web.
+        self.web_errors = WebErrorService(self.log_store.queue)
         # What a signed-in administrator reads of that log, and what its file says about the
         # installation that wrote it.
         schema = self.migrations.status()

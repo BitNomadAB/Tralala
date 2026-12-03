@@ -1,4 +1,5 @@
-"""The installation's own log, for a signed-in administrator only (the service checks it)."""
+"""The installation's own log, for a signed-in administrator only (the service checks it), and the
+one route a member calls too: an error a page of the web caught, from a signed-in session."""
 
 from __future__ import annotations
 
@@ -8,8 +9,15 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 
 from ...core.responses import page_meta
 from ...schemas.envelope import Envelope
-from ...schemas.log import LogOutcome, LogPageOut, LogSettingsOut, LogSettingsUpdate
+from ...schemas.log import (
+    ClientErrorIn,
+    LogOutcome,
+    LogPageOut,
+    LogSettingsOut,
+    LogSettingsUpdate,
+)
 from ...services.private_log import DEFAULT_SORT, FORM_PUBLIC, ORDER_DESC, LogFilters
+from ...services.web_errors import WebErrorReport
 from ..deps import Pagination, RequestContext, get_context, ok, pagination
 
 router = APIRouter(tags=["log"])
@@ -107,3 +115,24 @@ def write_log_settings(
     """Set how many days the log keeps its rows, from 1 to 3650 (422 outside them); the next
     hourly cleaning uses it."""
     return ok(request, ctx.services.private_log.save_settings(ctx.actor, payload.keep_days))
+
+
+@router.post("/log/client-errors", status_code=204, response_class=Response)
+def report_client_error(
+    payload: ClientErrorIn,
+    ctx: Annotated[RequestContext, Depends(get_context)],
+) -> Response:
+    """Store an error a page of the web caught as a row from the web; answers 204 and reads
+    nothing. Only a signed-in person's session, a member too (403 session_required for a key), a
+    few per session and minute (429 web_errors_limited, with no row)."""
+    ctx.services.web_errors.record(
+        ctx.actor,
+        WebErrorReport(
+            name=payload.name,
+            message=payload.message,
+            component_stack=payload.component_stack,
+            route=payload.route,
+            build=payload.build,
+        ),
+    )
+    return Response(status_code=204)

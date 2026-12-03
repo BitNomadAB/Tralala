@@ -98,6 +98,8 @@ class ActorContext:
     role: str | None = None
     # The API token the request authenticated with; None for a session cookie or an internal actor.
     credential_id: str | None = None
+    # The id (not the secret) of the sign-in session the request came with; None for anything else.
+    session_id: str | None = None
     # Set only on the owner's context built for a decision in the editor (``EditorDecision``).
     editor_decision: EditorDecision | None = None
 

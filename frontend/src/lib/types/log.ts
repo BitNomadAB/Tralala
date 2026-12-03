@@ -90,3 +90,16 @@ export interface LogSettings {
   max_days: number;
   max_rows: number;
 }
+
+/**
+ * An error a page caught, as the web tells its own server (`POST /log/client-errors`): the error's
+ * name and message, React's component stack, the route's pattern (`/boards/:boardId`, never the
+ * address with its ids) and the web's build (`unknown` when it knows none).
+ */
+export interface ClientErrorReport {
+  name: string;
+  message: string;
+  component_stack: string;
+  route: string;
+  build: string;
+}

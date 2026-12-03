@@ -164,6 +164,7 @@ def actor_from_session(
         actor_name=found.actor.name,
         scopes=scopes_for_role(found.role),
         role=found.role,
+        session_id=found.session.id,
     )
 
 
