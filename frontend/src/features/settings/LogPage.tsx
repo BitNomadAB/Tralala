@@ -1,15 +1,31 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { usePageTitle } from "@/app/usePageTitle";
 import { useAuth } from "@/features/auth/useAuth";
+import { useAnnounceResults } from "@/features/boards/resultAnnouncements";
 import { ApiError, api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
+import { LogFilterBar } from "./LogFilterBar";
 import { LogPager } from "./LogPager";
-import { LOG_KEY, lastPage, selectionQuery, sortedBy } from "./logSelection";
+import {
+  filteredBy,
+  isFiltered,
+  LOG_KEY,
+  lastPage,
+  selectionQuery,
+  sortedBy,
+  type LogPageFilters,
+} from "./logSelection";
 import { LogTable } from "./LogTable";
 import { useLogSelection } from "./useLogSelection";
 
 const HEADING = "Log";
+
+/** What a screen reader hears once the rows for a new filter have arrived. */
+function matchWords(total: number): string {
+  if (total === 0) return "No rows match.";
+  return total === 1 ? "1 row matches." : `${String(total)} rows match.`;
+}
 
 /** What a member reads at the log's address: a plain sentence, not an error screen. */
 function AdministratorsOnly() {
@@ -25,8 +41,9 @@ function AdministratorsOnly() {
 
 /**
  * The installation's own log for an administrator: one page of 50 lines at a time, newest first,
- * sorted by a column header, and the page in the address so a link opens the same rows. The page
- * shown stays on screen while the next one is fetched.
+ * filtered over the table and sorted by a column header. The filters, the order and the page live
+ * in the address, so a link (`/settings/log?q=<request id>`) opens the same rows; a changed filter
+ * starts at the first page. The page shown stays on screen while the next one is fetched.
  */
 export function LogPage() {
   const { actor } = useAuth();
@@ -43,6 +60,12 @@ export function LogPage() {
   const data = logQuery.data;
   const total = data?.meta?.total ?? data?.rows.length ?? 0;
   const settled = data !== undefined && !logQuery.isPlaceholderData;
+  const filtered = isFiltered(selection.filters);
+  useAnnounceResults(JSON.stringify(selection.filters), settled, matchWords(total));
+  const changeFilters = useCallback(
+    (change: Partial<LogPageFilters>) => select((current) => filteredBy(current, change)),
+    [select],
+  );
 
   // A page past the last one (the log shrank under it, or a link named it) gives way to the last.
   const pastEnd = settled && data.rows.length === 0 && selection.page > lastPage(total);
@@ -64,6 +87,8 @@ export function LogPage() {
         </p>
       </div>
 
+      <LogFilterBar filters={selection.filters} onChange={changeFilters} />
+
       {data === undefined ? (
         logQuery.isError ? (
           <p role="alert" className="text-sm text-[var(--destructive)]">
@@ -74,7 +99,7 @@ export function LogPage() {
         )
       ) : data.rows.length === 0 ? (
         <p className="rounded-lg border border-dashed border-[var(--border)] p-4 text-xs text-[var(--muted-foreground)]">
-          The log holds no rows yet.
+          {filtered ? "No rows match" : "The log holds no rows yet."}
         </p>
       ) : (
         <>
