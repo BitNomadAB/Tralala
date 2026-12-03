@@ -41,7 +41,8 @@ Error codes: `unauthorized`, `invalid_credentials`, `invalid_session`, `invalid_
 `human_action_required`, `invalid_dependency_graph`, `ticket_blocked`, `ticket_waiting`,
 `ticket_completed`, `report_required`, `plan_change_required`, `instructions_required`,
 `instructions_changed`, `generation_input_changed`, `generation_unavailable`,
-`generation_in_progress`, `qa_incomplete`.
+`generation_in_progress`, `qa_incomplete`, and the log's codes `admin_required`,
+`session_required` and `web_errors_limited`.
 
 Human-only decisions (analysis approval, RoadMap approval, confirming a human-only Ticket,
 clearing a Ticket's wait, accepting QA and finalizing a Loop) reject agent tokens with `403 human_action_required` even when
@@ -170,6 +171,57 @@ Logins are rate limited per client address and backed off per username after rep
 (`429 rate_limited` with `details.retry_after_seconds`). Passwords must be at least
 `TRALALA_PASSWORD_MIN_LENGTH` characters (default 8) and are never accepted when they equal the
 username.
+
+### The installation's log
+
+The log the web shows under **Settings → Log**: one row per line the backend logs, and the errors
+pages caught. What a row holds and never holds is in
+[Security defaults](Security_defaults.md#the-installations-log). Nothing here sends anything out of
+the installation.
+
+| Method | Path | Who |
+| --- | --- | --- |
+| GET | `/log?from=&to=&outcome=&status=&q=&sort=&order=&limit=&offset=` | signed-in administrator |
+| GET | `/log/export?from=&to=&outcome=&status=&q=&form=` | signed-in administrator |
+| GET | `/log/settings` | signed-in administrator |
+| PUT | `/log/settings` (`{"keep_days"}`) | signed-in administrator |
+| POST | `/log/client-errors` (`{"name","message","component_stack","route","build"}`) | signed-in person, a member too |
+
+- **Who.** The first four answer only a signed-in administrator. A member, every key (an
+  administrator's own key too) and every agent get `403 admin_required`. No scope opens them and no
+  worker tool reads the log.
+- **Filters.** `from` and `to` are ISO 8601 and both included; a date alone stands for the whole
+  day. `outcome` is `error`, `refused` or `ok`, `status` one HTTP code from 100 to 599, and `q` free
+  text (at most 200 characters, taken literally, no wildcards) matched in the event, the address,
+  the level, the request id, the error's code, type and text, and the tool. Anything else is
+  `422 validation_failed` naming the parameter.
+- **A page.** `GET /log` answers `rows` and `log`, the log as a whole: `row_count`, `oldest_ts`,
+  `keep_days`, `max_rows` (0 when there is no ceiling) and `build` (the build stamp, or `unknown`).
+  `meta.total` is how many rows match. `sort` is `ts` (the default), `status`, `duration_ms` or
+  `outcome`, and `order` is `desc` (the default) or `asc`; ties fall back to the time and the row's
+  id, so the order is stable. `limit` is 1 to 200 (default 50).
+- **A row.** `id`, `ts`, `level`, `outcome`, `source` (`server` or `web`), `event`, `logger`,
+  `request_id`, `method`, `path`, `status`, `duration_ms`, `actor_id`, `tool`, `error_code`,
+  `error_message`, `error_type`, `trace` (a list of `file`, `line` and `function`, never a message)
+  and `extra` (the line's other fields).
+- **Export.** `GET /log/export` answers a JSON file, not the envelope, named
+  `tralala-log-<day>-<form>.json`: newest first, at most 50 000 rows, with `truncated: true` when
+  more matched. Its head says when it was made, the form, the filters as applied and the
+  installation (the build, the schema revisions, the Python and SQLite versions and the platform
+  profile). `form=public`, the default, leaves out `actor_id`, `error_message` and `extra` and
+  turns every id in a path into `{id}`; `form=full` holds every field. Another form is
+  `422 validation_failed`.
+- **How long.** `GET /log/settings` answers `keep_days`, `default_keep_days`
+  (`TRALALA_LOG_KEEP_DAYS`), `min_days` (1), `max_days` (3650) and `max_rows`
+  (`TRALALA_LOG_MAX_ROWS`, 0 for no ceiling). `PUT` sets `keep_days` within those bounds
+  (`422 validation_failed` outside them); the change is stored with who and when, logged as
+  `log_keep_days_changed`, and used by the next hourly cleaning. Nothing is removed at once.
+- **Errors from the web.** `POST /log/client-errors` stores an error a page caught as a row with
+  `source` `web` and answers `204`. `route` is the route's pattern (`/boards/:boardId`); a query and
+  a fragment are cut off, and an id that reaches it anyway becomes `{id}`. Only a signed-in person's session may
+  send it: a key gets `403 session_required`. Each session may store five within a minute; one more
+  is `429 web_errors_limited` and no row. A field longer than its limit, or an unknown field, is
+  `422 validation_failed`.
 
 ### Boards
 
@@ -1224,7 +1276,7 @@ the handler runs.
 | `read_ticket` | `cards:read` | The Ticket's `face` (its summary, why, if skipped, for and against and steps; `null` without one), summary (with `summary_source` and `summary_stale`), `person_notes` (a person's notes, oldest first: `author`, `written_at`, `text`), description, acceptance criteria, evidence, checklist, comments, column, version, `state`, `workplace`, `wait` (what it waits for, the reason, who set it and when, `stop` when the wait names one, and `decision_link`, where the person who answers clears it; `null` without one), the plan's `blockers`, `awaiting_confirmation` and `confirmations`, `poc_decisions` (`count`, `open` and `keys` of the records taken on it), `needs_person`, `decision_link` (where a person confirms a person's task, else `null`), `attachments` (the newest 50 files, one row each: `id`, `filename`, `content_type`, `size_bytes`, `uploaded_at` and `text`) with `attachment_count`, and `allowed_actions` (only `comment_ticket` in a completed, archived or cancelled Loop) |
 | `list_attachments` | `cards:read` | Every live file of one Ticket, newest first, in the rows `read_ticket` shows; `text` is true for `.txt`, `.md` and `.json`. `next_step` names `read_attachment` for a text file and the download route for the rest |
 | `read_attachment` | `cards:read` | One file by `attachment_id`. A text file answers as numbered lines by `read_document`'s rule: at most 60 000 characters a page, `lines`, `text` and `continue_from` (the next `start_line`); a file whose bytes are not UTF-8 is refused with `422 attachment_not_text` naming it. Any other file answers its metadata, `text: false` and `download`, the route that answers its bytes with the same key; no tool answer carries a binary file |
-| `search_tickets` | `cards:read` | Tickets by words in one Loop, a board's open Loops or every active board, each with board, Loop key, key and column |
+| `search_tickets` | `cards:read` | Tickets by words in one Loop, a board's open Loops or every active board, each with board, Loop key, key and column. `loop_id` takes a Loop's id or its key (an unknown one is `404` with `details.loop_keys`). Text that is an id (a Ticket key, a Ticket's id or its first eight characters, a Loop or POC decision key) is found as `GET /api/v1/find` finds it, in every Loop, completed ones included: the Ticket that bears it first with `match: id`, then the other Tickets that mention it with `match` `title`, `description` or `comment`, and `engine: like` |
 | `list_tickets` | `cards:read`, `loops:read` | Which Tickets there are and where each stands, never what one says: id, key, title, Loop key, column, Phase, `state`, `workplace`, `human_action_required`, assignee and `completed` (`fields: brief` keeps id, key and title). Column by column, then by Phase and key. Filters: `loop_id` (an id or a key), `column` (names), `assignee` (`me`, `none` or an id), `phase`, `state` (one or more of `ready`, `needs_input`, `blocked`, `not_done`), `workplace`, `waiting_for`, `needs_person`, `human_action_required`, `label`, `priority`, `due_before`, `overdue`, `summary` (`missing` or `stale`), `query`; completed Tickets and Loops only with `include_completed`. The answer repeats the filters, maps each Loop key to its id and pages with `limit` (at most 200) and `continue_from`; an unknown column is refused with the column names there are, and an empty answer's `next_step` names the filters it applied and how to widen it. Work for a coding session: `workplace: codebase`, `state: ready`, `human_action_required: false`; what needs a person: `needs_person: true` |
 | `write_ticket_summaries` | `cards:write` | Write up to 100 Ticket summaries; each is a versioned edit that reads the version itself and retries once on a race, and each Ticket answers `written` or its refusal |
 | `set_ticket_wait` | `cards:write` | Stop an open Ticket that waits for nothing for a real stop: what it waits for (`decision`, `information`, `access` or `third_party`), why (`reason`) and, optionally, `stop`, the line of the Loop's stop list (its text or its number); the version is read for the caller. With a stop the answer's `wait` carries `stop`; a `stop` the list does not name is `422 not_a_stop` with `details.stops` and `details.use_instead` (`record_poc_decision`, `report_missing`). Clearing or replacing a wait is a person's act and never a tool: on a Ticket that already waits the call answers `403 human_action_required` with `decision_link`, where the person clears that wait |

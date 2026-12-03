@@ -2,14 +2,52 @@
 
 from __future__ import annotations
 
-from sqlalchemy import text
+from collections.abc import Sequence
+from typing import Final
+
+from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Connection
 
 from ...core import sql
 from ...db import values
-from ...db.generated.board import CARDS_COLUMNS, CardsRow
-from ..search import CardSearch
+from ...db.generated.board import CARDS_COLUMNS, LOOPS_COLUMNS, CardsRow, LoopsRow
+from ..search import CardSearch, FoundIn, MentioningCard
 from .cards import LABEL_JOIN
+
+_LOOP = "loop__"
+# The Tickets that hold a text, in one statement: the CTE gives each card that is not excluded the
+# first place that holds the text (title, description, a comment), NULL when none does; its Loop is
+# joined under its prefix. ``:pattern`` is ``sql.like_contains``'s, escaped with ``\``.
+_MENTIONING = text(
+    "WITH found AS ("  # noqa: S608 - generated
+    f" SELECT {sql.column_list(CARDS_COLUMNS, 'c')}, CASE"
+    "  WHEN c.title LIKE :pattern ESCAPE '\\' THEN 'title'"
+    "  WHEN c.description LIKE :pattern ESCAPE '\\' THEN 'description'"
+    "  WHEN EXISTS (SELECT 1 FROM comments m WHERE m.card_id = c.id"
+    "   AND m.content LIKE :pattern ESCAPE '\\') THEN 'comment'"
+    " END AS found_in"
+    " FROM cards c WHERE c.id NOT IN :exclude)"
+    f" SELECT {sql.column_list(CARDS_COLUMNS, 'f')},"
+    f" {sql.column_list(LOOPS_COLUMNS, 'l', _LOOP)}, f.found_in"
+    " FROM found f JOIN loops l ON l.id = f.loop_id"
+    " WHERE f.found_in IS NOT NULL ORDER BY f.updated_at DESC, f.id LIMIT :limit"
+).bindparams(bindparam("exclude", expanding=True))
+_FOUND_IN: Final[dict[str, FoundIn]] = {
+    "title": "title",
+    "description": "description",
+    "comment": "comment",
+}
+
+
+def _mentioning_card(row: values.ColumnValues) -> MentioningCard:
+    found_in = values.text(row, "found_in")
+    if found_in not in _FOUND_IN:
+        raise ValueError(f"found_in: {found_in!r} is not a place a text is found in")
+    return MentioningCard(
+        card=CardsRow.from_mapping(row),
+        loop=LoopsRow.from_mapping(values.prefixed(row, _LOOP)),
+        found_in=_FOUND_IN[found_in],
+    )
 
 # What the search formats into its SQL text (see core/sql.py).
 _CARD_FTS_JOIN = " JOIN cards_fts f ON f.rowid = c.rowid"
@@ -94,3 +132,14 @@ class SqlCardSearchRepository:
             statement, {**parameters, "limit": limit, "offset": offset}
         )
         return [CardsRow.from_mapping(row) for row in result.mappings()]
+
+    def mentioning(
+        self, text: str, *, exclude: Sequence[str], limit: int
+    ) -> list[MentioningCard]:
+        parameters = {
+            "pattern": sql.like_contains(text),
+            "exclude": list(exclude),
+            "limit": limit,
+        }
+        result = self._connection.execute(_MENTIONING, parameters)
+        return [_mentioning_card(row) for row in result.mappings()]

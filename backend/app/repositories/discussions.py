@@ -24,12 +24,42 @@ from ..db.generated.board import (
 # A thread is closed when its status is ``closed``; every other status is open.
 ThreadState = Literal["open", "closed"]
 
+# Why a thread was found for a Ticket or a text, the first that holds in this order: a message in it
+# points at the Ticket, the thread is on the Ticket, or its title, its question or a message holds
+# the text.
+type MentionReason = Literal["refers_to_ticket", "on_ticket", "mentions_text"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MentioningThread:
+    """A thread found for a Ticket or a text, with the Ticket it is on (``None`` for a thread on
+    the board) and why it was found."""
+
+    thread: DiscussionThreadsRow
+    card: CardsRow | None
+    reason: MentionReason
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Replies:
+    """What anyone but a thread's opener wrote in it: how many messages that are not deleted
+    (``count``; a participating agent's answer counts too) and the author of the newest of them
+    (``last_by_name``, ``last_by_type``; both ``None`` while there is none)."""
+
+    count: int
+    last_by_name: str | None
+    last_by_type: str | None
+
+
+NO_REPLIES = Replies(count=0, last_by_name=None, last_by_type=None)
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class InboxThread:
     """A thread as the inbox reads it, with its rows side by side: the Ticket and its Loop (both
     ``None`` unless the Ticket and its Loop exist), the newest round over all its runs (whose
-    synthesis is current), the newest outcome (who decided) and how many take part."""
+    synthesis is current), the newest outcome (who decided), how many take part and what anyone
+    but the opener wrote (``replies``)."""
 
     thread: DiscussionThreadsRow
     card: CardsRow | None
@@ -37,6 +67,7 @@ class InboxThread:
     latest_round: DiscussionRoundsRow | None
     outcome: DiscussionOutcomesRow | None
     participant_count: int
+    replies: Replies
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -93,8 +124,17 @@ class DiscussionThreadRepository(Protocol):
 
     def inbox(self, *, limit: int) -> list[InboxThread]:
         """Every thread that is not cancelled, by most recent activity, read in one statement
-        with its Ticket, its Loop, its newest round, its newest outcome and its participant
-        count."""
+        with its Ticket, its Loop, its newest round, its newest outcome, its participant count
+        and its replies (``Replies``)."""
+        ...
+
+    def mentioning(self, text: str, *, card_id: str | None, limit: int) -> list[MentioningThread]:
+        """The threads that are not cancelled (closed ones included) where a message that is not
+        deleted points at ``card_id`` (``ref_card_id``), that are on ``card_id``, or whose title,
+        question (``goal``) or a message that is not deleted holds ``text`` as it is written
+        (ASCII letters ignore case), read in one statement with the Ticket each is on: one row
+        per thread with the first reason that holds (``MentionReason``), by most recent activity,
+        then by id, at most ``limit``. ``card_id`` ``None`` looks for the text alone."""
         ...
 
     def add(self, row: DiscussionThreadsRow) -> None: ...
@@ -116,6 +156,10 @@ class DiscussionThreadRepository(Protocol):
         ...
 
     def set_run_state(self, discussion_id: str, run_state: str, *, now: str) -> None: ...
+
+    def set_route(self, discussion_id: str, *, route_json: str, source: str, now: str) -> None:
+        """The thread's route is route_json, set by source now."""
+        ...
 
     def record_round(
         self, discussion_id: str, *, status: str, tokens: int, elapsed_ms: int, now: str
@@ -141,6 +185,13 @@ class DiscussionMessageRepository(Protocol):
 
     def agent_answers(self, discussion_id: str) -> int:
         """How many messages that are not deleted agents wrote in the thread."""
+        ...
+
+    def replies(self, discussion_ids: Sequence[str]) -> dict[str, Replies]:
+        """Each of the threads' ``Replies``, in one statement for all of them: the messages that
+        are not deleted and not written by the thread's opener, and the author of the newest
+        (latest ``created_at``, the later one written on a tie). Every id of a thread that exists
+        is a key."""
         ...
 
     def last_digest(self, discussion_id: str, author_actor_id: str) -> str | None:
@@ -217,8 +268,11 @@ class DiscussionRunRepository(Protocol):
 
     def resume(self, run_id: str) -> None: ...
 
-    def end(self, run_id: str, *, status: str, reason: str | None, now: str) -> None:
-        """A running run ends in ``status``; any other run is left as it is."""
+    def end(
+        self, run_id: str, *, status: str, reason: str | None, now: str, error: str | None = None
+    ) -> None:
+        """A running run ends in ``status`` with ``error`` (None for none); any other run is left
+        as it is."""
         ...
 
     def stop(self, run_id: str, *, now: str) -> None:

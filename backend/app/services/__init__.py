@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import logging
+import platform
+import sqlite3
 
+from ..core.build import warn_if_refused
 from ..core.config import Settings
 from ..repositories.sql.backups import SqliteBoardSnapshots
 from ..repositories.sql.board import (
@@ -24,6 +27,7 @@ from .auth import AuthService
 from .backup_scheduler import BackupScheduler
 from .backups import BackupService
 from .board_stats import BoardStatsCache
+from .board_work import BoardWorkService
 from .boards import BoardSchema, BoardService
 from .card_notes import CardNoteService
 from .cards import CardService
@@ -33,6 +37,7 @@ from .discussions import DiscussionService
 from .events import EventService
 from .find import FindService
 from .lists import ListService
+from .log_store import LogStore
 from .loop_agents import LoopAgentService
 from .loop_documents import LoopDocumentService
 from .loop_generation import LoopGenerationService
@@ -45,7 +50,9 @@ from .loop_stops import LoopStopService
 from .loops import LoopService
 from .mentions import MentionService
 from .orchestrator import Orchestrator
+from .organisation_overview import OrganisationOverviewService
 from .poc_decisions import PocDecisionService
+from .private_log import PrivateLogService
 from .repo_archive_cache import ArchiveCache, ArchiveFilesOnDisk
 from .repo_mirror import MirrorService
 from .repo_mirror_files import DiskMirrorFiles
@@ -58,6 +65,7 @@ from .search import SearchService
 from .subresources import ChecklistService, CommentService, LabelService
 from .templates import TemplateService
 from .ticket_work import TicketWorkService
+from .web_errors import WebErrorService
 
 logger = logging.getLogger("tralala")
 
@@ -79,6 +87,10 @@ class Services:
         # asking every service to remember to invalidate.
         self.boards.on_write = self.board_stats.invalidate
         self.migrations = MigrationManager(settings, self.registry, self.boards)
+        # Which key has worked with which board: written by every tool call that names a board.
+        self.board_work = BoardWorkService(
+            self.registry_store, window_days=settings.board_work_window_days
+        )
         self.role_templates = RoleTemplateService(self.registry_store)
         self.agent = AgentService(settings, self.registry_store)
         # The Git mirrors of the ``git_https`` repositories: the real git program and the real
@@ -222,14 +234,25 @@ class Services:
         )
         self.event = EventService(self.board, self.board_store)
         self.card_note = CardNoteService(self.board, self.board_store, self.event)
+        # The overview the organisation's roles answer a global thread from.
+        self.organisation_overview = OrganisationOverviewService(
+            self.registry_store, self.board_store, self.board_work
+        )
         self.orchestrator = Orchestrator(
-            settings, self.board_store, self.registry_store, self.event
+            settings,
+            self.board_store,
+            self.registry_store,
+            self.event,
+            overview=self.organisation_overview.read,
+            role_snapshot=self.agent.role_snapshot,
         )
         self.run = RunService(
             settings, self.board, self.orchestrator, self.board_store, self.event
         )
         self.discussion.runs = self.run
         self.discussion.events = self.event
+        # A route on a global thread is checked against the same overview the roles are given.
+        self.discussion.overview = self.organisation_overview.read
         self.mention = MentionService(
             settings,
             self.board,
@@ -240,6 +263,31 @@ class Services:
             self.event,
         )
         self.comment.mentions = self.mention
+        # The installation's own log: every line is also stored in the registry, in the
+        # background; nothing in it ever leaves the installation.
+        self.log_store = LogStore(
+            self.registry_store,
+            keep_days=settings.log_keep_days,
+            max_rows=settings.log_max_rows,
+        )
+        # An error a page of the web caught, put on that log's queue as a row from the web.
+        self.web_errors = WebErrorService(self.log_store.queue)
+        # What a signed-in administrator reads of that log, and what its file says about the
+        # installation that wrote it.
+        schema = self.migrations.status()
+        self.private_log = PrivateLogService(
+            self.registry_store,
+            default_keep_days=settings.log_keep_days,
+            max_rows=settings.log_max_rows,
+            installation={
+                "build": settings.build,
+                "registry_schema": str(schema["registry_head"]),
+                "board_schema": str(schema["board_head"]),
+                "python": platform.python_version(),
+                "sqlite": sqlite3.sqlite_version,
+                "platform": settings.file_profile,
+            },
+        )
         self.data_lock = DataDirectoryLock(settings.data_dir)
         self.migration_reports: list[MigrationReport] = []
 
@@ -247,6 +295,8 @@ class Services:
         """Take the data directory, then migrate, before the application accepts requests."""
         self.data_lock.acquire()
         self.migrations.migrate_registry()
+        # A TRALALA_BUILD in another form leaves the build unknown and says so once; never a stop.
+        warn_if_refused(self.settings.build_stamp_refused)
         self.auth.bootstrap_admin()
         self.role_templates.seed_defaults()
         resealed = self.agent.reseal_credentials()
@@ -261,8 +311,13 @@ class Services:
             logger.info("repository_mirrors_swept", extra={"items": len(swept)})
         self.board.recover()
         self.migration_reports = self.migrations.migrate_all_boards()
+        # The home of threads that belong to no project: created on the first start, found after.
+        # A failure is logged and never stops the start (``recovery.start_global_board``).
+        recovery.start_global_board(self.board.ensure_global_board)
         self.recover_async_work()
         self.backup_scheduler.start()
+        # Attached once the registry has its tables: from here on every line is stored too.
+        self.log_store.start()
 
     def recover_async_work(self) -> int:
         """Resolve runs and mention jobs interrupted by the previous process stopping."""
@@ -277,6 +332,8 @@ class Services:
         self.mention.shutdown()
         self.loop_generation.shutdown()
         self.event.shutdown()
+        # After the workers, so their last lines are stored; before the registry closes.
+        self.log_store.stop()
         self.boards.close_all()
         self.registry.dispose()
         self.data_lock.release()

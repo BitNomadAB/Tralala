@@ -3,29 +3,33 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it } from "vitest";
+import { ToastProvider } from "@/components/ui/toast";
 import { DiscussionsPage } from "@/features/discussions/DiscussionsPage";
 import type { DiscussionInboxRow } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import { LocationProbe } from "./LocationProbe";
 import { inboxHandler, inboxRow } from "./msw/discussionInbox";
+import { globalThreadHandlers } from "./msw/globalThreads";
 import { server } from "./msw/server";
 
 const ROUTE = "/boards/board-1/loops/loop-1/tickets/card-1/discussions/wait-1";
 
 function renderInbox(rows: DiscussionInboxRow[], total = rows.length) {
   const api = inboxHandler(rows, total);
-  server.use(api.handler);
+  server.use(api.handler, ...globalThreadHandlers([]).handlers);
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={["/discussions"]}>
-        <Routes>
-          <Route path="/discussions" element={<DiscussionsPage />} />
-          <Route path="*" element={<LocationProbe />} />
-        </Routes>
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter initialEntries={["/discussions"]}>
+          <Routes>
+            <Route path="/discussions" element={<DiscussionsPage />} />
+            <Route path="*" element={<LocationProbe />} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>
     </QueryClientProvider>,
   );
   return { api, user: userEvent.setup(), queryClient };
@@ -61,7 +65,7 @@ describe("the Discussions inbox", () => {
     expect(screen.getByRole("heading", { name: "Discussions", level: 1 })).toBeVisible();
     expect(
       screen.getByText(
-        "Where the agents advise. You decide. A discussion starts from a Ticket with Ask the agents, or from a board with New discussion.",
+        "Where the agents advise. You decide. A discussion starts from a Ticket with Ask the agents, from a board with New discussion, or here with Ask globally when it belongs to no project.",
       ),
     ).toBeVisible();
     await screen.findByRole("list", { name: "Waits for your decision" });
@@ -70,6 +74,7 @@ describe("the Discussions inbox", () => {
       "Waits for your decision 1",
       "Agents are talking 1",
       "Decided 1",
+      "Global threads",
     ]);
     const decided = screen.getByRole("list", { name: "Decided" });
     expect(within(decided).getByRole("link")).toHaveTextContent(DECIDED.question);
@@ -100,6 +105,31 @@ describe("the Discussions inbox", () => {
 
     await user.click(link);
     expect(screen.getByRole("status", { name: "Location" })).toHaveTextContent(ROUTE);
+  });
+
+  it("marks a row without agents by its plain answers, and No answer yet while nobody answered", async () => {
+    const people = { participant_count: 0, verdict: null, round_count: 0 };
+    renderInbox([
+      inboxRow("key-1", {
+        ...people,
+        waits_for: "nobody",
+        question: "Who touches the login routes?",
+        reply_count: 1,
+        last_reply_by: { name: "codex-desktop", type: "user" },
+      }),
+      inboxRow("none-1", {
+        ...people,
+        waits_for: "nobody",
+        question: "Which week suits the release?",
+        reply_count: 0,
+        last_reply_by: null,
+      }),
+    ]);
+    const decided = within(await screen.findByRole("list", { name: "Decided" }));
+    expect(decided.getByRole("link", { name: /login routes/ })).toHaveTextContent(
+      "1 answer from codex-desktop",
+    );
+    expect(decided.getByRole("link", { name: /release/ })).toHaveTextContent("No answer yet");
   });
 
   it("marks a row with something new for the person Unread, and opens a board's discussion", async () => {
@@ -138,7 +168,7 @@ describe("the Discussions inbox", () => {
     expect(await screen.findByText("No discussions yet.")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "When you ask the agents about a Ticket or start a discussion on a board, it shows up here.",
+        "When you ask the agents about a Ticket, start a discussion on a board or ask globally, it shows up here.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /Waits for your decision/ })).toBeNull();

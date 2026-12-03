@@ -320,6 +320,7 @@ SECOND = "22222222-2222-4222-8222-222222222222"
 THIRD = "33333333-3333-4333-8333-333333333333"
 GONE = "44444444-4444-4444-8444-444444444444"
 SHELVED = "55555555-5555-4555-8555-555555555555"
+GLOBAL = "66666666-6666-4666-8666-666666666666"
 
 
 def board_state(*loops: tuple[str, str | None, str | None]) -> BoardState:
@@ -380,6 +381,34 @@ def test_the_app_wide_search_reads_the_open_loops_of_the_newest_active_boards(
     assert (everything["board_count"], everything["loop_count"]) == (4, 4)
     assert len(everything["items"]) == 5
     assert everything["engine"] == "mixed"
+
+
+def test_the_app_wide_search_never_takes_the_global_board_for_a_project(tmp_path: Path) -> None:
+    databases = FakeBoardDatabases(tmp_path)
+    for board_id in (FIRST, GLOBAL):
+        databases.create_database(board_id, "")
+    databases.states[FIRST] = board_state(("a", None, None))
+    # The global board never holds a Loop; one here shows that it is not even read.
+    databases.states[GLOBAL] = board_state(("g", None, None))
+    registry = RegistryState()
+    registry.boards = {
+        FIRST: board_row(FIRST, name="First"),
+        GLOBAL: board_row(GLOBAL, name="Global threads", is_global=True).__replace__(
+            updated_at="2026-11-09T00:00:00Z"
+        ),
+    }
+    index = FakeIndex()
+    service = SearchService(
+        FakeBoardChecks(),
+        databases,
+        FakeRegistryUnitOfWork(registry),
+        plans=FakePlanViews(),
+        index=as_index(index),
+    )
+    result = service.global_search(q="docs", max_boards=1)
+    assert [(hit.get("board_name"), hit["loop_id"]) for hit in result["items"]] == [("First", "a")]
+    assert (result["board_count"], result["loop_count"]) == (1, 1)
+    assert index.asked == [FIRST]
 
 
 def test_the_engine_of_several_searches_is_one_word() -> None:

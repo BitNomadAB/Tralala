@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "playwright/test";
+import { closedEndpoint } from "./ports";
 import { addCard, boardWithLoop, login, openCard, uniqueName } from "./support";
 
 async function createAgent(page: Page, name: string): Promise<void> {
@@ -8,7 +9,7 @@ async function createAgent(page: Page, name: string): Promise<void> {
   await expect(page.getByRole("heading", { name: "New AI agent", level: 1 })).toBeVisible();
   await page.getByLabel("Agent name").fill(name);
   await page.getByLabel("Role template").selectOption({ label: "QA Engineer" });
-  await page.getByLabel("API base URL").fill("http://127.0.0.1:8099/v1");
+  await page.getByLabel("API base URL").fill(await closedEndpoint());
   await page.getByLabel("Model identifier").fill("offline-model");
   await page.getByLabel("Timeout (seconds)").fill("5");
   await page.getByRole("button", { name: "Save agent" }).click();

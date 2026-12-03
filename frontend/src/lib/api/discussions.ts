@@ -4,6 +4,7 @@ import type {
   DiscussionFilters,
   DiscussionInbox,
   DiscussionReadMarker,
+  DiscussionRouteInput,
   DiscussionRun,
   DiscussionRunSummary,
 } from "../types";
@@ -187,6 +188,23 @@ export const discussionsApi = {
   /** The opener or any signed-in person opens a closed thread again. */
   async reopenDiscussion(boardId: string, discussionId: string): Promise<Discussion> {
     return json(await threadAction<Discussion>(boardId, discussionId, "reopen"));
+  },
+
+  /**
+   * Where a global thread is routed: boards, repositories and agents by name. No name at all
+   * clears the route, so the thread stays global.
+   */
+  async setDiscussionRoute(
+    boardId: string,
+    discussionId: string,
+    route: DiscussionRouteInput,
+  ): Promise<Discussion> {
+    return json(
+      await request<Discussion>(`/boards/${boardId}/discussions/${discussionId}/route`, {
+        method: "PUT",
+        body: route,
+      }),
+    );
   },
 
   /** Everything in the thread is read by the signed-in reader, as of now. */

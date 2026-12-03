@@ -235,11 +235,17 @@ class AgentService:
         ]
 
     def askable_agents(self, board_id: str) -> list[AskableAgent]:
-        """Enabled board profiles a worker may ask, honouring the board's selection.
+        """Enabled agents a worker may ask on the board, honouring the board's selection: board
+        profiles on a project board, and on the global board (threads that belong to no project)
+        the other way round, only organisation-wide profiles, as ``validate_ids`` holds a
+        selection to.
 
-        A board that lists no agents keeps the documented "any board profile" behaviour, so an
+        A board that lists no agents keeps the documented "any profile that fits" behaviour, so an
         older board still answers.
         """
+        with self.store.reader() as repos:
+            board = repos.boards.get(board_id)
+        global_board = board is not None and board.is_global == 1
         selected = set(self.agent_ids(board_id))
         return [
             {
@@ -248,7 +254,7 @@ class AgentService:
                 "role_template_name": entry["role_template_name"],
             }
             for entry in self.directory()
-            if entry["role_template_scope"] != "organisation"
+            if (entry["role_template_scope"] == "organisation") == global_board
             and (not selected or entry["id"] in selected)
         ]
 
@@ -450,8 +456,10 @@ class AgentService:
 
     # --- board membership ------------------------------------------------------------------------
 
-    def validate_ids(self, agent_ids: list[str]) -> None:
-        """Every id must exist and be a board profile before it is written to a board."""
+    def validate_ids(self, agent_ids: list[str], *, global_board: bool = False) -> None:
+        """Every id must exist and fit the board before it is written to it: a project board takes
+        board profiles only, and the global board (threads that belong to no project) the other way
+        round, only agents whose role is an organisation-wide profile."""
         with self.store.reader() as repos:
             for agent_id in agent_ids:
                 agent = repos.agents.get(agent_id)
@@ -459,7 +467,14 @@ class AgentService:
                     raise NotFound("Agent not found", code="agent_not_found")
                 role_id = agent.role_template_id
                 role = repos.role_templates.get(role_id) if role_id else None
-                if role is not None and role.scope == "organisation":
+                organisation = role is not None and role.scope == "organisation"
+                if global_board and not organisation:
+                    raise ValidationFailure(
+                        "Only an organisation-wide profile answers on the global threads board",
+                        code="agent_scope_board",
+                        details={"agent_id": agent_id},
+                    )
+                if not global_board and organisation:
                     raise ValidationFailure(
                         "An organisation-wide profile works across boards and is not a board agent",
                         code="agent_scope_organisation",
@@ -467,8 +482,11 @@ class AgentService:
                     )
 
     def set_board_agents(self, board_id: str, agent_ids: list[str]) -> None:
-        """Replace a board's selection; called after the board row exists."""
-        self.validate_ids(list(agent_ids))
+        """Replace a board's selection; called after the board row exists, whose kind (a project
+        or the global board) decides which agents fit (``validate_ids``)."""
+        with self.store.reader() as repos:
+            board = repos.boards.get(board_id)
+        self.validate_ids(list(agent_ids), global_board=board is not None and board.is_global == 1)
         now = self._clock()
         with self.store.writer() as repos:
             repos.agent_links.clear(board_id)

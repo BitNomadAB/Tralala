@@ -168,6 +168,12 @@ export function useGenerationRun({
     lastRunLoading: runsQuery.isLoading,
     /** A board agent is writing the open scope's brief for people; it is not approved meanwhile. */
     writingForPeople,
+    /**
+     * The runs list has answered, or failed to: before that `writingForPeople` is false because
+     * nothing is known yet, not because no brief is being written. A failed list counts as answered,
+     * so a person is not locked out of a decision the server still checks.
+     */
+    runsAnswered: !runsQuery.isPending,
     dismissFailure: () => {
       setFailure(null);
     },

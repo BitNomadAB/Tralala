@@ -58,6 +58,16 @@ class DiscussionMessageCreate(StrictModel):
     ticket: Id | None = None
 
 
+class DiscussionRouteSet(StrictModel):
+    """A global thread's route as its opener or a person sets it: names or ids of project boards,
+    code repositories (a name, an address or an id) and registered agents from the installation's
+    overview, at most three of each. No name at all clears the route: the thread stays global."""
+
+    boards: list[Name] = Field(default_factory=list[str], max_length=3)
+    repositories: list[Name] = Field(default_factory=list[str], max_length=3)
+    agents: list[Name] = Field(default_factory=list[str], max_length=3)
+
+
 class DiscussionReview(StrictModel):
     decision: str = Field(pattern="^(approve|veto|rework)$")
     reason: LongText = ""
@@ -92,6 +102,45 @@ class DiscussionAnswerOut(OutModel):
     open_questions: list[str] = Field(default_factory=list[str])
     confidence: str | None = None
     problem: str | None = None
+
+
+class DiscussionRoutePointOut(OutModel):
+    """A board, repository or agent a route names: its id and its name when it was routed."""
+
+    id: str
+    name: str
+
+
+class DiscussionRouteOut(OutModel):
+    """Where a global thread is routed, who set it (``role``, ``opener`` or ``person``; null
+    before anyone did) and when. Three empty lists: the thread is not routed and stays global."""
+
+    boards: list[DiscussionRoutePointOut] = Field(default_factory=list[DiscussionRoutePointOut])
+    repositories: list[DiscussionRoutePointOut] = Field(
+        default_factory=list[DiscussionRoutePointOut]
+    )
+    agents: list[DiscussionRoutePointOut] = Field(default_factory=list[DiscussionRoutePointOut])
+    source: str | None = None
+    changed_at: str | None = None
+
+
+class DiscussionRoutingOut(OutModel):
+    """What an organisation role's answer on a global thread said about where the question
+    belongs: its guidance in plain words, the route as Tralala checked it against the overview,
+    and the names that were struck because the overview does not hold them."""
+
+    guidance: str
+    route: DiscussionRouteOut
+    struck: list[str] = Field(default_factory=list[str])
+
+
+class DiscussionRolesOut(OutModel):
+    """Where the organisation's roles stand on a global thread: ``no_roles``, ``answering``,
+    ``answered``, ``failed`` or ``not_started``, why, and a plain sentence for people."""
+
+    state: str
+    reason: str | None = None
+    message: str
 
 
 class DiscussionStanceOut(OutModel):
@@ -173,6 +222,8 @@ class DiscussionMessageOut(OutModel):
     after_closed: bool = False
     # The Ticket the message points at; null when it points at none (or that Ticket is gone).
     ref_ticket: DiscussionRefTicketOut | None = None
+    # An organisation role's guidance and checked route on a global thread; null otherwise.
+    routing: DiscussionRoutingOut | None = None
 
 
 class DiscussionRoundOut(OutModel):
@@ -232,6 +283,14 @@ class DiscussionEventListOut(OutModel):
     total: int
 
 
+class DiscussionReplyAuthorOut(OutModel):
+    """Who wrote a thread's newest reply: a name and an actor type (``user`` for a person and a
+    person's key, ``agent`` for a local agent, ``service``)."""
+
+    name: str
+    type: str
+
+
 class DiscussionOut(OutModel):
     id: str
     # Null for a thread on the board itself.
@@ -263,10 +322,18 @@ class DiscussionOut(OutModel):
     opened_by_me: bool = False
     participant_count: int = 0
     message_count: int = 0
+    # What anyone but the opener wrote, not deleted (an agent's answer too), and who wrote the
+    # newest of it; null before any reply.
+    reply_count: int = 0
+    last_reply_by: DiscussionReplyAuthorOut | None = None
     # Who recorded the newest outcome (approve, veto or rework); null before any decision.
     decided_by_name: str | None = None
     # Set on a message response: started, already_running, thread_closed or no_participants.
     auto_run: str | None = None
+    # A global thread's: where the organisation's roles stand and where the thread is routed.
+    # Absent on a thread on any other board.
+    roles: DiscussionRolesOut | None = None
+    route: DiscussionRouteOut | None = None
     participants: list[DiscussionParticipantOut] = Field(
         default_factory=list[DiscussionParticipantOut]
     )
@@ -327,6 +394,8 @@ class DiscussionInboxRowOut(OutModel):
     verdict: str | None = None
     counts: DiscussionInboxCountsOut
     participant_count: int = 0
+    reply_count: int = 0
+    last_reply_by: DiscussionReplyAuthorOut | None = None
     round_count: int = 0
     max_rounds: int
     asked_by_name: str

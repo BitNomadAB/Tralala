@@ -244,6 +244,9 @@ export function discussion(extra: Partial<Discussion> = {}): Discussion {
     last_activity_at: at(7),
     participant_count: 4,
     message_count: messages.length,
+    // Everything but the opener's question: the agents' answers and Grace's reply.
+    reply_count: messages.length - 1,
+    last_reply_by: { name: "Alpha", type: "agent" },
     closed_at: null,
     unread: false,
     opened_by_me: true,

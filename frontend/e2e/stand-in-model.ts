@@ -1,4 +1,5 @@
 import http from "node:http";
+import { listeningPort } from "./ports";
 
 /**
  * A stand-in OpenAI-compatible model for the generation journeys: it answers slowly, so the
@@ -6,7 +7,6 @@ import http from "node:http";
  * dummy tool for another, as a model that takes tools does. Every chat request is recorded, so a
  * journey can say what the server sent the model.
  */
-export const PORT = 8098;
 export const SLOW_MODEL = "slow-model";
 export const BROKEN_MODEL = "broken-model";
 // Slow enough to leave the Info tab, edit and save while the run is still working.
@@ -135,6 +135,8 @@ function answer(response: http.ServerResponse, request: Received) {
   );
 }
 
+let baseUrl: string | null = null;
+
 export async function startStandInModel(): Promise<http.Server> {
   const server = http.createServer((request, response) => {
     const url = request.url ?? "";
@@ -154,11 +156,19 @@ export async function startStandInModel(): Promise<http.Server> {
     }
     json(response, 404, { error: { message: "not found" } });
   });
-  await new Promise<void>((resolve) => server.listen(PORT, "127.0.0.1", () => resolve()));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  baseUrl = `http://127.0.0.1:${String(listeningPort(server))}/v1`;
   return server;
 }
 
+/** The stand-in's base URL, on the port the system gave it; valid once it has started. */
+export function standInBaseUrl(): string {
+  if (baseUrl === null) throw new Error("The stand-in model has not started");
+  return baseUrl;
+}
+
 export async function stopStandInModel(server: http.Server | null): Promise<void> {
+  baseUrl = null;
   await new Promise<void>((resolve) => {
     if (!server) return resolve();
     server.close(() => resolve());

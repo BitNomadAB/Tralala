@@ -9,6 +9,7 @@ describe("a page's document title", () => {
     expect(pageTitle({ page: "discussions" })).toBe("Discussions · Tralala");
     expect(pageTitle({ page: "settings" })).toBe("Settings · Tralala");
     expect(pageTitle({ page: "repositories" })).toBe("Repositories · Settings · Tralala");
+    expect(pageTitle({ page: "log" })).toBe("Log · Settings · Tralala");
     expect(pageTitle({ page: "error" })).toBe("Page could not be shown · Tralala");
   });
 

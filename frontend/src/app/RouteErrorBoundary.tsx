@@ -1,7 +1,8 @@
 import { QueryErrorResetBoundary } from "@tanstack/react-query";
-import { Component, Suspense, useEffect, useRef, type ReactNode } from "react";
-import { Outlet, useLocation } from "react-router-dom";
+import { Component, Suspense, useContext, useEffect, useRef, type ReactNode } from "react";
+import { Link, Outlet, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { AuthContext } from "@/features/auth/useAuth";
 import { ApiError } from "@/lib/api";
 import { isReloadingForStaleChunk } from "./chunkLoading";
 import { usePageTitle } from "./usePageTitle";
@@ -131,11 +132,7 @@ function PageErrorAlert({ error, onRetry }: { error: unknown; onRetry: () => voi
         <p className="text-sm text-[var(--muted-foreground)]">
           {apiError ? apiError.message : "Something went wrong while showing it."}
         </p>
-        {apiError?.requestId ? (
-          <p className="text-xs text-[var(--muted-foreground)]">
-            Request id: <code className="font-mono select-all">{apiError.requestId}</code>
-          </p>
-        ) : null}
+        {apiError?.requestId ? <RequestInLog requestId={apiError.requestId} /> : null}
         <div className="flex gap-2">
           <Button onClick={onRetry}>Try again</Button>
           <Button variant="outline" onClick={reloadPage}>
@@ -143,6 +140,33 @@ function PageErrorAlert({ error, onRetry }: { error: unknown; onRetry: () => voi
           </Button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The log page's address that selects the lines of one request. */
+function logSearchPath(requestId: string): string {
+  return `/settings/log?${new URLSearchParams({ q: requestId }).toString()}`;
+}
+
+/**
+ * The request id and where its line is: an administrator finds it in the log under Settings, and
+ * for an administrator the link opens the log searched for this id. The boundary reads the context
+ * itself rather than through `useAuth`, so a fallback outside the provider still renders.
+ */
+function RequestInLog({ requestId }: { requestId: string }) {
+  const isAdmin = useContext(AuthContext)?.actor?.role === "admin";
+  return (
+    <div className="flex flex-col gap-1 text-xs text-[var(--muted-foreground)]">
+      <p className="m-0">
+        Request id: <code className="font-mono select-all">{requestId}</code>
+      </p>
+      <p className="m-0">An administrator finds this request in the log under Settings.</p>
+      {isAdmin ? (
+        <Link className="self-start text-sm underline" to={logSearchPath(requestId)}>
+          Find this in the log
+        </Link>
+      ) : null}
     </div>
   );
 }

@@ -15,9 +15,32 @@ describe("the words of the board's discussions", () => {
       "Agents are answering",
     );
     expect(boardDiscussionMark(boardThread()).word).toBe("Yes, with conditions");
-    const asked = { synthesis: null, participant_count: 2 };
+    const asked = { synthesis: null, participant_count: 2, reply_count: 0, last_reply_by: null };
     expect(boardDiscussionMark(boardThread(asked)).word).toBe("No answer yet");
     expect(boardDiscussionMark(boardThread({ ...asked, participant_count: 0 })).word).toBe("Open");
+  });
+
+  it("marks a row by its plain answers once anyone but the opener wrote", () => {
+    const people = { synthesis: null, participant_count: 0 };
+    const key = { name: "codex-desktop", type: "user" };
+    expect(
+      boardDiscussionMark(boardThread({ ...people, reply_count: 1, last_reply_by: key })),
+    ).toEqual({ word: "1 answer from codex-desktop", tone: "neutral" });
+    const mike = { name: "Mike", type: "user" };
+    expect(
+      boardDiscussionMark(boardThread({ ...people, reply_count: 3, last_reply_by: mike })).word,
+    ).toBe("3 answers, latest from Mike");
+    // A key's plain reply in a thread with agents counts too, until a round gives a verdict.
+    const withAgents = {
+      synthesis: null,
+      participant_count: 2,
+      reply_count: 1,
+      last_reply_by: key,
+    };
+    expect(boardDiscussionMark(boardThread(withAgents)).word).toBe("1 answer from codex-desktop");
+    expect(boardDiscussionMark(boardThread({ reply_count: 1, last_reply_by: key })).word).toBe(
+      "Yes, with conditions",
+    );
   });
 
   it("says who asked, how many agents and messages, and what an empty filter holds", () => {

@@ -152,7 +152,7 @@ scripts/         run-playwright.mjs, the isolated Playwright runner
 # Untracked working documents, ignored by git and never linked from a public document:
 #   docs/decisions/   why the code looks the way it does
 #   analysis/         the review reports
-#   .ralph/           progress.txt (the running log) and the Loop implementation specification
+#   .ralph/           progress.txt (the running log up to 2026-12-02) and the Loop implementation specification
 ```
 
 `repositories/` holds the repository Protocols, shaped by what the services need, and `db/` the
@@ -206,7 +206,12 @@ copy) and starts each run from an empty `frontend/e2e/.data` so one run cannot a
   names its rule and says why. No `print` in `app/`: use a logger under `tralala`, with the event
   name as the message and the fields as `extra` (`logger.info("backup_created", extra={...})`).
   `backend/app/core/logging.py` writes the JSON line, request id included;
-  `backend/tests/unit/test_logging.py` refuses a line built by hand.
+  `backend/tests/unit/test_logging.py` refuses a line built by hand. Every line also becomes a row
+  of the installation's own log in the registry, which only a signed-in administrator reads:
+  `backend/app/services/log_rows.py` decides the columns and withholds IP addresses, headers,
+  bodies and user names, and `backend/app/services/log_store.py` writes the rows in the background.
+  An error line carries `error_fields(exc)` from `backend/app/core/trace.py` (the type and the
+  frames), never the exception's message. Nothing in the log is sent out of the installation.
 - Routes and FastAPI dependencies are plain `def`, which FastAPI runs in a worker thread, so a
   slow request never holds up another. `async def` is only for a route that awaits (today the
   three that read a raw request body), and such a route calls `get_context` and every service
@@ -372,8 +377,10 @@ A story is complete only when:
 - user-journey changes extend `frontend/e2e/*.spec.ts`,
 - no existing test regressed.
 
-Never mark work complete because code was written. Append what you did and anything still open to
-`.ralph/progress.txt` (untracked, local); an open item stays open until a test proves it closed.
+Never mark work complete because code was written. Record what you did and anything still open on
+the Tralala board in Tralala itself: on the Ticket (a comment, or the completion with its evidence)
+and as a note on the Loop (Mike 2026-12-02). An open item stays open until a test proves it closed.
+`.ralph/progress.txt` is the running log up to that date and gets no new entries.
 
 A public document must never link into `docs/decisions/`, `analysis/` or `.ralph/`: those folders are
 not shipped, so a link from `public_docs/`, `README.md` or `CONTRIBUTING.md` is broken for everyone

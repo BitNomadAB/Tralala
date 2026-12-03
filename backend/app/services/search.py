@@ -192,9 +192,10 @@ class SearchService:
     def global_search(
         self, *, q: str, limit_per_loop: int = 10, max_boards: int = 25
     ) -> GlobalSearch:
-        """Every open Loop of the most recently updated active boards; a board or Loop that is
-        gone by the time it is searched is skipped. Blank text is refused, as an empty ``q`` is at
-        the route: a Loop's search would read it as no filter and answer every Ticket."""
+        """Every open Loop of the most recently updated active project boards (the global board
+        holds threads, not Loops, so it is never one of them); a board or Loop that is gone by the
+        time it is searched is skipped. Blank text is refused, as an empty ``q`` is at the route:
+        a Loop's search would read it as no filter and answer every Ticket."""
         if not q.strip():
             raise ValidationFailure("Search text must not be blank")
         boards = searchable_boards(self.accounts, limit=max_boards).boards

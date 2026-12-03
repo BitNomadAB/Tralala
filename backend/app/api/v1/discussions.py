@@ -14,6 +14,7 @@ from ...schemas.discussions import (
     DiscussionOut,
     DiscussionReadOut,
     DiscussionReview,
+    DiscussionRouteSet,
     DiscussionRunListOut,
     DiscussionRunOut,
     DiscussionRunStart,
@@ -274,6 +275,22 @@ def reopen_discussion(
     request: Request,
 ) -> dict[str, object]:
     return ok(request, ctx.services.discussion.reopen(ctx.actor, board_id, discussion_id))
+
+
+@router.put(
+    "/boards/{board_id}/discussions/{discussion_id}/route",
+    response_model=Envelope[DiscussionOut],
+)
+def set_discussion_route(
+    board_id: str,
+    discussion_id: str,
+    payload: DiscussionRouteSet,
+    ctx: Annotated[RequestContext, Depends(get_context)],
+    request: Request,
+) -> dict[str, object]:
+    return ok(
+        request, ctx.services.discussion.set_route(ctx.actor, board_id, discussion_id, payload)
+    )
 
 
 @router.post(

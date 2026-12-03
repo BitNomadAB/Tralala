@@ -72,9 +72,24 @@ describe("the state words", () => {
     expect(word({ status: "cancelled", run_state: "running" })).toBe("Cancelled");
   });
 
-  it("says No answer yet before the first synthesis", () => {
-    expect(word({ synthesis: null, status: "open" })).toBe("No answer yet");
-    expect(stateOf(thread({ synthesis: null })).tone).toBe("neutral");
+  it("says No answer yet while nobody but the opener wrote", () => {
+    const unanswered = { synthesis: null, reply_count: 0, last_reply_by: null };
+    expect(word({ ...unanswered, status: "open" })).toBe("No answer yet");
+    expect(stateOf(thread(unanswered)).tone).toBe("neutral");
+  });
+
+  it("says how many answers came and from whom before the first synthesis", () => {
+    const key = { name: "codex-desktop", type: "user" };
+    expect(word({ synthesis: null, reply_count: 1, last_reply_by: key })).toBe(
+      "1 answer from codex-desktop",
+    );
+    const mike = { name: "Mike", type: "user" };
+    expect(word({ synthesis: null, reply_count: 3, last_reply_by: mike })).toBe(
+      "3 answers, latest from Mike",
+    );
+    expect(stateOf(thread({ synthesis: null, reply_count: 1, last_reply_by: key })).tone).toBe(
+      "neutral",
+    );
   });
 
   it("says who stopped the run", () => {

@@ -73,6 +73,16 @@ async def import_board(
     return ok(request, board)
 
 
+@router.get("/boards/global", response_model=Envelope[BoardOut])
+def get_global_board(
+    ctx: Annotated[RequestContext, Depends(get_context)],
+    request: Request,
+) -> dict[str, object]:
+    """The installation's board for global threads, which ``GET /boards`` never lists."""
+    ctx.actor.require("boards:read")
+    return ok(request, ctx.services.board.global_board())
+
+
 @router.get("/boards/{board_id}", response_model=Envelope[BoardOut])
 def get_board(
     board_id: str,

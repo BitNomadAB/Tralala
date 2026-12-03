@@ -118,6 +118,8 @@ def _message(message: Mapping[str, object], *, include_prose: bool) -> ToolResul
         "ref_ticket": message.get("ref_ticket"),
         "answer": answer,
     }
+    if message.get("routing") is not None:
+        entry["routing"] = message["routing"]
     prose_only = not _is_mapping(answer) or answer.get("format") == "prose"
     if include_prose or prose_only:
         entry["content"] = message["content"]
@@ -125,8 +127,10 @@ def _message(message: Mapping[str, object], *, include_prose: bool) -> ToolResul
 
 
 def thread_view(thread: DiscussionEntry, *, include_prose: bool = False) -> ToolResult:
-    """A thread as a worker reads it: decision support and positions first, then the messages."""
-    return {
+    """A thread as a worker reads it: decision support and positions first, then the messages;
+    a global thread also says where the organisation's roles stand (``roles``) and where it is
+    routed (``route``)."""
+    view: ToolResult = {
         "discussion_id": thread["id"],
         "title": thread["title"],
         "status": thread["status"],
@@ -137,6 +141,8 @@ def thread_view(thread: DiscussionEntry, *, include_prose: bool = False) -> Tool
         "ticket_key": thread.get("ticket_key"),
         "opened_by": thread.get("created_by_name"),
         "opened_by_me": bool(thread.get("opened_by_me")),
+        "reply_count": thread.get("reply_count", 0),
+        "last_reply_by": thread.get("last_reply_by"),
         "run_state": thread.get("run_state"),
         "synthesis": thread.get("synthesis"),
         "positions": [
@@ -155,6 +161,11 @@ def thread_view(thread: DiscussionEntry, *, include_prose: bool = False) -> Tool
             for message in _rows(thread.get("messages", []))
         ],
     }
+    if "roles" in thread:
+        view["roles"] = thread["roles"]
+    if "route" in thread:
+        view["route"] = thread["route"]
+    return view
 
 
 def flag(args: ToolArguments, key: str) -> bool | None:
@@ -339,7 +350,8 @@ def ask_agents(services: DiscussionAsking, actor: ActorContext, args: ToolArgume
         },
         {"goal": "question", "participant_ids": "agent_ids"},
     )
-    created = services.discussion.create(actor, board_id, payload)
+    # The round is this tool's own, so a thread on the global board starts no second one.
+    created = services.discussion.create(actor, board_id, payload, start_roles=False)
     discussion_id = str(created["id"])
     run = services.run.start(
         actor, board_id, discussion_id, rounds=1, autonomous=False, background=background

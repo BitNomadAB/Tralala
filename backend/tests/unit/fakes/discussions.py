@@ -17,8 +17,16 @@ from app.db.generated.board import (
     DiscussionThreadsRow,
     DiscussionVotesRow,
 )
-from app.repositories.discussions import InboxThread, NamedVote, NoticeThread, ThreadState
-from tests.unit.fakes.registry import ConstraintError
+from app.repositories.discussions import (
+    InboxThread,
+    MentioningThread,
+    MentionReason,
+    NamedVote,
+    NoticeThread,
+    Replies,
+    ThreadState,
+)
+from tests.unit.fakes.registry import ConstraintError, nocase
 
 if TYPE_CHECKING:
     from tests.unit.fakes.board import BoardState
@@ -26,6 +34,24 @@ if TYPE_CHECKING:
 ACTIVE = ("running", "paused")
 # A thread on the board in one of these is no open question any more.
 OPEN_QUESTION_ENDS = frozenset({"closed", "cancelled", "approved", "vetoed"})
+
+
+def replies_in(state: BoardState, thread: DiscussionThreadsRow) -> Replies:
+    """The SQL's replies of one thread: the messages that are not deleted and not the opener's,
+    and the author of the newest by ``created_at``, then by insertion order (SQLite's rowid)."""
+    mine = [
+        (row.created_at, position, row)
+        for position, row in enumerate(state.discussion_messages)
+        if row.discussion_id == thread.id
+        and row.deleted_at is None
+        and row.author_actor_id != thread.created_by_actor_id
+    ]
+    if not mine:
+        return Replies(count=0, last_by_name=None, last_by_type=None)
+    newest = max(mine, key=lambda entry: (entry[0], entry[1]))[2]
+    return Replies(
+        count=len(mine), last_by_name=newest.author_name, last_by_type=newest.author_type
+    )
 
 
 class FakeDiscussionThreadRepository:
@@ -84,9 +110,42 @@ class FakeDiscussionThreadRepository:
                     participant_count=sum(
                         1 for p in self._state.participants if p.discussion_id == row.id
                     ),
+                    replies=replies_in(self._state, row),
                 )
             )
         return entries
+
+    def _reason(
+        self, thread: DiscussionThreadsRow, needle: str, card_id: str | None
+    ) -> MentionReason | None:
+        live = [
+            message
+            for message in self._state.discussion_messages
+            if message.discussion_id == thread.id and message.deleted_at is None
+        ]
+        if card_id is not None and any(message.ref_card_id == card_id for message in live):
+            return "refers_to_ticket"
+        if card_id is not None and thread.card_id == card_id:
+            return "on_ticket"
+        texts = [thread.title, thread.goal, *(message.content for message in live)]
+        if any(needle in nocase(text) for text in texts):
+            return "mentions_text"
+        return None
+
+    def mentioning(self, text: str, *, card_id: str | None, limit: int) -> list[MentioningThread]:
+        needle = nocase(text)
+        found: list[MentioningThread] = []
+        for thread in self._state.discussions.values():
+            if thread.status == "cancelled":
+                continue
+            reason = self._reason(thread, needle, card_id)
+            if reason is None:
+                continue
+            card = self._state.cards.get(thread.card_id) if thread.card_id is not None else None
+            found.append(MentioningThread(thread=thread, card=card, reason=reason))
+        found.sort(key=lambda entry: entry.thread.id)
+        found.sort(key=lambda entry: entry.thread.last_activity_at, reverse=True)
+        return found[:limit]
 
     def add(self, row: DiscussionThreadsRow) -> None:
         if row.id in self._state.discussions:
@@ -130,6 +189,13 @@ class FakeDiscussionThreadRepository:
             status = "discussing" if row.status == "open" else row.status
             self._state.discussions[discussion_id] = row.__replace__(
                 status=status, updated_at=now, last_activity_at=now
+            )
+
+    def set_route(self, discussion_id: str, *, route_json: str, source: str, now: str) -> None:
+        row = self._state.discussions.get(discussion_id)
+        if row is not None:
+            self._state.discussions[discussion_id] = row.__replace__(
+                route_json=route_json, route_source=source, route_changed_at=now, updated_at=now
             )
 
     def set_run_state(self, discussion_id: str, run_state: str, *, now: str) -> None:
@@ -184,6 +250,10 @@ class FakeDiscussionMessageRepository:
 
     def agent_answers(self, discussion_id: str) -> int:
         return sum(1 for row in self._live(discussion_id) if row.author_type == "agent")
+
+    def replies(self, discussion_ids: Sequence[str]) -> dict[str, Replies]:
+        threads = (self._state.discussions.get(discussion_id) for discussion_id in discussion_ids)
+        return {thread.id: replies_in(self._state, thread) for thread in threads if thread}
 
     def last_digest(self, discussion_id: str, author_actor_id: str) -> str | None:
         mine = [
@@ -383,10 +453,12 @@ class FakeDiscussionRunRepository:
         if row is not None:
             self._state.runs[run_id] = row.__replace__(status="running", stop_reason=None)
 
-    def end(self, run_id: str, *, status: str, reason: str | None, now: str) -> None:
+    def end(
+        self, run_id: str, *, status: str, reason: str | None, now: str, error: str | None = None
+    ) -> None:
         if (row := self._in(run_id, ("running",))) is not None:
             self._state.runs[run_id] = row.__replace__(
-                status=status, stop_reason=reason, finished_at=now
+                status=status, stop_reason=reason, error=error, finished_at=now
             )
 
     def stop(self, run_id: str, *, now: str) -> None:

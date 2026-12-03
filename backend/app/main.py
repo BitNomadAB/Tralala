@@ -26,6 +26,7 @@ from .api.v1 import discussions as discussion_routes
 from .api.v1 import history as history_routes
 from .api.v1 import labels as label_routes
 from .api.v1 import lists as list_routes
+from .api.v1 import log as log_routes
 from .api.v1 import loop_notes as loop_note_routes
 from .api.v1 import loops as loop_routes
 from .api.v1 import poc_decisions as poc_decision_routes
@@ -39,6 +40,7 @@ from .core.identifiers import accepted_request_id
 from .core.logging import bound_request_id, configure_logging
 from .core.ratelimit import LoginThrottle, RateLimiter
 from .core.request_log import bounded_message, request_line
+from .core.trace import error_fields
 from .services import Services
 from .storage.sqlite import sqlite_supports_fts5
 
@@ -157,6 +159,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     replayed=getattr(request.state, "replayed", False),
                     error_code=getattr(request.state, "error_code", None),
                     error_message=getattr(request.state, "error_message", None),
+                    tool=getattr(request.state, "tool", None),
+                    answer_status=getattr(request.state, "answer_status", None),
                 ),
             )
             return response
@@ -197,12 +201,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.exception_handler(Exception)
     async def unhandled_handler(request: Request, exc: Exception) -> JSONResponse:
-        # The type is enough to triage; messages and tracebacks can carry SQL values. This handler
-        # runs outside the observability middleware, so it binds the request id again.
+        # The type and the frames (file, line, function) say where it happened; the message, the
+        # source lines and the local values never reach the line, since they can carry SQL values.
+        # This handler runs outside the observability middleware, so it binds the request id again,
+        # and its line is the only one such a request gets: it names the tool a call to /mcp ran.
+        tool = getattr(request.state, "tool", None)
         with bound_request_id(getattr(request.state, "request_id", "")):
             logger.error(
                 "unhandled_exception",
-                extra={"path": request.url.path, "error_type": type(exc).__name__},
+                extra={
+                    "path": request.url.path,
+                    **({"tool": tool} if isinstance(tool, str) else {}),
+                    **error_fields(exc),
+                },
             )
         return _error_response(
             request, 500, "internal_error", "An unexpected error occurred", retryable=True
@@ -263,6 +274,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         attachment_routes.router,
         discussion_routes.router,
         user_routes.router,
+        log_routes.router,
     ):
         app.include_router(router, prefix="/api/v1")
     # The worker surface sits at the origin, not under /api/v1: `/mcp` is where an MCP client
@@ -275,9 +287,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         anyio.to_thread.current_default_thread_limiter().total_tokens = THREADPOOL_TOKENS
         app.state.services.initialize()
         purged = app.state.services.auth.purge_expired_sessions()
+        # The log's rows older than its number of days or over its ceiling; never stops the start.
+        purged_log = app.state.services.log_store.purge_safely()
         logger.info(
             "startup",
-            extra={"data_dir": str(settings.data_dir), "purged_sessions": purged},
+            extra={
+                "data_dir": str(settings.data_dir),
+                "build": settings.build,
+                "purged_sessions": purged,
+                "purged_log_rows": None
+                if purged_log is None
+                else purged_log["older"] + purged_log["over_ceiling"],
+            },
         )
         try:
             yield

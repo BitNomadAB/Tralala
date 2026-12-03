@@ -29,6 +29,13 @@ USER tralala
 
 ENV TRALALA_DATA_DIR=/data
 
+# The build stamp: the commit and its date, "2334d0f1a2b3 2026-12-03", and nothing else. The log
+# page, every exported log file and the startup line name it; without it the build is "unknown".
+# Set it with --build-arg TRALALA_BUILD="$(git log -1 --format='%h %cs')". It comes last, so a
+# new stamp rebuilds no other layer.
+ARG TRALALA_BUILD=""
+ENV TRALALA_BUILD=${TRALALA_BUILD}
+
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

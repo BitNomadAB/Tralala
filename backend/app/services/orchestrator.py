@@ -4,15 +4,23 @@ Each participant answers with a ``DiscussionAnswer`` (``discussion_answers``), a
 ``discussion_ask``; the prose is the message's ``content`` and the structure its ``answer_json``.
 The engine never decides whether another round should follow; ``RunService`` owns the loop, the
 budgets and the run record.
+
+On the global board the organisation's roles answer in their own form (``role_answers``): guidance
+and a route, which the engine checks against the overview (``discussion_routes.check_route``) and
+keeps on the message (``routing`` in ``answer_json``). After the roles, the round's valid routes
+together become the thread's route unless its opener or a person set one, and a routed agent with
+an address of its own joins the thread with its role snapshot and is asked in the same round,
+through the same call as every participant.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import time
-from collections.abc import Callable, Mapping
-from dataclasses import asdict
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict, dataclass, field
 from typing import Protocol, TypedDict
 from uuid import uuid4
 
@@ -28,18 +36,40 @@ from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.registry import RegistryUnitOfWork
 from . import runtime
+from .agents import RoleSnapshot
 from .discussion_answers import GO, answer_instructions, answer_line, read_answer
-from .discussion_ask import AnswerCall, AnswerFor, ask_participant
+from .discussion_ask import STANDARD, AnswerCall, AnswerFor, AnswerForm, ask_participant
 from .discussion_ask import usage_tokens as usage_tokens  # mentions and the tests read it here
+from .discussion_routes import (
+    RoleClaim,
+    Route,
+    Routing,
+    check_route,
+    is_empty,
+    joining,
+    merge_routes,
+    participant_row,
+    reachable_agents,
+    read_route,
+    role_may_route,
+    route_json,
+    route_view,
+)
 from .events import (
     AGENT_COMPLETED,
     AGENT_FAILED,
     AGENT_STARTED,
     MESSAGE_CREATED,
+    STATUS_CHANGED,
     VOTE_RECORDED,
     Event,
     EventService,
 )
+from .global_roles import organisation_agent_ids
+from .organisation_overview import OrganisationOverview, organisation_briefing
+from .role_answers import ROLE_FORM, role_answer_instructions
+
+logger = logging.getLogger("tralala.discussions")
 
 
 class AgentCall(Protocol):
@@ -139,21 +169,28 @@ def transcript(repos: BoardRepositories, discussion_id: str, limit: int = 20) ->
 
 
 def prompt(
-    ticket: str, thread: DiscussionThreadsRow, history: str, in_round: list[str]
+    ticket: str,
+    thread: DiscussionThreadsRow,
+    history: str,
+    in_round: list[str],
+    instructions: str | None = None,
 ) -> dict[str, str]:
+    """The round's one message: what the thread is about, its goal, the transcript, the answers
+    earlier in the round, then how to answer (the standard's instructions unless a form gives its
+    own)."""
     sections = [ticket, f"Discussion goal: {thread.goal}"]
     sections.append(f"Transcript so far:\n{history or '(nothing yet)'}")
     if in_round:
         # Agents answer one after another, so each one can respond to what was just said instead of
         # everyone replying to the previous round in parallel.
         sections.append("Answers earlier in this round, before yours:\n" + "\n\n".join(in_round))
-    sections.append(answer_instructions())
+    sections.append(answer_instructions() if instructions is None else instructions)
     return {"role": "user", "content": "\n\n".join(sections)}
 
 
 def is_unanimous(
     latest: Mapping[str, str],
-    participants: list[DiscussionParticipantsRow],
+    participants: Sequence[DiscussionParticipantsRow],
     *,
     mode: str,
     prior_answers: int,
@@ -180,6 +217,44 @@ def _new_id() -> str:
     return str(uuid4())
 
 
+@dataclass(frozen=True, slots=True)
+class _Place:
+    """What a round is about and, on the global board, the overview and the roles' ids."""
+
+    briefing: str
+    overview: OrganisationOverview | None = None
+    roles: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True, slots=True)
+class _Step:
+    """What every participant of one round is asked with."""
+
+    board_id: str
+    run_id: str
+    round_number: int
+    token_budget: int | None
+    tokens_before: int
+    thread: DiscussionThreadsRow
+    history: str
+    place: _Place
+
+
+@dataclass(slots=True)
+class _Tally:
+    """What the round has gathered so far."""
+
+    answers: int = 0
+    repeats: int = 0
+    tokens: int = 0
+    failures: list[Failure] = field(default_factory=list[Failure])
+    interrupted: str | None = None
+    budget_hit: bool = False
+    in_round: list[str] = field(default_factory=list[str])
+    routes: list[Route] = field(default_factory=list[Route])
+    struck: int = 0
+
+
 class Orchestrator:
     """Runs one bounded round per participant and records explicit positions."""
 
@@ -194,8 +269,16 @@ class Orchestrator:
         clock: Callable[[], str] = utcnow,
         new_id: Callable[[], str] = _new_id,
         monotonic: Callable[[], float] = time.monotonic,
+        overview: Callable[[], OrganisationOverview] | None = None,
+        role_snapshot: Callable[[str], RoleSnapshot] | None = None,
     ) -> None:
         self.settings = settings
+        # What a thread on the global board is told in place of one board: the installation's
+        # boards, Loops, repositories, agents and who worked where (``organisation_overview``).
+        self.overview = overview
+        # The role a routed agent joins a global thread with (AGENTS.md rule 11); without it a
+        # routed agent is named on the route but not asked.
+        self.role_snapshot = role_snapshot
         self.store = store
         self.registry = registry
         self.events = events
@@ -222,6 +305,18 @@ class Orchestrator:
             return None
         return self.events.record(repos, discussion_id=discussion_id, type=type, payload=payload)
 
+    def _place(self, board_id: str, title: str) -> _Place:
+        """What a thread on no Ticket is about: on the global board the organisation's overview
+        (when one is wired in) and which participants answer as its roles, on any other board the
+        board itself."""
+        with self.registry.reader() as registry:
+            board = registry.boards.get(board_id)
+            roles = frozenset(organisation_agent_ids(registry))
+        if board is not None and board.is_global == 1 and self.overview is not None:
+            overview = self.overview()
+            return _Place(organisation_briefing(overview, title), overview, roles)
+        return _Place(board_briefing(board, title))
+
     def run_round(
         self,
         board_id: str,
@@ -245,166 +340,29 @@ class Orchestrator:
             # Counted before the round runs: a roundtable may only conclude once some earlier round
             # produced answers, otherwise a unanimous first round means everyone guessed alike.
             prior_answers = repos.messages.agent_answers(discussion_id)
-        if ticket is None:
-            with self.registry.reader() as registry:
-                ticket = board_briefing(registry.boards.get(board_id), thread.title)
+        place = _Place(ticket) if ticket is not None else self._place(board_id, thread.title)
 
         _, tokens_before = self._run_state(board_id, run_id)
-        answers = 0
-        repeats = 0
-        tokens = 0
-        failures: list[Failure] = []
-        interrupted: str | None = None
-        budget_hit = False
-        in_round: list[str] = []
-
+        step = _Step(
+            board_id=board_id,
+            run_id=run_id,
+            round_number=round_number,
+            token_budget=token_budget,
+            tokens_before=tokens_before,
+            thread=thread,
+            history=history,
+            place=place,
+        )
+        tally = _Tally()
         for participant in participants:
-            messages = [prompt(ticket, thread, history, in_round)]
-            status, _ = self._run_state(board_id, run_id)
-            if status != "running":
-                interrupted = status
+            if not self._ask(step, participant, tally):
                 break
-            with self.registry.reader() as registry:
-                agent = registry.agents.get(participant.participant_id)
-            if agent is None:
-                failures.append({"agent": participant.display_name, "error": "agent_missing"})
-                continue
-            identity = {
-                "participant_id": participant.participant_id,
-                "agent": participant.display_name,
-                "round_number": round_number,
-            }
-            with self.store.writer(board_id) as repos:
-                started_event = self._record(repos, discussion_id, AGENT_STARTED, identity)
-            self._emit(board_id, started_event)
-            call_started = self._monotonic()
-            asked = ask_participant(
-                self._call_completion,
-                self.settings,
-                asdict(agent),
-                system_prompt=participant.system_prompt,
-                messages=messages,
-                about=AnswerFor(discussion_id, participant.participant_id, round_number),
-            )
-            duration_ms = int((self._monotonic() - call_started) * 1000)
-            if not asked["ok"]:
-                error = str(asked["error"])
-                failures.append({"agent": participant.display_name, "error": error})
-                with self.store.writer(board_id) as repos:
-                    failed_event = self._record(
-                        repos,
-                        discussion_id,
-                        AGENT_FAILED,
-                        {**identity, "error": error, "duration_ms": duration_ms},
-                    )
-                self._emit(board_id, failed_event)
-                continue
-            answer = asked["content"]
-            structured = asked["answer"]
-            verdict = structured["position"]
-            model = asked["model"]
-            in_round.append(
-                quoted(participant.display_name, "agent", answer_line(structured), answer)
-            )
-            digest = content_hash(answer)
-            round_tokens = asked["tokens"]
-            tokens += round_tokens
-            now = self._clock()
-            message_event: Event | None = None
-            vote_event: Event | None = None
-            with self.store.writer(board_id) as repos:
-                previous = repos.messages.last_digest(discussion_id, participant.participant_id)
-                if previous is not None and previous == digest:
-                    repeats += 1
-                else:
-                    message_id = self._new_id()
-                    repos.messages.add(
-                        DiscussionMessagesRow(
-                            id=message_id,
-                            discussion_id=discussion_id,
-                            parent_message_id=None,
-                            author_actor_id=participant.participant_id,
-                            author_type="agent",
-                            author_name=participant.display_name,
-                            author_role=participant.role_template_name,
-                            content=answer,
-                            status="posted",
-                            model=model,
-                            created_at=now,
-                            deleted_at=None,
-                            round_number=round_number,
-                            content_sha256=digest,
-                            answer_json=json.dumps(structured),
-                            after_closed=0,
-                            ref_card_id=None,
-                        )
-                    )
-                    message_event = self._record(
-                        repos,
-                        discussion_id,
-                        MESSAGE_CREATED,
-                        {
-                            "message_id": message_id,
-                            "author_actor_id": participant.participant_id,
-                            "author_type": "agent",
-                            "author_name": participant.display_name,
-                            "author_role": participant.role_template_name,
-                            "round_number": round_number,
-                            "model": model,
-                            "position": verdict,
-                            "answer": structured,
-                            "content": answer,
-                        },
-                    )
-                    previous_position = repos.votes.latest_position(
-                        discussion_id, participant.participant_id
-                    )
-                    if previous_position != verdict:
-                        repos.votes.add(
-                            DiscussionVotesRow(
-                                id=self._new_id(),
-                                discussion_id=discussion_id,
-                                participant_id=participant.participant_id,
-                                position=verdict,
-                                justification=structured["recommendation"]
-                                or "Answered in prose only.",
-                                created_at=now,
-                                round_number=round_number,
-                            )
-                        )
-                        vote_event = self._record(
-                            repos,
-                            discussion_id,
-                            VOTE_RECORDED,
-                            {
-                                "participant_id": participant.participant_id,
-                                "agent": participant.display_name,
-                                "position": verdict,
-                                "round_number": round_number,
-                            },
-                        )
-                    answers += 1
-                repos.runs.add_tokens(run_id, round_tokens)
-                completed_event = self._record(
-                    repos,
-                    discussion_id,
-                    AGENT_COMPLETED,
-                    {
-                        **identity,
-                        "position": verdict,
-                        "format": structured["format"],
-                        "repairs": asked["repairs"],
-                        "tokens": round_tokens,
-                        "duplicate": message_event is None,
-                        "duration_ms": duration_ms,
-                    },
-                )
-            self._emit(board_id, message_event)
-            self._emit(board_id, vote_event)
-            self._emit(board_id, completed_event)
-            if token_budget is not None and tokens_before + tokens > token_budget:
-                budget_hit = True
-                break
+        if place.overview is not None and tally.interrupted is None and not tally.budget_hit:
+            joined = self._route(step, tally, place.overview)
+            for participant in joined:
+                if not self._ask(step, participant, tally):
+                    break
+            participants = [*participants, *joined]
 
         with self.store.reader(board_id) as repos:
             votes = repos.votes.newest_first(discussion_id)
@@ -416,18 +374,18 @@ class Orchestrator:
             participants,
             mode=thread.mode,
             prior_answers=prior_answers,
-            answers=answers,
-            repeats=repeats,
+            answers=tally.answers,
+            repeats=tally.repeats,
         )
         return {
             "round_number": round_number,
-            "answers": answers,
-            "repeats": repeats,
-            "failures": failures,
-            "tokens": tokens,
+            "answers": tally.answers,
+            "repeats": tally.repeats,
+            "failures": tally.failures,
+            "tokens": tally.tokens,
             "elapsed_ms": int((self._monotonic() - started) * 1000),
-            "interrupted": interrupted,
-            "budget_hit": budget_hit,
+            "interrupted": tally.interrupted,
+            "budget_hit": tally.budget_hit,
             "unanimous": unanimous,
             "participants": len(participants),
             "latest_positions": [
@@ -435,3 +393,247 @@ class Orchestrator:
             ],
             "card_id": thread.card_id,
         }
+
+    @staticmethod
+    def _form(step: _Step, participant: DiscussionParticipantsRow) -> AnswerForm:
+        """The organisation's roles answer a global thread in their own form; everyone else, and
+        every thread elsewhere, in the standard."""
+        on_global = step.place.overview is not None
+        is_role = participant.participant_id in step.place.roles
+        return ROLE_FORM if on_global and is_role else STANDARD
+
+    def _ask(self, step: _Step, participant: DiscussionParticipantsRow, tally: _Tally) -> bool:
+        """Ask one participant and keep its answer; False when the round must stop (the run was
+        paused or stopped, or the token budget is spent)."""
+        board_id = step.board_id
+        discussion_id = step.thread.id
+        form = self._form(step, participant)
+        instructions = role_answer_instructions() if form is ROLE_FORM else None
+        messages = [
+            prompt(step.place.briefing, step.thread, step.history, tally.in_round, instructions)
+        ]
+        status, _ = self._run_state(board_id, step.run_id)
+        if status != "running":
+            tally.interrupted = status
+            return False
+        with self.registry.reader() as registry:
+            agent = registry.agents.get(participant.participant_id)
+        if agent is None:
+            tally.failures.append({"agent": participant.display_name, "error": "agent_missing"})
+            return True
+        identity = {
+            "participant_id": participant.participant_id,
+            "agent": participant.display_name,
+            "round_number": step.round_number,
+        }
+        with self.store.writer(board_id) as repos:
+            started_event = self._record(repos, discussion_id, AGENT_STARTED, identity)
+        self._emit(board_id, started_event)
+        call_started = self._monotonic()
+        asked = ask_participant(
+            self._call_completion,
+            self.settings,
+            asdict(agent),
+            system_prompt=participant.system_prompt,
+            messages=messages,
+            about=AnswerFor(discussion_id, participant.participant_id, step.round_number),
+            form=form,
+        )
+        duration_ms = int((self._monotonic() - call_started) * 1000)
+        if not asked["ok"]:
+            error = str(asked["error"])
+            tally.failures.append({"agent": participant.display_name, "error": error})
+            with self.store.writer(board_id) as repos:
+                failed_event = self._record(
+                    repos,
+                    discussion_id,
+                    AGENT_FAILED,
+                    {**identity, "error": error, "duration_ms": duration_ms},
+                )
+            self._emit(board_id, failed_event)
+            return True
+        answer = asked["content"]
+        structured = asked["answer"]
+        verdict = structured["position"]
+        model = asked["model"]
+        routing = self._routing(step, asked["claim"], tally)
+        stored: dict[str, object] = dict(structured)
+        if routing is not None:
+            stored["routing"] = routing
+        tally.in_round.append(
+            quoted(participant.display_name, "agent", answer_line(structured), answer)
+        )
+        digest = content_hash(answer)
+        round_tokens = asked["tokens"]
+        tally.tokens += round_tokens
+        now = self._clock()
+        message_event: Event | None = None
+        vote_event: Event | None = None
+        with self.store.writer(board_id) as repos:
+            previous = repos.messages.last_digest(discussion_id, participant.participant_id)
+            if previous is not None and previous == digest:
+                tally.repeats += 1
+            else:
+                message_id = self._new_id()
+                repos.messages.add(
+                    DiscussionMessagesRow(
+                        id=message_id,
+                        discussion_id=discussion_id,
+                        parent_message_id=None,
+                        author_actor_id=participant.participant_id,
+                        author_type="agent",
+                        author_name=participant.display_name,
+                        author_role=participant.role_template_name,
+                        content=answer,
+                        status="posted",
+                        model=model,
+                        created_at=now,
+                        deleted_at=None,
+                        round_number=step.round_number,
+                        content_sha256=digest,
+                        answer_json=json.dumps(stored),
+                        after_closed=0,
+                        ref_card_id=None,
+                    )
+                )
+                message_event = self._record(
+                    repos,
+                    discussion_id,
+                    MESSAGE_CREATED,
+                    {
+                        "message_id": message_id,
+                        "author_actor_id": participant.participant_id,
+                        "author_type": "agent",
+                        "author_name": participant.display_name,
+                        "author_role": participant.role_template_name,
+                        "round_number": step.round_number,
+                        "model": model,
+                        "position": verdict,
+                        "answer": structured,
+                        "routing": routing,
+                        "content": answer,
+                    },
+                )
+                previous_position = repos.votes.latest_position(
+                    discussion_id, participant.participant_id
+                )
+                if previous_position != verdict:
+                    repos.votes.add(
+                        DiscussionVotesRow(
+                            id=self._new_id(),
+                            discussion_id=discussion_id,
+                            participant_id=participant.participant_id,
+                            position=verdict,
+                            justification=structured["recommendation"]
+                            or "Answered in prose only.",
+                            created_at=now,
+                            round_number=step.round_number,
+                        )
+                    )
+                    vote_event = self._record(
+                        repos,
+                        discussion_id,
+                        VOTE_RECORDED,
+                        {
+                            "participant_id": participant.participant_id,
+                            "agent": participant.display_name,
+                            "position": verdict,
+                            "round_number": step.round_number,
+                        },
+                    )
+                tally.answers += 1
+            repos.runs.add_tokens(step.run_id, round_tokens)
+            completed_event = self._record(
+                repos,
+                discussion_id,
+                AGENT_COMPLETED,
+                {
+                    **identity,
+                    "position": verdict,
+                    "format": structured["format"],
+                    "repairs": asked["repairs"],
+                    "tokens": round_tokens,
+                    "duplicate": message_event is None,
+                    "duration_ms": duration_ms,
+                },
+            )
+        self._emit(board_id, message_event)
+        self._emit(board_id, vote_event)
+        self._emit(board_id, completed_event)
+        if step.token_budget is not None and step.tokens_before + tally.tokens > step.token_budget:
+            tally.budget_hit = True
+            return False
+        return True
+
+    @staticmethod
+    def _routing(step: _Step, claim: RoleClaim | None, tally: _Tally) -> Routing | None:
+        """What a role's answer said about the route, every name checked against the overview:
+        an unknown name is struck, the rest counts towards the round's route."""
+        overview = step.place.overview
+        if claim is None or overview is None:
+            return None
+        checked = check_route(claim.names, overview)
+        tally.routes.append(checked.route)
+        tally.struck += len(checked.struck)
+        return {"guidance": claim.guidance, "route": checked.route, "struck": list(checked.struck)}
+
+    def _route(
+        self, step: _Step, tally: _Tally, overview: OrganisationOverview
+    ) -> Sequence[DiscussionParticipantsRow]:
+        """After the roles answered a global thread: their valid routes together become the
+        thread's route unless its opener or a person set one (a role moderates, it never decides),
+        and the routed agents with an address of their own that do not take part yet join it, so
+        this round asks them. Returns the participants who joined."""
+        board_id = step.board_id
+        discussion_id = step.thread.id
+        merged = merge_routes(tally.routes)
+        now = self._clock()
+        routed_event: Event | None = None
+        with self.store.writer(board_id) as repos:
+            thread = repos.threads.get(discussion_id)
+            if thread is None:
+                return []
+            if not is_empty(merged) and role_may_route(thread.route_source):
+                stored = route_json(merged)
+                repos.threads.set_route(discussion_id, route_json=stored, source="role", now=now)
+                thread = thread.__replace__(
+                    route_json=stored, route_source="role", route_changed_at=now
+                )
+                routed_event = self._record(
+                    repos,
+                    discussion_id,
+                    STATUS_CHANGED,
+                    {
+                        "status": thread.status,
+                        "run_state": thread.run_state or "idle",
+                        "route": route_view(thread),
+                    },
+                )
+            in_force = read_route(thread.route_json)
+            present = [row.participant_id for row in repos.participants.for_thread(discussion_id)]
+        self._emit(board_id, routed_event)
+        wanted = reachable_agents(in_force, overview)
+        snapshot = self.role_snapshot
+        snapshots = joining(wanted, present, snapshot) if snapshot is not None else []
+        joined: list[DiscussionParticipantsRow] = []
+        if snapshots:
+            with self.store.writer(board_id) as repos:
+                for entry in snapshots:
+                    row = participant_row(entry, discussion_id, row_id=self._new_id(), now=now)
+                    repos.participants.add(row)
+                    joined.append(row)
+        if tally.routes or joined:
+            logger.info(
+                "global_thread_routed",
+                extra={
+                    "board_id": board_id,
+                    "discussion_id": discussion_id,
+                    "source": thread.route_source,
+                    "boards": len(in_force["boards"]),
+                    "repositories": len(in_force["repositories"]),
+                    "agents": len(in_force["agents"]),
+                    "struck": tally.struck,
+                    "joined": len(joined),
+                },
+            )
+        return joined
