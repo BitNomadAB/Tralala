@@ -1,7 +1,8 @@
 # Weekly update pull requests for the three places dependencies are declared. Minor and patch
 # updates arrive as one grouped pull request per ecosystem; a major update gets a pull request of
-# its own, because it can change behaviour and needs its own review. Every pull request runs the
-# whole CI workflow, the licence inventory and both audits included.
+# its own, because it can change behaviour and needs its own review. No pull request starts the CI
+# workflow: a person checks out the branch and runs the checks locally before the merge, the licence
+# inventory and both audits included, or starts the workflow by hand on it.
 version: 2
 updates:
   # backend/requirements.txt, requirements-dev.txt and pyproject.toml.

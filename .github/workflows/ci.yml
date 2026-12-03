@@ -1,15 +1,18 @@
 name: CI
 
 # The suite is the contract: lint, types, unit tests, a production build and the user journeys.
+# Nothing starts this workflow by itself: no push and no pull request runs it, because the runs
+# cost money. A person starts it by hand, from the repository's Actions page (Run workflow) or with
+# `gh workflow run ci.yml --ref <branch>`, and the checks run locally before a merge are the gate.
 # Every job runs from a clean checkout, so a green run here means what a local run means.
 # The backend pipeline runs in this order and stops at the first failure: dbgen (migrations, typed
 # rows, every SQL statement compiled against the schema) -> ruff -> pyright -> unit tests. The SQLite
 # infrastructure suite is a job of its own.
 on:
-  push:
-  pull_request:
   workflow_dispatch:
 
+# A second run started on the same branch cancels the one still running, so only the latest one
+# uses runner time.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

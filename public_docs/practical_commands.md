@@ -220,8 +220,10 @@ ruff, pyright and pip-audit.
 
 Dependabot opens the update pull requests (`.github/dependabot.yml`): weekly, one grouped pull
 request for the minor and patch updates of the backend, one for the frontend and one for the CI
-actions, and a pull request of its own for each major update. CI checks every one like any other
-change, the dependency job included.
+actions, and a pull request of its own for each major update. No pull request starts the CI
+workflow: check out the branch and run the checks locally before you merge it, as for any other
+change, the two dependency checks below included, or start the workflow by hand on it from the
+repository's Actions page or with `gh workflow run ci.yml --ref <branch>`.
 
 | Command | What it does |
 | --- | --- |

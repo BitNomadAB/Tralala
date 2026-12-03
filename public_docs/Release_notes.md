@@ -74,6 +74,14 @@ Read this one before upgrading an installation that a coding agent connects to:
   program answered the form; read [Deciding in the editor](Security_defaults.md#deciding-in-the-editor)
   before you turn it on.
 
+Worth knowing when you work on the code:
+
+- **The CI workflow runs only when a person starts it.** No push and no pull request starts it any
+  more, a Dependabot update included; every job is still there, and a person starts the whole
+  workflow from the repository's Actions page or with `gh workflow run`. The checks are run
+  locally before a merge ([Installation](Installation.md#verify-the-installation)), and that run is
+  the gate.
+
 Worth knowing when you look at the dashboard:
 
 - **The search in the header finds boards, and the Boards page has no search field of its own.**

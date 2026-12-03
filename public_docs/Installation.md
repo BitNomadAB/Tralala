@@ -403,7 +403,8 @@ Rolling an upgrade back with the pre-migration snapshots is described in
 curl -s http://127.0.0.1:8000/api/v1/health        # {"success": true, "data": {"status": "ok"}}
 ```
 
-Run what CI runs:
+Run what the CI workflow runs. The workflow starts only when a person starts it, never on a push
+or a pull request, so this local run is the check before a merge:
 
 ```bash
 cd backend

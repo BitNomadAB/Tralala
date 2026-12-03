@@ -1,10 +1,10 @@
 """The dependency checks: licence expressions, metadata reading, the policy and the allowlist.
 
 ``python -m tools.deps licences`` and ``audit`` read the installed packages and ask the network;
-CI runs them. These tests hold the decisions in between to fixed inputs: how an SPDX expression is
-parsed and decided, which metadata field a licence is read from, what the policy accepts, which
-packages the requirement closure and the pnpm walk find, and when an accepted advisory stops
-counting.
+they run with the checks before a merge and in the hand-started CI workflow. These tests hold the
+decisions in between to fixed inputs: how an SPDX expression is parsed and decided, which metadata
+field a licence is read from, what the policy accepts, which packages the requirement closure and
+the pnpm walk find, and when an accepted advisory stops counting.
 """
 
 from __future__ import annotations
@@ -556,5 +556,5 @@ def test_pnpm_output_without_a_report_fails(output: str) -> None:
 def test_the_shipped_allowlist_and_policy_parse() -> None:
     licences.load_policy()
     for advisory in audit.load_allowlist():
-        # The date is CI's business; the form is checked here, on the entry's own last day.
+        # The date is the audit's business; the form is checked here, on the entry's own last day.
         assert audit.allowlist_problems([advisory], advisory.expires) == []

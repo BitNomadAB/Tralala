@@ -341,9 +341,13 @@ copy) and starts each run from an empty `frontend/e2e/.data` so one run cannot a
 
 ## Verification contract
 
-The backend build is a pipeline, run in this order locally and in CI, stopping at the first
-failure: `python -m tools.dbgen` -> `ruff` -> `pyright` -> `pytest` (unit) -> `pytest
-tests/infrastructure`.
+The backend build is a pipeline, run in this order locally before a merge and in the CI workflow
+when a person starts it, stopping at the first failure: `python -m tools.dbgen` -> `ruff` ->
+`pyright` -> `pytest` (unit) -> `pytest tests/infrastructure`.
+
+The CI workflow (`.github/workflows/ci.yml`) is started by hand only, from the Actions page or with
+`gh workflow run`; nothing runs on a push or a pull request, so the local run before a merge is the
+gate.
 
 - **`python -m tools.dbgen`** proves the schema side without a test: each Alembic chain is linear
   and migrates from empty to head (in memory), the schema rules hold, the typed rows are generated,
@@ -401,7 +405,8 @@ else. State the rule instead of pointing at where it was decided.
 - Scopes are enforced server-side on every request; WebMCP only registers tools the actor may use.
 - Card text is never interpreted as instructions or executed; only `http(s)` links are rendered.
 - Path inputs are validated (UUID board ids, backup filename pattern) before filesystem access.
-- A known vulnerability in a dependency fails CI: `python -m tools.deps audit` runs pip-audit over
+- A known vulnerability in a dependency fails the audit, which runs with the checks before a merge
+  and in the hand-started CI workflow: `python -m tools.deps audit` runs pip-audit over
   both requirements files (any advisory fails) and pnpm audit over the lockfile (high and critical
   fail). Fix it by a bump; only an advisory without a usable fix goes into
   `backend/tools/deps/audit_allowlist.toml`, with a reason and an expiry at most 90 days ahead.
@@ -436,7 +441,8 @@ local decision log (`docs/decisions/0009`, untracked).
   attribution notice and no code) and CC0-1.0 (only `language-subtag-registry`, the IANA language
   list the accessibility linter reads). Nothing copyleft.
 - `python -m tools.deps licences` holds every installed dependency to that set, Python and npm,
-  runtime and development alike, and runs in CI. `backend/tools/deps/licences.toml` is the set as
+  runtime and development alike, and runs with the checks before a merge and in the hand-started
+  CI workflow. `backend/tools/deps/licences.toml` is the set as
   SPDX ids (change it and the sentence above together; a test compares them), plus an override
   with a reason for a package whose metadata names no readable licence.
 - Never publish signed contributor agreements in the repository.
