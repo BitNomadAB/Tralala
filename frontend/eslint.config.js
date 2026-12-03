@@ -144,8 +144,7 @@ const LOADING_TEXT_RESTRICTIONS = [
  * Each Ticket of the roll-out draws the Placeholder in its area and takes its files off this list;
  * src/tests/loading-text-list.test.ts fails on a listed file that no longer has one.
  */
-const LOADING_TEXT_NOT_YET_CONVERTED = [
-];
+const LOADING_TEXT_NOT_YET_CONVERTED = [];
 
 export default allErrors(
   defineConfig(
