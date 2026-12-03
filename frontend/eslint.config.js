@@ -38,6 +38,47 @@ function allErrors(configs) {
   );
 }
 
+/**
+ * The `no-restricted-syntax` entries every file in `src/` keeps, tests included. A block that sets
+ * the rule replaces the list instead of adding to it, so each block spreads this one.
+ *
+ * @type {{ selector: string; message: string }[]}
+ */
+const SHARED_SYNTAX_RESTRICTIONS = [
+  // One sign-out path, AuthProvider's signOutLocally(), with no file exempt. Clearing the query
+  // cache drops `me` from under AuthProvider's observer, which then keeps a dead session on screen
+  // while the pages keep asking with it.
+  {
+    selector:
+      "CallExpression[callee.property.name='clear']:matches([callee.object.name=/[Qq]ueryClient$/], [callee.object.callee.name='useQueryClient'], [callee.object.callee.property.name='getQueryCache'])",
+    message:
+      "Sign out with useAuth().signOutLocally(); clearing the query cache detaches the session's observer and leaves a dead session on screen.",
+  },
+  // A test answers the API through MSW (src/tests/msw/), never by replacing the client or
+  // fetch: a replaced client skips the envelope check, the JSON body and the 401 path.
+  {
+    selector:
+      "CallExpression[callee.object.name='vi'][callee.property.name=/^(mock|doMock)$/][arguments.0.value=/lib.api/]",
+    message:
+      "Answer the request with an MSW handler (src/tests/msw/) instead of mocking the API client.",
+  },
+  {
+    selector:
+      "CallExpression[callee.object.name='vi'][callee.property.name='spyOn'][arguments.0.name='api']",
+    message:
+      "Answer the request with an MSW handler (src/tests/msw/) instead of replacing an API call.",
+  },
+  {
+    selector:
+      "CallExpression[callee.object.name='vi'][callee.property.name='stubGlobal'][arguments.0.value='fetch']",
+    message: "Answer the request with an MSW handler (src/tests/msw/) instead of replacing fetch.",
+  },
+];
+
+/** Why every dialog is built from src/components/ui/dialog.tsx; shared by the two rules below. */
+const DIALOG_MESSAGE =
+  "Build a dialog from Dialog with DialogContent or DialogFrame (@/components/ui/dialog): Escape closes it, Tab stays inside it and the focus goes back on closing (WCAG 2.1.1, 2.1.2, 2.4.3).";
+
 export default allErrors(
   defineConfig(
     globalIgnores(["dist/", "coverage/", "playwright-report/", "test-results/", "e2e/.data/"]),
@@ -133,39 +174,51 @@ export default allErrors(
         ],
         // On: the browser console is not the app's log; the one reporter is allowed below.
         "no-console": "error",
-        // On: one sign-out path, AuthProvider's signOutLocally(), with no file exempt. Clearing the
-        // query cache drops `me` from under AuthProvider's observer, which then keeps a dead session
-        // on screen while the pages keep asking with it. A later block that sets this rule replaces
-        // the list instead of adding to it, so further restrictions go into this list.
+        // On: the shared restrictions (sign-out, MSW), and no dialog built by hand: a literal
+        // role="dialog" or "alertdialog", or a native <dialog>, has none of the shared dialog's
+        // Escape, focus trap and focus return, so a keyboard user can be stuck in it (WCAG 2.1.2).
         "no-restricted-syntax": [
           "error",
+          ...SHARED_SYNTAX_RESTRICTIONS,
           {
             selector:
-              "CallExpression[callee.property.name='clear']:matches([callee.object.name=/[Qq]ueryClient$/], [callee.object.callee.name='useQueryClient'], [callee.object.callee.property.name='getQueryCache'])",
-            message:
-              "Sign out with useAuth().signOutLocally(); clearing the query cache detaches the session's observer and leaves a dead session on screen.",
-          },
-          // A test answers the API through MSW (src/tests/msw/), never by replacing the client or
-          // fetch: a replaced client skips the envelope check, the JSON body and the 401 path.
-          {
-            selector:
-              "CallExpression[callee.object.name='vi'][callee.property.name=/^(mock|doMock)$/][arguments.0.value=/lib.api/]",
-            message:
-              "Answer the request with an MSW handler (src/tests/msw/) instead of mocking the API client.",
+              "JSXAttribute[name.name='role']:matches([value.value=/^\\s*(alert)?dialog\\s*$/i], [value.expression.value=/^\\s*(alert)?dialog\\s*$/i])",
+            message: DIALOG_MESSAGE,
           },
           {
-            selector:
-              "CallExpression[callee.object.name='vi'][callee.property.name='spyOn'][arguments.0.name='api']",
-            message:
-              "Answer the request with an MSW handler (src/tests/msw/) instead of replacing an API call.",
-          },
-          {
-            selector:
-              "CallExpression[callee.object.name='vi'][callee.property.name='stubGlobal'][arguments.0.value='fetch']",
-            message:
-              "Answer the request with an MSW handler (src/tests/msw/) instead of replacing fetch.",
+            selector: "JSXOpeningElement[name.name='dialog']",
+            message: DIALOG_MESSAGE,
           },
         ],
+        // On: Radix's dialog and alert dialog are reached only through src/components/ui/dialog.tsx
+        // (exempt below), so every dialog closes on Escape, keeps Tab inside and returns the focus
+        // (WCAG 2.1.1, 2.1.2, 2.4.3), and an element inside that keeps Escape gives it back.
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              { name: "@radix-ui/react-dialog", message: DIALOG_MESSAGE },
+              { name: "@radix-ui/react-alert-dialog", message: DIALOG_MESSAGE },
+              { name: "radix-ui", importNames: ["Dialog", "AlertDialog"], message: DIALOG_MESSAGE },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      // Off here only: this file is the one dialog primitive, the wrapper every dialog goes through.
+      files: ["src/components/ui/dialog.tsx"],
+      rules: {
+        "no-restricted-imports": "off",
+      },
+    },
+    {
+      // Without the dialog entries in tests: a test of a hook that looks for any open dialog
+      // (useFocusRescue, useBoardChanges) draws a bare role="dialog" as its stand-in. Every other
+      // entry still holds there.
+      files: ["src/**/*.test.{ts,tsx}"],
+      rules: {
+        "no-restricted-syntax": ["error", ...SHARED_SYNTAX_RESTRICTIONS],
       },
     },
     {
