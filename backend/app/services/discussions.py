@@ -567,9 +567,10 @@ class DiscussionService:
         return read_global_notices(self.registry, self.store, actor)
 
     def mark_read(self, actor: ActorContext, board_id: str, discussion_id: str) -> ReadMarker:
-        """The actor has read the thread now: its marker moves to now (made if it is new), so
-        only what someone else writes after it is new for the actor. It is the reader's own
-        bookkeeping, so it needs ``discussions:read`` and is kept on an archived board too."""
+        """The actor has read the thread now: its marker moves to now and to the thread's newest
+        message (made if it is new), so only what someone else writes after that message is new
+        for the actor, in the same second too. It is the reader's own bookkeeping, so it needs
+        ``discussions:read`` and is kept on an archived board too."""
         actor.require("discussions:read")
         return self._mark(actor, board_id, discussion_id)
 

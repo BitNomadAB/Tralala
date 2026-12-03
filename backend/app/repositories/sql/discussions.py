@@ -383,18 +383,26 @@ _READ = text(
     f"SELECT {_READS} FROM discussion_reads"  # noqa: S608 - generated
     " WHERE discussion_id = :id AND actor_id = :actor"
 )
+# The marker names the thread's newest message (by rowid, the order the messages were written in),
+# taken in the transaction that writes it, so what was there when the actor read is read and
+# anything written later is new, in the same second too.
 _MARK_READ = text(
-    "INSERT INTO discussion_reads (discussion_id, actor_id, last_read_at)"
-    " VALUES (:id, :actor, :now)"
-    " ON CONFLICT(discussion_id, actor_id) DO UPDATE SET last_read_at = excluded.last_read_at"
+    "INSERT INTO discussion_reads (discussion_id, actor_id, last_read_at, last_read_message_id)"
+    " VALUES (:id, :actor, :now, (SELECT k.id FROM discussion_messages k"
+    "   WHERE k.discussion_id = :id ORDER BY k.rowid DESC LIMIT 1))"
+    " ON CONFLICT(discussion_id, actor_id) DO UPDATE SET last_read_at = excluded.last_read_at,"
+    " last_read_message_id = excluded.last_read_message_id"
 )
 # A thread is unread for the actor when someone else wrote a message in it, not deleted, after the
-# actor's marker, or when the actor has no marker for it at all.
+# newest message the actor's marker names (every message when it names none), or when the actor
+# has no marker for it at all.
 _UNREAD = text(
     "SELECT DISTINCT m.discussion_id FROM discussion_messages m"
     " LEFT JOIN discussion_reads r ON r.discussion_id = m.discussion_id AND r.actor_id = :actor"
     " WHERE m.discussion_id IN :ids AND m.deleted_at IS NULL AND m.author_actor_id != :actor"
-    " AND (r.last_read_at IS NULL OR m.created_at > r.last_read_at)"
+    " AND (r.last_read_message_id IS NULL"
+    "   OR m.rowid > (SELECT k.rowid FROM discussion_messages k"
+    "     WHERE k.id = r.last_read_message_id))"
 ).bindparams(bindparam("ids", expanding=True))
 # What may wait for the actor, in one statement over the board's threads (one row each; who opened
 # one has no index, so they are scanned). The candidates are the threads the actor opened or wrote
@@ -413,7 +421,9 @@ _NOTICES = text(
     "   WHERE w.discussion_id = t.id AND w.author_actor_id = :actor)) AS involved,"
     " (SELECT n.after_closed FROM discussion_messages n"
     "   WHERE n.discussion_id = t.id AND n.deleted_at IS NULL AND n.author_actor_id != :actor"
-    "   AND (r.last_read_at IS NULL OR n.created_at > r.last_read_at)"
+    "   AND (r.last_read_message_id IS NULL"
+    "     OR n.rowid > (SELECT k.rowid FROM discussion_messages k"
+    "       WHERE k.id = r.last_read_message_id))"
     "   ORDER BY n.created_at DESC, n.rowid DESC LIMIT 1) AS news_after_closed,"
     " EXISTS (SELECT 1 FROM discussion_runs f"
     "   WHERE f.discussion_id = t.id AND f.started_by_actor_id = :actor AND f.status = 'failed'"

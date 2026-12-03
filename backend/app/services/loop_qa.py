@@ -68,7 +68,9 @@ from .loops import (
     require_loop,
     without_plan,
 )
-from .plan_views import open_delivery, unplanned_tickets
+from .plan_views import OpenDeliveryTicket, open_delivery, unplanned_tickets
+
+UNFINISHED_CHANGED = "unfinished_changed"
 
 
 def _now() -> datetime:
@@ -84,6 +86,25 @@ def _check_version(loop: LoopsRow, expected: int) -> None:
         raise VersionConflict(
             "Loop was modified by another actor",
             details={"expected_version": expected, "current_version": loop.version},
+        )
+
+
+def check_unfinished_seen(
+    unfinished: list[OpenDeliveryTicket], payload: ImplementationAcceptance
+) -> None:
+    """Accepting without the unfinished Tickets applies to the ones the person saw: with
+    ``accept_unfinished``, ``unfinished_ids`` must be exactly the Tickets not completed now, as an
+    approval is bound to the revisions it read. Another set (one completed, reopened or added
+    since) is ``409 unfinished_changed`` with the current list under ``details.open``, so the
+    person decides on that one."""
+    if not payload.accept_unfinished:
+        return
+    seen = set(payload.unfinished_ids or ())
+    if seen != {ticket["id"] for ticket in unfinished}:
+        raise Conflict(
+            "The Tickets that are not done have changed since you saw them",
+            code=UNFINISHED_CHANGED,
+            details={"open": unfinished},
         )
 
 
@@ -142,8 +163,9 @@ class LoopQaService:
     ) -> Entry:
         """A person accepts the implementation. Delivery Tickets that are not completed refuse it
         (``409 ticket_blocked``, naming them) unless the person accepts it without them
-        (``accept_unfinished``): they stay as they are, the decision and the activity name them,
-        and once the Loop is completed each one reads ``not_done`` (``ticket_state``).
+        (``accept_unfinished``) that they saw (``unfinished_ids``, ``check_unfinished_seen``):
+        they stay as they are, the decision and the activity name them, and once the Loop is
+        completed each one reads ``not_done`` (``ticket_state``).
 
         A Loop without a plan (``without_plan``) closes in this one decision
         (``_close_without_plan``); a Loop with a plan goes on to its QA.
@@ -177,6 +199,7 @@ class LoopQaService:
             if without_plan(loop):
                 return self._close_without_plan(repos, loop, actor, board_id, payload, through)
             unfinished = open_delivery(repos, loop)
+            check_unfinished_seen(unfinished, payload)
             if unfinished and not payload.accept_unfinished:
                 raise Conflict(
                     "Delivery Tickets are still open",
@@ -282,10 +305,11 @@ class LoopQaService:
         """A person closes a Loop without a plan in one decision, inside the caller's writer: no
         QA cycle, no QA Task and no QA decision. Its Tickets that are neither completed nor
         archived refuse it (``409 ticket_blocked``, naming them) unless the person accepts it
-        without them; the decision says the Loop had no plan and names what it left, and the
-        history records ``qa_status`` ``not_run``. The payload's ``qa_status`` and
-        ``attestation`` are not read: there is no QA to report on."""
+        without the ones they saw (``check_unfinished_seen``); the decision says the Loop had no
+        plan and names what it left, and the history records ``qa_status`` ``not_run``. The
+        payload's ``qa_status`` and ``attestation`` are not read: there is no QA to report on."""
         unfinished = open_delivery(repos, loop)
+        check_unfinished_seen(unfinished, payload)
         if unfinished and not payload.accept_unfinished:
             raise Conflict(
                 "The Loop's Tickets are still open",

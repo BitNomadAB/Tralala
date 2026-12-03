@@ -75,9 +75,10 @@ class NoticeThread:
     """A thread that may wait for an actor, with the facts that say why.
 
     ``involved``: the actor opened the thread or wrote a message in it. ``marked``: the actor has
-    a read marker for it. ``news``: someone else wrote a message, not deleted, newer than the
-    marker (or there is no marker); ``news_after_closed``: the newest such message came after the
-    close. ``run_failed``: a run the actor started failed after the marker (or there is none)."""
+    a read marker for it. ``news``: someone else wrote a message, not deleted, after the message
+    the marker names (or there is no marker); ``news_after_closed``: the newest such message came
+    after the close. ``run_failed``: a run the actor started failed after the marker's time (or
+    there is no marker)."""
 
     thread: DiscussionThreadsRow
     involved: bool
@@ -209,13 +210,16 @@ class DiscussionReadRepository(Protocol):
     def get(self, discussion_id: str, actor_id: str) -> DiscussionReadsRow | None: ...
 
     def mark(self, discussion_id: str, actor_id: str, *, now: str) -> None:
-        """The actor has read the thread now: its marker is set to ``now``, made if it is new."""
+        """The actor has read the thread now: its marker is set to ``now`` and to the thread's
+        newest message at this moment (``last_read_message_id``, NULL while it has none), made if
+        it is new."""
         ...
 
     def unread_ids(self, actor_id: str, discussion_ids: Sequence[str]) -> set[str]:
         """Of ``discussion_ids``, the threads holding a message that is not deleted, that someone
-        other than the actor wrote, and that is newer than the actor's marker for the thread or
-        meets no marker at all."""
+        other than the actor wrote, and that was written after the message the actor's marker
+        names (any, when it names none) or meets no marker at all. Written after is the order of
+        writing, not the second, so a reply in the same second as the marker is new."""
         ...
 
     def notices(self, actor_id: str, *, limit: int) -> list[NoticeThread]:
