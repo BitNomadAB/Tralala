@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import logging
+import platform
+import sqlite3
 
+from ..core.build import warn_if_refused
 from ..core.config import Settings
 from ..repositories.sql.backups import SqliteBoardSnapshots
 from ..repositories.sql.board import (
@@ -33,6 +36,7 @@ from .decision_requests import DecisionRequestService
 from .discussions import DiscussionService
 from .events import EventService
 from .lists import ListService
+from .log_store import LogStore
 from .loop_agents import LoopAgentService
 from .loop_documents import LoopDocumentService
 from .loop_generation import LoopGenerationService
@@ -47,6 +51,7 @@ from .mentions import MentionService
 from .orchestrator import Orchestrator
 from .organisation_overview import OrganisationOverviewService
 from .poc_decisions import PocDecisionService
+from .private_log import PrivateLogService
 from .repo_archive_cache import ArchiveCache, ArchiveFilesOnDisk
 from .repo_mirror import MirrorService
 from .repo_mirror_files import DiskMirrorFiles
@@ -59,6 +64,7 @@ from .search import SearchService
 from .subresources import ChecklistService, CommentService, LabelService
 from .templates import TemplateService
 from .ticket_work import TicketWorkService
+from .web_errors import WebErrorService
 
 logger = logging.getLogger("tralala")
 
@@ -254,6 +260,31 @@ class Services:
             self.event,
         )
         self.comment.mentions = self.mention
+        # The installation's own log: every line is also stored in the registry, in the
+        # background; nothing in it ever leaves the installation.
+        self.log_store = LogStore(
+            self.registry_store,
+            keep_days=settings.log_keep_days,
+            max_rows=settings.log_max_rows,
+        )
+        # An error a page of the web caught, put on that log's queue as a row from the web.
+        self.web_errors = WebErrorService(self.log_store.queue)
+        # What a signed-in administrator reads of that log, and what its file says about the
+        # installation that wrote it.
+        schema = self.migrations.status()
+        self.private_log = PrivateLogService(
+            self.registry_store,
+            default_keep_days=settings.log_keep_days,
+            max_rows=settings.log_max_rows,
+            installation={
+                "build": settings.build,
+                "registry_schema": str(schema["registry_head"]),
+                "board_schema": str(schema["board_head"]),
+                "python": platform.python_version(),
+                "sqlite": sqlite3.sqlite_version,
+                "platform": settings.file_profile,
+            },
+        )
         self.data_lock = DataDirectoryLock(settings.data_dir)
         self.migration_reports: list[MigrationReport] = []
 
@@ -261,6 +292,8 @@ class Services:
         """Take the data directory, then migrate, before the application accepts requests."""
         self.data_lock.acquire()
         self.migrations.migrate_registry()
+        # A TRALALA_BUILD in another form leaves the build unknown and says so once; never a stop.
+        warn_if_refused(self.settings.build_stamp_refused)
         self.auth.bootstrap_admin()
         self.role_templates.seed_defaults()
         resealed = self.agent.reseal_credentials()
@@ -280,6 +313,8 @@ class Services:
         recovery.start_global_board(self.board.ensure_global_board)
         self.recover_async_work()
         self.backup_scheduler.start()
+        # Attached once the registry has its tables: from here on every line is stored too.
+        self.log_store.start()
 
     def recover_async_work(self) -> int:
         """Resolve runs and mention jobs interrupted by the previous process stopping."""
@@ -294,6 +329,8 @@ class Services:
         self.mention.shutdown()
         self.loop_generation.shutdown()
         self.event.shutdown()
+        # After the workers, so their last lines are stored; before the registry closes.
+        self.log_store.stop()
         self.boards.close_all()
         self.registry.dispose()
         self.data_lock.release()

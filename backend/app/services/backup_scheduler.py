@@ -16,6 +16,7 @@ from threading import Event, Thread
 from typing import Protocol, TypedDict
 
 from ..core.context import SCOPES, ActorContext
+from ..core.trace import error_fields
 from ..repositories.registry import RegistryUnitOfWork
 from .backups import BackupCreated
 
@@ -104,7 +105,7 @@ class BackupScheduler:
             try:
                 self.run_once()
             except Exception as exc:  # noqa: BLE001 - a failed cycle must not kill the thread
-                logger.error("backup_cycle_failed", extra={"error_type": type(exc).__name__})
+                logger.error("backup_cycle_failed", extra={**error_fields(exc)})
             delay = min(self.interval_hours * 3600.0, MAX_CHECK_SECONDS)
 
     def run_once(self) -> CycleReport:
@@ -140,7 +141,7 @@ class BackupScheduler:
                 report["failed"].append({"board_id": board_id, "error": type(exc).__name__})
                 logger.error(
                     "backup_failed",
-                    extra={"board_id": board_id, "error_type": type(exc).__name__},
+                    extra={"board_id": board_id, **error_fields(exc)},
                 )
         return report
 

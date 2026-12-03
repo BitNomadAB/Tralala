@@ -410,6 +410,7 @@ def test_a_live_session_is_the_person_with_their_role_and_scopes(registry: Regis
         actor_name="Bob",
         scopes=scopes_for_role("member"),
         role="member",
+        session_id="s-1",
     )
     assert registry.state.sessions["s-1"].last_seen_at == NOW_TEXT
 

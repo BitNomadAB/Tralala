@@ -172,21 +172,51 @@ that tests the address and the key, and what each answer means.
 - **`503 generation_unavailable`** — no usable generation agent: configure an OpenAI-compatible or
   A2A agent in **Settings → Agents**, enable it, and make it a member of the board.
 
-## Reading the backend log
+## Finding a request in the log
 
-Every line the backend writes is one JSON object: `ts` (UTC), `level`, `event` (what happened, such
-as `http_request` or `backup_failed`), `logger`, `request_id`, then the event's own fields. A logged
-exception adds its traceback as `exc_info`.
+An administrator reads the installation's own log under **Settings → Log**. It holds the backend's
+lines and the errors pages caught, a row each, newest first, and nothing in it leaves the
+installation ([what it stores](Security_defaults.md#the-installations-log)). A member sees "Only an
+administrator reads this installation's log." instead.
 
-- **Everything one request did** — every line written while a request is served carries its id, so
-  the `X-Request-ID` of a response finds the `http_request` line and whatever else that request
-  logged: `docker compose logs backend | grep <id>`. Work a request queued (a generation run, a
-  mention job, a discussion run) logs under the id of that request; work outside a request
-  (startup, scheduled backups, recovery) has `"request_id": null`.
+- **Everything one request did** — every line written while a request is served carries its id.
+  The error box on a page shows it after "Request id:", and every answer carries it in the header
+  `X-Request-ID`. Type it in **Search**; for an administrator the error box's link **Find this in
+  the log** does that. Search also finds an address, an event, an error code, an error's type or
+  text and a tool. Work a request queued (a generation run, a mention job, a discussion run) logs
+  under the id of that request; work outside a request (startup, scheduled backups, recovery) has
+  no id.
+- **Only the failures** — set **Outcome** to **Errors** (`500` and above, and every line logged as
+  an error) or **Refused** (`400` to `499`, and a tool on `/mcp` that refused, though the call
+  answered `200`), or type one code in **HTTP code**. **From** and **To** narrow it to days.
+- **Open a row** — choose its time to see every field of the line. An unexpected error on the server
+  shows its type and where in the code it happened (file, line and function); its message is never
+  stored. An error from the browser keeps the start of its message and the route it happened on.
+- **A request is not there yet** — a row is stored in the background, about two seconds after the
+  request. A successful health check is never stored.
+- **The row `log_rows_dropped`** — the log lost rows: the queue was full or the registry could not
+  be written. The row counts them by reason, and the request itself still succeeded.
+- **How long rows stay** — 90 days by default; an administrator changes it on the log page under
+  **How long the log keeps its rows** ([Operations](Operations.md#the-installations-log)).
+
+## Reading the server's console
+
+The backend also writes every line to standard error, unchanged, as one JSON object: `ts` (UTC),
+`level`, `event` (what happened, such as `http_request` or `backup_failed`), `logger`,
+`request_id`, then the event's own fields. A line logged with an exception adds its traceback as
+`exc_info` here; the stored row keeps only the error's type and its frames.
+
+- **Everything one request did, without the web** — `docker compose logs backend | grep <id>`.
+  Lines from the start before the stored log is attached, such as the migrations of the registry
+  and the boards, are only here.
 - **More or less detail** — `TRALALA_LOG_LEVEL` (`DEBUG`, `INFO`, `WARNING` or `ERROR`; default
-  `INFO`) is the lowest level written. `WARNING` drops the per-request lines.
+  `INFO`) is the lowest level written, to the console and to the stored log alike. `WARNING` drops
+  the per-request lines.
 - **`[redacted]` in a line** — the value of a field named `token`, `api_key`, `authorization` or
   `password`, at any depth, is never written.
+- **`log_write_failed`** — the registry could not take a batch of the stored log. The request still
+  succeeded; the next batch that is written adds the row `log_rows_dropped` with the count. This
+  line and the log's cleaning (`log_purged`, `log_purge_failed`) appear only here.
 - **`backup_created` has no `name`** — the snapshot's file name is `backup_name`: a log field cannot
   be called `name`.
 - **A line that is not JSON** — it is uvicorn's, in uvicorn's format: the startup banner, the access
@@ -203,6 +233,9 @@ exception adds its traceback as `exc_info`.
 - **The backend suite fails on a fresh clone** — it needs `backend/requirements-dev.txt`, not
   `requirements.txt`, and it writes into a temporary directory, so it needs nothing pre-configured.
 
-If none of this fits, capture the failing request's `X-Request-ID` from the response and the backend
-log lines whose `request_id` matches it: that pair is what makes a report actionable. Security issues
-go to <tralala@bitnomad.se>, privately.
+If none of this fits, report it. Take the failing request's id, search the log for it and choose
+**Export** with **For a public report**: that file and the id are what make a report actionable.
+The link **Open a new issue** under **Report a problem**, at the foot of the log page, opens the
+project's page for a new issue, where you describe what happened and attach the file yourself; read
+it first. Nothing is sent from Tralala.
+Security issues go to <tralala@bitnomad.se>, privately.

@@ -308,7 +308,7 @@ Worth knowing when you look at the dashboard:
   is served carries that request's id — not only the `http_request` line. A logged exception keeps
   its traceback in `exc_info`, `TRALALA_LOG_LEVEL` sets the lowest level written, and
   `backup_created` names the snapshot file `backup_name` (was `name`). See
-  [Troubleshooting.md](Troubleshooting.md#reading-the-backend-log).
+  [Troubleshooting.md](Troubleshooting.md#reading-the-servers-console).
 
 Known limitations are listed in [Security_defaults.md](Security_defaults.md) and in the operational
 notes of [Architecture.md](Architecture.md#operational-notes).

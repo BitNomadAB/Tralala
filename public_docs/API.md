@@ -41,7 +41,8 @@ Error codes: `unauthorized`, `invalid_credentials`, `invalid_session`, `invalid_
 `human_action_required`, `invalid_dependency_graph`, `ticket_blocked`, `ticket_waiting`,
 `ticket_completed`, `report_required`, `plan_change_required`, `instructions_required`,
 `instructions_changed`, `generation_input_changed`, `generation_unavailable`,
-`generation_in_progress`, `qa_incomplete`.
+`generation_in_progress`, `qa_incomplete`, and the log's codes `admin_required`,
+`session_required` and `web_errors_limited`.
 
 Human-only decisions (analysis approval, RoadMap approval, confirming a human-only Ticket,
 clearing a Ticket's wait, accepting QA and finalizing a Loop) reject agent tokens with `403 human_action_required` even when
@@ -170,6 +171,57 @@ Logins are rate limited per client address and backed off per username after rep
 (`429 rate_limited` with `details.retry_after_seconds`). Passwords must be at least
 `TRALALA_PASSWORD_MIN_LENGTH` characters (default 8) and are never accepted when they equal the
 username.
+
+### The installation's log
+
+The log the web shows under **Settings → Log**: one row per line the backend logs, and the errors
+pages caught. What a row holds and never holds is in
+[Security defaults](Security_defaults.md#the-installations-log). Nothing here sends anything out of
+the installation.
+
+| Method | Path | Who |
+| --- | --- | --- |
+| GET | `/log?from=&to=&outcome=&status=&q=&sort=&order=&limit=&offset=` | signed-in administrator |
+| GET | `/log/export?from=&to=&outcome=&status=&q=&form=` | signed-in administrator |
+| GET | `/log/settings` | signed-in administrator |
+| PUT | `/log/settings` (`{"keep_days"}`) | signed-in administrator |
+| POST | `/log/client-errors` (`{"name","message","component_stack","route","build"}`) | signed-in person, a member too |
+
+- **Who.** The first four answer only a signed-in administrator. A member, every key (an
+  administrator's own key too) and every agent get `403 admin_required`. No scope opens them and no
+  worker tool reads the log.
+- **Filters.** `from` and `to` are ISO 8601 and both included; a date alone stands for the whole
+  day. `outcome` is `error`, `refused` or `ok`, `status` one HTTP code from 100 to 599, and `q` free
+  text (at most 200 characters, taken literally, no wildcards) matched in the event, the address,
+  the level, the request id, the error's code, type and text, and the tool. Anything else is
+  `422 validation_failed` naming the parameter.
+- **A page.** `GET /log` answers `rows` and `log`, the log as a whole: `row_count`, `oldest_ts`,
+  `keep_days`, `max_rows` (0 when there is no ceiling) and `build` (the build stamp, or `unknown`).
+  `meta.total` is how many rows match. `sort` is `ts` (the default), `status`, `duration_ms` or
+  `outcome`, and `order` is `desc` (the default) or `asc`; ties fall back to the time and the row's
+  id, so the order is stable. `limit` is 1 to 200 (default 50).
+- **A row.** `id`, `ts`, `level`, `outcome`, `source` (`server` or `web`), `event`, `logger`,
+  `request_id`, `method`, `path`, `status`, `duration_ms`, `actor_id`, `tool`, `error_code`,
+  `error_message`, `error_type`, `trace` (a list of `file`, `line` and `function`, never a message)
+  and `extra` (the line's other fields).
+- **Export.** `GET /log/export` answers a JSON file, not the envelope, named
+  `tralala-log-<day>-<form>.json`: newest first, at most 50 000 rows, with `truncated: true` when
+  more matched. Its head says when it was made, the form, the filters as applied and the
+  installation (the build, the schema revisions, the Python and SQLite versions and the platform
+  profile). `form=public`, the default, leaves out `actor_id`, `error_message` and `extra` and
+  turns every id in a path into `{id}`; `form=full` holds every field. Another form is
+  `422 validation_failed`.
+- **How long.** `GET /log/settings` answers `keep_days`, `default_keep_days`
+  (`TRALALA_LOG_KEEP_DAYS`), `min_days` (1), `max_days` (3650) and `max_rows`
+  (`TRALALA_LOG_MAX_ROWS`, 0 for no ceiling). `PUT` sets `keep_days` within those bounds
+  (`422 validation_failed` outside them); the change is stored with who and when, logged as
+  `log_keep_days_changed`, and used by the next hourly cleaning. Nothing is removed at once.
+- **Errors from the web.** `POST /log/client-errors` stores an error a page caught as a row with
+  `source` `web` and answers `204`. `route` is the route's pattern (`/boards/:boardId`); a query and
+  a fragment are cut off, and an id that reaches it anyway becomes `{id}`. Only a signed-in person's session may
+  send it: a key gets `403 session_required`. Each session may store five within a minute; one more
+  is `429 web_errors_limited` and no row. A field longer than its limit, or an unknown field, is
+  `422 validation_failed`.
 
 ### Boards
 

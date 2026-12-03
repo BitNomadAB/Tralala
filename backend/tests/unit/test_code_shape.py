@@ -33,6 +33,7 @@ SQL_HELPERS = frozenset({"column_list", "identifier", "assignments", "insert_col
 # Each exception names the file and the reason; the lists only shrink.
 THREAD_EXCEPTIONS: dict[str, str] = {
     "app/services/backup_scheduler.py": "one long-lived daemon that wakes on a timer",
+    "app/services/log_store.py": "one long-lived daemon that writes the log's queue in batches",
 }
 SQL_EXCEPTIONS: dict[str, str] = {
     "app/core/sql.py": "the helpers themselves join the fragments of the caller's allowed tuples",

@@ -266,7 +266,8 @@ revision.
   refused with `403` (`Forbidden: the Origin '…' is not allowed`). A request without an `Origin`
   header passes, so a coding agent that sends none is judged by its key alone.
 - Errors are one envelope with a stable `code`, never a stack trace, driver message or server path.
-  An unhandled exception logs its type and returns `internal_error`. On `/mcp` the envelope carries
+  An unhandled exception logs its type and where in the code it happened (file, line and function),
+  never its message, and returns `internal_error`. On `/mcp` the envelope carries
   only what every route refuses alike: the key (`401`), the rate limit (`429`) and the size of the
   body (`413`). Every other refusal there is a JSON-RPC 2.0 error, as MCP requires, and a tool's own
   refusal is a result with `isError: true` that carries the error's `code`
@@ -275,6 +276,61 @@ revision.
   `Referrer-Policy: no-referrer`; the web tier adds a CSP that forbids inline scripts. Neither tier
   advertises its product or version.
 - An unknown request field is rejected (`422`), so a typo cannot silently change behaviour.
+
+## The installation's log
+
+Tralala keeps its own log in the registry (`registry.sqlite`), so an administrator can follow a
+request and find a fault without the server's console. It is there to find faults, not to watch
+people.
+
+**What a row holds.** When it happened, how serious it was, the outcome (`error`, `refused` or
+`ok`), whether it came from the server or the web, and the name of the event. For a request also its
+id, the method, the address, the HTTP code, the time it took and the id of the account or key that
+made it. A call to `/mcp` names its tool, never its arguments or its answer. A refused or failed
+request names the error's code and the start of its message (at most 300 characters); such a
+message is written for people and can name what the request was about. An unexpected
+error names its type and where in the code it happened: file, line and function, at most 30 frames.
+It never keeps the error's message, a line of source code or a value. The event's other fields are
+kept as a small JSON object, each value cut short.
+
+**What a row never holds.** An IP address, a header, a cookie, a request or response body, a user
+name, a password, a token or a key. A field with such a name is left out at any depth, a value that
+is an IP address becomes `[withheld]`, and the values of `token`, `api_key`, `authorization` and
+`password` are `[redacted]` before the line is written. A successful health check is not stored at
+all.
+
+**Errors from the browser.** When a page crashes, the web tells its own server and no one else: the
+error's name and the start of its message, the route's pattern (`/boards/:boardId`, never the
+address with its ids), the build and the component stack. Only a signed-in person's session may
+send one, a member's too, at most five a minute per session (`429 web_errors_limited`). A key is
+refused (`403 session_required`).
+
+**How long.** At start and then every hour the log removes its rows older than 90 days
+(`TRALALA_LOG_KEEP_DAYS`, or the number an administrator sets on the log page, from 1 to 3650),
+then its oldest rows over 1 000 000 (`TRALALA_LOG_MAX_ROWS`; `0` switches this ceiling off). A row
+keeps the id of an account after the account is deleted, until the row itself goes. A
+pre-migration snapshot of the registry holds the rows the log had when it was taken
+([Operations](Operations.md#the-installations-log)).
+
+**Who reads it.** A signed-in administrator, under **Settings → Log**, and nobody else. A member, a
+key (an administrator's own key too) and every agent are refused with `403 admin_required`. No
+scope opens the log and no worker tool reads it.
+
+**Nothing is sent anywhere.** The log never leaves the installation. Export downloads a JSON file to
+the administrator's own browser, and they decide where it goes. The form for a public report leaves
+out who made each request, the error texts and the extra fields, and hides the ids in addresses;
+read it before you attach it anywhere. The complete form holds every field and belongs with the
+people who run the installation. **Open a new issue** on the log page only opens the project's
+page for a new issue; the person writes the report and attaches the file themselves.
+
+**Who answers for it.** The organisation that runs the installation decides who is an
+administrator and how long the log keeps its rows, and it answers for what the log holds about its
+people: account ids, and the time and address of their requests. Keep the number of days to what
+you need to find faults, and tell the people who use Tralala that the log exists.
+
+The server's console is a separate log. The backend still writes every line to standard error, a
+logged exception's traceback included, and it is kept as long as your container runtime or service
+manager keeps it.
 
 ## Data and history
 

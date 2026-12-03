@@ -3,9 +3,9 @@ import { expect, test } from "playwright/test";
 import {
   BROKEN_MODEL,
   PATIENT_MODEL,
-  PORT,
   received,
   SLOW_MODEL,
+  standInBaseUrl,
   startStandInModel,
   stopStandInModel,
   TOOL_MODEL,
@@ -50,7 +50,7 @@ test.describe("generation progress", () => {
       data: {
         name: agentName,
         connection_type: "openai_compatible",
-        base_url: `http://127.0.0.1:${PORT}/v1`,
+        base_url: standInBaseUrl(),
         model: SLOW_MODEL,
         role_template_id: role.id,
       },
@@ -114,7 +114,7 @@ test.describe("generation progress", () => {
       data: {
         name: agentName,
         connection_type: "openai_compatible",
-        base_url: `http://127.0.0.1:${PORT}/v1`,
+        base_url: standInBaseUrl(),
         model: BROKEN_MODEL,
         role_template_id: templates[0].id,
       },
@@ -158,7 +158,7 @@ test.describe("generation progress", () => {
       data: {
         name: agentName,
         connection_type: "openai_compatible",
-        base_url: `http://127.0.0.1:${PORT}/v1`,
+        base_url: standInBaseUrl(),
         model: TOOL_MODEL,
         role_template_id: templates[0].id,
       },
@@ -213,7 +213,7 @@ test.describe("generation progress", () => {
       data: {
         name: uniqueName("Patient agent"),
         connection_type: "openai_compatible",
-        base_url: `http://127.0.0.1:${PORT}/v1`,
+        base_url: standInBaseUrl(),
         model: PATIENT_MODEL,
         role_template_id: templates[0].id,
       },
