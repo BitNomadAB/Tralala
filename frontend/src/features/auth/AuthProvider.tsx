@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ApiError, api } from "@/lib/api";
+import { ApiError, api, beginSession, inCurrentSession } from "@/lib/api";
 import type { Actor } from "@/lib/types";
 import { AuthContext, type SignOutOptions } from "./useAuth";
 
@@ -15,6 +15,18 @@ async function fetchActor(): Promise<Actor | null> {
     if (error instanceof ApiError && error.status === 401) return null;
     throw error;
   }
+}
+
+/**
+ * Whether a 401 answered a request sent under an earlier sign-in than the one in force: that session
+ * had already ended, and its late answer must not end the next one. An event that names no sign-in
+ * is taken as the current one's.
+ */
+function fromEarlierSession(event: Event): boolean {
+  if (!(event instanceof CustomEvent)) return false;
+  const detail: unknown = event.detail;
+  if (typeof detail !== "object" || detail === null || !("session" in detail)) return false;
+  return typeof detail.session === "number" && !inCurrentSession(detail.session);
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -61,17 +73,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     // A session that ended by itself; the listener is handed the event, not options.
-    const unauthorized = () => {
+    const unauthorized = (event: Event) => {
+      if (fromEarlierSession(event)) return;
       signOutLocally();
     };
     window.addEventListener("tralala:unauthorized", unauthorized);
     return () => window.removeEventListener("tralala:unauthorized", unauthorized);
   }, [signOutLocally]);
 
-  /** A session begins (or the read finds none): what the last sign-out forgot is kept again. */
+  /**
+   * A session begins (or the read finds none): what the last sign-out forgot is kept again, and a
+   * request sent before it no longer speaks for the session when it is answered with a 401.
+   */
   const begin = useCallback(
     (actor: Actor | null) => {
-      if (actor) setAddressForgotten(false);
+      if (actor) {
+        setAddressForgotten(false);
+        beginSession();
+      }
       queryClient.setQueryData(ME, actor);
     },
     [queryClient],

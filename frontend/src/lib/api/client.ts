@@ -73,6 +73,29 @@ export function newIdempotencyKey(): string {
 /** Where every route below is served; a link to a route (a download) starts with it too. */
 export const API_BASE = "/api/v1";
 
+/**
+ * Which sign-in of this tab a request belongs to: a count raised each time a session begins
+ * (`beginSession`), read when the request is sent. A 401 names it in its `tralala:unauthorized`
+ * event, so an answer to a request sent under an earlier sign-in, arriving after the next one began,
+ * is told apart from the end of the session in force (`AuthProvider`).
+ */
+let session = 0;
+
+/** A new sign-in begins: requests sent from now on belong to it. */
+export function beginSession(): void {
+  session += 1;
+}
+
+/** Whether a request sent under sign-in `sentIn` belongs to the session in force. */
+export function inCurrentSession(sentIn: number): boolean {
+  return sentIn === session;
+}
+
+/** What a `tralala:unauthorized` event carries: the sign-in the refused request was sent under. */
+interface UnauthorizedDetail {
+  session: number;
+}
+
 export async function request<T>(
   path: string,
   options: {
@@ -97,6 +120,7 @@ export async function request<T>(
     body = JSON.stringify(options.body);
   }
 
+  const sentIn = session;
   const response = await fetch(`${API_BASE}${path}`, {
     method,
     headers,
@@ -114,7 +138,11 @@ export async function request<T>(
   if (!response.ok || !payload?.success) {
     const error = (payload as ErrorEnvelope | null)?.error;
     if (response.status === 401) {
-      window.dispatchEvent(new CustomEvent("tralala:unauthorized"));
+      window.dispatchEvent(
+        new CustomEvent<UnauthorizedDetail>("tralala:unauthorized", {
+          detail: { session: sentIn },
+        }),
+      );
     }
     throw new ApiError(error?.message ?? `Request failed (${response.status})`, {
       code: error?.code ?? `http_${response.status}`,

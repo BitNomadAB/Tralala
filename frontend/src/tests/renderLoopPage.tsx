@@ -23,7 +23,8 @@ export const TITLE = "Rotate the signing key";
  * The Loop page signed in as the member, at `query`, over a Loop at `stage` whose row of the
  * board's Loop summaries is `row`. The Ticket of `ticketViewHandlers` sits in the first column;
  * `writes` collects every PATCH or POST on the Loop itself. `extra` handlers answer before all of
- * these (a Kanban of its own, `kanbanHandlers`).
+ * these (a Kanban of its own, `kanbanHandlers`). Returns the query client too, so a test can start
+ * a read the way a refresh does.
  */
 export async function renderLoopPage(
   query: string,
@@ -85,7 +86,7 @@ export async function renderLoopPage(
   const title = await screen.findByRole("heading", { level: 1, name: LOOP.name, hidden: true });
   const header = title.closest("header");
   if (!header) throw new Error("the Loop's title is not in its header");
-  return { header, writes, user: userEvent.setup() };
+  return { header, writes, queryClient, user: userEvent.setup() };
 }
 
 /** The location probe's query string. */
