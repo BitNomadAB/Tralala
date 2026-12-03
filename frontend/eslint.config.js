@@ -189,6 +189,15 @@ export default allErrors(
             selector: "JSXOpeningElement[name.name='dialog']",
             message: DIALOG_MESSAGE,
           },
+          // A view that holds a person's drafts is keyed on what it shows, so a route or dialog
+          // that keeps it for another Ticket, discussion or Loop starts it empty, and Save never
+          // sends a draft written for the one before.
+          {
+            selector:
+              "JSXOpeningElement[name.name=/^(TicketView|DiscussionView|LoopContent)$/]:not(:has(> JSXAttribute[name.name='key']))",
+            message:
+              "Give this view key={its id}: without it a draft of the Ticket, discussion or Loop shown before follows to the next one.",
+          },
         ],
         // On: Radix's dialog and alert dialog are reached only through src/components/ui/dialog.tsx
         // (exempt below), so every dialog closes on Escape, keeps Tab inside and returns the focus

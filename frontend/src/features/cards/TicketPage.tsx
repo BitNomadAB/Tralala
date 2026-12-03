@@ -57,7 +57,9 @@ export function TicketPage() {
         }
       />
       <article className="mx-auto w-full max-w-[1180px]">
+        {/* Keyed on the Ticket: the route keeps this page for another Ticket, its drafts must go. */}
         <TicketView
+          key={cardId}
           boardId={boardId}
           loopId={loopId}
           cardId={cardId}

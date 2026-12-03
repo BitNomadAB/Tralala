@@ -31,9 +31,16 @@ import { useTicketDialog } from "./useTicketDialog";
  * for a review, then the tabs Kanban, Plan, Notes and Decisions (`?tab=`, the Kanban when absent;
  * Decisions carries the number of open ones). `?card=` opens a Ticket over whichever tab is shown, and
  * `?discussion=` one of its discussions in the same dialog.
+ *
+ * Keyed on the Loop: the route keeps this page when the search or a link opens another Loop, and
+ * a draft (Info, a note, a column's name, the filters) belongs to the Loop it was written in.
  */
 export function LoopPage() {
   const { boardId = "", loopId = "" } = useParams();
+  return <LoopContent key={`${boardId}/${loopId}`} boardId={boardId} loopId={loopId} />;
+}
+
+function LoopContent({ boardId, loopId }: { boardId: string; loopId: string }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const boardQuery = useBoard(boardId);
