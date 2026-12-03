@@ -33,6 +33,7 @@ from .decision_requests import DecisionRequestService
 from .discussions import DiscussionService
 from .events import EventService
 from .lists import ListService
+from .log_store import LogStore
 from .loop_agents import LoopAgentService
 from .loop_documents import LoopDocumentService
 from .loop_generation import LoopGenerationService
@@ -254,6 +255,9 @@ class Services:
             self.event,
         )
         self.comment.mentions = self.mention
+        # The installation's own log: every line is also stored in the registry, in the
+        # background; nothing in it ever leaves the installation.
+        self.log_store = LogStore(self.registry_store)
         self.data_lock = DataDirectoryLock(settings.data_dir)
         self.migration_reports: list[MigrationReport] = []
 
@@ -280,6 +284,8 @@ class Services:
         recovery.start_global_board(self.board.ensure_global_board)
         self.recover_async_work()
         self.backup_scheduler.start()
+        # Attached once the registry has its tables: from here on every line is stored too.
+        self.log_store.start()
 
     def recover_async_work(self) -> int:
         """Resolve runs and mention jobs interrupted by the previous process stopping."""
@@ -294,6 +300,8 @@ class Services:
         self.mention.shutdown()
         self.loop_generation.shutdown()
         self.event.shutdown()
+        # After the workers, so their last lines are stored; before the registry closes.
+        self.log_store.stop()
         self.boards.close_all()
         self.registry.dispose()
         self.data_lock.release()

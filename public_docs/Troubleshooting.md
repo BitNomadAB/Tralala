@@ -187,6 +187,11 @@ exception adds its traceback as `exc_info`.
   `INFO`) is the lowest level written. `WARNING` drops the per-request lines.
 - **`[redacted]` in a line** — the value of a field named `token`, `api_key`, `authorization` or
   `password`, at any depth, is never written.
+- **The log in the registry** — every line from the backend's own loggers is also stored in the
+  registry (`log_entries`) within a few seconds, in the background, and never sent anywhere. A
+  successful health check is not stored, and neither is a traceback, an IP address, a header, a
+  body or a user name. When the registry cannot be written the request still succeeds, the line
+  `log_write_failed` says so here, and the next stored row `log_rows_dropped` counts the rows lost.
 - **`backup_created` has no `name`** — the snapshot's file name is `backup_name`: a log field cannot
   be called `name`.
 - **A line that is not JSON** — it is uvicorn's, in uvicorn's format: the startup banner, the access
