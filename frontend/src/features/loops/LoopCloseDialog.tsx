@@ -10,6 +10,7 @@ import { keys, useReadiness } from "@/lib/queries";
 import type { Loop } from "@/lib/types";
 import { OpenDelivery } from "./OpenDelivery";
 import { PocUnanswered } from "./PocUnanswered";
+import { useUnfinishedChoice } from "./useUnfinishedChoice";
 
 /** What the completion dialog is given, for a Loop with a plan and for one without. */
 export interface CompletionDialogProps {
@@ -27,8 +28,9 @@ export interface CompletionDialogProps {
  * The completion dialog of a Loop without a plan (`without_plan`): one decision of a signed-in
  * person closes it. It asks no QA question and has no QA section, and it warns about no work outside
  * a plan, since every Ticket of such a Loop is its work. The Tickets still open (`open_delivery`)
- * hold "Close the Loop" up until the person closes it without them; each one left then reads Not
- * done. The server reads only the version, the acceptance, the note and that choice.
+ * hold "Close the Loop" up until the person closes it without the ones shown; each one left then
+ * reads Not done. The server reads only the version, the acceptance, the note and that choice with
+ * the Tickets it was made for.
  */
 export function LoopCloseDialog({
   boardId,
@@ -43,8 +45,8 @@ export function LoopCloseDialog({
   const toast = useToast();
   const [note, setNote] = useState("");
   const unfinished = useReadiness(boardId, loop.id).data?.open_delivery ?? [];
-  const [acceptUnfinished, setAcceptUnfinished] = useState(false);
-  const heldByUnfinished = isHuman && unfinished.length > 0 && !acceptUnfinished;
+  const choice = useUnfinishedChoice(unfinished);
+  const heldByUnfinished = isHuman && unfinished.length > 0 && !choice.accepted;
   const unfinishedId = useId();
 
   const close = useMutation({
@@ -53,7 +55,7 @@ export function LoopCloseDialog({
         version: loop.version,
         accepted: true,
         note,
-        accept_unfinished: acceptUnfinished && unfinished.length > 0,
+        ...choice.fields,
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: keys.loop(boardId, loop.id) });
@@ -63,7 +65,8 @@ export function LoopCloseDialog({
       toast.push({ title: "Loop closed", variant: "success" });
     },
     onError: (error) => {
-      // A refusal for Tickets this dialog did not know were open shows them.
+      // A refusal for Tickets this dialog did not know were open, or for a list that changed since
+      // the person chose (`409 unfinished_changed`), shows the current list.
       void queryClient.invalidateQueries({ queryKey: keys.readiness(boardId, loop.id) });
       toast.push({
         title: "Could not close the Loop",
@@ -96,8 +99,8 @@ export function LoopCloseDialog({
             />
             <OpenDelivery
               tickets={unfinished}
-              accepted={acceptUnfinished}
-              onAcceptedChange={setAcceptUnfinished}
+              accepted={choice.accepted}
+              onAcceptedChange={choice.setAccepted}
               reasonId={unfinishedId}
               disabled={!isHuman}
             />

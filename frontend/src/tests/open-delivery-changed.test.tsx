@@ -1,0 +1,105 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http } from "msw";
+import { describe, expect, it } from "vitest";
+import { ToastProvider } from "@/components/ui/toast";
+import { LoopCompletionDialog } from "@/features/loops/LoopCompletionDialog";
+import type { OpenDeliveryTicket } from "@/lib/types";
+import { isRecord } from "./msw/cards";
+import { apiPath, failure, ok } from "./msw/envelope";
+import { BOARD_ID, LOOP, LOOP_PATH } from "./msw/loops";
+import { server } from "./msw/server";
+import { READINESS } from "./msw/ticketView";
+
+function open(id: string, key: string, title: string): OpenDeliveryTicket {
+  return { id, ticket_key: key, title, completed_at: null, archived_at: null };
+}
+
+const SEEN = [open("card-7", "SES-1-PH02-003", "Switch payments off")];
+const NOW_OPEN = [...SEEN, open("card-9", "SES-1-PH02-004", "Turn the old export off")];
+
+/**
+ * The dialog over a Loop whose readiness lists `SEEN` until the server refuses an acceptance with
+ * `409 unfinished_changed`, and `NOW_OPEN` from then on, as another person reopened a Ticket in
+ * between. Every acceptance sent is kept, and only the second one is taken.
+ */
+function renderDialog({ withoutPlan = false } = {}) {
+  let listed = SEEN;
+  const sent: Record<string, unknown>[] = [];
+  server.use(
+    http.get(apiPath(`${LOOP_PATH}/readiness`), () => ok({ ...READINESS, open_delivery: listed })),
+    http.post(apiPath(`${LOOP_PATH}/completion`), async ({ request }) => {
+      const body: unknown = await request.json();
+      if (isRecord(body)) sent.push(body);
+      if (sent.length > 1) return ok({});
+      listed = NOW_OPEN;
+      return failure(
+        409,
+        "unfinished_changed",
+        "The Tickets that are not done have changed since you saw them",
+        { open: NOW_OPEN },
+      );
+    }),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <ToastProvider>
+        <LoopCompletionDialog
+          boardId={BOARD_ID}
+          loop={{ ...LOOP, stage: "in_progress", without_plan: withoutPlan }}
+          open
+          isHuman
+          onClose={() => undefined}
+          onChanged={() => undefined}
+        />
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+  return { sent, user: userEvent.setup() };
+}
+
+describe("accepting without the Tickets that are not done, when they changed meanwhile", () => {
+  it("shows the new list after the refusal and asks the person again", async () => {
+    const { sent, user } = renderDialog();
+    const accept = () => screen.getByRole("button", { name: "Accept implementation" });
+    await user.click(await screen.findByRole("button", { name: "Accept without it" }));
+    await user.click(accept());
+
+    expect(await screen.findByText("Could not accept")).toBeInTheDocument();
+    expect(
+      screen.getByText("The Tickets that are not done have changed since you saw them"),
+    ).toBeInTheDocument();
+    // The new list is shown, and the choice made for the old one no longer holds.
+    expect(await screen.findByText("2 delivery Tickets are not done.")).toBeInTheDocument();
+    expect(screen.getByText("SES-1-PH02-004").parentElement).toHaveTextContent(
+      "SES-1-PH02-004 Turn the old export off",
+    );
+    expect(accept()).toHaveAttribute("aria-disabled", "true");
+    expect(sent[0]).toMatchObject({ accept_unfinished: true, unfinished_ids: ["card-7"] });
+
+    await user.click(screen.getByRole("button", { name: "Accept without them" }));
+    await user.click(accept());
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toMatchObject({
+      accept_unfinished: true,
+      unfinished_ids: ["card-7", "card-9"],
+    });
+    expect(await screen.findByText("Implementation accepted")).toBeInTheDocument();
+  });
+
+  it("does the same when closing a Loop without a plan", async () => {
+    const { sent, user } = renderDialog({ withoutPlan: true });
+    const close = () => screen.getByRole("button", { name: "Close the Loop" });
+    await user.click(await screen.findByRole("button", { name: "Accept without it" }));
+    await user.click(close());
+
+    expect(await screen.findByText("Could not close the Loop")).toBeInTheDocument();
+    expect(await screen.findByText("2 delivery Tickets are not done.")).toBeInTheDocument();
+    expect(close()).toHaveAttribute("aria-disabled", "true");
+    expect(sent).toHaveLength(1);
+  });
+});

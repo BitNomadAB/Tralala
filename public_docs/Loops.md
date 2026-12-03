@@ -223,8 +223,10 @@ first piece of work decides the path.
   **Close** *key* is one decision: "One decision closes a Loop without a plan. No QA is asked for."
   It lists the Tickets that are still open, and **Close the Loop** waits until they are done or
   the person chooses **Accept without it** (**Accept without them** for several). Such a Ticket
-  stays as it is and reads **Not done** in the closed Loop. Only a signed-in person closes a Loop;
-  a key is refused (`403 human_action_required`).
+  stays as it is and reads **Not done** in the closed Loop. The choice holds for the Tickets the
+  dialog showed: when another Ticket is open by the time the person closes, or one of them is done,
+  the Loop is not closed, the dialog shows the new list and the person chooses again. Only a
+  signed-in person closes a Loop; a key is refused (`403 human_action_required`).
 - **Its history.** Closing completes the Loop, which is read-only from then on, and Board history
   shows its record with **Closed without a plan** in place of the QA result. The record says
   `qa_status: not_run`, and a Ticket the Loop was closed without is kept with the disposition
@@ -785,7 +787,10 @@ actions**, **Finalize Loop**) names each of them: every Ticket a plan published 
 an archived one and one an earlier plan left on the Kanban included. A person either completes
 them first or chooses **Accept without them**. Nothing is changed on those Tickets by that; the
 decision and the Loop's activity record which they were, and once the Loop is completed each one
-that is still not done reads **Not done**. A token can never make this choice.
+that is still not done reads **Not done**. The choice holds for the Tickets the dialog showed:
+when the Tickets that are not done are others by the time the person accepts (one reopened, added
+or completed meanwhile), nothing is accepted, the dialog shows the new list and holds **Accept**
+until the person chooses for that one. A token can never make this choice.
 
 Accepting implementation records the decision and asks whether QA was performed. If it passed
 outside Tralala, a human attestation is captured and the Loop is finalized in the same transaction.
