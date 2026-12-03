@@ -35,6 +35,7 @@ from .decision_outcomes import DecisionOutcomeService
 from .decision_requests import DecisionRequestService
 from .discussions import DiscussionService
 from .events import EventService
+from .find import FindService
 from .lists import ListService
 from .log_store import LogStore
 from .loop_agents import LoopAgentService
@@ -193,6 +194,8 @@ class Services:
             plans=self.loop_plan,
             index=full_text_index(self.boards),
         )
+        # What a person typed, read as an id or as words, answered in groups across the boards.
+        self.find = FindService(self.board_store, self.registry_store)
         self.backup = BackupService(
             self.board,
             self.boards,

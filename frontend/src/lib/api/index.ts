@@ -8,6 +8,7 @@ import { attachmentsApi } from "./attachments";
 import { boardsApi } from "./boards";
 import { cardsApi } from "./cards";
 import { discussionsApi } from "./discussions";
+import { findApi } from "./find";
 import { logApi } from "./log";
 import { loopsApi } from "./loops";
 import { loopWorkflowApi } from "./loopWorkflow";
@@ -33,5 +34,6 @@ export const api = {
   ...attachmentsApi,
   ...discussionsApi,
   ...pocApi,
+  ...findApi,
   ...logApi,
 };

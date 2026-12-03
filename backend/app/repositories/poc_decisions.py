@@ -37,6 +37,11 @@ class PocDecisionAnswer:
 class PocDecisionRepository(Protocol):
     def get(self, decision_id: str) -> PocDecisionsRow | None: ...
 
+    def by_key_any_case(self, key: str) -> PocDecisionsRow | None:
+        """The record that carries this key (unique on the board), with ASCII letter case ignored
+        (``COLLATE NOCASE``), answered ones included."""
+        ...
+
     def for_loop(self, loop_id: str) -> list[PocDecisionsRow]:
         """The Loop's records by sequence, answered ones included."""
         ...

@@ -20,8 +20,8 @@ from ..repositories.cards import CardCounts
 from ..repositories.registry import RegistryUnitOfWork
 from ..repositories.search import CardSearch, FullTextIndex
 from .activity import activity_feed
-from .boards_registry import project_boards
 from .cards import CardRecord, card_record
+from .find import searchable_boards
 from .lists import BoardChecks
 from .loops import require_loop
 from .plan_views import Blocker, PlanViews, ReadinessItem
@@ -198,10 +198,7 @@ class SearchService:
         a Loop's search would read it as no filter and answer every Ticket."""
         if not q.strip():
             raise ValidationFailure("Search text must not be blank")
-        with self.accounts.reader() as registry:
-            boards, _ = project_boards(
-                registry.boards, status="active", sort="updated_at", limit=max_boards
-            )
+        boards = searchable_boards(self.accounts, limit=max_boards).boards
         results: list[SearchHit] = []
         engines: list[str] = []
         loop_count = 0

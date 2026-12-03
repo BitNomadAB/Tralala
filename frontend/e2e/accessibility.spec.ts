@@ -145,6 +145,26 @@ test.describe("accessibility", () => {
     expect(await blockingViolations(page, testInfo, "axe-discussion-inbox")).toEqual([]);
   });
 
+  test("the header with the search list open has no serious or critical axe violations", async ({
+    page,
+  }, testInfo) => {
+    await login(page);
+    await boardWithLoop(page, uniqueName("Accessible board"));
+    const title = uniqueName("A findable Ticket");
+    await addCard(page, "Todo", title);
+    await page.getByRole("link", { name: "Boards" }).click();
+    await expect(page.getByRole("heading", { name: "Boards", level: 1 })).toBeVisible();
+    const field = page.getByRole("combobox", { name: "Search all boards", exact: true });
+    await field.fill(title);
+    const list = page.getByRole("listbox", { name: "Search results" });
+    await expect(
+      list.getByRole("group", { name: "Mentioned in other Tickets", exact: true }),
+    ).toContainText(title);
+    await expect(field).toHaveAttribute("aria-expanded", "true");
+
+    expect(await blockingViolations(page, testInfo, "axe-find-list")).toEqual([]);
+  });
+
   test("the first Tab reaches the skip link, and a new page takes focus on its heading", async ({
     page,
   }) => {
