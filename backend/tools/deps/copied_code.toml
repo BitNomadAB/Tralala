@@ -7,4 +7,6 @@
 origin = "// Origin: shadcn/ui, MIT License, Copyright (c) 2023 shadcn; see NOTICE."
 
 # Paths from the repository root.
-files = []
+files = [
+  "frontend/src/components/ui/skeleton.tsx",
+]
