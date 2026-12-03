@@ -189,6 +189,10 @@ def test_the_route_resolves_reads_chooses_dispatches_and_runs_the_handler_only()
         "tool_failure",
         "state_refused",
         "asked_result",
+        # What the request log reads: the tool a call names and a refusal, on request.state.
+        "called_tool",
+        "_answer",
+        "note_refusal",
     }
 
 

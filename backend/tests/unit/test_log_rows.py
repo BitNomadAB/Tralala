@@ -108,6 +108,95 @@ def test_the_outcome_follows_the_status_and_the_level(
     assert outcome(level=level, status=status) == expected
 
 
+@pytest.mark.parametrize(
+    ("status", "answer_status", "expected"),
+    [
+        (200, None, "ok"),
+        (200, 403, "refused"),
+        (200, 409, "refused"),
+        (200, 503, "error"),
+        (400, None, "refused"),
+        (500, 409, "error"),
+    ],
+)
+def test_the_outcome_follows_what_a_200_answer_stands_for(
+    status: int, answer_status: int | None, expected: str
+) -> None:
+    assert outcome(level=logging.INFO, status=status, answer_status=answer_status) == expected
+
+
+# --- a call to /mcp ------------------------------------------------------------------------------
+
+
+def tool_call(
+    *, code: str | None = None, message: str | None = None, answer_status: int | None = None
+) -> NewLogEntry:
+    return row(
+        extra=request_line(
+            method="POST",
+            path="/mcp",
+            status=200,
+            duration_ms=4.0,
+            actor_id="key-owner",
+            replayed=False,
+            tool="move_ticket",
+            answer_status=answer_status,
+            error_code=code,
+            error_message=message,
+        )
+    )
+
+
+def test_a_successful_tool_call_is_ok_and_names_its_tool() -> None:
+    entry = tool_call()
+    assert (entry.outcome, entry.status, entry.tool, entry.error_code) == (
+        "ok",
+        200,
+        "move_ticket",
+        None,
+    )
+    assert extra_of(entry) == {"replayed": False}
+
+
+def test_a_refused_tool_call_is_refused_with_its_code_whatever_the_http_status() -> None:
+    entry = tool_call(code="version_conflict", message="Stale version", answer_status=409)
+    assert (entry.outcome, entry.status, entry.tool, entry.error_code, entry.error_message) == (
+        "refused",
+        200,
+        "move_ticket",
+        "version_conflict",
+        "Stale version",
+    )
+    assert extra_of(entry) == {"replayed": False, "answer_status": 409}
+
+
+def test_a_tool_that_failed_is_an_error_whatever_the_http_status() -> None:
+    entry = tool_call(code="generation_unavailable", message="No agent", answer_status=503)
+    assert (entry.outcome, entry.status, entry.tool, entry.error_code) == (
+        "error",
+        200,
+        "move_ticket",
+        "generation_unavailable",
+    )
+
+
+def test_a_tool_that_raised_is_an_error_row_that_names_the_tool() -> None:
+    error = _failure()
+    entry = row(
+        "unhandled_exception",
+        level=logging.ERROR,
+        extra={"path": "/mcp", "tool": "move_ticket", **error_fields(error)},
+        error=error,
+    )
+    assert (entry.outcome, entry.path, entry.tool, entry.error_type) == (
+        "error",
+        "/mcp",
+        "move_ticket",
+        "ValueError",
+    )
+    assert entry.extra_json is None
+
+
 # --- columns -------------------------------------------------------------------------------------
 
 

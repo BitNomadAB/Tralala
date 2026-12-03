@@ -158,6 +158,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     replayed=getattr(request.state, "replayed", False),
                     error_code=getattr(request.state, "error_code", None),
                     error_message=getattr(request.state, "error_message", None),
+                    tool=getattr(request.state, "tool", None),
+                    answer_status=getattr(request.state, "answer_status", None),
                 ),
             )
             return response
@@ -200,11 +202,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def unhandled_handler(request: Request, exc: Exception) -> JSONResponse:
         # The type and the frames (file, line, function) say where it happened; the message, the
         # source lines and the local values never reach the line, since they can carry SQL values.
-        # This handler runs outside the observability middleware, so it binds the request id again.
+        # This handler runs outside the observability middleware, so it binds the request id again,
+        # and its line is the only one such a request gets: it names the tool a call to /mcp ran.
+        tool = getattr(request.state, "tool", None)
         with bound_request_id(getattr(request.state, "request_id", "")):
             logger.error(
                 "unhandled_exception",
-                extra={"path": request.url.path, **error_fields(exc)},
+                extra={
+                    "path": request.url.path,
+                    **({"tool": tool} if isinstance(tool, str) else {}),
+                    **error_fields(exc),
+                },
             )
         return _error_response(
             request, 500, "internal_error", "An unexpected error occurred", retryable=True

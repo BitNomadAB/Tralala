@@ -60,7 +60,18 @@ WRITER_LOGGER: Final = "tralala.log_store"
 DROPPED_EVENT: Final = "log_rows_dropped"
 """The row that says how many rows the log lost, and why, since the last one it wrote."""
 
-TEXT_FIELDS: Final = ("method", "path", "actor_id", "error_code", "error_message", "error_type")
+TEXT_FIELDS: Final = (
+    "method",
+    "path",
+    "actor_id",
+    "tool",
+    "error_code",
+    "error_message",
+    "error_type",
+)
+ANSWER_STATUS_FIELD: Final = "answer_status"
+"""The status a 200 answer stands for (``core/request_log.py``); it decides the outcome with the
+status and stays in ``extra_json``."""
 TRACE_FIELD: Final = "trace"
 """The field of a line that holds its frames; stored as ``trace_json``."""
 COLUMN_FIELDS: Final = (*TEXT_FIELDS, "status", "duration_ms", TRACE_FIELD)
@@ -109,16 +120,19 @@ OMITTED_KEY: Final = "_omitted"
 _IP_CHARS: Final = 45  # the longest text form of an IPv6 address
 
 
-def outcome(*, level: int, status: int | None) -> str:
-    """``error`` when ``status`` is :data:`ERROR_STATUS` or higher or ``level`` is ERROR or higher;
-    ``refused`` when ``status`` is :data:`REFUSED_STATUS` up to :data:`ERROR_STATUS`; else ``ok``.
+def outcome(*, level: int, status: int | None, answer_status: int | None = None) -> str:
+    """``error`` when ``status`` or ``answer_status`` is :data:`ERROR_STATUS` or higher or
+    ``level`` is ERROR or higher; ``refused`` when either is :data:`REFUSED_STATUS` up to
+    :data:`ERROR_STATUS`; else ``ok``.
 
-    The one rule for a row's outcome: what decides it later (a refused tool call, a line from the
-    web) is added here.
+    The one rule for a row's outcome. ``answer_status`` is what a 200 answer stands for: a call to
+    ``/mcp`` whose tool refused is refused, and one whose tool failed is an error, whatever the HTTP
+    status (``core/request_log.py``). What decides it later (a line from the web) is added here.
     """
-    if level >= logging.ERROR or (status is not None and status >= ERROR_STATUS):
+    statuses = [value for value in (status, answer_status) if value is not None]
+    if level >= logging.ERROR or any(value >= ERROR_STATUS for value in statuses):
         return OUTCOME_ERROR
-    if status is not None and status >= REFUSED_STATUS:
+    if any(value >= REFUSED_STATUS for value in statuses):
         return OUTCOME_REFUSED
     return OUTCOME_OK
 
@@ -274,7 +288,11 @@ def entry_from_fields(fields: Mapping[str, object], *, level: int) -> NewLogEntr
     entry = NewLogEntry(
         ts=str(fields.get("ts", "")),
         level=str(fields.get("level", "")),
-        outcome=outcome(level=level, status=status),
+        outcome=outcome(
+            level=level,
+            status=status,
+            answer_status=_integer_column(fields.get(ANSWER_STATUS_FIELD)),
+        ),
         source=SOURCE_SERVER,
         event=_bounded(str(fields.get("event", "")), TEXT_COLUMN_CHARS),
         logger=str(fields.get("logger", "")),
@@ -284,6 +302,7 @@ def entry_from_fields(fields: Mapping[str, object], *, level: int) -> NewLogEntr
         status=status,
         duration_ms=duration_ms,
         actor_id=texts["actor_id"],
+        tool=texts["tool"],
         error_code=texts["error_code"],
         error_message=texts["error_message"],
         error_type=texts["error_type"],
