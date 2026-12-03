@@ -94,9 +94,9 @@ docker build --build-arg TRALALA_BUILD="$(git log -1 --format='%h %cs')" -t tral
 
 Without it the build is `unknown`, and Tralala works the same. The stamp is a build argument, read
 from the environment variable `TRALALA_BUILD` at start, so set it in the shell for the build rather
-than in `.env`, where it would stay behind after the next `git pull`. The backend refuses to start
-with a stamp that is not a commit (7 to 40 hexadecimal characters), one space and a date
-(`YYYY-MM-DD`). From source, set `TRALALA_BUILD` the same way before you start the backend, or leave
+than in `.env`, where it would stay behind after the next `git pull`. A stamp that is not a commit
+(7 to 40 hexadecimal characters), one space and a date (`YYYY-MM-DD`) never stops the backend: the
+build is then `unknown`, and the start logs the warning `build_stamp_refused`. From source, set `TRALALA_BUILD` the same way before you start the backend, or leave
 it out.
 
 ### TLS

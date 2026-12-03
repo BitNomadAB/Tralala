@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Self
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator
+from pydantic import Field, PrivateAttr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from .build import BUILD_UNKNOWN, checked_build
+from .build import BUILD_UNKNOWN, build_refused, checked_build
 
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
 PUBLIC_URL_SCHEMES = ("http", "https")
@@ -155,8 +156,10 @@ class Settings(BaseSettings):
     # rows a day on a small installation; 0 switches the ceiling off.
     log_max_rows: int = Field(default=1_000_000, ge=0)
     # The build stamp (TRALALA_BUILD): the commit and its date, "2334d0f1a2b3 2026-12-03", written
-    # into the image as a build argument (backend/Dockerfile). Unset, the build is "unknown".
+    # into the image as a build argument (backend/Dockerfile). Unset, or in any other form, the
+    # build is "unknown"; another form never stops the start, which logs one warning instead.
     build: str = BUILD_UNKNOWN
+    _build_refused: bool = PrivateAttr(default=False)
 
     @field_validator("log_level", mode="after")
     @classmethod
@@ -166,10 +169,18 @@ class Settings(BaseSettings):
             raise ValueError(f"log_level must be one of {', '.join(LOG_LEVELS)}")
         return cleaned
 
-    @field_validator("build", mode="after")
-    @classmethod
-    def _stamped_build(cls, value: str) -> str:
-        return checked_build(value)
+    @model_validator(mode="after")
+    def _stamped_build(self) -> Self:
+        # The value as given decides the warning; the field keeps only a stamp or "unknown", so no
+        # free text reaches the page or an exported file.
+        self._build_refused = build_refused(self.build)
+        self.build = checked_build(self.build)
+        return self
+
+    @property
+    def build_stamp_refused(self) -> bool:
+        """Whether TRALALA_BUILD held something other than a stamp (and the build is "unknown")."""
+        return self._build_refused
 
     @field_validator("public_url", mode="after")
     @classmethod

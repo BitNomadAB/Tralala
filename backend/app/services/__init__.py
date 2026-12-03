@@ -4,6 +4,7 @@ import logging
 import platform
 import sqlite3
 
+from ..core.build import warn_if_refused
 from ..core.config import Settings
 from ..repositories.sql.backups import SqliteBoardSnapshots
 from ..repositories.sql.board import (
@@ -288,6 +289,8 @@ class Services:
         """Take the data directory, then migrate, before the application accepts requests."""
         self.data_lock.acquire()
         self.migrations.migrate_registry()
+        # A TRALALA_BUILD in another form leaves the build unknown and says so once; never a stop.
+        warn_if_refused(self.settings.build_stamp_refused)
         self.auth.bootstrap_admin()
         self.role_templates.seed_defaults()
         resealed = self.agent.reseal_credentials()

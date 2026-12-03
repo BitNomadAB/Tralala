@@ -4,13 +4,20 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import UTC, datetime
 
 import pytest
-from pydantic import JsonValue, ValidationError
+from pydantic import JsonValue
 from pydantic_settings import SettingsConfigDict
 
-from app.core.build import BUILD_UNKNOWN, checked_build
+from app.core.build import (
+    BUILD_STAMP_REFUSED,
+    BUILD_UNKNOWN,
+    build_refused,
+    checked_build,
+    warn_if_refused,
+)
 from app.core.config import Settings
 from app.core.context import ROLE_ADMIN, ActorContext
 from app.services.private_log import FORM_PUBLIC, Installation, LogFilters, PrivateLogService
@@ -43,27 +50,28 @@ def test_a_stamp_is_the_commit_and_its_date_or_unknown(value: str | None, expect
     assert checked_build(value) == expected
 
 
-@pytest.mark.parametrize(
-    "value",
-    [
-        "2334d0f1a2b3",
-        "2026-12-03",
-        "v1.2.0 2026-12-03",
-        "2334d0 2026-12-03",
-        f"{'a' * 41} 2026-12-03",
-        "2334d0f1a2b3 2026-12-03 builder@host",
-        "2334d0f1a2b3 03-12-2026",
-        "2334d0f1a2b3 2026-12-03T10:00:00Z",
-    ],
-)
-def test_anything_but_a_commit_and_a_date_is_refused(value: str) -> None:
-    with pytest.raises(ValueError, match=r"^build \(TRALALA_BUILD\) must be <commit> <YYYY-MM-DD>"):
-        checked_build(value)
+REFUSED = [
+    "2334d0f1a2b3",
+    "2026-12-03",
+    "v1.2.0 2026-12-03",
+    "2334d0 2026-12-03",
+    f"{'a' * 41} 2026-12-03",
+    "2334d0f1a2b3 2026-12-03 builder@host",
+    "2334d0f1a2b3 03-12-2026",
+    "2334d0f1a2b3 2026-12-03T10:00:00Z",
+    "2334d0f1a2b3 2026-02-30",
+]
 
 
-def test_a_date_that_does_not_exist_is_refused() -> None:
-    with pytest.raises(ValueError, match=r"date that does not exist: 2026-02-30$"):
-        checked_build("2334d0f1a2b3 2026-02-30")
+@pytest.mark.parametrize("value", REFUSED)
+def test_anything_but_a_commit_and_a_date_is_read_as_unknown(value: str) -> None:
+    assert checked_build(value) == BUILD_UNKNOWN
+    assert build_refused(value) is True
+
+
+@pytest.mark.parametrize("value", [None, "", "  ", "unknown", STAMP])
+def test_an_unset_value_or_a_stamp_is_not_refused(value: str | None) -> None:
+    assert build_refused(value) is False
 
 
 def test_the_setting_is_read_from_tralala_build(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -71,13 +79,29 @@ def test_the_setting_is_read_from_tralala_build(monkeypatch: pytest.MonkeyPatch)
     assert EnvironmentSettings().build == BUILD_UNKNOWN
     # The Dockerfile hands an image built without the argument an empty variable.
     monkeypatch.setenv("TRALALA_BUILD", "")
-    assert EnvironmentSettings().build == BUILD_UNKNOWN
+    unset = EnvironmentSettings()
+    assert (unset.build, unset.build_stamp_refused) == (BUILD_UNKNOWN, False)
     monkeypatch.setenv("TRALALA_BUILD", STAMP)
-    assert EnvironmentSettings().build == STAMP
-    # The same check stops the settings, so the server does not start with another value.
+    stamped = EnvironmentSettings()
+    assert (stamped.build, stamped.build_stamp_refused) == (STAMP, False)
+    # Another form never stops the start: the build is unknown, and the start warns once.
     monkeypatch.setenv("TRALALA_BUILD", "my laptop")
-    with pytest.raises(ValidationError, match=r"build \(TRALALA_BUILD\) must be"):
-        EnvironmentSettings()
+    other = EnvironmentSettings()
+    assert (other.build, other.build_stamp_refused) == (BUILD_UNKNOWN, True)
+
+
+def test_a_refused_stamp_is_one_warning_without_its_value(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="tralala.build"):
+        warn_if_refused(EnvironmentSettings(build="my laptop build 7").build_stamp_refused)
+        warn_if_refused(EnvironmentSettings(build=STAMP).build_stamp_refused)
+    assert [record.getMessage() for record in caplog.records] == [BUILD_STAMP_REFUSED]
+    record = caplog.records[0]
+    assert record.levelno == logging.WARNING
+    assert record.__dict__["expected"] == "<commit> <YYYY-MM-DD>"
+    assert record.__dict__["build"] == BUILD_UNKNOWN
+    assert "laptop" not in repr(record.__dict__)
 
 
 def test_the_log_and_its_file_name_the_stamped_build() -> None:
