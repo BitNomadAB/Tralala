@@ -1,6 +1,6 @@
 import { CheckSquare } from "lucide-react";
 import { useId } from "react";
-import { Button } from "@/components/ui/button";
+import { HeldButton } from "@/components/ui/held-button";
 import { Input } from "@/components/ui/input";
 import type { Checklist, ChecklistItem } from "@/lib/types";
 
@@ -8,6 +8,7 @@ import type { Checklist, ChecklistItem } from "@/lib/types";
  * The Ticket's checklists in the rail's More: each with its count, its items as checkboxes named by
  * their text (the whole row, at least 24 px high, is the target), and a form to add an item; a form
  * to add a checklist above them. The heading sits one level under the Ticket's title (`level`).
+ * Each Add is held while what it adds is on its way, so a second press adds nothing.
  */
 export function CardChecklists({
   level,
@@ -15,9 +16,11 @@ export function CardChecklists({
   checklistTitle,
   onChecklistTitleChange,
   onAddChecklist,
+  addingChecklist,
   itemText,
   onItemTextChange,
   onAddItem,
+  addingItemTo,
   onToggleItem,
 }: {
   level: 2 | 3;
@@ -25,9 +28,13 @@ export function CardChecklists({
   checklistTitle: string;
   onChecklistTitleChange: (title: string) => void;
   onAddChecklist: (title: string) => void;
+  /** A new checklist is on its way. */
+  addingChecklist: boolean;
   itemText: Record<string, string>;
   onItemTextChange: (checklistId: string, text: string) => void;
   onAddItem: (checklistId: string, text: string) => void;
+  /** The checklist a new item is on its way to, or null. */
+  addingItemTo: string | null;
   onToggleItem: (item: ChecklistItem) => void;
 }) {
   const headingId = useId();
@@ -52,14 +59,15 @@ export function CardChecklists({
             value={checklistTitle}
             onChange={(event) => onChecklistTitleChange(event.target.value)}
           />
-          <Button
+          <HeldButton
             size="sm"
             type="submit"
             aria-label="Add checklist"
+            held={addingChecklist}
             disabled={!checklistTitle.trim()}
           >
             Add
-          </Button>
+          </HeldButton>
         </form>
       </div>
       {checklists.length === 0 ? (
@@ -73,6 +81,7 @@ export function CardChecklists({
               text={itemText[checklist.id] ?? ""}
               onTextChange={(text) => onItemTextChange(checklist.id, text)}
               onAddItem={(text) => onAddItem(checklist.id, text)}
+              adding={addingItemTo === checklist.id}
               onToggleItem={onToggleItem}
             />
           ))}
@@ -88,12 +97,14 @@ function ChecklistBlock({
   text,
   onTextChange,
   onAddItem,
+  adding,
   onToggleItem,
 }: {
   checklist: Checklist;
   text: string;
   onTextChange: (text: string) => void;
   onAddItem: (text: string) => void;
+  adding: boolean;
   onToggleItem: (item: ChecklistItem) => void;
 }) {
   const done = checklist.items.filter((item) => item.completed).length;
@@ -137,14 +148,15 @@ function ChecklistBlock({
           value={text}
           onChange={(event) => onTextChange(event.target.value)}
         />
-        <Button
+        <HeldButton
           size="sm"
           variant="ghost"
           type="submit"
           aria-label={`Add item to ${checklist.title}`}
+          held={adding}
         >
           Add
-        </Button>
+        </HeldButton>
       </form>
     </div>
   );

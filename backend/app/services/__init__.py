@@ -192,7 +192,12 @@ class Services:
         self.list = ListService(self.board, self.board_store)
         self.label = LabelService(self.board, self.board_store)
         self.checklist = ChecklistService(self.board, self.board_store)
-        self.comment = CommentService(self.board, self.board_store, self.registry_store)
+        self.comment = CommentService(
+            self.board,
+            self.board_store,
+            self.registry_store,
+            idempotency_ttl_seconds=settings.idempotency_ttl_seconds,
+        )
         self.search = SearchService(
             self.board,
             self.board_store,

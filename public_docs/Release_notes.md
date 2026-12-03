@@ -88,6 +88,17 @@ Worth knowing when you look at the dashboard:
   and the Loop's header said "Waits for the RoadMap" while a RoadMap a worker had handed in waited
   for a person; they now say "Waits for you to approve the RoadMap" and open it on the Plan tab. An
   analysis that was reset, which leaves an empty draft, no longer counts as waiting for a review.
+- **Info is no longer overwritten unseen.** The Plan tab saves your Info draft over the revision
+  it started from, and its field takes text only once Info has loaded. When someone else saved Info
+  while you wrote, the save is refused and says so; your text stays in the field, the latest Info
+  is shown above it, and saving again replaces it. A signed-in person's
+  `PUT .../documents/info` now sends `expected_revision_id` once Info has a revision and gets
+  `409 document_stale` without it; a key's `write_info` and its REST call are unchanged.
+- **A comment and a new card are sent once.** **Send** under a comment and **Add card** on the
+  Kanban are held while they send, so a second press adds nothing, and each sends an
+  `Idempotency-Key`, so a retry of the same request is answered with what the first one wrote.
+  `POST .../cards/{card_id}/comments` now takes that header as card creation does; without it a
+  comment is written as before. The checklist **Add** buttons are held while they send too.
 - **The list of keys says "never expires"** beside a key an administrator issued without an expiry.
 - **Board counters are cached**, because they live in each board's own database. A write through the
   app refreshes them immediately; a board file changed behind the app's back can show a number up to

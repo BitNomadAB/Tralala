@@ -18,11 +18,14 @@ const INFO_AGENT_NOTE =
  * given, takes the save button's place: the question asked before a save that would leave a running
  * generation without a result. When the question goes (Back, a choice, or the run ending by itself)
  * a focus it took along comes back to the save button. A person's save button is never `disabled`:
- * saving or with nothing changed it says so beside it and keeps the focus (WCAG 2.4.3).
+ * saving or with nothing changed it says so beside it and keeps the focus (WCAG 2.4.3). Until the
+ * documents have answered (`loading`) the field takes no text: a draft started then would not know
+ * the revision it is written over.
  */
 export function InfoEditor({
   value,
   onChange,
+  loading = false,
   isHuman,
   readOnly,
   saving,
@@ -32,6 +35,8 @@ export function InfoEditor({
 }: {
   value: string;
   onChange: (value: string) => void;
+  /** The documents have not answered yet. */
+  loading?: boolean | undefined;
   isHuman: boolean;
   readOnly: boolean;
   /** The save is being recorded. */
@@ -45,6 +50,9 @@ export function InfoEditor({
   useFocusBack(saveGuard !== undefined && saveGuard !== null, () =>
     document.getElementById(saveId),
   );
+  let saveReason: string | null = changed ? null : "No changes to save";
+  if (loading) saveReason = "Loading Info…";
+  if (saving) saveReason = "Saving…";
   return (
     <div className="flex flex-col gap-2">
       <Field label="Write or revise Info" htmlFor="loop-info" hint={INFO_AUTHORS_HINT}>
@@ -55,7 +63,7 @@ export function InfoEditor({
           onChange={(event) => onChange(event.target.value)}
           placeholder="The goal: what should be true when this Loop is done. Then requirements, constraints and links."
           maxLength={200000}
-          disabled={readOnly || !isHuman}
+          disabled={readOnly || !isHuman || loading}
         />
       </Field>
       {!isHuman ? <p className="text-xs text-[var(--warning)]">{INFO_AGENT_NOTE}</p> : null}
@@ -66,11 +74,7 @@ export function InfoEditor({
               Save as new revision
             </Button>
           ) : (
-            <ReasonButton
-              id={saveId}
-              disabledReason={saving ? "Saving…" : changed ? null : "No changes to save"}
-              onClick={onSave}
-            >
+            <ReasonButton id={saveId} disabledReason={saveReason} onClick={onSave}>
               Save as new revision
             </ReasonButton>
           ))}

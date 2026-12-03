@@ -63,8 +63,8 @@ export function LoopKanban({
   const [activeCard, setActiveCard] = useState<Card | null>(null);
 
   const createCardMutation = useMutation({
-    mutationFn: ({ listId, title }: { listId: string; title: string }) =>
-      api.createCard(boardId, loopId, { list_id: listId, title }),
+    mutationFn: ({ listId, title, key }: { listId: string; title: string; key: string }) =>
+      api.createCard(boardId, loopId, { list_id: listId, title }, key),
     onSuccess: onCardsChanged,
     onError: (error) => {
       toast.push({
@@ -199,8 +199,8 @@ export function LoopKanban({
                   focus={moves.columnFocus?.listId === list.id ? moves.columnFocus.control : null}
                   onFocused={moves.columnFocused}
                   onOpenCard={(card) => onOpenCard(card.id)}
-                  onCreateCard={async (title) => {
-                    await createCardMutation.mutateAsync({ listId: list.id, title });
+                  onCreateCard={async (title, key) => {
+                    await createCardMutation.mutateAsync({ listId: list.id, title, key });
                   }}
                   onRename={(name) => renameListMutation.mutate({ listId: list.id, name })}
                   onArchive={() => moves.archiveColumn(list)}

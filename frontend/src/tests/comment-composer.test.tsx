@@ -14,7 +14,7 @@ const BRAVO: AgentDirectoryEntry = {
 };
 
 /** The composer over `comment`, with the suggestions `suggestions` open. */
-function renderComposer(comment: string, suggestions: AgentDirectoryEntry[] = []) {
+function renderComposer(comment: string, suggestions: AgentDirectoryEntry[] = [], sending = false) {
   const onSubmitComment = vi.fn<(content: string) => void>();
   const onCloseSuggestions = vi.fn<() => void>();
   render(
@@ -29,6 +29,7 @@ function renderComposer(comment: string, suggestions: AgentDirectoryEntry[] = []
         onChooseAgent={() => undefined}
         commentField={createRef<HTMLTextAreaElement>()}
         onSubmitComment={onSubmitComment}
+        sending={sending}
       />
     </AnnouncerProvider>,
   );
@@ -50,6 +51,18 @@ describe("the comment box", () => {
     expect(screen.getByRole("button", { name: "Send comment" })).toBeDisabled();
     fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
     expect(onSubmitComment).not.toHaveBeenCalled();
+  });
+
+  it("holds Send and Ctrl+Enter while a comment is on its way", () => {
+    const { field, onSubmitComment } = renderComposer("Looks good", [], true);
+    const send = screen.getByRole("button", { name: "Send comment" });
+    expect(send).toHaveAttribute("aria-disabled", "true");
+    send.focus();
+    fireEvent.click(send);
+    fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+    fireEvent.submit(field.closest("form") ?? field);
+    expect(onSubmitComment).not.toHaveBeenCalled();
+    expect(send).toHaveFocus();
   });
 
   it("leaves plain Enter to the field, a new line", () => {

@@ -4,8 +4,10 @@ import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { HeldButton } from "@/components/ui/held-button";
 import { Input } from "@/components/ui/input";
 import { Menu, type MenuItem } from "@/components/ui/menu";
+import { newIdempotencyKey } from "@/lib/api";
 import type { BoardList, Card } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import type { DragData } from "./dragData";
@@ -17,7 +19,9 @@ import type { CardControl, ColumnControl } from "./useKanbanMoves";
  * column named Done is a column like any other; only completing a Ticket completes it. Renaming,
  * moving left or right (`moveItems`) and archiving sit in the column's quiet menu; each card's own
  * menu holds `cardActions(card)`. `focus` and `focusCard` hand the focus to this column's grip or
- * menu button, or to a card's control, after a move (see `useKanbanMoves`).
+ * menu button, or to a card's control, after a move (see `useKanbanMoves`). A new card is sent
+ * once: while it is on its way Enter and "Add card" do nothing, and every send of the same title
+ * carries the same idempotency key, so the server answers a repeat with the card it made.
  */
 export function KanbanColumn({
   list,
@@ -49,7 +53,8 @@ export function KanbanColumn({
   focus: ColumnControl | null;
   onFocused: () => void;
   onOpenCard: (card: Card) => void;
-  onCreateCard: (title: string) => Promise<void>;
+  /** Rejects when the card was not made; the caller says why. */
+  onCreateCard: (title: string, idempotencyKey: string) => Promise<void>;
   onRename: (name: string) => void;
   onArchive: () => void;
 }) {
@@ -64,6 +69,11 @@ export function KanbanColumn({
   });
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState("");
+  const [sending, setSending] = useState(false);
+  // The key of the title in the field, made at its first send. `sendingNow` stops a second press
+  // in the same moment, before the button is rendered as held.
+  const cardKey = useRef<string | null>(null);
+  const sendingNow = useRef(false);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(list.name);
   const header = useRef<HTMLElement>(null);
@@ -94,13 +104,29 @@ export function KanbanColumn({
   }, [focus, onFocused]);
 
   async function submitCard() {
-    if (!title.trim()) return;
-    await onCreateCard(title.trim());
-    closeAdding();
+    if (!title.trim() || sendingNow.current) return;
+    sendingNow.current = true;
+    setSending(true);
+    cardKey.current ??= newIdempotencyKey();
+    try {
+      await onCreateCard(title.trim(), cardKey.current);
+      closeAdding();
+    } catch {
+      // The caller said why; the title stays for another try, with the same key.
+    } finally {
+      sendingNow.current = false;
+      setSending(false);
+    }
+  }
+
+  function changeTitle(value: string) {
+    cardKey.current = null;
+    setTitle(value);
   }
 
   function closeAdding() {
     refocus.current = "add";
+    cardKey.current = null;
     setTitle("");
     setAdding(false);
   }
@@ -237,16 +263,16 @@ export function KanbanColumn({
               value={title}
               aria-label={`New card in ${list.name}`}
               placeholder="Card title"
-              onChange={(event) => setTitle(event.target.value)}
+              onChange={(event) => changeTitle(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Escape") closeAdding();
               }}
               className="mb-1.5"
             />
             <div className="flex gap-1.5">
-              <Button size="sm" type="submit" disabled={!title.trim()}>
+              <HeldButton size="sm" type="submit" held={sending} disabled={!title.trim()}>
                 Add card
-              </Button>
+              </HeldButton>
               <Button size="sm" variant="ghost" onClick={closeAdding}>
                 Cancel
               </Button>

@@ -59,7 +59,8 @@ function Composer() {
       onMentionIndexChange={comments.setMentionIndex}
       onChooseAgent={comments.chooseAgent}
       commentField={comments.commentField}
-      onSubmitComment={(content) => comments.addComment.mutate(content)}
+      onSubmitComment={comments.submitComment}
+      sending={comments.sending}
     />
   );
 }
@@ -192,6 +193,7 @@ describe("mentioning an agent in a comment", () => {
           onChooseAgent={() => undefined}
           commentField={{ current: null }}
           onSubmitComment={() => undefined}
+          sending={false}
         />
       </ToastProvider>,
     );

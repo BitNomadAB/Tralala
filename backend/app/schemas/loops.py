@@ -98,7 +98,11 @@ class InfoRevisionWrite(StrictModel):
     content: BodyText
     note: ShortText = ""
     expected_revision_id: Id | None = Field(
-        default=None, description="Current Info revision the author edited from"
+        default=None,
+        description=(
+            "Current Info revision the author edited from; a mismatch returns document_stale. "
+            "A signed-in person sends it once Info has a revision; a key may leave it out"
+        ),
     )
 
 

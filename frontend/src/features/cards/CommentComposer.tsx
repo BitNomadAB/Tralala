@@ -1,6 +1,6 @@
 import { Bot, CornerDownLeft, Send } from "lucide-react";
 import { useId, type Dispatch, type RefObject, type SetStateAction } from "react";
-import { Button } from "@/components/ui/button";
+import { HeldButton } from "@/components/ui/held-button";
 import { Textarea } from "@/components/ui/input";
 import { useAnnounceWhen } from "@/components/ui/useAnnounce";
 import type { AgentDirectoryEntry } from "@/lib/types";
@@ -13,7 +13,8 @@ import { mentionAnnouncement } from "./ticketText";
  * only the list (the field is `data-keeps-escape` while it is open, so the Ticket's dialog and the
  * unsent comment stay), and a press on a suggestion chooses it. The highlight is marked by an
  * Enter sign and bold text, not by colour alone, and a screen reader hears how many agents match
- * and which one is highlighted. Ctrl (or Cmd) + Enter sends, as the Send button does.
+ * and which one is highlighted. Ctrl (or Cmd) + Enter sends, as the Send button does. While a
+ * comment is on its way (`sending`) Send is held and keeps the focus, and neither sends again.
  *
  * The field stays a textbox: a textarea takes no combobox role and no `aria-expanded` (axe:
  * aria-allowed-role, aria-allowed-attr), so the announcement says what `aria-expanded` would.
@@ -28,6 +29,7 @@ export function CommentComposer({
   onChooseAgent,
   commentField,
   onSubmitComment,
+  sending,
 }: {
   comment: string;
   onCommentChange: (value: string, caret: number) => void;
@@ -39,8 +41,12 @@ export function CommentComposer({
   onChooseAgent: (agent: AgentDirectoryEntry) => void;
   commentField: RefObject<HTMLTextAreaElement | null>;
   onSubmitComment: (content: string) => void;
+  sending: boolean;
 }) {
   const listId = useId();
+  const send = () => {
+    if (comment.trim() && !sending) onSubmitComment(comment.trim());
+  };
   const open = suggestions.length > 0;
   const optionId = (index: number) => `${listId}-option-${String(index)}`;
   useAnnounceWhen(
@@ -57,7 +63,7 @@ export function CommentComposer({
         className="mt-2 flex items-end gap-1.5"
         onSubmit={(event) => {
           event.preventDefault();
-          if (comment.trim()) onSubmitComment(comment.trim());
+          send();
         }}
       >
         <div className="relative flex-1">
@@ -77,7 +83,7 @@ export function CommentComposer({
             onKeyDown={(event) => {
               if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
                 event.preventDefault();
-                if (comment.trim()) onSubmitComment(comment.trim());
+                send();
                 return;
               }
               if (!open) return;
@@ -142,9 +148,15 @@ export function CommentComposer({
             </div>
           ) : null}
         </div>
-        <Button type="submit" size="icon" aria-label="Send comment" disabled={!comment.trim()}>
+        <HeldButton
+          type="submit"
+          size="icon"
+          aria-label="Send comment"
+          held={sending}
+          disabled={!comment.trim()}
+        >
           <Send size={14} aria-hidden="true" />
-        </Button>
+        </HeldButton>
       </form>
       <p className="m-0 mt-1.5 text-xs text-[var(--foreground-faint)]">
         <kbd className="font-sans">Ctrl</kbd> + <kbd className="font-sans">Enter</kbd> sends
