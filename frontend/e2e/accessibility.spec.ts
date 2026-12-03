@@ -142,6 +142,7 @@ test.describe("accessibility", () => {
     const question = `Is this readable? ${uniqueName("Q")}`;
     await askOnly(page, agentName, question);
     const thread = page.getByRole("dialog", { name: question });
+    // The round runs in the background and fails at the closed endpoint; the page reads it a poll later.
     await expect(
       thread.getByText(`No answer from ${agentName}: the agent could not be reached.`),
     ).toBeVisible({ timeout: 30_000 });
@@ -207,6 +208,7 @@ test.describe("accessibility", () => {
   test("the log page has no serious or critical axe violations", async ({ page }, testInfo) => {
     await login(page);
     // The sign-in's own requests reach the log through its background writer within seconds.
+    // The installation's log is written in the background, so its first row comes a moment later.
     await expect
       .poll(
         async () => {

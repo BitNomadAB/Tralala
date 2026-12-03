@@ -46,7 +46,7 @@ test.describe("agent access", () => {
     const created = await agent.post(`/api/v1/boards/${boardId}/loops/${loopId}/cards`, {
       data: { list_id: todo.id, title: "Agent-created task", priority: "medium" },
     });
-    expect(created.status()).toBe(201, await created.text());
+    expect(created.status(), await created.text()).toBe(201);
     const card = (await created.json()).data as { id: string; version: number };
     expect(card.version).toBe(1);
 

@@ -15,7 +15,8 @@ import { boardWithLoop, csrfToken, login, openPlanDocument, showTab, uniqueName 
 /**
  * The progress panel is the run's process tree, written step by step, so the only honest way to test
  * it is a provider that answers slowly (`stand-in-model.ts`): fast enough to finish inside a journey
- * but slow enough that the intermediate steps are visible.
+ * but slow enough that the intermediate steps are visible. Its 30 s waits are that provider's own
+ * time for a run, not a wait around a fault.
  */
 let server: http.Server | null = null;
 

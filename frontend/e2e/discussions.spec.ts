@@ -29,6 +29,8 @@ async function hangUpEndpoint(): Promise<{ url: string; close: () => Promise<voi
   };
 }
 
+// A round is a real call to the stand-in provider in the background; the page shows its answer
+// when the next poll reads it. The wait is the run's own time, not a wait around a fault.
 const RUN_TIMEOUT = { timeout: 30_000 };
 
 test.describe("a discussion on a Ticket", () => {
