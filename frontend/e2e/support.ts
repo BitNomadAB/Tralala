@@ -131,6 +131,9 @@ export async function dragCardToList(
 
   await page.mouse.move(startX, startY);
   await page.mouse.down();
+  // Paced, not a wait for a fault: dnd-kit works out what the pointer is over once a frame, so a
+  // step a frame apart (20 ms) passes over each column as a hand does, and the pause before the
+  // release lets it settle on the column the pointer ended on.
   for (let step = 1; step <= 20; step += 1) {
     await page.mouse.move(
       startX + ((endX - startX) * step) / 20,
@@ -152,15 +155,15 @@ export async function openBoardFromDashboard(page: Page, name: string): Promise<
 }
 
 export function boardIdFromUrl(page: Page): string {
-  const match = /\/boards\/([0-9a-f-]{36})/.exec(page.url());
-  if (!match) throw new Error(`No board id in ${page.url()}`);
-  return match[1];
+  const id = /\/boards\/([0-9a-f-]{36})/.exec(page.url())?.[1];
+  if (id === undefined) throw new Error(`No board id in ${page.url()}`);
+  return id;
 }
 
 export function loopIdFromUrl(page: Page): string {
-  const match = /\/boards\/[0-9a-f-]{36}\/loops\/([0-9a-f-]{36})/.exec(page.url());
-  if (!match) throw new Error(`No loop id in ${page.url()}`);
-  return match[1];
+  const id = /\/boards\/[0-9a-f-]{36}\/loops\/([0-9a-f-]{36})/.exec(page.url())?.[1];
+  if (id === undefined) throw new Error(`No loop id in ${page.url()}`);
+  return id;
 }
 
 export async function resolveLoopId(

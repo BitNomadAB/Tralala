@@ -43,30 +43,29 @@ function formOf(asked: AskedResult): Record<string, unknown> {
 }
 
 /**
- * Answers the form with `choice`. A board agent left by another journey may be writing the
- * analysis for people when the answer arrives; the review refuses the approval for as long, and the
- * tool says so (`not_taken`, `generation_in_progress`) and takes nothing. Then the key asks again
- * and the answer goes again, as a coding session would, until it is taken.
+ * Waits until no board agent writes the Loop's analysis for people. A board agent left by another
+ * journey may start that run when the analysis comes in (the same request starts it); the review
+ * refuses an approval for as long as it writes (`generation_in_progress`), and `ask_person` then
+ * reports the answer as not taken. This waits on the run's own state rather than answering again
+ * until the answer is taken.
  */
-async function answerUntilTaken(
-  page: Page,
-  token: string,
-  args: Record<string, unknown>,
-  state: string,
-  choice: string,
-): Promise<AskedResult> {
-  let current = state;
-  for (let attempt = 0; attempt < 30; attempt += 1) {
-    const answer = await mcpAsk(page, token, "ask_person", args, answering(current, choice));
-    const status = answer.structuredContent?.status;
-    if (status !== "not_taken") return answer;
-    expect(answer.structuredContent?.code).toBe("generation_in_progress");
-    await page.waitForTimeout(1000);
-    const again = await mcpAsk(page, token, "ask_person", args, { elicitation: FORM_AND_URL });
-    formOf(again);
-    current = again.requestState ?? "";
-  }
-  throw new Error("the person's answer was never taken");
+async function untilNoBriefIsWritten(page: Page, boardId: string, loopId: string): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const found = await page.request.get(
+          `/api/v1/boards/${boardId}/loops/${loopId}/generation-runs`,
+        );
+        const runs = ((await found.json()) as { data: { purpose: string; status: string }[] }).data;
+        return runs.filter(
+          (run) =>
+            run.purpose === "analysis_human" &&
+            (run.status === "queued" || run.status === "running"),
+        ).length;
+      },
+      { timeout: 30_000 },
+    )
+    .toBe(0);
 }
 
 /** A key with the right, created under Settings as a person does; returns its token. */
@@ -110,7 +109,6 @@ test.describe("deciding in the editor", () => {
     const token = await keyWithTheRight(page, keyName);
     const plain = await issueToken(page, plan.WORKER_SCOPES);
     const args = { board_id: boardId, loop_id: loopId, decision: "analysis" };
-    let state = "";
 
     await test.step("whoami says both switches are on for the key with the right", async () => {
       const me = await mcpCall(page, token, "whoami");
@@ -141,11 +139,15 @@ test.describe("deciding in the editor", () => {
           },
         },
       });
-      state = asked.requestState ?? "";
     });
 
     await test.step("the answer approve is the person's approval, through the key", async () => {
-      const decided = await answerUntilTaken(page, token, args, state, "approve");
+      await untilNoBriefIsWritten(page, boardId, loopId);
+      // Asked again: a brief written meanwhile is a new text, and an answer binds to the one asked.
+      const asked = await mcpAsk(page, token, "ask_person", args, { elicitation: FORM_AND_URL });
+      formOf(asked);
+      const answer = answering(asked.requestState ?? "", "approve");
+      const decided = await mcpAsk(page, token, "ask_person", args, answer);
       expect(decided.resultType).toBe("complete");
       expect(decided.structuredContent).toMatchObject({
         status: "decided",

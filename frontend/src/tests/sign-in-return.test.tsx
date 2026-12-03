@@ -2,10 +2,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "@/features/auth/AuthProvider";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { addressOf, returnPath, safeReturnPath } from "@/features/auth/returnPath";
+import { loadAppModules } from "./loadAppModules";
 import { dashboardHandlers } from "./msw/boards";
 import { server } from "./msw/server";
 import { MEMBER_PASSWORD, memberSession } from "./msw/session";
@@ -118,6 +119,8 @@ describe("the sign-in", () => {
     expect(await signIn(user)).toHaveTextContent(/^\/$/);
   });
 });
+
+beforeAll(loadAppModules);
 
 describe("a signed-out person who opens an address in the app", () => {
   let session: ReturnType<typeof memberSession>["state"];

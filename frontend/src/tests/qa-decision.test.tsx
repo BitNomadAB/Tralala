@@ -10,7 +10,7 @@ import { ApiError } from "@/lib/api";
 import type { Loop, QaCycle } from "@/lib/types";
 import { isRecord } from "./msw/cards";
 import { apiPath, failure, ok } from "./msw/envelope";
-import { BOARD_ID, LOOP, LOOP_ID, LOOP_PATH, NOW } from "./msw/loops";
+import { BOARD_ID, closingDialogReads, LOOP, LOOP_ID, LOOP_PATH, NOW } from "./msw/loops";
 import { server } from "./msw/server";
 import { READINESS } from "./msw/ticketView";
 
@@ -63,6 +63,7 @@ function renderDialog(
       if (isRecord(body)) sent.push(body);
       return answer();
     }),
+    ...closingDialogReads(),
   );
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },

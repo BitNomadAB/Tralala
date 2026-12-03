@@ -90,7 +90,8 @@ describe("a reply does not follow to another discussion", () => {
     await screen.findByRole("heading", { level: 1, name: OTHER_TITLE });
     await user.click(screen.getByRole("link", { name: "The first thread" }));
     await screen.findByRole("heading", { level: 1, name: BOARD_TITLE });
-    await user.type(screen.getByRole("textbox", { name: "Reply" }), "Meant for the first thread");
+    // Short replies: every key typed draws the thread again, and the test is about where they go.
+    await user.type(screen.getByRole("textbox", { name: "Reply" }), "For one");
     await user.type(screen.getByRole("textbox", { name: "About Ticket" }), "SES-1-PH01-001");
 
     await user.click(screen.getByRole("link", { name: "The second thread" }));
@@ -103,12 +104,10 @@ describe("a reply does not follow to another discussion", () => {
     expect(writes.otherWrites).toEqual([]);
     expect(writes.firstWrites).toEqual([]);
 
-    await user.type(screen.getByRole("textbox", { name: "Reply" }), "Meant for the second");
+    await user.type(screen.getByRole("textbox", { name: "Reply" }), "For two");
     await user.click(screen.getByRole("button", { name: "Ask again" }));
     await waitFor(() =>
-      expect(writes.otherWrites).toEqual([
-        { route: "messages", body: { content: "Meant for the second" } },
-      ]),
+      expect(writes.otherWrites).toEqual([{ route: "messages", body: { content: "For two" } }]),
     );
   });
 });

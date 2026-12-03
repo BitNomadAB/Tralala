@@ -41,6 +41,8 @@ test.describe("drag and drop", () => {
 
     await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
     await page.mouse.down();
+    // Paced a frame a step, as dragCardToList is: dnd-kit works out what is under the pointer once
+    // a frame.
     for (let step = 1; step <= 20; step += 1) {
       await page.mouse.move(
         handleBox.x + ((targetBox.x + 40 - handleBox.x) * step) / 20,

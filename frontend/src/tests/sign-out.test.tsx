@@ -2,9 +2,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "@/features/auth/AuthProvider";
 import { useAuth } from "@/features/auth/useAuth";
+import { loadAppModules } from "./loadAppModules";
 import { apiPath, ok } from "./msw/envelope";
 import { server } from "./msw/server";
 import { MEMBER, MEMBER_PASSWORD, memberSession } from "./msw/session";
@@ -20,6 +21,8 @@ function signal() {
 
 describe("signing out in the app", () => {
   let session: ReturnType<typeof memberSession>["state"];
+
+  beforeAll(loadAppModules);
 
   beforeEach(() => {
     // Fake time that also moves on its own, so the page can load; the tests then jump a minute.
@@ -93,7 +96,7 @@ describe("signing out in the app", () => {
     await user.type(screen.getByLabelText("Password"), "new-password-2");
     await clickAndAwaitServer("Sign in");
     expect(await screen.findByRole("button", { name: "Sign out" })).toBeInTheDocument();
-  }, 30_000);
+  });
 
   it("keeps the tab signed in when the current password is wrong", async () => {
     const user = await renderSettings();
@@ -112,7 +115,7 @@ describe("signing out in the app", () => {
     expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
     expect(screen.queryByRole("form", { name: "Sign in" })).not.toBeInTheDocument();
     expect(session.signedIn).toBe(true);
-  }, 30_000);
+  });
 
   it("shows the login page on a burst of 401s and stops every query, retries included", async () => {
     const user = await renderSettings();
@@ -133,7 +136,7 @@ describe("signing out in the app", () => {
     expect(after.length).toBeGreaterThan(1);
     expect(new Set(after).size).toBe(after.length);
     expect(after).not.toContain("GET /auth/me");
-  }, 30_000);
+  });
 
   it("shows the login page after signing out from the header, then asks the server nothing", async () => {
     await renderSettings();
@@ -145,7 +148,7 @@ describe("signing out in the app", () => {
     const sent = session.requests.length;
     await aMinuteLater();
     expect(session.requests.slice(sent)).toEqual([]);
-  }, 30_000);
+  });
 });
 
 describe("signOutLocally", () => {

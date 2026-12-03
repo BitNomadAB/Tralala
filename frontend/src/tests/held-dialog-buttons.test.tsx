@@ -10,7 +10,7 @@ import { LoopEditDialog } from "@/features/loops/LoopEditDialog";
 import { ResetPasswordDialog } from "@/features/settings/ResetPasswordDialog";
 import type { UserAccount } from "@/lib/types";
 import { apiPath, failure, ok } from "./msw/envelope";
-import { BOARD_ID, LOOP, LOOP_PATH } from "./msw/loops";
+import { BOARD_ID, closingDialogReads, LOOP, LOOP_PATH } from "./msw/loops";
 import { server } from "./msw/server";
 import { READINESS } from "./msw/ticketView";
 
@@ -79,7 +79,10 @@ describe("a dialog's button while its request runs", () => {
   });
 
   it("keeps the focus on Accept implementation", async () => {
-    server.use(http.get(apiPath(`${LOOP_PATH}/readiness`), () => ok(READINESS)));
+    server.use(
+      http.get(apiPath(`${LOOP_PATH}/readiness`), () => ok(READINESS)),
+      ...closingDialogReads(),
+    );
     const release = hold("post", `${LOOP_PATH}/completion`);
     const user = renderWith(
       <LoopCompletionDialog

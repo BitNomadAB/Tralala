@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { http } from "msw";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { App } from "@/app/App";
 import type { HistorySummary } from "@/lib/types";
 import { board } from "./msw/boards";
@@ -28,6 +28,13 @@ const RECORD: HistorySummary = {
 };
 
 const PAGE = { total: 1, limit: 100, offset: 0, has_more: false };
+
+// The page's own module is loaded before the test, as a browser has its chunk cached: the test is
+// about what the app draws while the session and the page's reads are on their way, and a first
+// load of the module through vitest's transform can take longer than a `findBy` waits.
+beforeAll(async () => {
+  await import("@/features/history/HistoryPage");
+});
 
 afterEach(() => {
   window.history.replaceState(null, "", "/");

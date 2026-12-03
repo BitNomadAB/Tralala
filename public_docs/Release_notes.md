@@ -105,6 +105,47 @@ Worth knowing when you look at the dashboard:
   `Idempotency-Key`, so a retry of the same request is answered with what the first one wrote.
   `POST .../cards/{card_id}/comments` now takes that header as card creation does; without it a
   comment is written as before. The checklist **Add** buttons are held while they send too.
+- **A page shows its shape while it loads.** The header and the page's frame stand at once, and each
+  part of a page draws grey outlines of what will come until what it shows has answered, then fills
+  in one step, so nothing comes in late and pushes the rest down. A screen reader hears once what
+  loads ("Loading your settings…"). A new search or filter keeps the previous answer on screen,
+  dimmed or marked busy and never counted as the new one, until the new answer comes.
+- **A decision is offered only once what it decides on has loaded.** A Ticket's main button
+  (**Start work** or **Mark complete**), the review's **Approve** buttons and the dialogs that accept
+  QA or close a Loop wait until the Ticket's columns, its Loop and plan, the readiness or the QA cycle
+  have answered, so no button is pressed on a list that had not come and none moves under the
+  pointer.
+- **Accepting without the unfinished Tickets applies to the ones you saw.** `POST
+  .../completion` with `accept_unfinished: true` now requires `unfinished_ids`, the Tickets the
+  person saw as not done (`422 validation_failed` without it). When the Tickets not done are others
+  by then (one reopened, added or completed), nothing is accepted: `409 unfinished_changed` with the
+  current list under `details.open`, and the dialog shows that list and asks again. Closing a Loop
+  without a plan works the same way.
+- **A checklist rename never undoes another person's unseen.** A rename names the value it
+  replaces: `PATCH .../checklists/{id}` takes `title` with `expected_title`, and `PATCH
+  .../checklist-items/{id}` takes `text` with `expected_text` (`422 validation_failed` without
+  it). When somebody renamed it meanwhile the rename is refused, `409 checklist_stale`, and the
+  Ticket reads the checklist again and shows what it holds now. A tick or a move needs no check.
+- **Ticks and moved cards stay where you put them.** A tick could jump back for a moment, and a
+  moved card return to its column, when a read that was on its way came back after the change.
+  Reads on their way are now cancelled first, the ticks on one Ticket are saved one at a time in the
+  order made, and the card is read again after the last change.
+- **A late answer no longer undoes what came after it.** A `401` to a request sent under a session
+  that has ended ends only that session, never a sign-in made since. **Enter** in **Search all
+  boards** opens a row only once the list answers the text in the field. A draft written for a
+  Ticket, a discussion or a Loop stays with it and never follows to the next one the same page or
+  dialog shows, and two quick appearance choices no longer overwrite each other.
+- **A reply in the same second as your last read is new.** A discussion's read marker now names
+  the newest message you had, not only the second it was set, so a reply written in that second is
+  still marked unread. Board migration `0026` adds that column at the upgrade, after the verified
+  backup every migration takes; markers set before it count the messages of their second as read.
+- **Your notes start closed on a Ticket with a face**, with their count in the line, and no longer
+  open by themselves when the notes come. On a Ticket without a face they are open from the start.
+- **The Loop's agents dialog saves only what you changed.** `PUT .../agents` overwrites every
+  purpose it is sent, so the dialog now sends only the ones a person changed, and a choice somebody
+  else made meanwhile for another purpose stays.
+- **The outlines are shadcn/ui's Skeleton.** It is the first component taken from shadcn/ui, under
+  its MIT License, and `NOTICE` (also served at `/licenses/NOTICE`) now carries that notice.
 - **The list of keys says "never expires"** beside a key an administrator issued without an expiry.
 - **Board counters are cached**, because they live in each board's own database. A write through the
   app refreshes them immediately; a board file changed behind the app's back can show a number up to
