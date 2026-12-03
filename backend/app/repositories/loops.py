@@ -115,6 +115,13 @@ class LoopRepository(Protocol):
         setting beside the Loop, not an edit, so the version stays."""
         ...
 
+    def set_work_instruction(
+        self, loop_id: str, work_instruction_json: str | None, *, now: str
+    ) -> None:
+        """The Loop's work instruction as a JSON object, or NULL for the default; like the stop
+        list it is a setting beside the Loop, not an edit, so the version stays."""
+        ...
+
     def bump_version(self, loop_id: str, *, now: str) -> None:
         """The next version, as a person's decision about the Loop's documents makes it."""
         ...

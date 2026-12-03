@@ -47,6 +47,14 @@ Read this one before upgrading an installation that a coding agent connects to:
   this, so expect fewer waits and more decisions to review. Answering a POC decision and writing
   the stop list are a person's, never a key's. Every existing tool and argument is unchanged; a
   wait without a stop works as before.
+- **Every Loop has a work instruction: how far a coding agent's work goes in the repository.**
+  `read_loop` now gives it under `work_instruction`, and the server's instructions tell an agent to
+  keep within it. Until a person chooses another, a Loop has the default: work on a branch of the
+  Loop's own, build and commit there, and do not merge, push or deploy it. A person may give a Loop
+  one of their own saved instructions or a text for that Loop alone; no key writes it. Tralala
+  cannot check that an agent keeps it, so the access you give the agent's machine is still what
+  limits a push or a deploy. Expect agents that used to merge or push on their own to stop at a
+  commit on a branch until you choose otherwise.
 - **A Ticket that only waits for your confirmation of earlier work can be done.** It is ready, may
   be completed, and then shows as done, awaiting confirmation, until you confirm the earlier
   Ticket.

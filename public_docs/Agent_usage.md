@@ -233,7 +233,7 @@ In the order the catalogue, `tools/list` and `/llms.txt` give them:
 | `list_boards` | `boards:read` | the boards you may read, by name, with status and Loop count: the way in |
 | `loop_summaries` | `loops:read` | where each Loop of a board stands: what has to happen next, who it waits for, its Tickets by state (ready, needs input, blocked, not done), its POC decisions by state (`poc_decisions`), and `decision_link`, where a person takes the decision it waits for; `unreported` names the Tickets you took and have not reported on |
 | `read_board` | `boards:read`, `loops:read` | a board's Loops by id and key, the people you may assign, the agents you may ask |
-| `read_loop` | `loops:read` | a Loop's overview (by id or key): documents' state and size, Phases, columns, unplanned Tickets, newest notes, its stop list (`stops`), its POC decisions by state, and the same `decision_link` as `loop_summaries` |
+| `read_loop` | `loops:read` | a Loop's overview (by id or key): documents' state and size, Phases, columns, unplanned Tickets, newest notes, its stop list (`stops`), its work instruction (`work_instruction`: how far your work goes in the repository), its POC decisions by state, and the same `decision_link` as `loop_summaries` |
 | `read_document` | `loops:read` | one document's text a page at a time, or the technical analysis and RoadMap as an outline |
 | `read_ticket` | `cards:read` | one Ticket in full: its face for people, summary, description, criteria, state, wait (with its `stop`), a person's notes (`person_notes`), its newest 50 files, the keys of the POC decisions taken on it and what you may do next; `decision_link` where a person clears its wait or confirms it |
 | `list_attachments` | `cards:read` | every file attached to a Ticket, newest first; `text` says whether `read_attachment` can read it |
@@ -532,6 +532,17 @@ became, and the counts; `card_id` or `status` narrow it, and `include_details` a
 `poc_decisions` (`open`, `built_on_open`, `missing_open`, `due`, `answered`), and once every Ticket
 is done `loop_summaries`' `next` says how many wait for the person's review.
 
+### How far your work goes in the repository
+
+`read_loop` gives the Loop's work instruction under `work_instruction` (`mode`, `name`, `text`,
+`is_default`): how far your work on the Loop goes in the repository, such as a branch, a merge, a
+push or a deploy. Keep within it. When no person wrote one, the default holds (`is_default: true`):
+work on a branch of the Loop's own, build and commit there as far as you can, do not merge, push or
+deploy it, and go on with your other Loops, each on a branch of its own. A person writes it, either
+one of their own saved instructions (`custom`) or a text for this Loop alone (`temporary`); no key
+writes it. Tralala cannot see your repository, so nothing checks that you keep it: it is your
+person's instruction. The stop list still stops what it names, whatever the work instruction says.
+
 A Ticket held up only by a person's confirmation of earlier work (a human-only Ticket before it
 that nobody confirmed yet) is `ready`: do it and complete it. It then shows as done, awaiting
 confirmation (`awaiting_confirmation: true`, with the `confirmations` it waits for), and the mark
@@ -750,7 +761,8 @@ person sees.
 
 - Take a planning decision: approve or reset an analysis or a RoadMap, edit the Info once planning
   has started, confirm a human-only Ticket, clear or replace a Ticket's wait, accept the
-  implementation or QA, answer a POC decision, write a Loop's stop list, finalize a Loop. These
+  implementation or QA, answer a POC decision, write a Loop's stop list, write a Loop's work
+  instruction, finalize a Loop. These
   answer `403 human_action_required` even with every
   scope, and no tool offers them. The one exception is your person's own answer to `ask_person`'s
   form, where the installation and your person allow it; never give that answer yourself. Closing a Loop without a plan is accepting its implementation, so

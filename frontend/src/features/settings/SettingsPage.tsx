@@ -10,6 +10,7 @@ import { InteractionAccessCard } from "./InteractionAccessCard";
 import { RoleTemplatesCard } from "./RoleTemplatesCard";
 import { SecurityCard } from "./SecurityCard";
 import { UsersCard } from "./UsersCard";
+import { WorkInstructionsCard } from "./WorkInstructionsCard";
 
 export function SettingsPage() {
   const { actor } = useAuth();
@@ -27,6 +28,8 @@ export function SettingsPage() {
       {isAdmin ? <BootstrapPasswordBanner /> : null}
 
       <AppearanceCard />
+
+      <WorkInstructionsCard />
 
       {isAdmin ? (
         <div className="card-surface p-5">

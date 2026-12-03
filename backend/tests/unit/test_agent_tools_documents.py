@@ -27,6 +27,10 @@ from app.services.loop_documents import LoopDocumentService
 from app.services.loop_notes import LoopNoteService
 from app.services.loop_plans import LoopPlanService
 from app.services.loop_stops import DEFAULT_STOPS, LoopStopService
+from app.services.loop_work_instruction import (
+    DEFAULT_WORK_INSTRUCTION,
+    LoopWorkInstructionService,
+)
 from app.services.loops import LoopService
 from app.services.poc_decisions import PocDecisionService
 from tests.unit.fakes.board import (
@@ -87,6 +91,7 @@ class DocumentWorld:
     settings: Settings
     poc_decisions: PocDecisionService
     loop_stops: LoopStopService
+    loop_work_instruction: LoopWorkInstructionService
     state: BoardState
 
 
@@ -146,6 +151,7 @@ def document_world(settings: Settings, *, public_url: str | None = None) -> Docu
         settings=settings.model_copy(update={"public_url": public_url}),
         poc_decisions=PocDecisionService(checks, store, cards, plans=views),
         loop_stops=LoopStopService(checks, store),
+        loop_work_instruction=LoopWorkInstructionService(checks, store),
         state=state,
     )
 
@@ -280,6 +286,33 @@ def test_read_loop_gives_the_stop_list_and_the_poc_decision_counts(settings: Set
     assert written["stops"] == {"lines": ["Deleting data", "Money"], "is_default": False}
     assert section(written, "poc_decisions")["missing_open"] == 1
     assert section(written, "poc_decisions")["open"] == 1
+
+
+def test_read_loop_gives_the_work_instruction_a_person_chose_or_the_default(
+    settings: Settings,
+) -> None:
+    world = document_world(settings)
+    assert read_loop(world, READER, ask())["work_instruction"] == {
+        "mode": "default",
+        "name": None,
+        "text": DEFAULT_WORK_INSTRUCTION,
+        "is_default": True,
+    }
+    person = ActorContext(
+        actor_id="user-ada",
+        actor_type="user",
+        actor_name="Ada",
+        scopes=frozenset({"loops:read", "loops:write"}),
+    )
+    world.loop_work_instruction.write(
+        person, BOARD_ID, LOOP, "custom", name="Merge", text="Merge to main when the gates pass."
+    )
+    assert read_loop(world, READER, ask())["work_instruction"] == {
+        "mode": "custom",
+        "name": "Merge",
+        "text": "Merge to main when the gates pass.",
+        "is_default": False,
+    }
 
 
 def summary_link(world: DocumentWorld) -> object:

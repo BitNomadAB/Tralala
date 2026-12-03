@@ -316,6 +316,7 @@ def loop_row(
         cancelled_at=cancelled_at,
         completed_at=completed_at,
         stops_json=None,
+        work_instruction_json=None,
     )
 
 
@@ -860,6 +861,16 @@ class FakeLoopRepository:
 
     def set_stops(self, loop_id: str, stops_json: str | None, *, now: str) -> None:
         self._change(loop_id, lambda loop: loop.__replace__(stops_json=stops_json, updated_at=now))
+
+    def set_work_instruction(
+        self, loop_id: str, work_instruction_json: str | None, *, now: str
+    ) -> None:
+        self._change(
+            loop_id,
+            lambda loop: loop.__replace__(
+                work_instruction_json=work_instruction_json, updated_at=now
+            ),
+        )
 
     def bump_version(self, loop_id: str, *, now: str) -> None:
         self._change(

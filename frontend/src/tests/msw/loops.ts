@@ -2,6 +2,7 @@ import { http } from "msw";
 import type { DocumentKind, GenerationRun, Loop, LoopDocument } from "@/lib/types";
 import { apiPath, ok, requestPath } from "./envelope";
 import { DEFAULT_STOP_LIST } from "./stops";
+import { DEFAULT_INSTRUCTION } from "./workInstructionDefault";
 
 export const BOARD_ID = "board-1";
 export const LOOP_ID = "loop-1";
@@ -120,6 +121,9 @@ export function planningDialogHandlers(runs: GenerationRun[] = []) {
     http.get(apiPath(`${LOOP_PATH}/generation-runs`), () => ok(state.runs)),
     // The stop list under Info.
     http.get(apiPath(`${LOOP_PATH}/stops`), () => ok(DEFAULT_STOP_LIST)),
+    // The work instruction under Info, and the person's own saved ones its Select offers.
+    http.get(apiPath(`${LOOP_PATH}/work-instruction`), () => ok(DEFAULT_INSTRUCTION)),
+    http.get(apiPath("/auth/work-instructions"), () => ok([])),
   ];
   return { state, handlers };
 }

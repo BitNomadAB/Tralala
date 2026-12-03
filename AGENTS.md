@@ -62,15 +62,16 @@ message broker.
     working document) that proves a requirement.
 11a. **Planning decisions are human decisions.** Approving analysis or a RoadMap, resetting a scope,
     editing Info, confirming a human-only Ticket, clearing a Ticket's wait, accepting implementation
-    or QA, answering a POC decision, writing a Loop's stop list, and finalizing a Loop reject agent
-    tokens (`403 human_action_required`) regardless of scope, and are never registered as WebMCP
-    tools. Approvals bind to exact document revision ids;
+    or QA, answering a POC decision, writing a Loop's stop list, writing a Loop's work instruction,
+    and finalizing a Loop reject agent tokens (`403 human_action_required`) regardless of scope, and
+    are never registered as WebMCP tools. Approvals bind to exact document revision ids;
     a changed input invalidates them. A reset supersedes the approval and replaces the scope's
     documents with an empty draft, so nothing downstream executes against text nobody stands behind;
     a RoadMap reset also withdraws the plan in force and takes its Tickets off the Kanban.
     A token may set a wait on a Ticket that waits for nothing; the person who answers it clears it.
     A token records a POC decision or something missing from a person and reads the answers; the
-    answer (OK, or feedback that becomes a Ticket) is a signed-in person's, and so is the stop list.
+    answer (OK, or feedback that becomes a Ticket) is a signed-in person's, and so are the stop list
+    and the work instruction.
     Info has one speculative-stage exception: while the Loop is `draft` or `analysis_review`
     (`WORKER_INFO_STAGES` in `services/loop_documents.py`) a token may write it (`write_info`),
     because that is the intent it agreed with its person; from planning on, editing Info is a
@@ -331,7 +332,12 @@ copy) and starts each run from an empty `frontend/e2e/.data` so one run cannot a
   list and its match in `services/loop_stops.py`, and the worker tools with the words that steer an
   agent (`OBSTACLE_RULE`) in `services/agent_tools_poc_decisions.py`. The server's instructions and
   the tool descriptions are all an agent reads, so they put the POC decision first and the wait
-  last.
+  last. How far work goes in the repository (a branch, a merge, a push, a deploy) is the Loop's
+  work instruction, which a person writes and `read_loop` gives: the default, one of the person's
+  own saved instructions, or a text for that Loop alone, stored in the Loop as a copy. Tralala
+  cannot check that an agent keeps it, and the stop list still stops what it names. Its rules, the
+  default text and the words that steer an agent (`WORK_INSTRUCTION_RULE`) live in
+  `services/loop_work_instruction.py`, a person's saved list in `services/work_instructions.py`.
 
 ## Verification contract
 

@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
+import { MemoryRouter } from "react-router-dom";
 import { ToastProvider } from "@/components/ui/toast";
 import { LoopDocumentsPanel } from "@/features/loops/LoopDocumentsPanel";
 import type { PlanTab } from "@/features/loops/loopUi";
@@ -19,15 +20,18 @@ export function renderDocuments(initialTab: PlanTab, loop: Loop = LOOP): QueryCl
   const ui = (tab: PlanTab): ReactElement => (
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <LoopDocumentsPanel
-          boardId={BOARD_ID}
-          loop={loop}
-          tab={tab}
-          onTabChange={(next) => rerender?.(ui(next))}
-          isHuman
-          readOnly={false}
-          onChanged={() => undefined}
-        />
+        {/* The work instruction under Info links to Settings. */}
+        <MemoryRouter>
+          <LoopDocumentsPanel
+            boardId={BOARD_ID}
+            loop={loop}
+            tab={tab}
+            onTabChange={(next) => rerender?.(ui(next))}
+            isHuman
+            readOnly={false}
+            onChanged={() => undefined}
+          />
+        </MemoryRouter>
       </ToastProvider>
     </QueryClientProvider>
   );

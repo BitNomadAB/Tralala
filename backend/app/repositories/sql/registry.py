@@ -23,6 +23,7 @@ from ..idempotency import RegistryIdempotencyRepository
 from ..log_entries import LogRepository
 from ..registry import RegistryUnitOfWork
 from ..templates import BoardTemplateRepository
+from ..work_instructions import WorkInstructionRepository
 from .accounts import (
     SqlActorRepository,
     SqlCredentialRepository,
@@ -37,6 +38,7 @@ from .code_repositories import SqlCodeRepositoryRepository, SqlRepositoryLinkRep
 from .idempotency import SqlRegistryIdempotencyRepository
 from .log_entries import SqlLogRepository
 from .templates import SqlBoardTemplateRepository
+from .work_instructions import SqlWorkInstructionRepository
 
 
 class SqlRegistryRepositories:
@@ -63,6 +65,9 @@ class SqlRegistryRepositories:
             connection
         )
         self.log: LogRepository = SqlLogRepository(connection)
+        self.work_instructions: WorkInstructionRepository = SqlWorkInstructionRepository(
+            connection
+        )
 
 
 class SqlRegistryUnitOfWork(RegistryUnitOfWork):

@@ -94,8 +94,10 @@ describe("the brief for people", () => {
       "aria-disabled",
       "true",
     );
-    // The approval counts the Tickets it publishes ("Approve RoadMap · 1 Ticket").
-    expect(screen.getByRole("button", { name: /^Approve RoadMap/ })).toBeDisabled();
+    // The RoadMap and its approval give way to the lock until the brief is written.
+    expect(screen.getByText("Rewriting it for people…")).toBeInTheDocument();
+    expect(screen.queryByText(ROADMAP_GOAL)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Approve RoadMap/ })).not.toBeInTheDocument();
   });
 
   // Before the runs list answers, nobody knows whether a brief is being written, and the server

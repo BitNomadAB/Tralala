@@ -28,6 +28,7 @@ then sees what the first committed, instead of failing with `database is locked`
 | `api_credentials` | Hashed agent tokens with scopes, expiry, last use and revocation |
 | `idempotency_records` | Replay protection for board-level creation |
 | `board_templates` | Reusable board templates: id, name (unique, case-insensitive), description, `lists_json`, `labels_json`, timestamps |
+| `work_instructions` (STRICT) | A person's saved work instructions (revision `0024_work_instructions`): `id`, `actor_id` → actors (CASCADE: the list is the person's own and goes with the account), `name` (TEXT COLLATE NOCASE), `text`, `created_at`, `updated_at`; UNIQUE `actor_id, name`, which also serves the foreign key, so a name is a person's once, case-insensitive. At most 20 per person, a name of 1 to 60 characters on one line and a text of 1 to 1 000, held by `services/work_instructions.py`. A Loop copies the text into its own `loops.work_instruction_json` and never refers to a row here |
 | `role_templates` | Central AI role definitions: name (unique), description, `system_prompt`, `default_system_prompt` (factory copy), `built_in`, `builtin_key`, timestamps |
 | `agents` | AI agent identities: name (unique), role reference, optional prompt override, connection type/URL/model, encrypted API key + hint, sampling limits, enabled flag, last test result, `supports_json_schema` (0/1, written by every connection test: the model answered a call that asked for a JSON schema as the answer's format, so generations send one) and `supports_tools` (0/1, written by every connection test: the model answered a call offering one dummy tool with a call to it, so a run may give it tools) |
 
@@ -101,14 +102,21 @@ JSON array of strings, NULL for the default list and `[]` for a list a person em
 stops); and `cards.waiting_stop` (TEXT, NULL): the stop-list line a Ticket's wait names, NULL for a
 wait that names none and for no wait.
 
+Revision `0025_loop_work_instruction` adds `loops.work_instruction_json` (TEXT, NULL): how far an
+agent's work on the Loop goes in the repository. NULL is the default instruction; otherwise a JSON
+object, `{"mode": "custom", "name", "text"}` for a copy of one of a person's saved instructions
+(registry `work_instructions`) or `{"mode": "temporary", "text"}` for a text written for the Loop
+alone. A value of neither shape reads as the default (`services/loop_work_instruction.py`). The
+text is a copy, so a later edit of the saved row changes nothing the Loop holds.
+
 ### Schema migrations (Alembic)
 
 Two independent Alembic chains live under `backend/migrations`:
 
 | Chain | Database | Version table | Head (current) |
 | --- | --- | --- | --- |
-| `registry` | `data/registry.sqlite` | `alembic_version` | `0016_agent_role_template_key` |
-| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0012_referenced_table_keys` |
+| `registry` | `data/registry.sqlite` | `alembic_version` | `0024_work_instructions` |
+| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0025_loop_work_instruction` |
 
 - The baseline revisions (`0001_registry_initial`, `0001_board_initial`) reproduce the schema that
   shipped before Alembic. A database that predates version tracking (no `alembic_version`) is

@@ -34,6 +34,7 @@ from .api.v1 import repositories as repository_routes
 from .api.v1 import search as search_routes
 from .api.v1 import templates as template_routes
 from .api.v1 import users as user_routes
+from .api.v1 import work_instructions as work_instruction_routes
 from .core.config import Settings, get_settings
 from .core.errors import ApiError
 from .core.identifiers import accepted_request_id
@@ -260,6 +261,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         loop_routes.router,
         loop_note_routes.router,
         poc_decision_routes.router,
+        work_instruction_routes.router,
+        work_instruction_routes.mine,
         history_routes.router,
         list_routes.router,
         card_routes.router,
