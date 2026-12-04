@@ -538,7 +538,7 @@ def test_a_silent_thread_is_no_open_question_any_more(settings: Settings) -> Non
             (t["discussion_id"], t["reason"]) for t in threads if t["discussion_id"] == thread_id
         ]
 
-    assert reasons() == [(thread_id, "open_question")]
+    assert reasons() == [(thread_id, "private_thread")]
     w.clock.now = SEVEN_DAYS_LATER
     assert reasons() == []
 

@@ -24,7 +24,11 @@ after the rebuild, and its rows keep every value. The new columns come last. The
 RESTRICT: a question is never deleted while a private thread points at it, and a thread goes only
 with its Ticket, while a private thread and its question are on no Ticket.
 ``discussion_participants`` holds no collated column and no CHECK yet, so it is rebuilt by
-reflection to take its CHECK.
+reflection to take its CHECK. After the rebuild it gets ``ix_discussion_participants_participant``
+on ``(participant_id, discussion_id)``: who reads a private thread and what waits for an actor in
+the notices are asked by the participant (the private threads an actor takes part in, and whether
+it takes part in one thread), which the index on ``discussion_id`` alone cannot answer without
+scanning the table.
 
 Revision ID: 0027_private_threads
 Revises: 0026_discussion_read_message
@@ -143,6 +147,11 @@ def upgrade() -> None:
         batch.create_check_constraint(
             "ck_discussion_participants_type", "participant_type IN ('agent','key','person')"
         )
+    op.create_index(
+        "ix_discussion_participants_participant",
+        "discussion_participants",
+        ["participant_id", "discussion_id"],
+    )
 
 
 def downgrade() -> None:

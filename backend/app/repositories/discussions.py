@@ -98,7 +98,7 @@ class NoticeThread:
     ``routed_here``: it names one of ``RouteReach.worked``. Both are false for a thread without a
     route and for a reach that narrows nothing (``UNROUTED``). ``participant``: the actor takes
     part in the thread (``discussion_participants``), which decides a private thread instead of a
-    route."""
+    route. ``opened``: the actor opened the thread (a part of ``involved``)."""
 
     thread: DiscussionThreadsRow
     involved: bool
@@ -109,6 +109,7 @@ class NoticeThread:
     route_valid: bool = False
     routed_here: bool = False
     participant: bool = False
+    opened: bool = False
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -291,13 +292,14 @@ class DiscussionReadRepository(Protocol):
         self, reader: ThreadReader, *, limit: int, reach: RouteReach
     ) -> list[NoticeThread]:
         """The threads the reader reads that may wait for it, newest activity first, at most
-        ``limit``, in one statement: one the reader is involved in that has news, one where a run
-        the reader started failed after its marker, and an open question: a thread on the board
-        (no Ticket) that is not closed, cancelled, approved or vetoed, the reader is not involved
-        in and holds no marker for, and that is private and has the reader as a participant, or
-        is not private and its route (``route_json``'s ``boards``, by ``id``) names no board of
-        ``reach.live`` or names one of ``reach.worked``. Each row says which of these holds
-        (``participant``, ``route_valid``, ``routed_here``)."""
+        ``limit``, in one statement: one the reader is involved in that has news, a private one
+        the reader takes part in and did not open that has news, one where a run the reader
+        started failed after its marker, and an open question: a thread on the board (no Ticket)
+        that is not closed, cancelled, approved or vetoed, the reader is not involved in and holds
+        no marker for, and that is private and has the reader as a participant, or is not private
+        and its route (``route_json``'s ``boards``, by ``id``) names no board of ``reach.live`` or
+        names one of ``reach.worked``. Each row says which of these holds (``participant``,
+        ``opened``, ``route_valid``, ``routed_here``)."""
         ...
 
 

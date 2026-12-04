@@ -7,6 +7,11 @@ actor for one reason (``reason_of``), the first that holds:
 - ``run_failed``: a run the actor started in the thread failed after its marker (or it has none),
   whatever else is new there: a participant that could not answer leaves an entry, which is news
   too, and the failure is what the actor has to hear;
+- ``private_thread``: a private thread the actor takes part in and did not open, in which someone
+  else wrote after the actor's read marker, whatever its state, whether or not the actor wrote in
+  it; or one the actor never read, which is how a thread just opened with the actor reaches it,
+  while it is not closed, cancelled, approved or vetoed, as an open question. Its opener gets the
+  reasons below, as in any thread;
 - ``comment_after_close``: the actor is involved (opened the thread or wrote in it), someone else
   wrote after the actor's read marker (or the actor has none), and the newest such message came
   after the thread was closed;
@@ -21,7 +26,8 @@ actor for one reason (``reason_of``), the first that holds:
 Each thread is read as it stands now (``discussion_privacy.effective``): a private thread whose
 days of silence ran out is closed, so it is no open question any more. A private thread is among
 the notices only of those who may read it (the statement filters by ``thread_reader``), and it is
-an open question only for its participants, whatever a route says.
+``private_thread`` only for its participants, whatever a route says: a signed-in person who takes
+no part reads it but is not signalled until they write in it.
 
 A thread leaves the notices once the actor reads it (``read_discussion`` moves the marker); an
 open question also once it is closed. Notices name a thread by its id, its board and its title cut
@@ -55,6 +61,11 @@ from .discussion_inbox import each_board
 from .discussion_privacy import PRIVATE, effective, thread_reader
 from .discussion_route_access import ROUTED_QUESTION, route_reach
 
+OPEN_QUESTION_ENDS: Final = frozenset({"closed", "cancelled", "approved", "vetoed"})
+"""The statuses in which a thread is no open question any more, nor news for one who never read
+it."""
+PRIVATE_THREAD: Final = "private_thread"
+"""The reason of a private thread the actor takes part in and did not open, with something new."""
 NOTICE_THREADS: Final = 5
 TITLE_CHARS: Final = 80
 # What one board may contribute to the count; a guard, not a page size.
@@ -83,16 +94,26 @@ def reason_of(entry: NoticeThread) -> str | None:
     """Why the thread waits for the actor, or ``None`` when it does not."""
     if entry.run_failed:
         return "run_failed"
+    private = entry.thread.visibility == PRIVATE
+    still_open = entry.thread.status not in OPEN_QUESTION_ENDS
+    if (
+        private
+        and entry.participant
+        and not entry.opened
+        and entry.news
+        and (entry.marked or still_open)
+    ):
+        return PRIVATE_THREAD
     if entry.involved and entry.news:
         return "comment_after_close" if entry.news_after_closed else "answer"
     if (
         entry.thread.card_id is None
-        and entry.thread.status not in {"closed", "cancelled", "approved", "vetoed"}
+        and still_open
         and not entry.involved
         and not entry.marked
     ):
-        if entry.thread.visibility == PRIVATE:
-            return "open_question" if entry.participant else None
+        if private:
+            return PRIVATE_THREAD if entry.participant else None
         if entry.routed_here:
             return ROUTED_QUESTION
         return None if entry.route_valid else "open_question"
@@ -203,6 +224,8 @@ def read_global_notices(
 __all__ = [
     "NEXT_STEP",
     "NOTICE_THREADS",
+    "OPEN_QUESTION_ENDS",
+    "PRIVATE_THREAD",
     "TITLE_CHARS",
     "NoticeEntry",
     "Notices",

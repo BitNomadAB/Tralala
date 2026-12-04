@@ -252,9 +252,9 @@ def test_the_notices_never_name_a_private_thread_to_a_key_that_takes_no_part(
         threads = [] if found is None else found["threads"]
         return [(t["discussion_id"], t["reason"]) for t in threads]
 
-    assert (s.private, "open_question") not in named(SHOP_KEY)
+    assert all(thread != s.private for thread, _ in named(SHOP_KEY))
     assert all(thread != s.private for thread, _ in named(SHOP_KEY, PROJECT))
-    assert (s.private, "open_question") in named(CODEX)
+    assert (s.private, "private_thread") in named(CODEX)
     # A person who takes no part reads it but is not signalled: it is a follow-up for its
     # participants. Once involved, the person gets its answers as anyone does.
     assert all(thread != s.private for thread, _ in named(BO))
@@ -272,7 +272,7 @@ def test_the_notices_never_name_a_private_thread_to_a_key_that_takes_no_part(
     assert all(thread != s.private for thread, _ in named(SHOP_KEY))
 
 
-def test_a_private_thread_is_an_open_question_only_for_its_participants() -> None:
+def test_a_private_thread_waits_only_for_its_participants() -> None:
     private = discussion_row("p", status="open").__replace__(visibility="private")
     entry = NoticeThread(
         thread=private,
@@ -285,7 +285,7 @@ def test_a_private_thread_is_an_open_question_only_for_its_participants() -> Non
         routed_here=False,
     )
     assert reason_of(entry) is None
-    assert reason_of(entry.__replace__(participant=True)) == "open_question"
+    assert reason_of(entry.__replace__(participant=True)) == "private_thread"
     # The route never decides a private thread, either way.
     assert reason_of(entry.__replace__(routed_here=True)) is None
 

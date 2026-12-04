@@ -490,6 +490,14 @@ class FakeActorRepository:
             if actor_id in actor_ids
         }
 
+    def enabled_of_type(self, actor_type: str) -> list[ActorsRow]:
+        found = [
+            actor
+            for actor in self._state.actors.values()
+            if actor.type == actor_type and actor.disabled_at is None
+        ]
+        return sorted(found, key=lambda actor: (actor.name, actor.id))
+
     def add(self, row: ActorsRow) -> None:
         if row.id in self._state.actors:
             raise ConstraintError(f"actors.id {row.id} exists")

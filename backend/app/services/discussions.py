@@ -27,6 +27,8 @@ from ..schemas.discussions import (
     DiscussionRouteSet,
     DiscussionScope,
     PrivateDiscussionCreate,
+    PrivateDiscussionNamed,
+    PrivateParticipantIn,
 )
 from .activity import discussion_activity
 from .agents import RoleSnapshot
@@ -48,6 +50,7 @@ from .discussion_privacy import (
     silent_close,
     thread_reader,
 )
+from .discussion_private_names import resolve_named
 from .discussion_private_threads import (
     PRIVATE_MAX_ROUNDS,
     Member,
@@ -100,8 +103,8 @@ also says where the organisation's roles stand (``roles``, a ``global_roles.Role
 it is routed (``route``, a ``discussion_routes.RouteView``). Every thread says whether it is
 ``open`` or ``closed`` now (``state``; a private thread whose silence ran out is closed,
 ``closed_by_silence``) and its ``visibility``; a private thread names its question
-(``parent_discussion_id``) and who takes part (``members``), and a question's detail lists its
-private threads (``private_threads``)."""
+(``parent_discussion_id``, ``parent_title``) and who takes part (``members``), and a question's
+detail lists its private threads (``private_threads``)."""
 
 ROUTE_PRIVATE = "route_private"
 """The refusal of a route on a private thread: the route belongs to its question."""
@@ -233,6 +236,16 @@ def opened_by(reader: ActorContext | None, thread: DiscussionThreadsRow) -> bool
     return reader is not None and reader.actor_id == thread.created_by_actor_id
 
 
+def parent_title(repos: BoardRepositories, thread: DiscussionThreadsRow) -> str | None:
+    """The title of the question a private thread came out of; ``None`` for any other thread. The
+    question is open to every reader (``discussion_private_threads.ensure_parent``), so whoever
+    reads the private thread may read its title."""
+    if thread.parent_discussion_id is None:
+        return None
+    parent = repos.threads.get(thread.parent_discussion_id)
+    return None if parent is None else parent.title
+
+
 def serialize(
     repos: BoardRepositories,
     thread: DiscussionThreadsRow,
@@ -263,6 +276,7 @@ def serialize(
         if is_private(thread)
         else []
     )
+    entry["parent_title"] = parent_title(repos, thread)
     entry["unread"] = unread
     entry["opened_by_me"] = opened_by(reader, thread)
     entry["participant_count"] = repos.participants.count(thread.id)
@@ -954,6 +968,33 @@ class DiscussionService:
                 now,
             )
         return self.get(board_id, discussion_id, reader=actor)
+
+    def create_private_named(
+        self,
+        actor: ActorContext,
+        board_id: str,
+        parent_id: str,
+        payload: PrivateDiscussionNamed,
+    ) -> DiscussionEntry:
+        """``create_private`` with each participant named as a worker names it, by its name or
+        its id (``discussion_private_names``): a name that no enabled entry of its kind bears is
+        ``422 participant_unknown``, one that more than one bears ``422 participant_ambiguous``.
+        Every other rule and refusal is ``create_private``'s."""
+        actor.require("discussions:write")
+        self.board_service.ensure_active(board_id)
+        with self.registry.reader() as registry:
+            found = [
+                resolve_named(registry, entry.kind, entry.name) for entry in payload.participants
+            ]
+        resolved = PrivateDiscussionCreate(
+            title=payload.title,
+            question=payload.question,
+            participants=[
+                PrivateParticipantIn(kind=member.kind, id=member.participant_id)
+                for member in found
+            ],
+        )
+        return self.create_private(actor, board_id, parent_id, resolved)
 
     def _start_roles(
         self, actor: ActorContext, board_id: str, discussion_id: str, *, roles: int

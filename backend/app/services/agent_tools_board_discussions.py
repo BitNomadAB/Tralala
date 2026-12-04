@@ -35,7 +35,14 @@ from ..core.context import ActorContext
 from ..core.errors import ValidationFailure
 from ..repositories.discussions import ThreadState
 from ..schemas.discussions import DiscussionCreate, DiscussionRouteSet, DiscussionScope
-from .agent_tools_discussions import OTHERS_WORDS, flag, thread_state, thread_view, validated
+from .agent_tools_discussions import (
+    OTHERS_WORDS,
+    flag,
+    privacy,
+    thread_state,
+    thread_view,
+    validated,
+)
 from .agent_tools_read import ToolArguments, ToolResult, _require, _text, _whole_number
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
 
@@ -91,13 +98,16 @@ def _choice[Value](args: ToolArguments, key: str, choices: Mapping[str, Value]) 
 
 
 def listed_row(entry: Mapping[str, object]) -> ToolResult:
-    """One thread as list_discussions names it: where it lives and stands, never what was said;
-    a global thread also says where the organisation's roles stand (``roles``)."""
+    """One thread as list_discussions names it: where it lives and stands and whether it is
+    private (a private one with its question and members, ``privacy``), never what was said; a
+    global thread also says where the organisation's roles stand (``roles``). The service lists
+    a private thread only for its participants among the keys."""
     row: ToolResult = {
         "discussion_id": entry["id"],
         "title": entry["title"],
         "status": entry["status"],
         "state": thread_state(entry["status"]),
+        **privacy(entry),
         "card_id": entry.get("card_id"),
         "ticket_key": entry.get("ticket_key"),
         "opened_by": entry.get("created_by_name"),
@@ -293,8 +303,10 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
                 "(open or closed), the Ticket if any, who opened it and whether you did, the "
                 "last activity, the message count, how many messages anyone but the opener wrote "
                 "(reply_count) and who wrote the newest (last_reply_by: name and type, null "
-                "before any) and whether something is new for you (unread). "
-                "Never a message's text; read one with read_discussion. " + OTHERS_WORDS
+                "before any), whether something is new for you (unread) and whether it is "
+                "private (private; a private one with its question, id and title, and its members "
+                "by kind and name). A private thread is listed only to its participants among the "
+                "keys. Never a message's text; read one with read_discussion. " + OTHERS_WORDS
             ),
             scopes=("discussions:read",),
             input_schema=object_schema(

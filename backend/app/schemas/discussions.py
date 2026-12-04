@@ -55,6 +55,23 @@ class PrivateDiscussionCreate(StrictModel):
     participants: list[PrivateParticipantIn] = Field(min_length=1, max_length=12)
 
 
+class PrivateParticipantNamed(StrictModel):
+    """A participant of a private thread as a worker names it: its kind and its name or its id
+    (``discussion_private_names``)."""
+
+    kind: ParticipantKindIn
+    name: Name
+
+
+class PrivateDiscussionNamed(StrictModel):
+    """A private thread out of a question with its participants named, as the worker tool
+    ``open_private_thread`` takes it."""
+
+    title: Name
+    question: LongText = Field(min_length=1)
+    participants: list[PrivateParticipantNamed] = Field(min_length=1, max_length=12)
+
+
 class DiscussionRunStart(StrictModel):
     """Run one round by default; ``autonomous`` keeps the loop going until the thread decides.
 
@@ -376,6 +393,8 @@ class DiscussionOut(OutModel):
     # part (``members``, every kind; ``participants`` stays the local agents of a round).
     visibility: str = "open"
     parent_discussion_id: str | None = None
+    # The title of the question a private thread came out of; null for any other thread.
+    parent_title: str | None = None
     members: list[DiscussionMemberOut] = Field(default_factory=list[DiscussionMemberOut])
     # In a question's detail: the private threads opened out of it that the reader may read.
     private_threads: list[DiscussionPrivateThreadOut] = Field(
