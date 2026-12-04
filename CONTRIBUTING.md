@@ -66,7 +66,9 @@ We keep signed agreements on file and never publish them.
 ## Validation
 
 Set up the environment once with [public_docs/Installation.md](public_docs/Installation.md), then run
-the checks below before pushing. CI runs the same steps in the same order.
+the checks below before pushing. Nothing runs them for you: no push and no pull request starts the
+CI workflow, so your local run is the check. The CI workflow runs the same steps in the same order
+when a maintainer starts it by hand.
 
 ```powershell
 # backend, from backend/, in this order
@@ -88,7 +90,8 @@ pnpm test:e2e       # Playwright journeys, when a change touches what a user doe
 database, start the app, use the network or sleep; anything that needs a real database belongs in
 the small infrastructure suite.
 
-Please do not open a pull request with a failing step above.
+Please do not open a pull request with a failing step above. No check runs on a pull request by
+itself, so say in the pull request that you ran every step and that they passed.
 
 ## Reporting security issues
 
