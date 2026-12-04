@@ -13,7 +13,10 @@ and a route, which the engine checks against the overview (``discussion_routes.c
 keeps on the message (``routing`` in ``answer_json``). After the roles, the round's valid routes
 together become the thread's route unless its opener or a person set one, and a routed agent with
 an address of its own joins the thread with its role snapshot and is asked in the same round,
-through the same call as every participant.
+through the same call as every participant. A private thread is never routed: the route belongs to
+the question it came out of (``DiscussionService.set_route`` refuses one with ``409
+route_private``), so a round there keeps no routing on a role's message, writes no route and adds
+no participant.
 """
 
 from __future__ import annotations
@@ -53,6 +56,7 @@ from .discussion_ask import (
 )
 from .discussion_ask import usage_tokens as usage_tokens  # mentions and the tests read it here
 from .discussion_names import InstallationNames, installation_names, known_names
+from .discussion_privacy import is_private
 from .discussion_routes import (
     RoleClaim,
     Route,
@@ -383,8 +387,10 @@ class Orchestrator:
         for participant in participants:
             if not self._ask(step, participant, tally):
                 break
-        if place.overview is not None and tally.interrupted is None and not tally.budget_hit:
-            joined = self._route(step, tally, place.overview)
+        # A private thread is never routed: its question holds the route.
+        overview = None if is_private(thread) else place.overview
+        if overview is not None and tally.interrupted is None and not tally.budget_hit:
+            joined = self._route(step, tally, overview)
             for participant in joined:
                 if not self._ask(step, participant, tally):
                     break
@@ -656,9 +662,10 @@ class Orchestrator:
     @staticmethod
     def _routing(step: _Step, claim: RoleClaim | None, tally: _Tally) -> Routing | None:
         """What a role's answer said about the route, every name checked against the overview:
-        an unknown name is struck, the rest counts towards the round's route."""
+        an unknown name is struck, the rest counts towards the round's route. A private thread
+        has no route of its own (its question has), so a role's answer there keeps none."""
         overview = step.place.overview
-        if claim is None or overview is None:
+        if claim is None or overview is None or is_private(step.thread):
             return None
         checked = check_route(claim.names, overview)
         tally.routes.append(checked.route)

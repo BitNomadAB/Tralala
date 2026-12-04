@@ -436,9 +436,8 @@ class FakeDiscussionReadRepository:
             marker = self._state.discussion_reads.get((thread.id, actor_id))
             read_at = None if marker is None else marker.last_read_at
             messages = [m for m in self._state.discussion_messages if m.discussion_id == thread.id]
-            involved = thread.created_by_actor_id == actor_id or any(
-                m.author_actor_id == actor_id for m in messages
-            )
+            opened = thread.created_by_actor_id == actor_id
+            involved = opened or any(m.author_actor_id == actor_id for m in messages)
             news = [
                 (m.created_at, position, m)
                 for position, m in enumerate(self._written_after(thread.id, actor_id))
@@ -462,7 +461,14 @@ class FakeDiscussionReadRepository:
                     else (routed_here or not route_valid)
                 )
             )
-            if (involved and news) or run_failed or open_question:
+            private_news = (
+                thread.visibility == "private"
+                and participant
+                and not opened
+                and bool(news)
+                and (marker is not None or thread.status not in OPEN_QUESTION_ENDS)
+            )
+            if (involved and news) or run_failed or private_news or open_question:
                 found.append(
                     NoticeThread(
                         thread=thread,
@@ -474,6 +480,7 @@ class FakeDiscussionReadRepository:
                         route_valid=route_valid,
                         routed_here=routed_here,
                         participant=participant,
+                        opened=opened,
                     )
                 )
         found.sort(key=lambda entry: entry.thread.id)

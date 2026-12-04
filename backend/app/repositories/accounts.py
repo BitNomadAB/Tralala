@@ -76,6 +76,11 @@ class ActorRepository(Protocol):
         """The actors among ``actor_ids``, enabled or disabled, by id; an unknown id is absent."""
         ...
 
+    def enabled_of_type(self, actor_type: str) -> list[ActorsRow]:
+        """Every enabled actor of the type (``user`` for a person, ``agent`` for a key's actor),
+        by name, then by id."""
+        ...
+
     def add(self, row: ActorsRow) -> None: ...
 
     def disable(self, actor_id: str, *, now: str) -> None:

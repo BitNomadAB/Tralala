@@ -153,6 +153,7 @@ def test_list_discussions_names_each_thread_and_never_what_was_said() -> None:
         "title": "Discussion api",
         "status": "discussing",
         "state": "open",
+        "private": False,
         "card_id": None,
         "ticket_key": None,
         "opened_by": "Claude",

@@ -482,7 +482,9 @@ _UNREAD = text(
 # it names one of ``:worked`` (``routed_here``). A route that cannot be read, or an entry that is
 # not an object, names nothing, as ``discussion_routes.read_route`` reads it. A private thread is
 # a candidate only when the reader reads it (``_READABLE``), and is an open question only for its
-# participants (``participant``), whatever its route says.
+# participants (``participant``), whatever its route says; a participant that did not open it
+# (``opened``) is also kept when someone else wrote in it after its marker, and without a marker
+# while the thread is in a status that still takes answers.
 # The board ids a thread's route names: the source and condition of a correlated subquery over
 # ``t`` (``SELECT 1 FROM`` before it), which a caller ends with ``IN :list``.
 _ROUTED_BOARDS: Final = (
@@ -508,7 +510,8 @@ _NOTICES = text(
     f" EXISTS (SELECT 1 FROM {_ROUTED_BOARDS} IN :live) AS route_valid,"
     f" EXISTS (SELECT 1 FROM {_ROUTED_BOARDS} IN :worked) AS routed_here,"
     " EXISTS (SELECT 1 FROM discussion_participants pp"
-    "   WHERE pp.discussion_id = t.id AND pp.participant_id = :actor) AS participant"
+    "   WHERE pp.discussion_id = t.id AND pp.participant_id = :actor) AS participant,"
+    " (t.created_by_actor_id = :actor) AS opened"
     " FROM discussion_threads t"
     " LEFT JOIN discussion_reads r ON r.discussion_id = t.id AND r.actor_id = :actor"
     f" WHERE {_READABLE} AND (t.created_by_actor_id = :actor"
@@ -516,12 +519,17 @@ _NOTICES = text(
     "   WHERE m.discussion_id = t.id AND m.author_actor_id = :actor)"
     " OR t.id IN (SELECT u.discussion_id FROM discussion_runs u"
     "   WHERE u.status = 'failed' AND u.started_by_actor_id = :actor)"
+    " OR (t.visibility = 'private' AND t.id IN (SELECT q.discussion_id"
+    "   FROM discussion_participants q WHERE q.participant_id = :actor))"
     " OR (t.card_id IS NULL AND t.status NOT IN ('closed', 'cancelled', 'approved', 'vetoed')"
     "   AND t.id NOT IN (SELECT o.discussion_id FROM discussion_reads o"
     "     WHERE o.actor_id = :actor)))"
     f") SELECT {_THREADS}, marker, involved, news_after_closed, run_failed, route_valid,"
-    " routed_here, participant FROM facts"
+    " routed_here, participant, opened FROM facts"
     " WHERE (involved AND news_after_closed IS NOT NULL) OR run_failed"
+    " OR (visibility = 'private' AND participant AND NOT opened"
+    "   AND news_after_closed IS NOT NULL AND (marker IS NOT NULL"
+    "     OR status NOT IN ('closed', 'cancelled', 'approved', 'vetoed')))"
     " OR (card_id IS NULL AND status NOT IN ('closed', 'cancelled', 'approved', 'vetoed')"
     "   AND NOT involved AND marker IS NULL AND CASE WHEN visibility = 'private'"
     "   THEN participant ELSE (routed_here OR NOT route_valid) END)"
@@ -541,6 +549,7 @@ def _notice_thread(row: values.ColumnValues) -> NoticeThread:
         route_valid=values.flag(row, "route_valid"),
         routed_here=values.flag(row, "routed_here"),
         participant=values.flag(row, "participant"),
+        opened=values.flag(row, "opened"),
     )
 
 

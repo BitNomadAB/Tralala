@@ -44,6 +44,10 @@ _MANY_ACTORS = text(
     f"SELECT {sql.column_list(ACTORS_COLUMNS)}"  # noqa: S608 - from generated columns
     " FROM actors WHERE id IN :ids"
 ).bindparams(bindparam("ids", expanding=True))
+_ENABLED_OF_TYPE = text(
+    f"SELECT {sql.column_list(ACTORS_COLUMNS)}"  # noqa: S608 - from generated columns
+    " FROM actors WHERE type = :type AND disabled_at IS NULL ORDER BY name, id"
+)
 _ADD_ACTOR = text(
     "INSERT INTO actors (id, type, name, created_at, disabled_at)"
     " VALUES (:id, :type, :name, :created_at, :disabled_at)"
@@ -202,6 +206,10 @@ class SqlActorRepository:
         result = self._connection.execute(_MANY_ACTORS, {"ids": list(actor_ids)}).mappings()
         rows = [ActorsRow.from_mapping(row) for row in result]
         return {row.id: row for row in rows}
+
+    def enabled_of_type(self, actor_type: str) -> list[ActorsRow]:
+        result = self._connection.execute(_ENABLED_OF_TYPE, {"type": actor_type}).mappings()
+        return [ActorsRow.from_mapping(row) for row in result]
 
     def add(self, row: ActorsRow) -> None:
         self._connection.execute(

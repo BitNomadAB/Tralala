@@ -18,6 +18,7 @@ The handlers live beside this module, in ``agent_tools_read``, ``agent_tools_wri
 ``agent_tools_discussions``, among others (``agent_tools_attachments`` reads a Ticket's files,
 ``agent_tools_board_discussions`` opens, lists, closes and reopens discussions on the board
 and asks in the global threads,
+``agent_tools_private_threads`` opens a private thread out of a question,
 ``agent_tools_decisions`` asks a person for a decision and reports it,
 ``agent_tools_poc_decisions`` records a POC decision or something missing from a person and lists
 what the person answered), and the argument schemas
@@ -64,6 +65,11 @@ from .agent_tools_poc_decisions import (
     poc_decision_tools,
     record_poc_decision,
     report_missing,
+)
+from .agent_tools_private_threads import (
+    PRIVATE_THREAD_RULE,
+    open_private_thread,
+    private_thread_tools,
 )
 from .agent_tools_read import (
     DECISION_LINK_RULE,
@@ -548,8 +554,11 @@ def tool_catalog() -> dict[str, AgentTool]:
                 "synthesis of the newest round (a suggestion, never a decision), each agent's "
                 "current position and the messages with their structured answers, each saying "
                 "whether it came after the close (after_closed) and which Ticket it points at "
-                "(ref_ticket). Reading marks the thread read for you. Use it after ask_agents, or "
-                "before replying. " + NOTICES_RULE + " " + OTHERS_WORDS
+                "(ref_ticket). It says whether the thread is private (private); a private one "
+                "names the question it came out of (question: id and title) and its members by "
+                "kind and name, and a question on the board lists the private threads out of it "
+                "that you take part in (private_threads). Reading marks the thread read for you. "
+                "Use it after ask_agents, or before replying. " + NOTICES_RULE + " " + OTHERS_WORDS
             ),
             scopes=("discussions:read",),
             input_schema=_object(
@@ -597,6 +606,7 @@ def tool_catalog() -> dict[str, AgentTool]:
             handler=reply_discussion,
         ),
         *board_discussion_tools(_BOARD_ID),
+        *private_thread_tools(_BOARD_ID),
     ]
     return {tool.name: tool for tool in tools}
 
@@ -738,6 +748,7 @@ __all__ = [
     "NOTICES_RULE",
     "NO_INPUT",
     "OBSTACLE_RULE",
+    "PRIVATE_THREAD_RULE",
     "REPORT_RULE",
     "AgentTool",
     "ArgumentSchema",
@@ -777,6 +788,7 @@ __all__ = [
     "missing_scopes",
     "note_board_work",
     "open_discussion",
+    "open_private_thread",
     "read_attachment",
     "read_discussion",
     "read_document",

@@ -33,6 +33,7 @@ from ..schemas.discussions import DiscussionCreate, DiscussionMessageCreate
 from .agent_tools_read import ToolArguments, ToolResult, _require, _text, _whole_number
 from .agent_tools_write import DEDUPE_WINDOW_SECONDS, _seconds_since
 from .discussion_closing import CLOSED
+from .discussion_privacy import PRIVATE
 from .runs import CLOSED_THREAD_STATUSES
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
@@ -126,16 +127,55 @@ def _message(message: Mapping[str, object], *, include_prose: bool) -> ToolResul
     return entry
 
 
+def members_view(value: object) -> list[ToolResult]:
+    """Who takes part in a private thread, by kind (``agent``, ``key``, ``person``) and name."""
+    return [{"kind": row["kind"], "name": row["name"]} for row in _rows(value)]
+
+
+def privacy(thread: Mapping[str, object]) -> ToolResult:
+    """Whether the thread is private (``private``); a private one also names the question it came
+    out of (``question``: its id and title) and who takes part (``members``)."""
+    if thread.get("visibility") != PRIVATE:
+        return {"private": False}
+    return {
+        "private": True,
+        "question": {
+            "discussion_id": thread.get("parent_discussion_id"),
+            "title": thread.get("parent_title"),
+        },
+        "members": members_view(thread.get("members", [])),
+    }
+
+
+def private_threads_view(value: object) -> list[ToolResult]:
+    """The private threads of a question that the reader may read, as ``read_discussion`` lists
+    them: never one the reader takes no part in, which the service leaves out."""
+    return [
+        {
+            "discussion_id": row["discussion_id"],
+            "title": row["title"],
+            "state": row["state"],
+            "closed_by_silence": bool(row.get("closed_by_silence")),
+            "opened_by": row.get("created_by_name"),
+            "last_activity_at": row.get("last_activity_at"),
+            "members": members_view(row.get("participants", [])),
+        }
+        for row in _rows(value)
+    ]
+
+
 def thread_view(thread: DiscussionEntry, *, include_prose: bool = False) -> ToolResult:
-    """A thread as a worker reads it: decision support and positions first, then the messages;
-    a global thread also says where the organisation's roles stand (``roles``) and where it is
-    routed (``route``)."""
+    """A thread as a worker reads it: whether it is private (``privacy``), decision support and
+    positions first, then the messages; a question on the board also lists the private threads
+    out of it that the reader may read (``private_threads``), and a global thread says where the
+    organisation's roles stand (``roles``) and where it is routed (``route``)."""
     view: ToolResult = {
         "discussion_id": thread["id"],
         "title": thread["title"],
         "status": thread["status"],
         "state": thread_state(thread["status"]),
         "closed_at": thread.get("closed_at"),
+        **privacy(thread),
         "goal": thread["goal"],
         "card_id": thread.get("card_id"),
         "ticket_key": thread.get("ticket_key"),
@@ -161,6 +201,8 @@ def thread_view(thread: DiscussionEntry, *, include_prose: bool = False) -> Tool
             for message in _rows(thread.get("messages", []))
         ],
     }
+    if "private_threads" in thread and not view["private"] and thread.get("card_id") is None:
+        view["private_threads"] = private_threads_view(thread["private_threads"])
     if "roles" in thread:
         view["roles"] = thread["roles"]
     if "route" in thread:
@@ -376,6 +418,9 @@ __all__ = [
     "ask_agents",
     "blocked_round",
     "flag",
+    "members_view",
+    "privacy",
+    "private_threads_view",
     "read_discussion",
     "reply_discussion",
     "run_view",

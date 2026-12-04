@@ -881,7 +881,7 @@ question as its first message; the answer is the new thread (`201`). It has no r
 (`PUT .../route` answers `409 route_private`).
 
 Every thread answers `visibility` (`open` or `private`), `parent_discussion_id` (the question a
-private thread came out of, else `null`), `state` (`open` or `closed`), `closed_by_silence`,
+private thread came out of, else `null`) and `parent_title` (that question's title), `state` (`open` or `closed`), `closed_by_silence`,
 `closed_by_type` (`person`, `key` or `agent` for whoever closed it, `null` while it is open and for
 a thread closed by its silence) and `members`: who takes part in a private thread, every kind, as
 `[{kind, participant_id, name, joined_at}]`, empty for any other thread. `participants` and
@@ -910,9 +910,10 @@ stream, the inbox and its `unread`, the notices, `GET /find` (`direct` and `disc
 board's activity feed. A key that takes no part never finds the thread in a list or a count and
 gets, on a path that names it, exactly the answer for a thread that does not exist:
 `404 not_found`, "Discussion not found". In a private thread the participants decide alone; a
-route narrows only a thread that is not private. A private thread is an open question in the
-notices only for its participants; a person who takes no part reads it but is not signalled until
-they write in it.
+route narrows only a thread that is not private. A private thread is in the notices only of its
+participants, as `private_thread`; a person who takes no part reads it but is not signalled until
+they write in it. A round in a private thread never routes it: a role's answer there keeps no
+routing and adds no participant.
 
 **A routed global thread.** A thread in the global threads whose route names a project board that
 still exists and is not archived is a question for the keys that work with one of those boards: a
@@ -1449,14 +1450,16 @@ the handler runs.
 | `list_discussions` | `discussions:read` | A board's threads, newest activity first, never their text: `scope` (`board`, `ticket`), `state` (`open`, `closed`), `unread`, `mine` and `limit` (50, at most 100); each row with its id, title, status, state, Ticket, opener, `opened_by_me`, last activity, message count and `unread`, and `more` |
 | `close_discussion` | `discussions:write` | Close a thread the caller opened; anyone else `403 not_opener` |
 | `reopen_discussion` | `discussions:write` | Open a closed thread again; the opener or a signed-in person, another key `403 not_opener`; in a routed global thread a key outside the route `403 routed_elsewhere` |
+| `open_private_thread` | `discussions:write` | Open a private thread out of the question `discussion_id` with a `title`, the `question` and `participants`, each `{kind, name}` (`agent`, `key` or `person`, by name or id, case and spacing aside), as `POST .../discussions/{id}/private` does; a name no enabled participant of its kind bears `422 participant_unknown`, one that several bear `422 participant_ambiguous`, each with `details` `{field, kind, name}` as written. `list_discussions` and `read_discussion` answer `private` for every thread, and for a private one its `question` (`discussion_id`, `title`) and `members` (`kind`, `name`); a question's `read_discussion` lists the private threads the key takes part in under `private_threads` |
 
 Every successful tool answer carries `notices` when a discussion waits for the key, read on the
 call's `board_id` (every board that is not archived for `whoami` and `list_boards`, with
 `boards:read`) and only with `discussions:read`: `{count, threads, more, next_step}`, at most five
 threads `{discussion_id, board_id, title, reason}` newest activity first, the title cut to 80
-characters and never a message's text. `reason` is `run_failed`, `comment_after_close`, `answer`,
-`routed_question` (an open question in the global threads routed to a board the key worked with
-within the window; a key that did not gets no notice of it) or `open_question`;
+characters and never a message's text. `reason` is `run_failed`, `private_thread` (a private
+thread the key takes part in and did not open, with something new for it), `comment_after_close`,
+`answer`, `routed_question` (an open question in the global threads routed to a board the key
+worked with within the window; a key that did not gets no notice of it) or `open_question`;
 [Agent usage](Agent_usage.md) gives each rule. A thread leaves once the key reads it with
 `read_discussion`. Reading the notices never fails the tool: a failure is logged
 (`tool_notices_failed`) and the answer goes out without them.
