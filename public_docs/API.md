@@ -300,7 +300,6 @@ whose newest `backup-<UTC>.sqlite` is older than `TRALALA_BACKUP_INTERVAL_HOURS`
 disables it), then prunes all but the newest `TRALALA_BACKUP_KEEP` (default 10). It runs in the
 backend process (one process per data directory) and logs `backup_created` / `backup_failed` with the
 board id; files that do not match the backup pattern are never deleted.
-| POST | `/boards/{board_id}/templates` (`{"name","description"}`; snapshots the board's lists and labels) | `boards:write` |
 
 `POST /boards` accepts an optional `template_id`. When present, the template's description, list
 names and labels are applied; an explicit `description` or `lists` in the payload wins. A missing
@@ -542,6 +541,7 @@ takes, is described under [Role templates](#role-templates) and in
 | GET | `/templates/{template_id}` | `boards:read` |
 | PATCH | `/templates/{template_id}` | `boards:write` |
 | DELETE | `/templates/{template_id}` | `boards:admin` |
+| POST | `/boards/{board_id}/loops/{loop_id}/templates` (`{"name","description"}`; snapshots the Loop's active lists and the board's labels; not on the global board) | `boards:write` |
 
 Templates live in `registry.sqlite`, not in a board database: they are selected before the board
 exists. Names are unique (case-insensitive); duplicates return `409 template_name_taken`. Empty
