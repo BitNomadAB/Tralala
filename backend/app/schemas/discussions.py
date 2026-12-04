@@ -393,6 +393,8 @@ class DiscussionOut(OutModel):
     # part (``members``, every kind; ``participants`` stays the local agents of a round).
     visibility: str = "open"
     parent_discussion_id: str | None = None
+    # The title of the question a private thread came out of; null for any other thread.
+    parent_title: str | None = None
     members: list[DiscussionMemberOut] = Field(default_factory=list[DiscussionMemberOut])
     # In a question's detail: the private threads opened out of it that the reader may read.
     private_threads: list[DiscussionPrivateThreadOut] = Field(

@@ -881,9 +881,10 @@ question as its first message; the answer is the new thread (`201`). It has no r
 (`PUT .../route` answers `409 route_private`).
 
 Every thread answers `visibility` (`open` or `private`), `parent_discussion_id` (the question a
-private thread came out of, else `null`) and `parent_title` (that question's title), `state` (`open` or `closed`), `closed_by_silence`,
-`closed_by_type` (`person`, `key` or `agent` for whoever closed it, `null` while it is open and for
-a thread closed by its silence) and `members`: who takes part in a private thread, every kind, as
+private thread came out of, else `null`), `parent_title` (that question's title, else `null`),
+`state` (`open` or `closed`), `closed_by_silence`, `closed_by_type` (`person`, `key` or `agent`
+for whoever closed it, `null` while it is open and for a thread closed by its silence) and
+`members`: who takes part in a private thread, every kind, as
 `[{kind, participant_id, name, joined_at}]`, empty for any other thread. `participants` and
 `participant_count` stay the local agents a round asks. A question's detail lists its private
 threads in `private_threads`, and `GET .../discussions/{id}/private` answers the same as
