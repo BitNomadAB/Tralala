@@ -89,7 +89,8 @@ Indexes: `lists(position,id)`, `cards(list_id,position,id)`, `cards(updated_at)`
 `activity_log(timestamp)`, `activity_log(entity_type,entity_id)`,
 `discussion_threads(card_id)`, `discussion_threads(status)`,
 `discussion_threads(parent_discussion_id)`,
-`discussion_participants(discussion_id)`, `discussion_messages(discussion_id,created_at)`,
+`discussion_participants(discussion_id)`, `discussion_participants(participant_id,discussion_id)`,
+`discussion_messages(discussion_id,created_at)`,
 `discussion_messages(ref_card_id)`, `discussion_reads(actor_id)`,
 `discussion_votes(discussion_id)`, `discussion_runs(discussion_id,created_at)`,
 `discussion_runs(status)`, `discussion_rounds(run_id,round_number)` (unique),
@@ -122,7 +123,10 @@ Revision `0027_private_threads` rebuilds `discussion_threads` with `visibility` 
 `discussion_threads`, RESTRICT, index `ix_discussion_threads_parent`) and `closed_by_type` (TEXT,
 NULL, CHECK `person`, `key` or `agent`), and gives a thread closed before it the kind of its opener
 (a user is a `person`, anything else a `key`). It rebuilds `discussion_participants` with the CHECK
-`ck_discussion_participants_type` (`agent`, `key` or `person`). A key or a person takes part with
+`ck_discussion_participants_type` (`agent`, `key` or `person`) and then creates
+`ix_discussion_participants_participant` on `(participant_id, discussion_id)`, which answers who
+reads a private thread and the private threads an actor takes part in (the notices) without a
+scan of the table. A key or a person takes part with
 an empty role prompt and `role_source` `none`. A private thread counts as closed seven days after
 its `last_activity_at`, computed when it is read; the close is written, with NULL closer and kind,
 only by the next message (`services/discussion_privacy.py`).
