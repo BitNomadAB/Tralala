@@ -7,6 +7,7 @@ import type {
   DiscussionRun,
   DiscussionSynthesis,
 } from "@/lib/types";
+import { CLOSED_BY_SILENCE } from "./privateThreadRules";
 
 /**
  * The words a person reads about a discussion. A database status, a run state or a stop code is
@@ -121,13 +122,17 @@ export function by(word: string, name: string | null | undefined): string {
 }
 
 /**
- * Where a discussion stands, in the words of the rail's Status and the sign: closed, decided, the
+ * Where a discussion stands, in the words of the rail's Status and the sign: closed (after seven
+ * days without activity, for a private thread nobody closed), decided, the
  * agents answering, paused or stopped, waiting for the person's decision, the answers anyone but
  * the opener wrote ("1 answer from codex-desktop"), or no answer yet.
  */
 export function stateOf(discussion: Discussion, names: StateNames = {}): DiscussionState {
   const { status, run_state: run } = discussion;
-  if (status === "closed") return { word: "Closed", reason: null, tone: "neutral" };
+  if (status === "closed") {
+    const word = discussion.closed_by_silence ? CLOSED_BY_SILENCE : "Closed";
+    return { word, reason: null, tone: "neutral" };
+  }
   if (status === "cancelled") return { word: "Cancelled", reason: null, tone: "neutral" };
   if (status === "approved") {
     return { word: by("Approved", names.decidedBy), reason: null, tone: "success" };

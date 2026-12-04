@@ -10,7 +10,7 @@ import type {
   DiscussionSynthesis,
 } from "@/lib/types";
 import { CARD_ID, isRecord } from "./cards";
-import { after, threadHandlers, type DiscussionApiState } from "./discussionThread";
+import { after, NOT_PRIVATE, threadHandlers, type DiscussionApiState } from "./discussionThread";
 import { apiPath, ok } from "./envelope";
 import { BOARD_ID, LOOP, LOOP_ID } from "./loops";
 import { MEMBER } from "./session";
@@ -248,6 +248,7 @@ export function discussion(extra: Partial<Discussion> = {}): Discussion {
     reply_count: messages.length - 1,
     last_reply_by: { name: "Alpha", type: "agent" },
     closed_at: null,
+    ...NOT_PRIVATE,
     unread: false,
     opened_by_me: true,
     participants: [

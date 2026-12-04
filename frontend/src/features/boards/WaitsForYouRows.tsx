@@ -1,6 +1,8 @@
 import { ButtonLink } from "@/components/ui/button-link";
 import { QuietPlaceholder, SkeletonLine } from "@/components/ui/placeholder";
 import { inboxPath, WAITS_ON_DISCUSSION } from "@/features/discussions/inboxRules";
+import { PrivateMark } from "@/features/discussions/PrivateMark";
+import { isPrivate } from "@/features/discussions/privateThreadRules";
 import { loopHref } from "@/features/loops/loopNextAction";
 import { WithoutPlanChip } from "@/features/loops/WithoutPlanChip";
 import type { DiscussionInboxRow } from "@/lib/types";
@@ -34,7 +36,7 @@ export function WaitingLoopItem({ row: { board, loop, action } }: { row: Waiting
   );
 }
 
-/** A discussion's row, opening the discussion on its Ticket or on its board. */
+/** A discussion's row, marked Private for a private thread, opening it on its Ticket or board. */
 export function WaitingDiscussionItem({ discussion }: { discussion: DiscussionInboxRow }) {
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
@@ -45,8 +47,9 @@ export function WaitingDiscussionItem({ discussion }: { discussion: DiscussionIn
             <span className="font-mono"> · {discussion.ticket_key}</span>
           ) : null}
         </p>
-        <p className="m-0 text-[15px] font-semibold text-[var(--foreground)]">
-          {discussion.question}
+        <p className="m-0 flex flex-wrap items-baseline gap-x-2 text-[15px]">
+          <span className="font-semibold text-[var(--foreground)]">{discussion.question}</span>
+          {isPrivate(discussion) ? <PrivateMark /> : null}
         </p>
         <p className="m-0 text-sm text-[var(--muted-foreground)]">{WAITS_ON_DISCUSSION}</p>
       </div>

@@ -1,6 +1,7 @@
 import type { Confirmation } from "@/features/settings/ConfirmDialog";
 import type { Discussion, DiscussionMessage } from "@/lib/types";
 import { isTalking, replyHint } from "./discussionRules";
+import { isPrivate } from "./privateThreadRules";
 
 /**
  * The words of closing a discussion, opening it again and commenting after the close. The one who
@@ -17,12 +18,14 @@ export function isThreadClosed(discussion: Discussion): boolean {
 const FINISHED = new Set(["cancelled", "approved", "vetoed"]);
 
 /**
- * Whether "Close discussion" is offered: to the opener, on a thread that is not closed, cancelled
- * or decided. A person's approval or veto has finished the thread, and the server refuses to close
- * it, since opening it again would undo that decision.
+ * Whether "Close discussion" is offered: to the opener, and on a private thread to any signed-in
+ * person, on a thread that is not closed, cancelled or decided. A person's approval or veto has
+ * finished the thread, and the server refuses to close it, since opening it again would undo that
+ * decision.
  */
 export function mayClose(discussion: Discussion): boolean {
-  return discussion.opened_by_me && !isThreadClosed(discussion) && !FINISHED.has(discussion.status);
+  const closer = discussion.opened_by_me || isPrivate(discussion);
+  return closer && !isThreadClosed(discussion) && !FINISHED.has(discussion.status);
 }
 
 /** Why "Close discussion" cannot be pressed now, or null when it can (the server's rule). */

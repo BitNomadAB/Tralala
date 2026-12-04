@@ -1,4 +1,5 @@
 import type { DiscussionRoles, DiscussionRoute, DiscussionRouting } from "./discussionRoute";
+import type { DiscussionMember, DiscussionVisibility, PrivateThreadSummary } from "./privateThread";
 
 export interface DiscussionParticipant {
   id: string;
@@ -215,6 +216,9 @@ export interface DiscussionInboxRow {
   /** The question the person asked (the thread's goal). */
   question: string;
   status: string;
+  /** `private` for a follow-up between named participants, out of `parent_discussion_id`. */
+  visibility: DiscussionVisibility;
+  parent_discussion_id: string | null;
   run_state: string;
   /** The newest round's suggested verdict; null before a round. */
   verdict: string | null;
@@ -273,6 +277,20 @@ export interface Discussion {
   last_reply_by: DiscussionReplyAuthor | null;
   /** When the opener closed the thread; null while it is open. */
   closed_at: string | null;
+  /** Who closed it (`person`, `key` or `agent`); null while open and when closed by silence. */
+  closed_by_type: string | null;
+  /** `closed` for a closed thread, a private one whose seven days without activity ran out too. */
+  state: DiscussionOpenState;
+  /** A private thread that counts as closed after seven days without activity. */
+  closed_by_silence: boolean;
+  /** `private` for a follow-up between named participants, out of `parent_discussion_id`. */
+  visibility: DiscussionVisibility;
+  /** The question a private thread came out of; null for any other thread. */
+  parent_discussion_id: string | null;
+  /** Who takes part in a private thread, every kind; empty for any other thread. */
+  members: DiscussionMember[];
+  /** In a question's detail: the private threads opened out of it. */
+  private_threads: PrivateThreadSummary[];
   /** Something in the thread is new for the signed-in reader. */
   unread: boolean;
   /** The signed-in reader opened the thread, so only they may close it. */

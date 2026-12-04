@@ -1,0 +1,108 @@
+import { screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { boardThread } from "./msw/boardDiscussions";
+import { CLOSED_AT } from "./msw/discussionThread";
+import {
+  PRIVATE_TITLE,
+  privateSummary,
+  privateThread,
+  QUESTION_ID,
+  QUESTION_TITLE,
+  questionHandler,
+} from "./msw/privateThreads";
+import { server } from "./msw/server";
+import { BOARD_PAGE_URL, BOARD_URL, renderDiscussion } from "./renderDiscussion";
+
+const SILENT = {
+  status: "closed",
+  state: "closed",
+  closed_by_silence: true,
+  closed_at: CLOSED_AT,
+} as const;
+
+async function section() {
+  return within(await screen.findByRole("region", { name: /^Private threads/ }));
+}
+
+describe("a question's private threads", () => {
+  it("lists them under the question with Open or Closed, the members' names and a link", async () => {
+    const question = boardThread({
+      private_threads: [
+        privateSummary("private-a", "Licence wording, between us"),
+        privateSummary("private-b", "The old footer", { status: "closed", state: "closed" }),
+      ],
+    });
+    await renderDiscussion(question, BOARD_PAGE_URL);
+    const list = (await section()).getByRole("list", { name: "Private threads" });
+    const open = within(list).getByRole("link", { name: /Licence wording, between us/ });
+    expect(open).toHaveAttribute("href", `${BOARD_URL}/discussions/private-a`);
+    expect(open).toHaveTextContent("Open");
+    expect(open).toHaveTextContent("With Ada Member, Grace Hopper, codex-desktop, Coordinator");
+    expect(within(list).getByRole("link", { name: /The old footer/ })).toHaveTextContent("Closed");
+    expect(within(list).queryByText("Private")).toBeNull();
+    expect((await section()).getByRole("button", { name: "Open a private thread" })).toBeVisible();
+  });
+
+  it("says in one line that none was opened yet", async () => {
+    await renderDiscussion(boardThread(), BOARD_PAGE_URL);
+    const shown = await section();
+    expect(
+      shown.getByText("No private thread has been opened out of this question."),
+    ).toBeVisible();
+    expect(shown.queryByRole("list")).toBeNull();
+  });
+
+  it("is not shown under a private thread, which is no question of its own", async () => {
+    server.use(questionHandler());
+    await renderDiscussion(privateThread(), BOARD_PAGE_URL);
+    expect(screen.queryByRole("region", { name: /^Private threads/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open a private thread" })).toBeNull();
+  });
+});
+
+describe("a private thread's header", () => {
+  it("is marked Private, links to its question and names who takes part by kind", async () => {
+    server.use(questionHandler());
+    await renderDiscussion(privateThread(), BOARD_PAGE_URL);
+    const heading = screen.getByRole("heading", { level: 1, name: PRIVATE_TITLE });
+    const head = heading.parentElement;
+    if (head === null) throw new Error("the heading has no head");
+    expect(within(head).getByText("Private")).toBeVisible();
+    const link = await within(head).findByRole("link", { name: QUESTION_TITLE });
+    expect(link).toHaveAttribute("href", `${BOARD_URL}/discussions/${QUESTION_ID}`);
+    expect(within(head).getByText(/^Follow-up to/)).toBeVisible();
+    expect(
+      within(head).getByText(
+        "Taking part: Ada Member (person), Grace Hopper (person), codex-desktop (key), Coordinator (agent)",
+      ),
+    ).toBeVisible();
+    expect(within(head).queryByText("Closed after seven days without activity")).toBeNull();
+  });
+
+  it("still links to its question when the question cannot be read", async () => {
+    server.use(questionHandler(false));
+    await renderDiscussion(privateThread(), BOARD_PAGE_URL);
+    expect(await screen.findByRole("link", { name: "the question" })).toHaveAttribute(
+      "href",
+      `${BOARD_URL}/discussions/${QUESTION_ID}`,
+    );
+  });
+
+  it("says it is closed after seven days without activity, in the head and the rail", async () => {
+    server.use(questionHandler());
+    await renderDiscussion(privateThread(SILENT), BOARD_PAGE_URL);
+    const heading = screen.getByRole("heading", { level: 1, name: PRIVATE_TITLE });
+    const head = heading.parentElement;
+    if (head === null) throw new Error("the heading has no head");
+    expect(within(head).getByText("Closed after seven days without activity")).toBeVisible();
+    const status = screen.getByRole("group", { name: "Status" });
+    expect(within(status).getByText("Closed after seven days without activity")).toBeVisible();
+    expect(within(head).getByRole("button", { name: "Reopen" })).toBeVisible();
+  });
+
+  it("offers Close discussion to a person who did not open it", async () => {
+    server.use(questionHandler());
+    await renderDiscussion(privateThread({ opened_by_me: false }), BOARD_PAGE_URL);
+    expect(screen.getByRole("button", { name: "Close discussion" })).toBeVisible();
+  });
+});

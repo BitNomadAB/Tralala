@@ -19,6 +19,7 @@ import {
 import { DiscussionRows, type DiscussionRowItem } from "./DiscussionRows";
 import { boardDiscussionPath } from "./discussionRules";
 import { NewDiscussionDialog } from "./NewDiscussionDialog";
+import { isPrivate } from "./privateThreadRules";
 import { useBoardDiscussions } from "./useBoardDiscussions";
 
 function item(discussion: Discussion): DiscussionRowItem {
@@ -29,6 +30,7 @@ function item(discussion: Discussion): DiscussionRowItem {
     aside: boardDiscussionAside(discussion),
     meta: boardDiscussionMeta(discussion),
     unread: discussion.unread,
+    private: isPrivate(discussion),
   };
 }
 

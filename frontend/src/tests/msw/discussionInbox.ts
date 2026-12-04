@@ -16,6 +16,8 @@ export function inboxRow(id: string, extra: Partial<DiscussionInboxRow> = {}): D
     card_title: "Rotate the signing key",
     question: `Question ${id}?`,
     status: "consensus_proposed",
+    visibility: "open",
+    parent_discussion_id: null,
     run_state: "idle",
     verdict: "yes_with_conditions",
     counts: { go: 3, stop: 0, unclear: 0, missing: 0 },

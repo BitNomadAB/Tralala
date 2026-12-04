@@ -24,6 +24,9 @@ import {
   type RunAction,
 } from "./discussionRules";
 import { DiscussionSign } from "./DiscussionSign";
+import { PrivateThreadLine } from "./PrivateThreadLine";
+import { mayHavePrivateThreads } from "./privateThreadRules";
+import { PrivateThreads } from "./PrivateThreads";
 import { ReviewDiscussionDialog } from "./ReviewDiscussionDialog";
 import { TalkItOutDialog } from "./TalkItOutDialog";
 import { useDiscussionLinks } from "./useDiscussionLinks";
@@ -43,8 +46,10 @@ export type DiscussionHost = "modal" | "page";
 
 /**
  * One discussion, the Ticket view's shape: the head with the question, the sign and the
- * decision, then "Who stands where" (For you: a row per agent, the expanders, your reply; Raw
- * text: everything the agents wrote) beside the rail with the status and the facts. A screen
+ * decision (a private thread's question and members, `PrivateThreadLine`), then under a question
+ * on the board its private threads (`PrivateThreads`), then "Who stands where" (For you: a row per
+ * agent, the expanders, your reply; Raw text: everything the agents wrote) beside the rail with
+ * the status and the facts. A screen
  * reader hears what changes as the agents answer (`useDiscussionNotices`); an action that takes
  * away its own control gives focus to the heading (`useFocusRescue`). With `focusOnOpen` the
  * heading takes focus once the thread is shown, for a host that swaps the view in under the
@@ -181,6 +186,7 @@ function DiscussionLayout({
         onOpenPage={host !== "page" ? links.openPage : undefined}
         onClose={modal ? onClose : undefined}
       >
+        <PrivateThreadLine boardId={boardId} discussion={discussion} />
         <DiscussionRouteLine boardId={boardId} discussion={discussion} />
         <DiscussionSign
           synthesis={synthesis}
@@ -206,6 +212,9 @@ function DiscussionLayout({
       <div
         className={cn("px-4 pb-10 pt-[18px] sm:px-7", modal && "overflow-y-auto scrollbar-thin")}
       >
+        {mayHavePrivateThreads(discussion) ? (
+          <PrivateThreads boardId={boardId} question={discussion} level={level} />
+        ) : null}
         <div className="mt-2 grid grid-cols-1 gap-7 min-[860px]:grid-cols-[minmax(0,1fr)_280px] min-[860px]:gap-11">
           <section aria-labelledby={headingId} className="grid min-w-0 content-start">
             <SectionHeader

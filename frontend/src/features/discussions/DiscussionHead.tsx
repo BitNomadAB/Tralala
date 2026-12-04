@@ -3,6 +3,8 @@ import type { ReactElement, ReactNode, Ref } from "react";
 import type { Discussion } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { askedLine } from "./discussionRules";
+import { PrivateMark } from "./PrivateMark";
+import { isPrivate } from "./privateThreadRules";
 
 const ICON_BUTTON =
   "inline-flex items-center gap-1.5 rounded-md border border-transparent px-2 py-[5px] text-[13px] text-[var(--muted-foreground)] hover:bg-[var(--surface-raised)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]";
@@ -12,7 +14,8 @@ const TITLE =
 
 /**
  * The discussion's head, the Ticket head's shape: Back to the Ticket (Back to the board for a
- * discussion on the board), the Ticket's key and "Discussion", Open as page and Close where the
+ * discussion on the board), the Ticket's key and "Discussion" (with the mark Private on a private
+ * thread), Open as page and Close where the
  * host offers them; the question as the view's heading, or on the board the title with the
  * question under it; the line "Asked by … · n agents · round r of max", then the sign and the
  * actions.
@@ -67,6 +70,7 @@ export function DiscussionHead({
           {discussion.ticket_key ? "· " : null}
           <b className="font-medium text-[var(--foreground)]">Discussion</b>
         </span>
+        {isPrivate(discussion) ? <PrivateMark /> : null}
         <span className="flex-1" />
         {onOpenPage ? (
           <button type="button" className={ICON_BUTTON} onClick={onOpenPage}>

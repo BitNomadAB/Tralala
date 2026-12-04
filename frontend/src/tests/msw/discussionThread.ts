@@ -6,6 +6,17 @@ import { MEMBER } from "./session";
 /** When the thread is closed in these tests. */
 export const CLOSED_AT = "2026-11-08T12:00:00Z";
 
+/** What a thread that is not private answers about privacy: open, no question, no members. */
+export const NOT_PRIVATE = {
+  closed_by_type: null,
+  state: "open",
+  closed_by_silence: false,
+  visibility: "open",
+  parent_discussion_id: null,
+  members: [],
+  private_threads: [],
+} satisfies Partial<Discussion>;
+
 /**
  * What the discussion's API answers and has been sent: the thread, its stored events, every write
  * in `bodies`, in `next` the thread a write turns it into, by route ("messages", "start", "pause",

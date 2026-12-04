@@ -29,6 +29,7 @@ import {
   inboxSection,
 } from "./inboxRules";
 import { NewDiscussionDialog } from "./NewDiscussionDialog";
+import { isPrivate } from "./privateThreadRules";
 import { useGlobalBoard } from "./useGlobalBoard";
 import { useHeldSections } from "./useHeldSections";
 
@@ -42,6 +43,7 @@ function item(row: DiscussionInboxRow): InboxItem {
     aside: inboxAside(row),
     meta: inboxMeta(row),
     unread: row.unread,
+    private: isPrivate(row),
     row,
   };
 }
