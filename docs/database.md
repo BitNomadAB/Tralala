@@ -25,11 +25,15 @@ then sees what the first committed, instead of failing with `database is locked`
 | `log_settings` (STRICT) | At most one row (`id` 1, CHECK): `keep_days` (CHECK at least 1), `updated_at`, `updated_by` → actors (SET NULL, index `updated_by`), the number of days a person set for the log; without the row `TRALALA_LOG_KEEP_DAYS` (90) applies. Rows older than the number of days, then the oldest rows over `TRALALA_LOG_MAX_ROWS` (1 000 000), are removed at start and every hour, at most 2 000 rows per transaction; `TRALALA_LOG_MAX_ROWS=0` switches the ceiling off |
 | `user_credentials` | Password hashes (scrypt), role (`admin`, `member`) and the per-account appearance (`theme_mode`, `theme_kit`) |
 | `sessions` | Server-side sessions: hash of the session id, actor, expiry, last seen and revocation |
-| `api_credentials` | Hashed agent tokens with scopes, expiry, last use and revocation |
+| `api_credentials` | Hashed agent tokens with scopes, expiry, last use and revocation; `owner_actor_id` → actors (RESTRICT, index `owner_actor_id, created_at`), the account that issued the key |
+| `user_invites` | One-time invitation links: `id`, `actor_id` → actors (CASCADE), `token_hash` (unique), `created_by_actor_id` → actors (RESTRICT), `created_at`, `expires_at`, `used_at` |
 | `idempotency_records` | Replay protection for board-level creation |
 | `board_templates` | Reusable board templates: id, name (unique, case-insensitive), description, `lists_json`, `labels_json`, timestamps |
 | `work_instructions` (STRICT) | A person's saved work instructions (revision `0024_work_instructions`): `id`, `actor_id` → actors (CASCADE: the list is the person's own and goes with the account), `name` (TEXT COLLATE NOCASE), `text`, `created_at`, `updated_at`; UNIQUE `actor_id, name`, which also serves the foreign key, so a name is a person's once, case-insensitive. At most 20 per person, a name of 1 to 60 characters on one line and a text of 1 to 1 000, held by `services/work_instructions.py`. A Loop copies the text into its own `loops.work_instruction_json` and never refers to a row here |
-| `role_templates` | Central AI role definitions: name (unique), description, `system_prompt`, `default_system_prompt` (factory copy), `built_in`, `builtin_key`, timestamps |
+| `role_templates` | Central AI role definitions: name (unique), description, `system_prompt`, `default_system_prompt` (factory copy), `built_in`, `builtin_key` (unique), timestamps, `scope` (`board` by default, `organisation` for the profiles that answer the global threads) |
+| `repositories` | The code repositories boards are about: `id`, `name`, `provider` (CHECK `github`, `git_https`), `url`, `branch`, the sealed read-only token (`token_ciphertext`, `token_hint`), `enabled`, the last check (`last_checked_at`, `last_check_status`, `last_check_detail`), timestamps and, for a mirror, `default_branch`, `last_sha`, `fetched_at`, `mirror_bytes`, `mirror_error` |
+| `board_repositories` | Which repositories a board is about: `board_id` → boards (CASCADE), `repository_id` → repositories (CASCADE), `created_at`, `focus_paths` and `exclude_paths` (JSON lists of globs, `[]` by default) (PK `board_id`, `repository_id`; index `repository_id`) |
+| `board_agents` | Which agents work on a board: `board_id` → boards (CASCADE), `agent_id` → agents (CASCADE), `created_at` (PK `board_id`, `agent_id`; index `agent_id`). On the global board only agents whose role has the scope `organisation` |
 | `agents` | AI agent identities: name (unique), role reference, optional prompt override, connection type/URL/model, encrypted API key + hint, sampling limits, enabled flag, last test result, `supports_json_schema` (0/1, written by every connection test: the model answered a call that asked for a JSON schema as the answer's format, so generations send one) and `supports_tools` (0/1, written by every connection test: the model answered a call offering one dummy tool with a call to it, so a run may give it tools) |
 
 Templates are global because they are chosen before a board (and therefore a board database)
@@ -50,6 +54,12 @@ role snapshot it joined with (`discussion_participants.system_prompt`); the new 
 its next thread.
 
 Indexes: `boards(status)`, `api_credentials(actor_id)`.
+
+Registry revision `0021_global_board` rebuilds `boards` with `is_global` (INTEGER 0/1, NOT NULL,
+named CHECK, every existing board 0) and the partial unique index `ux_boards_global`, so the schema
+itself refuses a second global board; the application creates the board at start when it is
+missing. `0022_board_work` adds `board_work`, `0023_private_log` adds `log_entries` and
+`log_settings`, and `0024_work_instructions` adds `work_instructions`.
 
 `board_stats` and `board_work` rows cascade from `boards`, so deleting a board removes its counters
 and who worked with it.
@@ -103,6 +113,12 @@ Revision `0023_poc_decisions` also adds `loops.stops_json` (TEXT, NULL): the Loo
 JSON array of strings, NULL for the default list and `[]` for a list a person emptied (nothing
 stops); and `cards.waiting_stop` (TEXT, NULL): the stop-list line a Ticket's wait names, NULL for a
 wait that names none and for no wait.
+
+Revision `0024_discussion_route` adds to `discussion_threads` a global thread's route:
+`route_json` (TEXT, NOT NULL, `{}` for none: three lists, `boards`, `repositories` and `agents`, of
+`{"id", "name"}` as the names were checked against the installation's overview; the ids name
+registry rows, which no constraint of a board database can reach), `route_source` (`role`,
+`opener` or `person`, NULL while there is none) and `route_changed_at`.
 
 Revision `0025_loop_work_instruction` adds `loops.work_instruction_json` (TEXT, NULL): how far an
 agent's work on the Loop goes in the repository. NULL is the default instruction; otherwise a JSON
