@@ -503,10 +503,9 @@ def test_a_role_that_cannot_be_reached_says_so_under_its_name_and_fails_the_run(
     assert isinstance(synthesis, dict)
     assert synthesis["missing"] == ["Coordinator"]
     assert detail["roles"] == {
-        "state": "failed",
+        "state": "answered",
         "reason": "Coordinator: unreachable",
-        "message": "Some of the organisation's roles could not answer; the thread says which. "
-        "The thread stays open for everyone.",
+        "message": "The organisation's roles answered. Some could not; the thread says which.",
     }
     # The run counts as failed for whoever started it.
     with w.boards[GLOBAL].reader(GLOBAL) as repos:
@@ -610,3 +609,15 @@ def test_the_global_board_asks_organisation_profiles_and_a_project_board_board_p
         "agent-coord",
     ]
     assert [entry["id"] for entry in service.askable_agents(PROJECT)] == ["agent-lead"]
+
+
+def test_a_run_that_failed_with_some_roles_reads_answered_only_when_a_role_answered() -> None:
+    run = run_row(status="failed").__replace__(
+        stop_reason="participant_failed", error="Coordinator: unreachable"
+    )
+    assert roles_view(2, run, 1)["state"] == "answered"
+    assert roles_view(2, run, 0) == {
+        "state": "failed",
+        "reason": "Coordinator: unreachable",
+        "message": "The organisation's roles could not answer. The thread stays open for everyone.",
+    }
