@@ -957,7 +957,9 @@ pros: 5 items; at most 3
 ```
 
 One that still does not follow it is kept as prose with the position `unclear`, never dropped, and
-its `problem` holds those lines (cut at 300 characters). An answer stored under the earlier, looser
+its `problem` holds those lines (cut at 300 characters). The one exception: when all that is left
+is `unclear` without an open question or `yes_with_conditions` without a condition, the structured
+answer is kept as it is and `problem` names that line. An answer stored under the earlier, looser
 limits is read as it was written. A message's
 `answer` is `{version, format, position, recommendation, pros, cons, conditions, open_questions,
 confidence, problem}` with `format` `structured`, `repaired` or `prose` (then `problem` says what

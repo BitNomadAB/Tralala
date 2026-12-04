@@ -16,6 +16,7 @@ from app.services.discussion_answers import (
     REASONING_CHARS,
     RECOMMENDATION_CHARS,
     RECOMMENDATION_WORDS,
+    AnswerRules,
     AnswerShapeError,
     DiscussionAnswer,
     answer_instructions,
@@ -339,6 +340,23 @@ def test_the_prompt_says_the_limits_and_who_reads_which_part() -> None:
     assert "as long and technical as it needs to be" in instructions
 
 
+def test_the_prompt_says_in_a_sentence_of_its_own_what_a_position_needs() -> None:
+    assert (
+        "A position of yes_with_conditions needs at least one condition, and a position of "
+        "unclear needs at least one open question: say what must hold, or what you could not "
+        "settle." in answer_instructions()
+    )
+
+
+def test_unclear_without_an_open_question_is_one_finding_unless_the_rule_is_relaxed() -> None:
+    bare = json.dumps(standard(position="unclear"))
+    assert findings_of(standard(position="unclear")) == [
+        "open_questions: missing; unclear needs at least one"
+    ]
+    answer, _ = parse_answer(bare, AnswerRules(needs_items=False))
+    assert (answer["position"], answer["open_questions"]) == ("unclear", [])
+
+
 # --- the synthesis ------------------------------------------------------------------------------
 
 
@@ -459,6 +477,19 @@ def test_a_split_an_unclear_and_a_missing_answer_suggest_unclear_and_say_why() -
         "reason": "Not settled yet: 1 for going ahead and 2 cannot tell; read the open questions.",
     }
     assert made["open_questions"] == [{"text": "Who owns the export?", "participants": ["Gamma"]}]
+
+
+def test_an_unclear_answer_without_open_questions_points_to_none() -> None:
+    kept, _ = parse_answer(json.dumps(standard(position="unclear")), AnswerRules(needs_items=False))
+    made = synthesis_of(message("alpha", stated()), message("gamma", kept))
+    assert made["suggestion"] == {
+        "verdict": "unclear",
+        "reason": "Not settled yet: 1 for going ahead, 1 cannot tell and 1 has not answered.",
+    }
+    assert made["open_questions"] == []
+    assert suggest([], [], [stance("Gamma", "unclear")], [], questions=1)["reason"] == (
+        "Not settled yet: 1 cannot tell; read the open questions."
+    )
 
 
 def stance(name: str, position: str) -> Stance:

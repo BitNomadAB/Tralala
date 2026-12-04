@@ -556,9 +556,10 @@ recommendation is one sentence of at most 20 words; For, Against, Conditions and
 hold at most three points each, a point at most 140 characters; and none of them holds a file name
 or path, code or an id. A name that looks like code, such as BitNomad, is allowed when the
 discussion or the name of a board, repository or agent already uses it. An answer that breaks a
-limit goes back to its agent once, with every
-finding named; one that still breaks it is kept as written and reads "Answered in prose only". The
-agent's reasoning has no such limit, because it is the agents' side: the other agents read it, and
+limit goes back to its agent once, with every finding named; one that still breaks it is kept as
+written and reads "Answered in prose only", unless all it lacks is an open question for "Unclear"
+or a condition for "Yes, with conditions": then it is shown as answered. The agent's
+reasoning has no such limit, because it is the agents' side: the other agents read it, and
 you find it in Raw text.
 
 **Raw text** holds what the agents wrote, as it is and unstyled on purpose: the **Transcript**

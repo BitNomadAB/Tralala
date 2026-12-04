@@ -292,7 +292,9 @@ reasoning is the agents' side, read by the other agents and shown to the person
 only as **Raw text**, so it may be long and technical. A message carries its structured `answer`
 without the prose; pass `include_prose: true` to read the reasoning too. An answer that broke the
 limits went back to its agent once; one that never followed the shape keeps its prose and the
-position `unclear`.
+position `unclear`. One whose only fault left is `unclear` without an open question, or
+`yes_with_conditions` without a condition, keeps its structured answer, with that line as its
+`problem`.
 
 The suggestion is never a decision: the person approves, asks for rework or vetoes in Tralala, and
 no key can (`403 human_action_required`). A decision never changes the Ticket either.

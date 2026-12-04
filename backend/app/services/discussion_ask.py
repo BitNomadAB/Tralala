@@ -4,10 +4,13 @@ The call sends the standard's schema where the agent's provider takes one. An an
 follow the standard goes back once with every finding, one line each naming the field, the rule
 and the text, as the face's repair does (``repair_message``). An answer that still does not follow
 it, or whose repair call failed, is kept as prose with the position ``unclear``: what the
-participant said is never dropped. Both calls' tokens count. A repair logs
-``discussion_answer_repair`` and a give-up ``discussion_answer_prose`` on ``tralala.discussions``,
-each with the thread, the participant, the round and the findings (field and rule, never the
-text).
+participant said is never dropped. One rule alone never costs the sign: when the only findings
+left are a position that named no item of its list (``unclear`` without an open question,
+``yes_with_conditions`` without a condition), the structured answer is kept as it is, with those
+findings as its ``problem`` (``kept_answer``). Both calls' tokens count. A repair logs
+``discussion_answer_repair``, a kept answer ``discussion_answer_kept`` and a give-up
+``discussion_answer_prose`` on ``tralala.discussions``, each with the thread, the participant, the
+round and the findings (field and rule, never the text).
 
 The form decides what is asked and read (``AnswerForm``): the standard (``STANDARD``) for every
 participant but the organisation's roles on a global thread, which answer in their own form beside
@@ -18,19 +21,22 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import NamedTuple, Protocol, TypedDict, TypeGuard
 
 from .discussion_answers import (
     ITEM_CHARS,
     ITEMS,
+    PROBLEM_CHARS,
     RECOMMENDATION_WORDS,
     AnswerRules,
     AnswerShapeError,
     DiscussionAnswer,
     answer_rules,
     answer_schema,
+    only_position_items,
     parse_answer,
+    position_item_advice,
     prose_answer,
 )
 from .discussion_routes import RoleClaim
@@ -142,8 +148,27 @@ def _model(result: Completion) -> str | None:
 
 def repair_message(problem: AnswerShapeError, form: AnswerForm | None = None) -> str:
     """What the participant is told about an answer that broke its form: every finding, one per
-    line, then what to do."""
-    return f"{problem.lines()}\n{(form or STANDARD).repair}"
+    line, then, for a position that named no item of its list, a plain sentence on what that
+    position needs (``position_item_advice``), then what to do."""
+    advice = "".join(f"{line}\n" for line in position_item_advice(problem))
+    return f"{problem.lines()}\n{advice}{(form or STANDARD).repair}"
+
+
+def kept_answer(
+    form: AnswerForm, text: str, problem: AnswerShapeError, rules: AnswerRules
+) -> Parsed | None:
+    """The answer in ``text`` kept structured although ``problem`` still stands: when its only
+    findings are a position that named no item of its list (``only_position_items``), its sign is
+    whole and is not lost over that, so it is read without that rule and ``problem`` is kept on it.
+    ``None`` when any other finding stands: the answer then stays prose."""
+    if not only_position_items(problem):
+        return None
+    try:
+        parsed = form.parse(text, replace(rules, needs_items=False))
+    except AnswerShapeError:
+        return None
+    parsed.answer["problem"] = str(problem)[:PROBLEM_CHARS]
+    return parsed
 
 
 def _log(event: str, about: AnswerFor, problem: AnswerShapeError) -> None:
@@ -210,6 +235,7 @@ def ask_participant(
         }
     repairs = 0
     attempt = text
+    answered_again = False
     while repairs < MAX_REPAIRS:
         repairs += 1
         _log("discussion_answer_repair", about, shape)
@@ -227,6 +253,7 @@ def ask_participant(
         tokens += usage_tokens(again)
         model = _model(again) or model
         attempt = again["text"]
+        answered_again = True
         try:
             answer, content, claim = form.parse(attempt, rules)
         except AnswerShapeError as problem:
@@ -243,6 +270,21 @@ def ask_participant(
             "tokens": tokens,
             "repairs": repairs,
             "claim": claim,
+        }
+    kept = kept_answer(form, attempt, shape, rules)
+    if kept is not None:
+        _log("discussion_answer_kept", about, shape)
+        # The repair's answer when the repair call answered, else the first one.
+        kept.answer["format"] = "repaired" if answered_again else "structured"
+        return {
+            "ok": True,
+            "error": None,
+            "content": kept.content,
+            "answer": kept.answer,
+            "model": model,
+            "tokens": tokens,
+            "repairs": repairs,
+            "claim": kept.claim,
         }
     _log("discussion_answer_prose", about, shape)
     # The first answer is what the participant meant to say; a failed repair is not kept over it.
