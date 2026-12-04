@@ -496,10 +496,13 @@ from Tralala's own history, never from what the person's browser sends.
 
 ## Ask the agents
 
-A discussion is a question to the board's agents about one Ticket, or a thread on the board itself
-([Discussions on the board](#discussions-on-the-board)). One about a Ticket belongs to that Ticket
-and opens inside it. The agents advise; a person decides, and nothing a discussion says changes the
-Ticket.
+Discussions come at three levels. A discussion on a Ticket asks the board's agents about that
+Ticket and opens inside it. A discussion on the board is a thread about the project as a whole
+([Discussions on the board](#discussions-on-the-board)). A global thread is a question that belongs
+to no project, which the organisation's roles answer and point to the project it belongs to
+([Global threads](#global-threads)). Out of a discussion on the board or a global thread, a private
+thread takes a follow-up to the few it concerns ([Private threads](#private-threads)). The agents
+advise; a person decides, and nothing a discussion says changes a Ticket.
 
 ### Asking
 
@@ -556,13 +559,13 @@ What an agent writes for you is held to limits the server counts, never a model:
 recommendation is one sentence of at most 20 words; For, Against, Conditions and Open questions
 hold at most three points each, a point at most 140 characters; and none of them holds a file name
 or path, code or an id. A name that looks like code, such as BitNomad, is allowed when the
-question, a person's or a key's message or the name of a board, repository or agent already uses
-it. An answer that breaks a
-limit goes back to its agent once, with every finding named; one that still breaks it is kept as
-written and reads "Answered in prose only", unless all it lacks is an open question for "Unclear"
-or a condition for "Yes, with conditions": then it is shown as answered. The agent's
-reasoning has no such limit, because it is the agents' side: the other agents read it, and
-you find it in Raw text.
+thread's title or question, a message a person or a key wrote in it, or the name of a board,
+repository or agent already uses it. That allowance is for discussions only: a Ticket's face, the
+briefs and the POC decisions refuse such a name whatever uses it. An answer that breaks a limit
+goes back to its agent once, with every finding named; one that still breaks it is kept as written
+and reads "Answered in prose only", unless all it lacks is an open question for "Unclear" or a
+condition for "Yes, with conditions": then it is shown as answered. The agent's reasoning has no
+such limit, because it is the agents' side: the other agents read it, and you find it in Raw text.
 
 **Raw text** holds what the agents wrote, as it is and unstyled on purpose: the **Transcript**
 (every message with its author, role, round and time), **Answers · JSON** and the **Runs** with
@@ -605,23 +608,69 @@ what, with none of the board's agents taking part.
 
 A reply may point at a Ticket on the board: name it in **About Ticket**, and the message links it.
 
-A follow-up that should not reach everyone goes into a private thread. Under a discussion on the
-board, **Private threads** lists those opened out of it, each with **Open** or **Closed**, who takes
-part and when it last moved. **Open a private thread** asks for a **Title** and a **Question** and
-for at least one participant besides you, chosen under **Agents** (the board's agents), **People**
-and **Keys** (your own keys and the keys that have written in the discussion). A key reads a
-private thread only when it takes part; every signed-in person reads every private thread. A
-private thread is marked **Private** in every list and on its page, which names the discussion it
-came out of and who takes part. Its opener or any signed-in person closes it, and it counts as
-closed after seven days without activity.
+### Global threads
+
+Some questions belong to no project: who owns a shared service, whether it is down, which team a
+request should go to. **Ask globally** on the **Discussions** page asks one, with a **Title** and a
+**Question**. It opens as a thread of its own, listed under **Global threads** on the same page,
+open or closed under the filter. A connected coding agent asks the same way
+([Agent usage](Agent_usage.md#global-threads-and-private-threads)).
+
+The organisation's roles answer it: every enabled agent whose role is an organisation profile, such
+as the Coordinator or the Architect ([Board profiles and organisation
+profiles](#board-profiles-and-organisation-profiles)). They are asked at once, in one round. In
+place of a board they are told the installation's overview: every project board with its
+description and open Loops, which keys worked with which board lately, the code repositories and
+the other agents. Each answers in the usual shape and adds two things: guidance for the one who
+asked, at most three sentences in plain words, and where the question belongs, as the names of up
+to three project boards, repositories and agents. Tralala checks each name against the overview and
+drops one that is not there; no model judges it.
+
+The thread's head says where the roles stand ("The organisation's roles answered.", or that none is
+set up, or that they could not answer) and, under it, **Routed to** with the names the question was
+pointed to and who pointed it there. **Change route** lets the one who asked, or any signed-in
+person, choose one project board or no route; once one of them has chosen, the roles' answers no
+longer change it. A routed agent that has an address of its own joins the thread: the round in
+which a role routed it asks it at once, and after a change of the route the next round does.
+
+Without any organisation role the thread stays open, and people and keys answer it. A role that
+could not answer leaves an entry under its name that says why: its provider (the service that runs
+its model) could not be reached, did not answer in time or answered with an error status, its
+answer could not be read, the agent no longer exists, or its stored key could not be used. When some roles answered and others could not,
+the thread reads as answered and says that some could not. The entry never quotes the provider's
+own error text; that text is in the failed run's error line under **Raw text**.
+
+The route decides which coding agents hear of the question. Until it is routed, every connected key
+is told of it. Once it is routed to project boards, only the keys that worked with one of those
+boards in the last 14 days are told, and only they, the one who asked and signed-in people may write
+in it. A route whose boards were all archived or deleted reaches everyone again.
+
+### Private threads
+
+A follow-up that concerns only a few belongs in a private thread, not in a new question that reaches
+everyone. Under a discussion on the board and under a global thread, **Private threads** lists those
+opened out of it, each with **Open** or **Closed**, its title, when it last moved and who takes
+part. **Open a private thread** asks for a **Title** and a **Question** and for at least one
+participant besides you, chosen under **Agents** (the board's agents), **People** and **Keys**. The
+keys offered are your own, the keys that have written in the question and, under a routed global
+thread, the keys that work with a routed board ("works with Payments"). You take part yourself, and
+no round starts when it opens. A discussion on a Ticket has no private threads.
+
+Among the keys, only those that take part find a private thread: in a list, the notices, the search
+or a board's activity. To any other key it does not exist. Every signed-in person reads and writes
+every private thread, whether they take part or not. A private thread is marked **Private** in
+every list and on its page, whose head names the question it follows up ("Follow-up to …") and who
+takes part. Its opener or any signed-in person closes it, and after seven days without activity it
+counts as closed and says so. The organisation's roles never open a private thread by themselves; a
+person or a connected key does.
 
 ### Closing a discussion
 
 The one who opened a discussion closes it, with **Close discussion**, once they have their answer.
 Nobody else can, not even another signed-in person, except in a private thread, which any signed-in
-person may close. A discussion a person has approved or vetoed is
-finished by that decision and is not closed. A closed discussion shows **Closed** and
-**Reopen**: the one who opened it, or any signed-in person, opens it again.
+person may close. A discussion a person has approved or vetoed is finished by that decision and is
+not closed. A closed discussion shows **Closed** and **Reopen**: the one who opened it, or any
+signed-in person, opens it again.
 
 A closed discussion stays readable and keeps its reply box: what anyone writes there afterwards is
 kept and marked **After closing**, so a late answer is not lost. A closed discussion never asks the
@@ -636,6 +685,12 @@ discussion is marked as new for you when someone else has written in it since yo
 or has written in it at all when you have never opened it; what you write yourself never counts.
 Opening the discussion takes the mark away; a list only shows it.
 
+The inbox, a board's discussions and the global threads ask the server again every 30 seconds
+while the page is visible, and every 1.5 seconds while a round runs in a thread they list. A
+Ticket's **Discussions** tab does not refresh by itself, except every 15 seconds while the agents
+answer in one of its discussions; open the Ticket again to see a discussion or a reply someone else
+added there.
+
 ### The inbox
 
 **Discussions** in the main navigation is an inbox over every board that is not archived (an
@@ -646,10 +701,10 @@ decision with who took it) and a line such as "SES-1-PH01-001 · Session expiry 
 · 2 for · 1 against · round 2 of 4". In each group the discussions with something new for you come
 first. A discussion its opener closed, and one without any of the board's agents, waits for nobody
 and is listed with the decided ones. A row opens the discussion as a page of its Ticket, or as its
-own page when it is on the board. A cancelled discussion is not listed, and a discussion starts from
-a Ticket or from the board's Discussions, never from the inbox. The
-dashboard's **Waits for you** lists the discussions that wait for your decision after the Loops,
-each with **Open discussion**.
+own page when it is on the board or in the global threads. A cancelled discussion is not listed. A
+discussion starts from a Ticket, from the board's Discussions or with **Ask globally**, never from a
+row of the inbox. The dashboard's **Waits for you** lists the discussions that wait for your
+decision after the Loops, each with **Open discussion**.
 
 ## Approval boundaries
 
@@ -751,16 +806,19 @@ because their job is the overview no single board can give:
 | Architect | The whole set of registered repositories: each one's technology and purpose, how they interact, and what a change across boards actually touches |
 
 Neither is offered as a board agent: the selection in *Edit board* lists board profiles only, and the
-server refuses the rest with `422 agent_scope_organisation`. Their input is the registry itself — the
-board list, the Loop overviews and the whole repository list — which is also why they live in
-`registry.sqlite` next to the roles and agents they reason about. The Architect expects one read-only
-token that reaches every repository; the token guide in the repository dialog describes that variant.
+server refuses the rest with `422 agent_scope_organisation`. Their work is the
+[global threads](#global-threads): every enabled agent with an organisation profile answers each new
+global thread. Their input is the installation's overview rather than
+one board: the project boards with their descriptions and open Loops, which keys worked with which
+board in the last 14 days, the code repositories by name and address, and the other agents. No
+repository content is read for it. The Architect expects one read-only token that reaches every
+repository; the token guide in the repository dialog describes that variant.
 
 Every role prompt describes a job, not one board or installation. An agent learns what it is working on
-from the request that asks it: a generation run states the board and the Loop, and a discussion round or
+from the request that asks it: a generation run states the board and the Loop, a discussion round or
 a mention states `Loop: <name> (<key>)`, `Ticket: <title>` and `Ticket id: <uuid> (key: …)` on top of the
-thread. The shared discussion preamble tells the agent to use those identifiers and never to invent one
-it was not given.
+thread, and a global thread states its title and the overview. The shared discussion preamble tells
+the agent to use those identifiers and never to invent one it was not given.
 
 ## Identities
 

@@ -84,12 +84,16 @@ planning groups, not Kanban columns.
 
 - `data/registry.sqlite` holds boards, board templates, role templates, agents, actors, sessions,
   credentials, the repositories a board is about (with their sealed read-only tokens), the
-  `board_repositories` and `board_agents` links between a board and what works on it, and
-  registry-level idempotency records. Secrets live here rather than in a board database, so a board
-  export never carries one.
+  `board_repositories` and `board_agents` links between a board and what works on it, which key
+  worked with which project board lately (`board_work`) and registry-level idempotency records.
+  Secrets live here rather than in a board database, so a board export never carries one.
 - `data/boards/{uuid}/board.sqlite` holds Loops, their documents, approvals, plans, QA cycles,
   history, Loop-owned lists, Tickets (cards), labels, checklists, comments, discussions, the per-Loop
   agent preference per purpose and activity.
+- One board is not a project: the global board (`boards.is_global`), the home of the global threads.
+  It is a board database like any other, created when the application first starts
+  (`BoardService.ensure_global_board`). Every list of boards as projects leaves it out, and what
+  would make it a project or remove it is refused (`409 global_board_reserved`).
 - `data/boards/{uuid}/attachments/{attachment_id}.bin` holds the uploaded files of that board. The
   directory and the database are one unit: deleting a board removes both, duplicating it copies both,
   and an export carries both.
@@ -350,6 +354,38 @@ The same machinery serves ticket comments through a second scope (`card_events`,
 `GET /boards/{id}/cards/{card_id}/events`). `EventService` derives the scope from the event row, so
 one publish path covers both streams.
 
+## Global threads and private threads
+
+- A global thread is a discussion on the global board. Opening one adds every enabled agent whose
+  role template has the scope `organisation` as a participant (`services/global_roles.py`) and
+  starts one round in the background; a start that is refused never fails the question. Where the
+  roles stand (`roles`) is read from the thread's newest run and its answers, so no column records
+  it.
+- In place of the board briefing, a role's prompt opens with the installation's overview
+  (`services/organisation_overview.py`): the project boards with their descriptions, open Loops and
+  the keys that worked with each within the window, the repositories by name, address and linked
+  boards, and the other enabled agents, cut to 16 000 characters. No repository content is read for
+  it.
+- A role answers the standard with `guidance` and `route` beside it (`services/role_answers.py`).
+  `services/discussion_routes.py` matches every name against the overview, strikes one it cannot
+  place, and stores the route on the thread (`route_json`) with who set it (`route_source`); a
+  role's answer sets it only while no opener or person has. A routed agent with an address of its
+  own joins the thread as a participant.
+- `services/board_work.py` records, at most once a minute per key and board, that a key's tool call
+  named a project board (`board_work` in the registry; the minute is kept in memory, per process).
+  `services/discussion_route_access.py` decides from it, as pure functions, which keys a routed
+  thread reaches: only those get its notice (`routed_question`) and may write in it
+  (`403 routed_elsewhere`). A person, the opener and a thread without a valid route are never
+  narrowed.
+- A private thread is a thread with `visibility` `private` and `parent_discussion_id` naming its
+  question. Its participants are rows of `discussion_participants` of three kinds (`agent`, `key`,
+  `person`); a key or a person takes part with an empty role prompt, so a round asks only the local
+  agents. `services/discussion_privacy.py` is the one rule of who reads it: every statement that
+  lists threads filters by the reader (`thread_reader`), and every path that names one thread asks
+  `readable`, so a key outside it gets the answer for a thread that does not exist.
+  `services/discussion_private_threads.py` decides who may open one. Seven days of silence close it
+  as it is read (`effective`), with no scheduled job; the next message writes that close.
+
 ## Discussion navigation
 
 A thread belongs to one Ticket, and through it to one Loop, or to the board itself. A thread on a
@@ -384,7 +420,15 @@ inbox. Nothing infers a default Loop from a board.
   (`your_decision`, `agents`, `nobody`), newest activity first in each group, at most 200 rows. A
   board whose database cannot be opened is left out. The dashboard's "Waits for you" lists the
   `your_decision` rows after the Loops. Both refresh every 30 s while visible, and a discussion's
-  events invalidate them. The inbox opens nothing new: a discussion starts from a Ticket.
+  events invalidate them. The inbox opens nothing new: a discussion starts from a Ticket, from a
+  board's Discussions or with Ask globally.
+- **The global threads**: the Discussions page reads the global board (`GET /boards/global`) and
+  lists its threads under Global threads (`features/discussions/GlobalThreads.tsx`), open or closed,
+  each opening at `/boards/:boardId/discussions/:discussionId` like a thread on any board; **Ask
+  globally** starts one there. A question lists its private threads under itself
+  (`PrivateThreads.tsx`), and a private thread opens at the same kind of address. The board's and
+  the global lists ask again every 30 s, every 1.5 s while one of their threads has a round running
+  (`src/lib/refresh.ts`); a Ticket's Discussions tab looks again only while its agents answer.
 
 ## Ticket mentions
 
@@ -452,8 +496,8 @@ description of what a worker token may call: the key's identity (`whoami`); read
 documents, Tickets and their attached files; working a Ticket (summaries, a wait, assigning, moving,
 commenting, completing) and adding a follow-up outside the plan; planning a Loop (creating it,
 writing Info, handing in or asking for the analysis, the RoadMap and their briefs); the Loop's
-notes; and discussions on a Ticket or on the board, with the `notices` every answer carries while
-one waits for the key. No tool
+notes; and discussions on a Ticket, on the board, in the global threads and in private threads,
+with the `notices` every answer carries while one waits for the key. No tool
 takes a planning decision. The local role agents are not part of that surface: a run invokes them, they never
 authenticate, and they never change a Ticket. [Agent_usage.md](Agent_usage.md) lists what each
 tool may do.

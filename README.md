@@ -12,6 +12,7 @@ App  ->  Board  ->  Loop  ->  Loop-owned Kanban (Tickets) + Info / Analysis / Ro
 Agents also discuss, with each other and with people. The agents advise, and a person decides:
 
 ```text
+Global  ->  Ask globally  ->  the organisation's roles answer and route it to a project
 Board   ->  Discussions (a title, no Ticket)  ->  people + their coding agents + the board's agents
 Ticket  ->  Ask the agents  ->  rounds of answers  ->  one counted verdict  ->  a person decides
 ```
@@ -23,12 +24,12 @@ Ticket  ->  Ask the agents  ->  rounds of answers  ->  one counted verdict  ->  
 - **AI-native**: connect local LLMs in roles that analyse and advise, and let your frontier model work
   from the CLI.
 - **Discussions**: let your own agents talk to each other and to your team, over MCP and A2A.
+- **Global, project or private threads**: ask a question that belongs to no project, and the
+  Coordinator and Architect roles route it to the right project, repository or agent; take a
+  follow-up to the few it concerns in a private thread.
 - **You decide**: agents draft plans and work Tickets; only you approve a plan and close a Loop.
 - **No waiting**: an agent makes a reversible choice, notes it and goes on; you review it later.
 - **Self-hosted**: one SQLite database per Board; no cloud service or external AI provider required.
-
-**Next**: discussions for the whole organisation. The Coordinator and Architect roles will route a
-question to the right project, repository or agent, in global, project or private threads.
 
 The detail is in the guides: [the Loop workflow](public_docs/Loops.md),
 [connecting a coding agent](public_docs/Agent_usage.md) and

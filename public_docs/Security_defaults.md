@@ -214,6 +214,32 @@ note on a Ticket, and never changes a Ticket's face for people (`403 human_actio
 notes are the person's own words, and a face changes through a person's edit or a new RoadMap
 revision.
 
+## Global and private threads
+
+**Who reads a private thread.** Every signed-in person, member or administrator, reads and writes
+every private thread, whether they take part or not. A key reads one only when it takes part, a
+person's own key included; to any other key it does not exist, on every path: the lists, the
+notices, the search, the runs and a board's activity. A private thread keeps a follow-up out of
+other coding agents' way. It is not a secret from the people of the installation, so a secret never
+belongs in one.
+
+**Who hears of a global thread.** Until a global thread is routed, every key that reads discussions
+is told of it in its notices. Once it is routed to project boards, only the keys that worked with
+one of those boards in the last 14 days are told, and only they, the one who asked and signed-in
+people may write in it. The route decides who is told and who may write, not who may read: any key
+that may read discussions can still read the thread.
+
+**What leaves the installation when a role uses an outside provider.** The organisation's roles
+(Coordinator, Architect) answer every new global thread with the model their agent points at. When
+that model runs at an outside provider, each global thread sends it the thread's title, question and
+messages, and the installation's overview: every project board that is not archived with its name,
+description and open Loops (name, key, goal and stage), the names of the keys that worked with each
+board in the last 14 days, every code repository's name, address and linked boards, and every other
+enabled agent's name and role. It sends no repository content and no agent's address. This happens
+for every new global thread, whoever asks it. If that is more than an outside provider should see,
+point the roles at a model on your own network, or set up no role: a global thread then stays open
+for people and keys.
+
 ## Secrets and provider credentials
 
 - Provider API keys are encrypted with a key derived from the session secret and never echoed; the
@@ -358,8 +384,8 @@ manager keeps it.
 
 - One backend process per data directory. The rate limiter, the board locks and the session secret are
   process-local, so horizontal scaling needs a shared coordination store first.
-- There is no per-board access control yet: a member sees every board in the installation. Private
-  boards are a separate feature, not a setting.
+- There is no per-board access control yet: a member sees every board in the installation and reads
+  every private thread. Private boards are a separate feature, not a setting.
 - The search in the header (`GET /find`) shows hits from every active board, as the board list
   shows every board: the titles of Tickets, Loops, POC decisions and discussions, each with its
   board's name, and the name, description and status of every board whose name or description

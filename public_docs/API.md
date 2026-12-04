@@ -233,6 +233,7 @@ the installation.
 | --- | --- | --- |
 | GET | `/boards?q=&status=&sort=&order=&limit=&offset=&with_counts=` | `boards:read` |
 | POST | `/boards` (`Idempotency-Key` supported) | `boards:write` |
+| GET | `/boards/global` (the board of the global threads) | `boards:read` |
 | GET | `/boards/{board_id}` | `boards:read` |
 | PATCH | `/boards/{board_id}` | `boards:write` |
 | POST | `/boards/{board_id}/archive` (also when the board's database cannot be opened, so it can be deleted) | `boards:write` |
@@ -246,6 +247,14 @@ the installation.
 | GET | `/boards/{board_id}/actors` (`people` to assign, `agents` to ask) | `boards:read` |
 | GET/POST | `/boards/{board_id}/backups` | `boards:read` / `boards:write`; each item reports `has_attachments` and `attachments_size_bytes` |
 | POST | `/boards/{board_id}/backups/{name}/restore` (verifies the backup, then restores the database **and** its files) | `boards:admin` |
+
+One board is not a project: the board of the global threads, the questions that belong to no
+project ([Discussions](#discussions)). The application creates it at its first start, and
+every `BoardOut` says whether it is that board (`is_global`). `GET /boards` never lists it and
+`GET /boards/global` answers it, `404 global_board_missing` before it exists. What would make it a
+project or remove it (archive, delete, export, duplicate, rename, a template from it, a Loop) is
+refused with `409 global_board_reserved`, and its `agent_ids` take only agents whose role is an
+organisation profile (`422 agent_scope_board`).
 
 A snapshot is a pair: `backup-<UTC>.sqlite` plus, when the board has uploaded files,
 `backup-<UTC>-attachments.zip`. Restoring replaces both, and pruning removes the pair together. A
@@ -827,6 +836,7 @@ Editing a template therefore changes future work and never rewrites a past discu
 | POST | `/boards/{board_id}/discussions/{id}/messages` | `discussions:write` |
 | POST | `/boards/{board_id}/discussions/{id}/close` (the opener only; a private thread also a signed-in person) | `discussions:write` |
 | POST | `/boards/{board_id}/discussions/{id}/reopen` (the opener or a signed-in person) | `discussions:write` |
+| PUT | `/boards/{board_id}/discussions/{id}/route` (a global thread's route; the opener or a signed-in person) | `discussions:write` |
 | POST | `/boards/{board_id}/discussions/{id}/start` (runs one round inline by default) | `discussions:write` |
 | POST | `/boards/{board_id}/discussions/{id}/runs` (`202`, always background) | `discussions:write` |
 | GET | `/boards/{board_id}/discussions/{id}/runs` / `.../runs/{run_id}` | `discussions:read` |
@@ -863,6 +873,49 @@ opener or a signed-in person (`403 not_opener` for another key) and only for a c
 (`409` otherwise); the thread is `discussing` again and `closed_at` is `null`. Both answer the
 thread, need an active board (`409 board_archived`) and, on a Ticket, a Loop that takes writes
 (`409 loop_read_only`). Nothing deletes a thread or a message.
+
+**Global threads.** A question that belongs to no project is a thread on the global board
+([Boards](#boards)), opened with `POST /boards/{global_id}/discussions` and a `title` as any
+discussion on a board. Every enabled agent whose role is an organisation profile (the Coordinator,
+the Architect) takes part, and one round starts in the background at once. The thread answers
+`roles`, where they stand: `{state, reason, message}` with `state` `answering`, `answered`,
+`failed` (`reason` holds each failed call's error, else why the run stopped), `no_roles` (none is
+set up, `reason` `no_organisation_role`: the thread stays open for people and keys) or
+`not_started` (the round was refused, with the refusal's code as `reason`). When some roles answered
+and others could not (the run failed with `participant_failed`), `state` is `answered`, `reason`
+holds the failed calls and `message` says that some could not.
+
+**What a role answers.** In place of a board and a Ticket, a role is told the installation's
+overview: every project board that is not archived with its description, its open Loops (name, key,
+goal and stage) and the keys that worked with it within the window, every code repository with its
+address and the boards it is linked to, and every other enabled agent with its role and whether it
+can be asked. It answers the standard ([The answer standard](#the-answer-standard)) with two more
+fields: `guidance`, at most 3 sentences and 60 words held to the plain-text rules, which it must
+give, and `route`, `{boards, repositories, agents}`, at most 3 names of each. Each name is matched
+against the overview (a board by name or id, a repository by name or address, an agent by name or
+id, case and spacing aside); one that matches nothing or more than one entry is struck, never
+repaired. Each role message carries `routing` (`guidance`, the `route` as checked and the names
+`struck`), and the thread carries `route`: `{boards, repositories, agents, source, changed_at}`,
+each list of `{id, name}`, `source` `role`, `opener` or `person`. A role's answer sets the route
+only while no opener or person has set it.
+
+**The route.** `PUT .../route` with `{boards, repositories, agents}` (names or ids, at most 3 of
+each) sets it for the opener or a signed-in person; another key is `403 not_opener`, a thread
+elsewhere `409 route_not_global` and a name the overview does not hold `422 route_unknown` with the
+names in `details.unknown`. No name at all clears the route, and the thread stays global. A routed
+agent that has an address of its own joins the thread as a participant: the round whose role routed
+it asks it at once, and after a `PUT` the next round does.
+
+**A routed global thread.** A thread in the global threads whose route names a project board that
+still exists and is not archived is a question for the keys that work with one of those boards: a
+key whose tool call named the board within `TRALALA_BOARD_WORK_WINDOW_DAYS` (14). Any other key
+that posts a message, reopens it, starts, pauses, resumes or stops a run in it, or reviews it is
+refused with `403 routed_elsewhere`, before anything is written. Its message names the routed
+boards by their names now ("This question was routed to Shop. Only a key that works with one of
+those boards, the one who asked and a person can write in it"), and `details` holds
+`discussion_id` and `routed_to` (`[{id, name}]`). The key that opened the thread and a signed-in
+person are never refused, and a route whose boards were all archived or deleted, or that names no
+board, refuses nobody. Closing is the opener's alone, so the route never refuses it.
 
 **Private threads.** A follow-up that should not signal everyone goes into a private thread
 opened out of a question: `POST .../discussions/{id}/private` with
@@ -921,17 +974,6 @@ route narrows only a thread that is not private. A private thread is in the noti
 participants, as `private_thread`; a person who takes no part reads it but is not signalled until
 they write in it. A round in a private thread never routes it: a role's answer there keeps no
 routing and adds no participant.
-
-**A routed global thread.** A thread in the global threads whose route names a project board that
-still exists and is not archived is a question for the keys that work with one of those boards: a
-key whose tool call named the board within `TRALALA_BOARD_WORK_WINDOW_DAYS` (14). Any other key
-that posts a message, reopens it, starts, pauses, resumes or stops a run in it, or reviews it is
-refused with `403 routed_elsewhere`, before anything is written. Its message names the routed
-boards by their names now ("This question was routed to Shop. Only a key that works with one of
-those boards, the one who asked and a person can write in it"), and `details` holds
-`discussion_id` and `routed_to` (`[{id, name}]`). The key that opened the thread and a signed-in
-person are never refused, and a route whose boards were all archived or deleted, or that names no
-board, refuses nobody. Closing is the opener's alone, so the route never refuses it.
 
 **Read markers.** Every thread in the board's list, its detail and every inbox row carry two fields
 for the caller: `unread`, true when someone else wrote a message after the caller's read marker,
@@ -1017,9 +1059,10 @@ The recommendation and the four lists are the answer's sign, what a person reads
 "Plain text" is the rule a Ticket's face follows: no file path or file name, no code span or fence,
 no code symbol, no UUID or other id. A word that only looks like a code symbol (`BitNomad`) passes
 when the thread's title, question or a message a person or a key wrote in it (not an agent's
-answer), or the name of a project board, repository or agent, holds it, letter case ignored. The server counts and matches it, never a model. The
-reasoning is read by the other agents and shown to the person as raw text, so it may be as long
-and technical as it needs to be.
+answer), or the name of a project board, repository or agent, holds it, letter case ignored; a
+Ticket's face, a brief and a POC decision keep the strict rule. The server counts and matches it,
+never a model. The reasoning is read by the other agents and shown to the person as raw text, so it
+may be as long and technical as it needs to be.
 
 The round prompt states the standard and says who reads which part, and an agent whose provider
 takes a JSON schema gets it as `response_format` (with `maxItems` and `maxLength`). An answer that
@@ -1380,7 +1423,7 @@ counters and the error text only, so clients refetch the comment instead of read
 | GET | `/boards/{board_id}/loops/{loop_id}/search?q=&label=&priority=&overdue=&completed=&list_id=&include_archived=` | `cards:read` |
 | GET | `/search?q=` (all active boards) | `cards:read` |
 | GET | `/find?q=` (all active boards, in groups, and the project boards by name) | `cards:read`; discussions with `discussions:read` |
-| GET | `/boards/{board_id}/activity?entity_type=&entity_id=&actor_type=&action=` (a private thread's entries only for a signed-in person and its participants) | `boards:read` |
+| GET | `/boards/{board_id}/activity?entity_type=&entity_id=&actor_type=&action=` (a private thread's entries only for a signed-in person and its participants) | `boards:read` + `cards:read` |
 
 `q` is matched without the spaces around it. In a Loop's search a blank `q` (empty or only
 whitespace) is no text filter, so the other filters alone decide; `meta.engine` says whether the
@@ -1420,7 +1463,7 @@ the handler runs.
 | Tool | Scope | What it does |
 | --- | --- | --- |
 | `whoami` | `boards:read` | The calling key: its name, who issued it, when it expires (`days_left`, `expires_soon` under 7 days), the scopes it holds and the tools they open, each member scope it lacks with the tools that scope alone would open, the rule-11a decisions only a person makes, and `editor_decisions` (`installation_allows`, `key_has_right`); never the token or its hash |
-| `list_boards` | `boards:read` | The boards the token may read, by name, with status and Loop count; a board id comes from here |
+| `list_boards` | `boards:read` | The boards the token may read, by name, with status and Loop count; a board id comes from here; `global_board` (`id`, `name`) names the board of the global threads, which is never among them |
 | `loop_summaries` | `loops:read` | One row per Loop of a board (open ones unless `include_completed`; `stage` narrows them): its goal cut to 280 characters, its stage, `without_plan`, `next` (what has to happen now, in one sentence) and `waiting_on` (`person`, `agent` for a document, `anyone` or `nobody`; a Ticket never waits on an agent), `execution_allowed`, its Tickets by state (`ready`, `needs_input`, `blocked`, `not_done`, `completed`, `total`, `needs_person`) and by column, each document's state and revision, `poc_decisions` (`open`, `built_on_open`, `missing_open`, `due`, `answered`; once every Ticket is done `next` also says how many wait for the person's review), and `decision_link`, the address of the decision a person takes next or `null` (below). Computed from what the Loop records, never written by anyone |
 | `read_board` | `boards:read`, `loops:read` | The board's Loops by id, key, name and stage, the people you may assign, the agents you may ask |
 | `read_loop` | `loops:read` | The Loop's overview, by its id or its key: goal and stage, `execution_allowed`, each document's state, revision, provenance and size (never its text), the Phases and the columns with their Ticket counts, the work outside the plan, the newest five notes cut to 500 characters, `stops` (`lines`, `is_default`: the Loop's stop list), `work_instruction` (`mode`, `name`, `text`, `is_default`: how far work goes in the repository, which a person writes), `poc_decisions` (the counts `loop_summaries` gives) and the `decision_link` `loop_summaries` gives the Loop; the Tickets themselves are `list_tickets`' answer |
@@ -1454,14 +1497,17 @@ the handler runs.
 | `read_discussion` | `discussions:read` | Read a thread: its `title`, `state` (`open` or `closed`) and `closed_at`, the newest round's synthesis, each agent's position and the messages with their structured answers, `after_closed` and `ref_ticket` (the reasoning, which the person reads as raw text, with `include_prose`); sets the caller's read marker |
 | `reply_discussion` | `discussions:write` | Post a message, in a closed thread too (`after_closed`), optionally pointing at a `ticket` (id or key); a round runs by default in a thread on a Ticket and only with `run: true` on the board, and never in a thread without agents or one that is closed, cancelled, approved or vetoed, where `run_skipped` (`no_participants`, `thread_closed`, `thread_decided`) says why; `background` as for `ask_agents`; in a routed global thread a key outside the route `403 routed_elsewhere` |
 | `open_discussion` | `discussions:write` | Open a discussion on the board with a `title`, the `question` and an optional `ticket` it points at: no agent and no round; others answer with `reply_discussion` |
+| `ask_globally` | `discussions:write` | Ask a question that belongs to no project, with a `title` and the `question`, as a thread on the global board, which `list_boards` names as `global_board`; the organisation's roles answer it in one round started at once, and `roles` says where they stand; the answer gives `discussion_id` and `board_id`; before the global board exists `404 global_board_missing` |
 | `list_discussions` | `discussions:read` | A board's threads, newest activity first, never their text: `scope` (`board`, `ticket`), `state` (`open`, `closed`), `unread`, `mine` and `limit` (50, at most 100); each row with its id, title, status, state, Ticket, opener, `opened_by_me`, last activity, message count and `unread`, and `more` |
 | `close_discussion` | `discussions:write` | Close a thread the caller opened; anyone else `403 not_opener` |
 | `reopen_discussion` | `discussions:write` | Open a closed thread again; the opener or a signed-in person, another key `403 not_opener`; in a routed global thread a key outside the route `403 routed_elsewhere` |
+| `route_discussion` | `discussions:write` | Set the route of a global thread the key opened, as `PUT .../route` does: `boards`, `repositories` and `agents`, at most three names of each (a board or agent also by id, a repository also by address), none to clear it; another key `403 not_opener`, an unknown name `422 route_unknown`, a thread outside the global threads `409 route_not_global` |
 | `open_private_thread` | `discussions:write` | Open a private thread out of the question `discussion_id` with a `title`, the `question` and `participants`, each `{kind, name}` (`agent`, `key` or `person`, by name or id, case and spacing aside), as `POST .../discussions/{id}/private` does; a name no enabled participant of its kind bears `422 participant_unknown`, one that several bear `422 participant_ambiguous`, each with `details` `{field, kind, name}` as written. `list_discussions` and `read_discussion` answer `private` for every thread, and for a private one its `question` (`discussion_id`, `title`) and `members` (`kind`, `name`); a question's `read_discussion` lists the private threads the key takes part in under `private_threads` |
 
 Every successful tool answer carries `notices` when a discussion waits for the key, read on the
-call's `board_id` (every board that is not archived for `whoami` and `list_boards`, with
-`boards:read`) and only with `discussions:read`: `{count, threads, more, next_step}`, at most five
+call's `board_id` and the global board (every board that is not archived for `whoami` and
+`list_boards`, with `boards:read`; the global board alone for any other call without a board) and
+only with `discussions:read`: `{count, threads, more, next_step}`, at most five
 threads `{discussion_id, board_id, title, reason}` newest activity first, the title cut to 80
 characters and never a message's text. `reason` is `run_failed`, `private_thread` (a private
 thread the key takes part in and did not open, with something new for it), `comment_after_close`,

@@ -73,23 +73,36 @@ Read this one before upgrading an installation that a coding agent connects to:
   …". Resets, QA and closing a Loop stay in Tralala. Tralala cannot see whether a person or a
   program answered the form; read [Deciding in the editor](Security_defaults.md#deciding-in-the-editor)
   before you turn it on.
-- **A question routed to a project reaches the keys that work there.** A question in the global
-  threads was in the notices of every key, routed or not. Once the organisation's roles, its
-  opener or a person route it to project boards, only a key whose tool calls named one of those
-  boards in the last 14 days (`TRALALA_BOARD_WORK_WINDOW_DAYS`) is told, with the new reason
-  `routed_question`, and only such a key may write in it; any other key is refused with
-  `403 routed_elsewhere`, which names the boards. The key that asked and every person keep
-  their access, and a route whose boards were all archived or deleted reaches everyone as before.
-- **A follow-up can go into a private thread.** Under a discussion on the board, **Private
-  threads** lists the follow-ups opened out of it, with **Open** or **Closed**, who takes part and
-  when each last moved, and **Open a private thread** asks for a title, a question and at least one
-  participant besides you: the board's agents, people, and your own keys or the keys that have
-  written in the discussion. A key reads a private thread only when it takes part; every
-  signed-in person reads all of them. A private thread is marked **Private** on its row in every
-  list, the dashboard's **Waits for you** included, and in its header, which links to the
-  discussion it came out of and names who takes part. Its opener or any signed-in person closes it,
-  and after seven days without activity it counts as closed and says so. The REST calls are
-  `POST` and `GET .../discussions/{id}/private` ([API](API.md)).
+- **Questions that belong to no project: global threads.** **Ask globally** on the Discussions
+  page, or `ask_globally` from a coding agent, asks a question that belongs to no project, such as
+  who owns a shared service or whether it is down; **Global threads** on the same page lists them.
+  Every enabled agent whose role is an organisation profile (the Coordinator, the Architect) answers
+  at once, with guidance for the one who asked and the project boards, repositories and agents the
+  question belongs to. **Routed to** in the thread shows where it was pointed; the one who asked or
+  any signed-in person changes it with **Change route** (`route_discussion` for the key that asked).
+  Without such a role the thread stays open for people and keys. The board that holds the global
+  threads is made at the first start after the upgrade and is never listed among the boards. A role
+  whose model runs at an outside provider is sent an overview of the installation with every
+  question: read [Global and private threads](Security_defaults.md#global-and-private-threads)
+  before you set one up. See [Global threads](Loops.md#global-threads).
+- **A routed global question reaches the keys that work there.** Once the roles, the one who asked
+  or a person route a global question to project boards, only a key whose tool calls named one of
+  those boards in the last 14 days (`TRALALA_BOARD_WORK_WINDOW_DAYS`) is told of it, with the new
+  reason `routed_question`, and only such a key may write in it; any other key is refused with
+  `403 routed_elsewhere`, which names the boards. Until then, and once every routed board was
+  archived or deleted, every key is told. The key that asked and every person keep their access.
+- **A follow-up can go into a private thread.** Under a discussion on the board or a global thread,
+  **Private threads** lists the follow-ups opened out of it, with **Open** or **Closed**, who takes
+  part and when each last moved, and **Open a private thread** asks for a title, a question and at
+  least one participant besides you: the board's agents, people, your own keys, the keys that have
+  written in the question and, under a routed global thread, the keys that work with a routed
+  board. A key reads a private thread only when it takes part; every signed-in person reads all of
+  them. A private thread is marked **Private** on its row in every list, the dashboard's **Waits
+  for you** included, and in its header, which links to the question it came out of and names who
+  takes part. Its opener or any signed-in person closes it, and after seven days without activity
+  it counts as closed and says so. The organisation's roles never open one by themselves; a coding
+  agent opens one with `open_private_thread`, and the REST calls are `POST` and
+  `GET .../discussions/{id}/private` ([API](API.md)).
 
 Worth knowing when you work on the code:
 
@@ -105,6 +118,24 @@ Worth knowing when you work on the code:
   the journeys in `frontend/e2e` (`tsc --noEmit -p e2e`).
 
 Worth knowing when you look at the dashboard:
+
+- **An agent that could not answer says why, and the others' answers stand.** A role or a board
+  agent whose call failed leaves an entry under its name in the thread: its provider could not be
+  reached, did not answer in time or answered with an error status, its answer could not be read,
+  the agent no longer exists, or its stored key could not be used. The run ends as failed
+  (`participant_failed`) while the others' answers stand, and a global thread with at least one
+  answer reads as answered and says that some could not. The provider's own error text is only in
+  the run's error line under **Raw text**. For a coding agent, a failed run now comes first among
+  a thread's notices, whatever else is new in it.
+- **A discussion answer may use a name the thread already uses.** A name that looks like code, such
+  as BitNomad, no longer costs an agent's answer its sign when the question, a person's or a key's
+  message, or the name of a board, repository or agent holds it. An answer whose only fault is
+  **Unclear** without an open question, or **Yes, with conditions** without a condition, is shown
+  as answered. A Ticket's face, the briefs and POC decisions keep the strict rule.
+- **The lists of discussions follow the server.** A board's discussions and the global threads look
+  again every 30 seconds while the page is visible, and every 1.5 seconds while a round runs in one
+  of them; **Global threads** counts its threads in its heading. A Ticket's **Discussions** tab
+  still looks again only while its agents answer.
 
 - **The search in the header finds boards, and the Boards page has no search field of its own.**
   The Boards page had a second field, **Search boards**, which looked at boards alone, so a
