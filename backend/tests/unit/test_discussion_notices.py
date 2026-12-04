@@ -144,7 +144,9 @@ def test_a_failed_run_the_key_started_waits_until_it_reads_the_thread() -> None:
     assert notices(w, CLAUDE) is None
 
 
-def test_a_failed_run_gives_way_to_news_in_the_same_thread() -> None:
+def test_a_failed_run_comes_before_news_in_the_same_thread() -> None:
+    """A participant that could not answer leaves an entry, which is news too; the failed run is
+    what the key has to hear."""
     w = quiet()
     w.state.discussions[THREAD] = w.state.discussions[THREAD].__replace__(status="discussing")
     say(w, CLAUDE, THREAD, "Why did it fail?")
@@ -152,7 +154,7 @@ def test_a_failed_run_gives_way_to_news_in_the_same_thread() -> None:
     w.state.runs["run-1"] = run_row(status="failed").__replace__(
         started_by_actor_id=CLAUDE.actor_id, finished_at=NOW
     )
-    assert reasons(w, CLAUDE) == [(THREAD, "answer")]
+    assert reasons(w, CLAUDE) == [(THREAD, "run_failed")]
 
 
 def test_an_open_question_on_the_board_waits_for_everyone_else_until_read_or_closed() -> None:
@@ -187,9 +189,13 @@ def test_the_reason_follows_the_facts_in_order() -> None:
         news_after_closed=False,
         run_failed=True,
     )
-    assert reason_of(facts) == "answer"
-    assert reason_of(facts.__replace__(news_after_closed=True)) == "comment_after_close"
+    # A failed run comes first, whatever else is new: its entries are news too.
+    assert reason_of(facts) == "run_failed"
+    assert reason_of(facts.__replace__(news_after_closed=True)) == "run_failed"
     assert reason_of(facts.__replace__(news=False)) == "run_failed"
+    answered = facts.__replace__(run_failed=False)
+    assert reason_of(answered) == "answer"
+    assert reason_of(answered.__replace__(news_after_closed=True)) == "comment_after_close"
     assert reason_of(facts.__replace__(news=False, run_failed=False)) is None
     stranger = facts.__replace__(involved=False, marked=False, news=True, run_failed=False)
     assert reason_of(stranger) == "open_question"

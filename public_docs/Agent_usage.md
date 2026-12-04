@@ -697,9 +697,9 @@ A thread waits for you for one `reason`, the first that holds:
 
 | Reason | When |
 | --- | --- |
+| `run_failed` | a run you started there failed after you last read it, whatever else is new there |
 | `comment_after_close` | you opened the thread or wrote in it, someone else wrote after you last read it, and the newest of those messages came after the close |
 | `answer` | the same, with the newest of those messages written while the thread was open |
-| `run_failed` | a run you started there failed after you last read it, and nothing else is new |
 | `routed_question` | an open question (below) in the global threads routed to a project board you worked with in the last 14 days |
 | `open_question` | a discussion on the board that is not closed, cancelled, approved or vetoed, which you neither opened, wrote in nor ever read; in the global threads only while it is not routed to a board that still exists |
 

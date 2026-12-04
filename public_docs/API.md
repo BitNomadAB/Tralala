@@ -1401,7 +1401,7 @@ Every successful tool answer carries `notices` when a discussion waits for the k
 call's `board_id` (every board that is not archived for `whoami` and `list_boards`, with
 `boards:read`) and only with `discussions:read`: `{count, threads, more, next_step}`, at most five
 threads `{discussion_id, board_id, title, reason}` newest activity first, the title cut to 80
-characters and never a message's text. `reason` is `comment_after_close`, `answer`, `run_failed`,
+characters and never a message's text. `reason` is `run_failed`, `comment_after_close`, `answer`,
 `routed_question` (an open question in the global threads routed to a board the key worked with
 within the window; a key that did not gets no notice of it) or `open_question`;
 [Agent usage](Agent_usage.md) gives each rule. A thread leaves once the key reads it with

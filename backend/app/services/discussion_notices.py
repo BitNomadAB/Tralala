@@ -4,12 +4,13 @@ The server never pushes anything to a client (the MCP revision in use has no ser
 when something waits for an actor, the answer to its next tool call says so. A thread waits for the
 actor for one reason (``reason_of``), the first that holds:
 
+- ``run_failed``: a run the actor started in the thread failed after its marker (or it has none),
+  whatever else is new there: a participant that could not answer leaves an entry, which is news
+  too, and the failure is what the actor has to hear;
 - ``comment_after_close``: the actor is involved (opened the thread or wrote in it), someone else
   wrote after the actor's read marker (or the actor has none), and the newest such message came
   after the thread was closed;
 - ``answer``: the same, with the newest such message written while the thread was open;
-- ``run_failed``: a run the actor started in the thread failed after its marker (or it has none),
-  and nothing else is new there;
 - ``routed_question``: an open question (below) in the global threads whose route names a board
   the key worked with within the window (``discussion_route_access``);
 - ``open_question``: a discussion on the board (no Ticket) that is not closed, cancelled, approved
@@ -74,10 +75,10 @@ class Notices(TypedDict):
 
 def reason_of(entry: NoticeThread) -> str | None:
     """Why the thread waits for the actor, or ``None`` when it does not."""
+    if entry.run_failed:
+        return "run_failed"
     if entry.involved and entry.news:
         return "comment_after_close" if entry.news_after_closed else "answer"
-    if entry.run_failed and not entry.news:
-        return "run_failed"
     if (
         entry.thread.card_id is None
         and entry.thread.status not in {"closed", "cancelled", "approved", "vetoed"}
