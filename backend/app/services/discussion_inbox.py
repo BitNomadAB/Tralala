@@ -21,7 +21,7 @@ from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.discussions import NO_REPLIES, InboxThread, Replies
 from ..repositories.registry import RegistryUnitOfWork
-from .discussion_privacy import effective
+from .discussion_privacy import effective, thread_reader
 from .discussion_synthesis import read_synthesis
 
 # The order the inbox shows its groups in: a decision first, then what runs, then what is done.
@@ -273,12 +273,14 @@ def read_inbox(
     as the inbox orders them for ``reader``: what is new for the reader is read once per board.
     The threads of an archived board are read on its Tickets. Each thread is read as it stands
     ``now`` (``discussion_privacy.effective``): a private thread whose silence ran out is closed
-    and waits for nobody."""
+    and waits for nobody. Only the threads the reader may read are rows: a private one only
+    for a signed-in person and its participants (``discussion_privacy``)."""
+    filtered = thread_reader(reader)
 
     def board_threads(repos: BoardRepositories) -> tuple[list[InboxThread], set[str]]:
         threads = [
             entry.__replace__(thread=effective(entry.thread, now))
-            for entry in repos.threads.inbox(limit=BOARD_LIMIT)
+            for entry in repos.threads.inbox(limit=BOARD_LIMIT, reader=filtered)
         ]
         ids = [entry.thread.id for entry in threads]
         return threads, repos.reads.unread_ids(reader.actor_id, ids) if ids else set[str]()

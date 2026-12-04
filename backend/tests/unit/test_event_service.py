@@ -102,7 +102,7 @@ def test_replay_answers_events_after_a_sequence_number_in_order_and_limited() ->
     with store.writer(BOARD_ID) as repos:
         for n in range(5):
             service.record(repos, discussion_id=THREAD, type=MESSAGE_CREATED, payload={"n": n})
-    replayed = service.replay(BOARD_ID, THREAD, after=2, limit=2)
+    replayed = service.replay(BOARD_ID, THREAD, after=2, limit=2, reader=ADA)
     assert [event["seq"] for event in replayed] == [3, 4]
     assert [event["payload"] for event in replayed] == [{"n": 2}, {"n": 3}]
     assert list(replayed[0]) == [
@@ -129,7 +129,7 @@ def test_replay_of_a_ticket_reads_only_that_tickets_events() -> None:
 def test_replay_checks_the_board_row_and_the_scope() -> None:
     service, _, _, checks = make()
     with pytest.raises(NotFound):
-        service.replay(BOARD_ID, "missing")
+        service.replay(BOARD_ID, "missing", reader=ADA)
     with pytest.raises(NotFound):
         service.replay_card(BOARD_ID, "missing")
     assert checks.calls == [("require_row", BOARD_ID), ("require_row", BOARD_ID)]

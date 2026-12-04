@@ -16,6 +16,12 @@ _ACTIVITY_FILTERS: sql.Filters = (
     ("entity_id", "entity_id = :entity_id"),
     ("actor_type", "actor_type = :actor_type"),
     ("action", "action = :action"),
+    (
+        "private_reader",
+        "NOT (entity_type = 'discussion' AND entity_id IN (SELECT t.id FROM discussion_threads t"
+        " WHERE t.visibility = 'private' AND NOT EXISTS (SELECT 1 FROM discussion_participants p"
+        " WHERE p.discussion_id = t.id AND p.participant_id = :private_reader)))",
+    ),
 )
 
 _SELECT_ACTIVITY = (

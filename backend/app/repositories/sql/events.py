@@ -36,7 +36,6 @@ _CARD_EVENTS = text(
     f"SELECT {_TICKET_COLUMNS} FROM card_events"  # noqa: S608 - from CARD_EVENTS_COLUMNS
     " WHERE card_id = :id AND seq > :after ORDER BY seq LIMIT :limit"
 )
-_DISCUSSION_EXISTS = text("SELECT 1 FROM discussion_threads WHERE id = :id")
 
 
 class SqlEventRepository:
@@ -64,7 +63,3 @@ class SqlEventRepository:
             _CARD_EVENTS, {"id": card_id, "after": after, "limit": limit}
         ).mappings()
         return [CardEventsRow.from_mapping(row) for row in result]
-
-    def discussion_exists(self, discussion_id: str) -> bool:
-        found = self._connection.execute(_DISCUSSION_EXISTS, {"id": discussion_id}).first()
-        return found is not None

@@ -900,6 +900,20 @@ no round (`409`). Nothing is written until the next message, which stores the cl
 computed and is itself `after_closed: true`, so the thread stays closed. The opener or a person
 opens it again with `POST .../reopen`. Nothing is ever deleted.
 
+**Who reads a private thread.** Every signed-in person reads and writes every private thread,
+closed ones included. Anyone who calls through a key, a person's own key included, reads and
+writes one only as a participant. One rule decides it, and every path that shows, counts, reads or
+writes a thread follows it: the board's list, the detail, `.../read`, `.../messages`, `close`,
+`reopen`, `review`, `route`, `.../private` (both ways, and a question's `private_threads`), the runs
+(`start`, `runs`, `pause`, `resume`, `stop`, the list and one run), the event history and the
+stream, the inbox and its `unread`, the notices, `GET /find` (`direct` and `discussions`) and the
+board's activity feed. A key that takes no part never finds the thread in a list or a count and
+gets, on a path that names it, exactly the answer for a thread that does not exist:
+`404 not_found`, "Discussion not found". In a private thread the participants decide alone; a
+route narrows only a thread that is not private. A private thread is an open question in the
+notices only for its participants; a person who takes no part reads it but is not signalled until
+they write in it.
+
 **A routed global thread.** A thread in the global threads whose route names a project board that
 still exists and is not archived is a question for the keys that work with one of those boards: a
 key whose tool call named the board within `TRALALA_BOARD_WORK_WINDOW_DAYS` (14). Any other key
@@ -1350,7 +1364,7 @@ counters and the error text only, so clients refetch the comment instead of read
 | GET | `/boards/{board_id}/loops/{loop_id}/search?q=&label=&priority=&overdue=&completed=&list_id=&include_archived=` | `cards:read` |
 | GET | `/search?q=` (all active boards) | `cards:read` |
 | GET | `/find?q=` (all active boards, in groups, and the project boards by name) | `cards:read`; discussions with `discussions:read` |
-| GET | `/boards/{board_id}/activity?entity_type=&entity_id=&actor_type=&action=` | `boards:read` |
+| GET | `/boards/{board_id}/activity?entity_type=&entity_id=&actor_type=&action=` (a private thread's entries only for a signed-in person and its participants) | `boards:read` |
 
 `q` is matched without the spaces around it. In a Loop's search a blank `q` (empty or only
 whitespace) is no text filter, so the other filters alone decide; `meta.engine` says whether the
@@ -1368,9 +1382,9 @@ without opening any board, so they are not bound by the 25. The answer:
 | Field | What it holds |
 | --- | --- |
 | `query`, `kind` | the text as read, and `id` or `words` |
-| `direct` | what an id names, one row per board that has it: `type` (`ticket`, `loop`, `poc_decision` or `discussion`, the last by its id and only with `discussions:read`), `board_id`, `board_name`, `title` and the ids and keys that open it (`loop_id`, `loop_key`, `loop_name`, `card_id`, `ticket_key`, `poc_decision_id`, `poc_key`, `discussion_id`, each `null` when the thing has none); empty for words |
+| `direct` | what an id names, one row per board that has it: `type` (`ticket`, `loop`, `poc_decision` or `discussion`, the last by its id, only with `discussions:read` and only a thread the caller may read), `board_id`, `board_name`, `title` and the ids and keys that open it (`loop_id`, `loop_key`, `loop_name`, `card_id`, `ticket_key`, `poc_decision_id`, `poc_key`, `discussion_id`, each `null` when the thing has none); empty for words |
 | `boards` | the project boards whose name or description holds `q` as written, letter case ignored, whatever kind of text it was read as: `board_id`, `board_name`, `description` and `status` (an archived board is found and says `archived`), the most recently updated first; the global board never; empty when the request names one board |
-| `discussions` | the discussions, closed ones included, that point at the Ticket the id names (`reason` `refers_to_ticket`), are on it (`on_ticket`) or hold the text in their title, question or a message (`mentions_text`), each with its board, `status`, the Ticket it is on and `last_activity_at`; empty without `discussions:read` |
+| `discussions` | the discussions, closed ones included, that point at the Ticket the id names (`reason` `refers_to_ticket`), are on it (`on_ticket`) or hold the text in their title, question or a message (`mentions_text`), each with its board, `status` (a private thread closed by its silence is `closed`), the Ticket it is on and `last_activity_at`; only the threads the caller may read (a private thread only for a signed-in person and its participants); empty without `discussions:read` |
 | `tickets` | the other Tickets whose title, description or a comment holds the text, `found_in` saying which, with board, Loop and key; for a Ticket's key or id the text looked for is its key, and the Ticket itself is never among them |
 | `boards_truncated`, `discussions_truncated`, `tickets_truncated` | true when the group had more than the 8 rows it shows, the newest first |
 | `board_count`, `truncated` | how many boards were read, and true when more were left out |

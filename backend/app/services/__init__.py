@@ -266,7 +266,7 @@ class Services:
         )
         self.discussion.runs = self.run
         # A round in a routed global thread is a write in it, refused to a key outside the route.
-        self.run.route_check = self.discussion.ensure_route_admits
+        self.run.write_check = self.discussion.ensure_may_write
         self.discussion.events = self.event
         # A route on a global thread is checked against the same overview the roles are given.
         self.discussion.overview = self.organisation_overview.read

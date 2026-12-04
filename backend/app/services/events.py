@@ -25,6 +25,7 @@ from ..core.errors import NotFound
 from ..db.generated.board import CardEventsRow, DiscussionEventsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.events import NewEvent
+from .discussion_privacy import readable
 
 MESSAGE_CREATED = "message_created"
 AGENT_STARTED = "agent_started"
@@ -203,12 +204,13 @@ class EventService:
 
     # --- replay --------------------------------------------------------------
 
-    def ensure_discussion(self, board_id: str, discussion_id: str) -> None:
+    def ensure_discussion(self, board_id: str, discussion_id: str, reader: ActorContext) -> None:
+        """The thread exists and the reader may read it (``discussion_privacy.readable``): the
+        history and the stream of a private thread are its participants' and every signed-in
+        person's. Anything else is the same ``404`` as for a thread that does not exist."""
         self.board_service.require_row(board_id)
         with self.store.reader(board_id) as repos:
-            found = repos.events.discussion_exists(discussion_id)
-        if not found:
-            raise NotFound("Discussion not found")
+            readable(repos, reader, discussion_id)
 
     def ensure_card(self, board_id: str, card_id: str) -> None:
         self.board_service.require_row(board_id)
@@ -222,10 +224,13 @@ class EventService:
         board_id: str,
         discussion_id: str,
         *,
+        reader: ActorContext,
         after: int = 0,
         limit: int = 200,
     ) -> list[Event]:
-        self.ensure_discussion(board_id, discussion_id)
+        """The thread's events after ``after`` for a reader who may read it
+        (``ensure_discussion``)."""
+        self.ensure_discussion(board_id, discussion_id, reader)
         with self.store.reader(board_id) as repos:
             rows = repos.events.discussion_events(discussion_id, after=after, limit=limit)
         return [_replayed(row, "discussion_id", row.discussion_id) for row in rows]

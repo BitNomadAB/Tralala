@@ -328,8 +328,8 @@ def ask_agents(services: DiscussionAsking, actor: ActorContext, args: ToolArgume
             code="no_agents_available",
         )
     recent = [
-        *services.discussion.list(board_id, status="open", limit=50),
-        *services.discussion.list(board_id, status="discussing", limit=50),
+        *services.discussion.list(board_id, status="open", limit=50, reader=actor),
+        *services.discussion.list(board_id, status="discussing", limit=50, reader=actor),
     ]
     for existing in recent:
         if _same_thread(existing, actor, card_id=card_id, title=title, question=question):

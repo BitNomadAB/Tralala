@@ -18,6 +18,11 @@ from app.services.activity import ActivityBoards, activity_entry, activity_feed
 from app.services.boards import BoardService
 from tests.unit.fakes.board import BOARD_ID, BoardState, FakeBoardChecks, FakeBoardUnitOfWork
 
+# A signed-in person reads every thread, so nothing about a private thread is left out for them.
+PERSON = ActorContext(
+    actor_id="user-ada", actor_type="user", actor_name="Ada", scopes=frozenset({"boards:read"})
+)
+
 
 def board_service_is_what_the_feed_needs(service: BoardService) -> ActivityBoards:
     """Never called: pyright proves that the BoardService wired in Services fits the feed."""
@@ -71,7 +76,7 @@ def source() -> Source:
 
 
 def test_the_feed_is_newest_first_with_its_changes_parsed(source: Source) -> None:
-    items, total = activity_feed(BOARD_ID, source)
+    items, total = activity_feed(BOARD_ID, source, reader=PERSON)
     assert total == 4
     assert [item["id"] for item in items] == ["c", "a", "b", "d"]
     assert list(items[0]) == [
@@ -108,6 +113,7 @@ def test_each_filter_must_match_exactly_and_an_empty_one_is_no_filter(
     items, total = activity_feed(
         BOARD_ID,
         source,
+        reader=PERSON,
         entity_type=filters.get("entity_type"),
         entity_id=filters.get("entity_id"),
         actor_type=filters.get("actor_type"),
@@ -117,16 +123,16 @@ def test_each_filter_must_match_exactly_and_an_empty_one_is_no_filter(
 
 
 def test_a_page_is_a_window_and_the_total_counts_every_match(source: Source) -> None:
-    items, total = activity_feed(BOARD_ID, source, limit=2, offset=1)
+    items, total = activity_feed(BOARD_ID, source, reader=PERSON, limit=2, offset=1)
     assert ([item["id"] for item in items], total) == (["a", "b"], 4)
-    items, total = activity_feed(BOARD_ID, source, limit=2, offset=10)
+    items, total = activity_feed(BOARD_ID, source, reader=PERSON, limit=2, offset=10)
     assert (items, total) == ([], 4)
 
 
 def test_an_unknown_board_is_refused_before_its_database_is_read(source: Source) -> None:
     source.checks = FakeBoardChecks(unregistered=frozenset({BOARD_ID}))
     with pytest.raises(NotFound, match="Board not found"):
-        activity_feed(BOARD_ID, source)
+        activity_feed(BOARD_ID, source, reader=PERSON)
 
 
 def test_an_entry_records_the_actor_the_request_and_the_changes() -> None:

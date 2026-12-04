@@ -4,7 +4,7 @@ them."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol, TypedDict
 
@@ -28,6 +28,21 @@ ThreadState = Literal["open", "closed"]
 # points at the Ticket, the thread is on the Ticket, or its title, its question or a message holds
 # the text.
 type MentionReason = Literal["refers_to_ticket", "on_ticket", "mentions_text"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ThreadReader:
+    """Who reads, as every statement that shows a thread filters private threads by it: the
+    reader's actor id and whether it reads every private thread (``everyone``, decided in one
+    place: ``services/discussion_privacy.reads_every_thread``). A thread that is not private is
+    read by everyone; a private one only by ``everyone`` and by its participants, of any kind."""
+
+    actor_id: str
+    everyone: bool
+
+    def admits(self, thread: DiscussionThreadsRow, member_ids: Collection[str]) -> bool:
+        """Whether the reader reads ``thread``, whose participants' ids are ``member_ids``."""
+        return thread.visibility != "private" or self.everyone or self.actor_id in member_ids
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -81,7 +96,9 @@ class NoticeThread:
     after the close. ``run_failed``: a run the actor started failed after the marker's time (or
     there is no marker). ``route_valid``: the thread's route names a board of ``RouteReach.live``;
     ``routed_here``: it names one of ``RouteReach.worked``. Both are false for a thread without a
-    route and for a reach that narrows nothing (``UNROUTED``)."""
+    route and for a reach that narrows nothing (``UNROUTED``). ``participant``: the actor takes
+    part in the thread (``discussion_participants``), which decides a private thread instead of a
+    route."""
 
     thread: DiscussionThreadsRow
     involved: bool
@@ -91,6 +108,7 @@ class NoticeThread:
     run_failed: bool
     route_valid: bool = False
     routed_here: bool = False
+    participant: bool = False
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -119,11 +137,15 @@ class NamedVote(TypedDict):
 
 
 class DiscussionThreadRepository(Protocol):
+    """The threads of a board. Every read that lists threads keeps those the ``reader`` reads
+    (``ThreadReader.admits``, in the statement itself); ``get`` reads one by id for every caller,
+    which checks it (``services/discussion_privacy.readable``)."""
+
     def get(self, discussion_id: str) -> DiscussionThreadsRow | None: ...
 
-    def by_id_prefix(self, prefix: str) -> list[DiscussionThreadsRow]:
-        """The threads whose id starts with ``prefix`` (a whole id is its own start), every status
-        included, by id."""
+    def by_id_prefix(self, prefix: str, *, reader: ThreadReader) -> list[DiscussionThreadsRow]:
+        """The threads the reader reads whose id starts with ``prefix`` (a whole id is its own
+        start), every status included, by id."""
         ...
 
     def newest(
@@ -132,29 +154,37 @@ class DiscussionThreadRepository(Protocol):
         status: str | None,
         card_id: str | None,
         limit: int,
+        reader: ThreadReader,
+        silent_before: str,
         board_level: bool | None = None,
         state: ThreadState | None = None,
     ) -> list[DiscussionThreadsRow]:
-        """Threads by most recent activity, optionally in one status and on one Ticket.
+        """The threads the reader reads by most recent activity, optionally in one status and on
+        one Ticket.
 
         ``board_level`` True keeps the threads on the board itself (no Ticket), False those on a
         Ticket; ``state`` ``"open"`` keeps the threads that are not closed, ``"closed"`` the closed
-        ones. ``None`` filters nothing."""
+        ones, where a private thread that is not closed, cancelled, approved or vetoed and was
+        last active at or before ``silent_before`` counts as closed by its silence. ``None``
+        filters nothing."""
         ...
 
-    def inbox(self, *, limit: int) -> list[InboxThread]:
-        """Every thread that is not cancelled, by most recent activity, read in one statement
-        with its Ticket, its Loop, its newest round, its newest outcome, its participant count
-        and its replies (``Replies``)."""
+    def inbox(self, *, limit: int, reader: ThreadReader) -> list[InboxThread]:
+        """Every thread the reader reads that is not cancelled, by most recent activity, read in
+        one statement with its Ticket, its Loop, its newest round, its newest outcome, how many
+        local agents take part and its replies (``Replies``)."""
         ...
 
-    def mentioning(self, text: str, *, card_id: str | None, limit: int) -> list[MentioningThread]:
-        """The threads that are not cancelled (closed ones included) where a message that is not
-        deleted points at ``card_id`` (``ref_card_id``), that are on ``card_id``, or whose title,
-        question (``goal``) or a message that is not deleted holds ``text`` as it is written
-        (ASCII letters ignore case), read in one statement with the Ticket each is on: one row
-        per thread with the first reason that holds (``MentionReason``), by most recent activity,
-        then by id, at most ``limit``. ``card_id`` ``None`` looks for the text alone."""
+    def mentioning(
+        self, text: str, *, card_id: str | None, limit: int, reader: ThreadReader
+    ) -> list[MentioningThread]:
+        """The threads the reader reads that are not cancelled (closed ones included) where a
+        message that is not deleted points at ``card_id`` (``ref_card_id``), that are on
+        ``card_id``, or whose title, question (``goal``) or a message that is not deleted holds
+        ``text`` as it is written (ASCII letters ignore case), read in one statement with the
+        Ticket each is on: one row per thread with the first reason that holds
+        (``MentionReason``), by most recent activity, then by id, at most ``limit``. ``card_id``
+        ``None`` looks for the text alone."""
         ...
 
     def add(self, row: DiscussionThreadsRow) -> None: ...
@@ -174,9 +204,9 @@ class DiscussionThreadRepository(Protocol):
         the next write comes. Its activity and its last update are left as they are."""
         ...
 
-    def children(self, parent_id: str) -> list[DiscussionThreadsRow]:
-        """The private threads opened out of the thread ``parent_id``, oldest first (then by
-        id)."""
+    def children(self, parent_id: str, *, reader: ThreadReader) -> list[DiscussionThreadsRow]:
+        """The private threads opened out of the thread ``parent_id`` that the reader reads,
+        oldest first (then by id)."""
         ...
 
     def reopen(self, discussion_id: str, *, now: str) -> None:
@@ -254,14 +284,17 @@ class DiscussionReadRepository(Protocol):
         writing, not the second, so a reply in the same second as the marker is new."""
         ...
 
-    def notices(self, actor_id: str, *, limit: int, reach: RouteReach) -> list[NoticeThread]:
-        """The threads that may wait for the actor, newest activity first, at most ``limit``, in
-        one statement: one the actor is involved in that has news, one where a run the actor
-        started failed after its marker, and an open question: a thread on the board (no Ticket)
-        that is not closed, cancelled, approved or vetoed, the actor is not involved in and holds
-        no marker for, and whose route (``route_json``'s ``boards``, by ``id``) names no board of
-        ``reach.live`` or names one of ``reach.worked``. Each row says which of the two holds
-        (``route_valid``, ``routed_here``)."""
+    def notices(
+        self, reader: ThreadReader, *, limit: int, reach: RouteReach
+    ) -> list[NoticeThread]:
+        """The threads the reader reads that may wait for it, newest activity first, at most
+        ``limit``, in one statement: one the reader is involved in that has news, one where a run
+        the reader started failed after its marker, and an open question: a thread on the board
+        (no Ticket) that is not closed, cancelled, approved or vetoed, the reader is not involved
+        in and holds no marker for, and that is private and has the reader as a participant, or
+        is not private and its route (``route_json``'s ``boards``, by ``id``) names no board of
+        ``reach.live`` or names one of ``reach.worked``. Each row says which of these holds
+        (``participant``, ``route_valid``, ``routed_here``)."""
         ...
 
 

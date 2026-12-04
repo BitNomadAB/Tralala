@@ -41,10 +41,12 @@ from ..discussions import (
     NoticeThread,
     Replies,
     RouteReach,
+    ThreadReader,
     ThreadState,
 )
 
 _THREADS = sql.column_list(DISCUSSION_THREADS_COLUMNS)
+_T_THREADS = sql.column_list(DISCUSSION_THREADS_COLUMNS, "t")
 _MESSAGES = sql.column_list(DISCUSSION_MESSAGES_COLUMNS)
 _PARTICIPANTS = sql.column_list(DISCUSSION_PARTICIPANTS_COLUMNS)
 _READS = sql.column_list(DISCUSSION_READS_COLUMNS)
@@ -60,17 +62,37 @@ _OUTCOME = "outcome__"
 
 # --- threads -------------------------------------------------------------------------------------
 
+# Whether the reader reads the thread ``t`` (``ThreadReader.admits``): it is not private, the reader
+# reads every private thread (``:everyone``), or the reader (``:reader``) takes part in it. Every
+# statement that lists threads ends its condition on ``t`` with it.
+_READABLE: Final = (
+    "(t.visibility != 'private' OR :everyone OR EXISTS (SELECT 1 FROM discussion_participants rp"
+    " WHERE rp.discussion_id = t.id AND rp.participant_id = :reader))"
+)
+# Whether the thread ``t`` is closed now: closed, or private, neither closed, cancelled nor decided,
+# and last active at or before ``:silent_before`` (``discussion_privacy.effective``).
+_CLOSED_NOW: Final = (
+    "(t.status = 'closed' OR (t.visibility = 'private'"
+    " AND t.status NOT IN ('closed', 'cancelled', 'approved', 'vetoed')"
+    " AND t.last_activity_at <= :silent_before))"
+)
+
 _THREAD = text(f"SELECT {_THREADS} FROM discussion_threads WHERE id = :id")  # noqa: S608 - generated
 _THREADS_BY_ID_PREFIX = text(
-    f"SELECT {_THREADS} FROM discussion_threads"  # noqa: S608 - generated
-    " WHERE substr(id, 1, length(:prefix)) = :prefix ORDER BY id"
+    f"SELECT {_T_THREADS} FROM discussion_threads t"  # noqa: S608 - generated
+    f" WHERE substr(t.id, 1, length(:prefix)) = :prefix AND {_READABLE} ORDER BY t.id"
 )
 _NEWEST_THREADS = text(
-    f"SELECT {_THREADS} FROM discussion_threads"  # noqa: S608 - generated
-    " WHERE (:status IS NULL OR status = :status) AND (:card_id IS NULL OR card_id = :card_id)"
-    " AND (:board_level IS NULL OR (card_id IS NULL) = :board_level)"
-    " AND (:state IS NULL OR (status = 'closed') = (:state = 'closed'))"
-    " ORDER BY last_activity_at DESC LIMIT :limit"
+    f"SELECT {_T_THREADS} FROM discussion_threads t"  # noqa: S608 - generated
+    " WHERE (:status IS NULL OR t.status = :status)"
+    " AND (:card_id IS NULL OR t.card_id = :card_id)"
+    " AND (:board_level IS NULL OR (t.card_id IS NULL) = :board_level)"
+    f" AND (:state IS NULL OR {_CLOSED_NOW} = (:state = 'closed'))"
+    f" AND {_READABLE} ORDER BY t.last_activity_at DESC LIMIT :limit"
+)
+_CHILDREN = text(
+    f"SELECT {_T_THREADS} FROM discussion_threads t"  # noqa: S608 - generated
+    f" WHERE t.parent_discussion_id = :parent AND {_READABLE} ORDER BY t.created_at, t.id"
 )
 # The inbox reads a board's threads in one statement: each joined row under its own prefix, the
 # newest round and the newest outcome picked by the same order their single reads use.
@@ -97,7 +119,8 @@ _INBOX = text(
     "   WHERE nr.discussion_id = t.id AND nr.deleted_at IS NULL"
     "   AND nr.author_actor_id != t.created_by_actor_id"
     "   ORDER BY nr.created_at DESC, nr.rowid DESC LIMIT 1)"
-    " WHERE t.status != 'cancelled' ORDER BY t.last_activity_at DESC, t.id LIMIT :limit"
+    f" WHERE t.status != 'cancelled' AND {_READABLE}"
+    " ORDER BY t.last_activity_at DESC, t.id LIMIT :limit"
 )
 # The threads found for a Ticket or a text, in one statement: the CTE gives each thread that is not
 # cancelled the first reason that holds (a message that is not deleted points at the Ticket, the
@@ -114,7 +137,7 @@ _MENTIONING = text(
     "   OR EXISTS (SELECT 1 FROM discussion_messages m WHERE m.discussion_id = t.id"
     "   AND m.deleted_at IS NULL AND m.content LIKE :pattern ESCAPE '\\') THEN 'mentions_text'"
     " END AS reason"
-    " FROM discussion_threads t WHERE t.status != 'cancelled')"
+    f" FROM discussion_threads t WHERE t.status != 'cancelled' AND {_READABLE})"
     f" SELECT {sql.column_list(DISCUSSION_THREADS_COLUMNS, 'f')},"
     f" {sql.column_list(CARDS_COLUMNS, 'c', _CARD)}, f.reason"
     " FROM found f LEFT JOIN cards c ON c.id = f.card_id"
@@ -155,10 +178,7 @@ _REOPEN = text(
     " closed_by_actor_id = NULL, closed_by_type = NULL, updated_at = :now,"
     " last_activity_at = :now WHERE id = :id"
 )
-_CHILDREN = text(
-    f"SELECT {_THREADS} FROM discussion_threads"  # noqa: S608 - generated
-    " WHERE parent_discussion_id = :parent ORDER BY created_at, id"
-)
+
 _NOTE_MESSAGE = text(
     "UPDATE discussion_threads SET updated_at = :now, last_activity_at = :now,"
     " status = CASE WHEN status = 'open' THEN 'discussing' ELSE status END WHERE id = :id"
@@ -181,6 +201,11 @@ _SETTLE = text(
     " AND NOT EXISTS (SELECT 1 FROM discussion_runs r"
     "   WHERE r.discussion_id = discussion_threads.id AND r.status IN ('running','paused'))"
 )
+
+
+def _reading(reader: ThreadReader) -> dict[str, object]:
+    """The parameters ``_READABLE`` binds for the reader."""
+    return {"reader": reader.actor_id, "everyone": reader.everyone}
 
 
 def _inbox_thread(row: values.ColumnValues) -> InboxThread:
@@ -231,8 +256,9 @@ class SqlDiscussionThreadRepository:
         row = self._connection.execute(_THREAD, {"id": discussion_id}).mappings().first()
         return None if row is None else DiscussionThreadsRow.from_mapping(row)
 
-    def by_id_prefix(self, prefix: str) -> list[DiscussionThreadsRow]:
-        result = self._connection.execute(_THREADS_BY_ID_PREFIX, {"prefix": prefix}).mappings()
+    def by_id_prefix(self, prefix: str, *, reader: ThreadReader) -> list[DiscussionThreadsRow]:
+        parameters = {"prefix": prefix, **_reading(reader)}
+        result = self._connection.execute(_THREADS_BY_ID_PREFIX, parameters).mappings()
         return [DiscussionThreadsRow.from_mapping(row) for row in result]
 
     def newest(
@@ -241,6 +267,8 @@ class SqlDiscussionThreadRepository:
         status: str | None,
         card_id: str | None,
         limit: int,
+        reader: ThreadReader,
+        silent_before: str,
         board_level: bool | None = None,
         state: ThreadState | None = None,
     ) -> list[DiscussionThreadsRow]:
@@ -250,16 +278,25 @@ class SqlDiscussionThreadRepository:
             "limit": limit,
             "board_level": board_level,
             "state": state,
+            "silent_before": silent_before,
+            **_reading(reader),
         }
         result = self._connection.execute(_NEWEST_THREADS, parameters)
         return [DiscussionThreadsRow.from_mapping(row) for row in result.mappings()]
 
-    def inbox(self, *, limit: int) -> list[InboxThread]:
-        result = self._connection.execute(_INBOX, {"limit": limit})
+    def inbox(self, *, limit: int, reader: ThreadReader) -> list[InboxThread]:
+        result = self._connection.execute(_INBOX, {"limit": limit, **_reading(reader)})
         return [_inbox_thread(row) for row in result.mappings()]
 
-    def mentioning(self, text: str, *, card_id: str | None, limit: int) -> list[MentioningThread]:
-        parameters = {"card_id": card_id, "pattern": sql.like_contains(text), "limit": limit}
+    def mentioning(
+        self, text: str, *, card_id: str | None, limit: int, reader: ThreadReader
+    ) -> list[MentioningThread]:
+        parameters = {
+            "card_id": card_id,
+            "pattern": sql.like_contains(text),
+            "limit": limit,
+            **_reading(reader),
+        }
         result = self._connection.execute(_MENTIONING, parameters)
         return [_mentioning_thread(row) for row in result.mappings()]
 
@@ -276,8 +313,9 @@ class SqlDiscussionThreadRepository:
     def close_silently(self, discussion_id: str, *, closed_at: str) -> None:
         self._connection.execute(_CLOSE_SILENTLY, {"closed_at": closed_at, "id": discussion_id})
 
-    def children(self, parent_id: str) -> list[DiscussionThreadsRow]:
-        result = self._connection.execute(_CHILDREN, {"parent": parent_id}).mappings()
+    def children(self, parent_id: str, *, reader: ThreadReader) -> list[DiscussionThreadsRow]:
+        parameters = {"parent": parent_id, **_reading(reader)}
+        result = self._connection.execute(_CHILDREN, parameters).mappings()
         return [DiscussionThreadsRow.from_mapping(row) for row in result]
 
     def reopen(self, discussion_id: str, *, now: str) -> None:
@@ -436,7 +474,9 @@ _UNREAD = text(
 # are kept. A global thread's route (``route_json``, ``{"boards": [{"id", "name"}], ...}``) narrows
 # its open question: one whose route names a board of ``:live`` (``route_valid``) is kept only when
 # it names one of ``:worked`` (``routed_here``). A route that cannot be read, or an entry that is
-# not an object, names nothing, as ``discussion_routes.read_route`` reads it.
+# not an object, names nothing, as ``discussion_routes.read_route`` reads it. A private thread is
+# a candidate only when the reader reads it (``_READABLE``), and is an open question only for its
+# participants (``participant``), whatever its route says.
 # The board ids a thread's route names: the source and condition of a correlated subquery over
 # ``t`` (``SELECT 1 FROM`` before it), which a caller ends with ``IN :list``.
 _ROUTED_BOARDS: Final = (
@@ -460,21 +500,25 @@ _NOTICES = text(
     "   AND (r.last_read_at IS NULL OR COALESCE(f.finished_at, f.created_at) > r.last_read_at))"
     " AS run_failed,"
     f" EXISTS (SELECT 1 FROM {_ROUTED_BOARDS} IN :live) AS route_valid,"
-    f" EXISTS (SELECT 1 FROM {_ROUTED_BOARDS} IN :worked) AS routed_here"
+    f" EXISTS (SELECT 1 FROM {_ROUTED_BOARDS} IN :worked) AS routed_here,"
+    " EXISTS (SELECT 1 FROM discussion_participants pp"
+    "   WHERE pp.discussion_id = t.id AND pp.participant_id = :actor) AS participant"
     " FROM discussion_threads t"
     " LEFT JOIN discussion_reads r ON r.discussion_id = t.id AND r.actor_id = :actor"
-    " WHERE t.created_by_actor_id = :actor"
+    f" WHERE {_READABLE} AND (t.created_by_actor_id = :actor"
     " OR EXISTS (SELECT 1 FROM discussion_messages m"
     "   WHERE m.discussion_id = t.id AND m.author_actor_id = :actor)"
     " OR t.id IN (SELECT u.discussion_id FROM discussion_runs u"
     "   WHERE u.status = 'failed' AND u.started_by_actor_id = :actor)"
     " OR (t.card_id IS NULL AND t.status NOT IN ('closed', 'cancelled', 'approved', 'vetoed')"
-    "   AND t.id NOT IN (SELECT o.discussion_id FROM discussion_reads o WHERE o.actor_id = :actor))"
+    "   AND t.id NOT IN (SELECT o.discussion_id FROM discussion_reads o"
+    "     WHERE o.actor_id = :actor)))"
     f") SELECT {_THREADS}, marker, involved, news_after_closed, run_failed, route_valid,"
-    " routed_here FROM facts"
+    " routed_here, participant FROM facts"
     " WHERE (involved AND news_after_closed IS NOT NULL) OR run_failed"
     " OR (card_id IS NULL AND status NOT IN ('closed', 'cancelled', 'approved', 'vetoed')"
-    "   AND NOT involved AND marker IS NULL AND (routed_here OR NOT route_valid))"
+    "   AND NOT involved AND marker IS NULL AND CASE WHEN visibility = 'private'"
+    "   THEN participant ELSE (routed_here OR NOT route_valid) END)"
     " ORDER BY last_activity_at DESC, id LIMIT :limit"
 ).bindparams(bindparam("live", expanding=True), bindparam("worked", expanding=True))
 
@@ -490,6 +534,7 @@ def _notice_thread(row: values.ColumnValues) -> NoticeThread:
         run_failed=values.flag(row, "run_failed"),
         route_valid=values.flag(row, "route_valid"),
         routed_here=values.flag(row, "routed_here"),
+        participant=values.flag(row, "participant"),
     )
 
 
@@ -513,12 +558,15 @@ class SqlDiscussionReadRepository:
         result = self._connection.execute(_UNREAD, parameters).mappings()
         return {values.text(row, "discussion_id") for row in result}
 
-    def notices(self, actor_id: str, *, limit: int, reach: RouteReach) -> list[NoticeThread]:
+    def notices(
+        self, reader: ThreadReader, *, limit: int, reach: RouteReach
+    ) -> list[NoticeThread]:
         parameters = {
-            "actor": actor_id,
+            "actor": reader.actor_id,
             "limit": limit,
             "live": sorted(reach.live),
             "worked": sorted(reach.worked),
+            **_reading(reader),
         }
         result = self._connection.execute(_NOTICES, parameters)
         return [_notice_thread(row) for row in result.mappings()]

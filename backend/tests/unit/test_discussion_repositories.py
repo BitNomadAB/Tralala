@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from app.db.generated.board import DiscussionMessagesRow, DiscussionThreadsRow
 from app.repositories.board import BoardRepositories
-from app.repositories.discussions import UNROUTED
+from app.repositories.discussions import UNROUTED, ThreadReader, ThreadState
 from tests.unit.fakes.board import (
     CREATED,
     BoardState,
@@ -22,6 +22,9 @@ GRACE = "actor-grace"
 EARLY = "2026-11-26T09:00:00Z"
 LATER = "2026-11-26T10:00:00Z"
 LATEST = "2026-11-26T11:00:00Z"
+# A reader of every thread, and the start of a silence long before any thread here.
+EVERYONE = ThreadReader(actor_id=ADA, everyone=True)
+LONG_AGO = "2000-01-01T00:00:00Z"
 
 
 def repositories(*threads: DiscussionThreadsRow) -> tuple[BoardState, BoardRepositories]:
@@ -120,46 +123,54 @@ def ids(rows: list[DiscussionThreadsRow]) -> list[str]:
     return [row.id for row in rows]
 
 
+def newest(
+    repos: BoardRepositories,
+    *,
+    status: str | None = None,
+    card_id: str | None = None,
+    limit: int = 10,
+    board_level: bool | None = None,
+    state: ThreadState | None = None,
+) -> list[str]:
+    """``newest`` for a reader of every thread, as ids."""
+    rows = repos.threads.newest(
+        status=status,
+        card_id=card_id,
+        limit=limit,
+        reader=EVERYONE,
+        silent_before=LONG_AGO,
+        board_level=board_level,
+        state=state,
+    )
+    return ids(rows)
+
+
 def test_newest_without_the_new_filters_reads_every_thread_as_before() -> None:
     _, repos = threads_for_filters()
 
-    rows = repos.threads.newest(status=None, card_id=None, limit=10)
-
-    assert ids(rows) == ["board-open", "board-closed", "ticket-open", "ticket-closed"]
+    assert newest(repos) == ["board-open", "board-closed", "ticket-open", "ticket-closed"]
 
 
 def test_newest_board_level_keeps_threads_without_a_ticket_or_only_those_with_one() -> None:
     _, repos = threads_for_filters()
 
-    board = repos.threads.newest(status=None, card_id=None, limit=10, board_level=True)
-    ticket = repos.threads.newest(status=None, card_id=None, limit=10, board_level=False)
-
-    assert ids(board) == ["board-open", "board-closed"]
-    assert ids(ticket) == ["ticket-open", "ticket-closed"]
+    assert newest(repos, board_level=True) == ["board-open", "board-closed"]
+    assert newest(repos, board_level=False) == ["ticket-open", "ticket-closed"]
 
 
 def test_newest_state_open_is_every_status_but_closed() -> None:
     _, repos = threads_for_filters()
 
-    open_rows = repos.threads.newest(status=None, card_id=None, limit=10, state="open")
-    closed = repos.threads.newest(status=None, card_id=None, limit=10, state="closed")
-
-    assert ids(open_rows) == ["board-open", "ticket-open"]
-    assert ids(closed) == ["board-closed", "ticket-closed"]
+    assert newest(repos, state="open") == ["board-open", "ticket-open"]
+    assert newest(repos, state="closed") == ["board-closed", "ticket-closed"]
 
 
 def test_newest_combines_the_new_filters_with_status_card_and_limit() -> None:
     _, repos = threads_for_filters()
 
-    assert ids(
-        repos.threads.newest(status=None, card_id=None, limit=10, board_level=True, state="closed")
-    ) == ["board-closed"]
-    assert ids(repos.threads.newest(status="open", card_id="card-1", limit=10, state="open")) == [
-        "ticket-open"
-    ]
-    assert ids(repos.threads.newest(status=None, card_id=None, limit=1, state="open")) == [
-        "board-open"
-    ]
+    assert newest(repos, board_level=True, state="closed") == ["board-closed"]
+    assert newest(repos, status="open", card_id="card-1", state="open") == ["ticket-open"]
+    assert newest(repos, limit=1, state="open") == ["board-open"]
 
 
 # --- read markers --------------------------------------------------------------------------------
@@ -216,7 +227,7 @@ def test_the_marker_names_the_newest_message_and_a_later_one_in_the_same_second_
     state.discussion_messages.append(message("m2", "t1", author=GRACE, created_at=LATER))
 
     assert repos.reads.unread_ids(ADA, ["t1"]) == {"t1"}
-    (notice,) = repos.reads.notices(ADA, limit=10, reach=UNROUTED)
+    (notice,) = repos.reads.notices(EVERYONE, limit=10, reach=UNROUTED)
     assert notice.news
 
 

@@ -16,6 +16,7 @@ from ..core.context import ActorContext
 from ..db.generated.board import ActivityLogRow
 from ..repositories.activity import ActivityQuery
 from ..repositories.board import BoardUnitOfWork
+from .discussion_privacy import reads_every_thread
 
 
 class ActivityEntry(TypedDict):
@@ -116,6 +117,7 @@ def activity_feed(
     board_id: str,
     board_service: ActivityBoards,
     *,
+    reader: ActorContext,
     entity_type: str | None = None,
     entity_id: str | None = None,
     actor_type: str | None = None,
@@ -123,9 +125,13 @@ def activity_feed(
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[ActivityEntry], int]:
-    """A board's activity, newest first, and how many entries match in all."""
+    """A board's activity, newest first, and how many entries match in all. The entries about a
+    private thread are the reader's only when it may read that thread: every signed-in person, and
+    its participants (``discussion_privacy``)."""
     board_service.require_row(board_id)
     query: ActivityQuery = {}
+    if not reads_every_thread(reader):
+        query["private_reader"] = reader.actor_id
     if entity_type:
         query["entity_type"] = entity_type
     if entity_id:

@@ -28,6 +28,7 @@ from app.repositories.discussions import (
     NoticeThread,
     Replies,
     RouteReach,
+    ThreadReader,
     ThreadState,
 )
 from tests.unit.fakes.registry import ConstraintError, nocase
@@ -61,6 +62,22 @@ def routed_board_ids(route_json: str) -> list[JsonValue]:
     return [entry.get("id") for entry in entries if _is_object(entry)]
 
 
+def reads(state: BoardState, reader: ThreadReader, thread: DiscussionThreadsRow) -> bool:
+    """The SQL's ``_READABLE``: the reader reads the thread, by its participants of every kind."""
+    members = {p.participant_id for p in state.participants if p.discussion_id == thread.id}
+    return reader.admits(thread, members)
+
+
+def closed_now(thread: DiscussionThreadsRow, silent_before: str) -> bool:
+    """The SQL's ``_CLOSED_NOW``: closed, or private, not finished and silent since
+    ``silent_before``."""
+    return thread.status == "closed" or (
+        thread.visibility == "private"
+        and thread.status not in OPEN_QUESTION_ENDS
+        and thread.last_activity_at <= silent_before
+    )
+
+
 def replies_in(state: BoardState, thread: DiscussionThreadsRow) -> Replies:
     """The SQL's replies of one thread: the messages that are not deleted and not the opener's,
     and the author of the newest by ``created_at``, then by insertion order (SQLite's rowid)."""
@@ -86,8 +103,12 @@ class FakeDiscussionThreadRepository:
     def get(self, discussion_id: str) -> DiscussionThreadsRow | None:
         return self._state.discussions.get(discussion_id)
 
-    def by_id_prefix(self, prefix: str) -> list[DiscussionThreadsRow]:
-        found = (row for row in self._state.discussions.values() if row.id.startswith(prefix))
+    def by_id_prefix(self, prefix: str, *, reader: ThreadReader) -> list[DiscussionThreadsRow]:
+        found = (
+            row
+            for row in self._state.discussions.values()
+            if row.id.startswith(prefix) and reads(self._state, reader, row)
+        )
         return sorted(found, key=lambda row: row.id)
 
     def newest(
@@ -96,6 +117,8 @@ class FakeDiscussionThreadRepository:
         status: str | None,
         card_id: str | None,
         limit: int,
+        reader: ThreadReader,
+        silent_before: str,
         board_level: bool | None = None,
         state: ThreadState | None = None,
     ) -> list[DiscussionThreadsRow]:
@@ -105,15 +128,20 @@ class FakeDiscussionThreadRepository:
             if (not status or row.status == status)
             and (not card_id or row.card_id == card_id)
             and (board_level is None or (row.card_id is None) == board_level)
-            and (state is None or (row.status == "closed") == (state == "closed"))
+            and (state is None or closed_now(row, silent_before) == (state == "closed"))
+            and reads(self._state, reader, row)
         ]
         return sorted(rows, key=lambda row: row.last_activity_at, reverse=True)[:limit]
 
-    def inbox(self, *, limit: int) -> list[InboxThread]:
+    def inbox(self, *, limit: int, reader: ThreadReader) -> list[InboxThread]:
         rounds = FakeDiscussionRoundRepository(self._state)
         outcomes = FakeDiscussionOutcomeRepository(self._state)
         rows = sorted(
-            (row for row in self._state.discussions.values() if row.status != "cancelled"),
+            (
+                row
+                for row in self._state.discussions.values()
+                if row.status != "cancelled" and reads(self._state, reader, row)
+            ),
             key=lambda row: row.id,
         )
         rows.sort(key=lambda row: row.last_activity_at, reverse=True)
@@ -159,11 +187,13 @@ class FakeDiscussionThreadRepository:
             return "mentions_text"
         return None
 
-    def mentioning(self, text: str, *, card_id: str | None, limit: int) -> list[MentioningThread]:
+    def mentioning(
+        self, text: str, *, card_id: str | None, limit: int, reader: ThreadReader
+    ) -> list[MentioningThread]:
         needle = nocase(text)
         found: list[MentioningThread] = []
         for thread in self._state.discussions.values():
-            if thread.status == "cancelled":
+            if thread.status == "cancelled" or not reads(self._state, reader, thread):
                 continue
             reason = self._reason(thread, needle, card_id)
             if reason is None:
@@ -212,11 +242,11 @@ class FakeDiscussionThreadRepository:
                 status="closed", closed_at=closed_at, closed_by_actor_id=None, closed_by_type=None
             )
 
-    def children(self, parent_id: str) -> list[DiscussionThreadsRow]:
+    def children(self, parent_id: str, *, reader: ThreadReader) -> list[DiscussionThreadsRow]:
         rows = [
             row
             for row in self._state.discussions.values()
-            if row.parent_discussion_id == parent_id
+            if row.parent_discussion_id == parent_id and reads(self._state, reader, row)
         ]
         return sorted(rows, key=lambda row: (row.created_at, row.id))
 
@@ -377,9 +407,18 @@ class FakeDiscussionReadRepository:
             )
         }
 
-    def notices(self, actor_id: str, *, limit: int, reach: RouteReach) -> list[NoticeThread]:
+    def notices(
+        self, reader: ThreadReader, *, limit: int, reach: RouteReach
+    ) -> list[NoticeThread]:
+        actor_id = reader.actor_id
         found: list[NoticeThread] = []
         for thread in self._state.discussions.values():
+            if not reads(self._state, reader, thread):
+                continue
+            participant = any(
+                p.discussion_id == thread.id and p.participant_id == actor_id
+                for p in self._state.participants
+            )
             routed = routed_board_ids(thread.route_json)
             route_valid = any(board in reach.live for board in routed)
             routed_here = any(board in reach.worked for board in routed)
@@ -406,7 +445,11 @@ class FakeDiscussionReadRepository:
                 and thread.status not in OPEN_QUESTION_ENDS
                 and not involved
                 and marker is None
-                and (routed_here or not route_valid)
+                and (
+                    participant
+                    if thread.visibility == "private"
+                    else (routed_here or not route_valid)
+                )
             )
             if (involved and news) or run_failed or open_question:
                 found.append(
@@ -419,6 +462,7 @@ class FakeDiscussionReadRepository:
                         run_failed=run_failed,
                         route_valid=route_valid,
                         routed_here=routed_here,
+                        participant=participant,
                     )
                 )
         found.sort(key=lambda entry: entry.thread.id)

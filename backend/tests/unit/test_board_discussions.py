@@ -125,19 +125,21 @@ def test_the_list_narrows_to_the_board_or_the_tickets_and_to_open_or_closed() ->
     w = world()
     listed(w)
     service = w.discussions
-    assert [e["id"] for e in service.list(BOARD_ID, scope="board")] == [
+    assert [e["id"] for e in service.list(BOARD_ID, scope="board", reader=GRACE)] == [
         "board-open",
         "board-closed",
     ]
-    assert [e["id"] for e in service.list(BOARD_ID, scope="ticket")] == [
+    assert [e["id"] for e in service.list(BOARD_ID, scope="ticket", reader=GRACE)] == [
         "ticket-open",
         "ticket-closed",
     ]
-    assert [e["id"] for e in service.list(BOARD_ID, state="open")] == ["ticket-open", "board-open"]
-    assert [e["id"] for e in service.list(BOARD_ID, scope="board", state="closed")] == [
-        "board-closed"
+    assert [e["id"] for e in service.list(BOARD_ID, state="open", reader=GRACE)] == [
+        "ticket-open",
+        "board-open",
     ]
-    assert len(service.list(BOARD_ID)) == 4
+    closed = service.list(BOARD_ID, scope="board", state="closed", reader=GRACE)
+    assert [e["id"] for e in closed] == ["board-closed"]
+    assert len(service.list(BOARD_ID, reader=GRACE)) == 4
 
 
 def test_the_list_filters_take_only_their_named_values() -> None:
@@ -353,7 +355,7 @@ def test_a_message_points_at_a_ticket_by_its_id_or_its_key() -> None:
             ADA, BOARD_ID, THREAD, DiscussionMessageCreate(content="See this.", ticket=reference)
         )
     assert [m.ref_card_id for m in w.state.discussion_messages] == [CARD, CARD]
-    detail = w.discussions.get(BOARD_ID, THREAD)
+    detail = w.discussions.get(BOARD_ID, THREAD, reader=GRACE)
     assert [m["ref_ticket"] for m in entries(detail["messages"])] == [
         {"card_id": CARD, "ticket_key": "L-1-001", "title": "Licence", "loop_id": "loop-a"}
     ] * 2

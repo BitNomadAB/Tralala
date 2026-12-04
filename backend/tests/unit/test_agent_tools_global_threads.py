@@ -146,7 +146,7 @@ def test_ask_globally_opens_a_thread_on_the_global_board_and_names_it() -> None:
         "open",
     )
     assert "notices" in str(result["next_step"])
-    stored = w.discussions.get(GLOBAL, str(result["discussion_id"]))
+    stored = w.discussions.get(GLOBAL, str(result["discussion_id"]), reader=CLAUDE)
     assert (stored["card_id"], stored["mode"], stored["created_by_actor_id"]) == (
         None,
         "manual",

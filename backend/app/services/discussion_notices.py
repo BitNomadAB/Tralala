@@ -18,7 +18,9 @@ actor for one reason (``reason_of``), the first that holds:
   every key while the thread has no valid route, gets it as before.
 
 Each thread is read as it stands now (``discussion_privacy.effective``): a private thread whose
-days of silence ran out is closed, so it is no open question any more.
+days of silence ran out is closed, so it is no open question any more. A private thread is among
+the notices only of those who may read it (the statement filters by ``thread_reader``), and it is
+an open question only for its participants, whatever a route says.
 
 A thread leaves the notices once the actor reads it (``read_discussion`` moves the marker); an
 open question also once it is closed. Notices name a thread by its id, its board and its title cut
@@ -49,7 +51,7 @@ from ..repositories.discussions import NoticeThread, RouteReach
 from ..repositories.registry import RegistryUnitOfWork
 from .board_work import BoardReach
 from .discussion_inbox import each_board
-from .discussion_privacy import effective
+from .discussion_privacy import PRIVATE, effective, thread_reader
 from .discussion_route_access import ROUTED_QUESTION, route_reach
 
 NOTICE_THREADS: Final = 5
@@ -88,6 +90,8 @@ def reason_of(entry: NoticeThread) -> str | None:
         and not entry.involved
         and not entry.marked
     ):
+        if entry.thread.visibility == PRIVATE:
+            return "open_question" if entry.participant else None
         if entry.routed_here:
             return ROUTED_QUESTION
         return None if entry.route_valid else "open_question"
@@ -151,7 +155,8 @@ def _reading(
     actor: ActorContext, reach: RouteReach, now: str
 ) -> Callable[[BoardRepositories], list[NoticeThread]]:
     def board_notices(repos: BoardRepositories) -> list[NoticeThread]:
-        found = repos.reads.notices(actor.actor_id, limit=BOARD_NOTICE_LIMIT, reach=reach)
+        reader = thread_reader(actor)
+        found = repos.reads.notices(reader, limit=BOARD_NOTICE_LIMIT, reach=reach)
         return [entry.__replace__(thread=effective(entry.thread, now)) for entry in found]
 
     return board_notices

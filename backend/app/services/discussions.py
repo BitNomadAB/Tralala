@@ -41,8 +41,12 @@ from .discussion_privacy import (
     PRIVATE,
     closed_by_silence,
     effective,
+    ensure_may_write,
     is_private,
+    readable,
+    silent_before,
     silent_close,
+    thread_reader,
 )
 from .discussion_private_threads import (
     PRIVATE_MAX_ROUNDS,
@@ -58,7 +62,7 @@ from .discussion_private_threads import (
     state_of,
     with_roles,
 )
-from .discussion_route_access import ensure_route_admits, narrowed
+from .discussion_route_access import narrowed
 from .discussion_routes import (
     RouteNames,
     checked_or_refused,
@@ -380,8 +384,7 @@ class DiscussionService:
         now = self._clock()
         with self.store.writer(board_id) as repos:
             thread = effective(_thread(repos, discussion_id), now)
-            if reach is not None:
-                ensure_route_admits(actor, thread, reach)
+            ensure_may_write(repos, actor, thread, reach)
             if thread.status in CLOSED_THREAD_STATUSES:
                 raise Conflict("Discussion is already closed", details={"status": thread.status})
             if repos.runs.active(discussion_id) is not None:
@@ -430,10 +433,13 @@ class DiscussionService:
         return self.get(board_id, discussion_id, reader=actor)
 
     def close(self, actor: ActorContext, board_id: str, discussion_id: str) -> DiscussionEntry:
-        """The opener closes the thread (``discussion_closing``)."""
+        """The opener closes the thread, and a signed-in person a private one
+        (``discussion_closing``). A private thread the actor may not read is ``404``, as a thread
+        that does not exist (``discussion_privacy``)."""
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
         with self.store.writer(board_id) as repos:
+            readable(repos, actor, discussion_id)
             event = close_thread(
                 repos,
                 actor,
@@ -448,13 +454,13 @@ class DiscussionService:
     def reopen(self, actor: ActorContext, board_id: str, discussion_id: str) -> DiscussionEntry:
         """The opener, or a signed-in person, opens a closed thread again
         (``discussion_closing``). A key outside a routed global thread's route is ``403
-        routed_elsewhere`` (``discussion_route_access``)."""
+        routed_elsewhere`` (``discussion_route_access``), and a private thread the actor may not
+        read is ``404`` (``discussion_privacy.ensure_may_write``)."""
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
         reach = self._write_reach(actor, board_id)
         with self.store.writer(board_id) as repos:
-            if reach is not None:
-                ensure_route_admits(actor, _thread(repos, discussion_id), reach)
+            ensure_may_write(repos, actor, _thread(repos, discussion_id), reach)
             event = reopen_thread(
                 repos,
                 actor,
@@ -479,7 +485,7 @@ class DiscussionService:
         self.board_service.ensure_active(board_id)
         ensure_global(self._is_global(board_id), discussion_id)
         with self.store.reader(board_id) as repos:
-            routed = _thread(repos, discussion_id)
+            routed = readable(repos, actor, discussion_id)
             ensure_may_route(actor, routed)
             if is_private(routed):
                 raise Conflict(
@@ -546,13 +552,15 @@ class DiscussionService:
         limit: int = 50,
         scope: DiscussionScope | None = None,
         state: ThreadState | None = None,
-        reader: ActorContext | None = None,
+        reader: ActorContext,
     ) -> list[DiscussionEntry]:
         """The board's threads by most recent activity, optionally in one status or on one
         Ticket (its Discussions tab); ``scope`` keeps those on the board itself (``board``) or
         those on a Ticket (``ticket``), ``state`` the open or the closed ones. Each row says
         whether it holds something new for ``reader`` (``unread``) and whether the reader opened
-        it (``opened_by_me``); without a reader both are false. Reading never moves a marker."""
+        it (``opened_by_me``). Only the threads the reader may read are listed: a private one
+        only for a signed-in person and its participants (``discussion_privacy``). Reading never
+        moves a marker."""
         self.board_service.require_row(board_id)
         on_global = self._is_global(board_id)
         now = self._clock()
@@ -563,6 +571,8 @@ class DiscussionService:
                 limit=limit,
                 board_level=None if scope is None else scope == "board",
                 state=state,
+                reader=thread_reader(reader),
+                silent_before=silent_before(now),
             )
             unread = unread_for(repos, reader, threads)
             replies = repos.messages.replies([thread.id for thread in threads]) if threads else {}
@@ -581,41 +591,45 @@ class DiscussionService:
                 entries.append(entry)
             return entries
 
-    def get(
-        self, board_id: str, discussion_id: str, *, reader: ActorContext | None = None
-    ) -> DiscussionEntry:
+    def get(self, board_id: str, discussion_id: str, *, reader: ActorContext) -> DiscussionEntry:
         """One thread with its detail, ``unread`` and ``opened_by_me`` as ``list`` reads them; a
-        question also lists the private threads opened out of it (``private_threads``)."""
+        question also lists the private threads opened out of it that the reader may read
+        (``private_threads``). A private thread the reader may not read is ``404``, as a thread
+        that does not exist (``discussion_privacy.readable``)."""
         self.board_service.require_row(board_id)
         on_global = self._is_global(board_id)
         now = self._clock()
         with self.store.reader(board_id) as repos:
-            thread = effective(_thread(repos, discussion_id), now)
+            thread = effective(readable(repos, reader, discussion_id), now)
             unread = thread.id in unread_for(repos, reader, [thread])
             entry = serialize(repos, thread, with_detail=True, reader=reader, unread=unread)
-            entry["private_threads"] = self._private_views(repos, thread, now)
+            entry["private_threads"] = self._private_views(repos, thread, now, reader)
             if on_global:
                 entry["roles"] = read_roles(repos, thread.id)
                 entry["route"] = route_view(thread)
             return entry
 
-    def private_threads(self, board_id: str, discussion_id: str) -> list[PrivateThreadView]:
-        """The private threads opened out of the question, oldest first, each as it stands now
-        with who takes part."""
+    def private_threads(
+        self, board_id: str, discussion_id: str, *, reader: ActorContext
+    ) -> list[PrivateThreadView]:
+        """The private threads opened out of the question that the reader may read, oldest
+        first, each as it stands now with who takes part. A question the reader may not read is
+        ``404``."""
         self.board_service.require_row(board_id)
         now = self._clock()
         with self.store.reader(board_id) as repos:
-            return self._private_views(repos, _thread(repos, discussion_id), now)
+            parent = readable(repos, reader, discussion_id)
+            return self._private_views(repos, parent, now, reader)
 
     @staticmethod
     def _private_views(
-        repos: BoardRepositories, parent: DiscussionThreadsRow, now: str
+        repos: BoardRepositories, parent: DiscussionThreadsRow, now: str, reader: ActorContext
     ) -> list[PrivateThreadView]:
         if is_private(parent) or parent.card_id is not None:
             return []
         return [
             private_thread_view(repos, effective(child, now))
-            for child in repos.threads.children(parent.id)
+            for child in repos.threads.children(parent.id, reader=thread_reader(reader))
         ]
 
     def _is_global(self, board_id: str) -> bool:
@@ -635,15 +649,15 @@ class DiscussionService:
         reach = self._reach(actor)
         return reach if reach.global_id == board_id else None
 
-    def ensure_route_admits(self, actor: ActorContext, board_id: str, discussion_id: str) -> None:
-        """A key outside a routed global thread's route may not write in it: ``403
-        routed_elsewhere``, naming the routed boards (``discussion_route_access``). A round, and
-        pausing, resuming or stopping one (``RunService``), asks this first."""
+    def ensure_may_write(self, actor: ActorContext, board_id: str, discussion_id: str) -> None:
+        """Whether the actor may write in the thread (``discussion_privacy.ensure_may_write``): a
+        private thread the actor may not read is ``404``, as a thread that does not exist, and a
+        key outside a routed global thread's route is ``403 routed_elsewhere``, naming the routed
+        boards (``discussion_route_access``). A round, and pausing, resuming or stopping one
+        (``RunService``), asks this first."""
         reach = self._write_reach(actor, board_id)
-        if reach is None:
-            return
         with self.store.reader(board_id) as repos:
-            ensure_route_admits(actor, _thread(repos, discussion_id), reach)
+            ensure_may_write(repos, actor, _thread(repos, discussion_id), reach)
 
     def inbox(self, actor: ActorContext) -> InboxPage:
         """What waits for the person across every board that is not archived: the threads that
@@ -659,7 +673,8 @@ class DiscussionService:
         without ``board_id`` of every board that is not archived, which names the boards and so
         needs ``boards:read`` beside ``discussions:read``; ``None`` when nothing waits
         (``discussion_notices``). A routed global thread's open question reaches a key only when
-        it works with a routed board (``discussion_route_access``)."""
+        it works with a routed board (``discussion_route_access``), and a private thread only
+        those who may read it (``discussion_privacy``)."""
         actor.require("discussions:read")
         if board_id is None:
             actor.require("boards:read")
@@ -677,7 +692,8 @@ class DiscussionService:
         """The actor has read the thread now: its marker moves to now and to the thread's newest
         message (made if it is new), so only what someone else writes after that message is new
         for the actor, in the same second too. It is the reader's own bookkeeping, so it needs
-        ``discussions:read`` and is kept on an archived board too."""
+        ``discussions:read`` and is kept on an archived board too. A private thread the actor may
+        not read is ``404``, as a thread that does not exist."""
         actor.require("discussions:read")
         return self._mark(actor, board_id, discussion_id)
 
@@ -693,7 +709,7 @@ class DiscussionService:
         self.board_service.require_row(board_id)
         now = self._clock()
         with self.store.writer(board_id) as repos:
-            _thread(repos, discussion_id)
+            readable(repos, actor, discussion_id)
             repos.reads.mark(discussion_id, actor.actor_id, now=now)
         return {"discussion_id": discussion_id, "actor_id": actor.actor_id, "last_read_at": now}
 
@@ -839,8 +855,9 @@ class DiscussionService:
         question, a key that wrote in it or that its route reaches, and a local agent that takes
         part in it, which is how an organisation role's step opens one (``403
         not_in_question``). The question must be on the board itself (``409 parent_on_ticket``)
-        and not private (``409 parent_private``); a participant that is no enabled local agent,
-        key or person is ``422 participant_unknown``. No round starts and nobody else is
+        and not private (``409 parent_private``), and a question the actor may not read is
+        ``404``, as one that does not exist; a participant that is no enabled local agent, key or
+        person is ``422 participant_unknown``. No round starts and nobody else is
         signalled; the thread is a manual one."""
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
@@ -853,7 +870,7 @@ class DiscussionService:
         now = self._clock()
         discussion_id = self._new_id()
         with self.store.writer(board_id) as repos:
-            parent = _thread(repos, parent_id)
+            parent = readable(repos, actor, parent_id)
             ensure_parent(parent)
             ensure_may_open(
                 actor,
@@ -1012,15 +1029,15 @@ class DiscussionService:
         """Post a message, which may point at a Ticket (``payload.ticket``). A closed thread takes
         it as a comment after the close (``after_closed``), stays closed and never starts a round;
         ``auto_run`` then reads ``thread_closed``. A key outside a routed global thread's route is
-        ``403 routed_elsewhere`` (``discussion_route_access``)."""
+        ``403 routed_elsewhere`` (``discussion_route_access``), and a private thread the actor may
+        not read is ``404``, as a thread that does not exist (``discussion_privacy``)."""
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
         reach = self._write_reach(actor, board_id)
         now = self._clock()
         with self.store.writer(board_id) as repos:
             thread = _thread(repos, discussion_id)
-            if reach is not None:
-                ensure_route_admits(actor, thread, reach)
+            ensure_may_write(repos, actor, thread, reach)
             # A private thread whose silence ran out is closed from then on: the close is written
             # now, before the message, so the message is a comment after it and the thread stays
             # closed although the message makes it active again.

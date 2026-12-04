@@ -1,4 +1,17 @@
-"""Private threads: what kind of actor takes part, and when a silent one counts as closed.
+"""Private threads: who reads one, what kind of actor takes part, and when a silent one counts as
+closed.
+
+**Who reads a thread** (``may_read``, the one rule): a thread that is not private is read by
+everyone who may read discussions at all. A private thread is read by every signed-in person
+(``reads_every_thread``, the one place the rule for people sits, so access per project can narrow
+it there later) and, among everyone else, only by its participants (``discussion_participants``, of
+any kind). Every path that shows, counts, reads or writes a thread follows it: the statements that
+list threads filter by the reader (``thread_reader``, ``repositories.discussions.ThreadReader``),
+and a path that names one thread asks ``readable`` or ``ensure_may_write``. A key that does not
+take part gets exactly the answer the path gives for a thread that does not exist (``404
+not_found``, "Discussion not found"), so nothing tells it the thread is there. For a private thread
+the participants decide alone; the route of a global thread (``discussion_route_access``) narrows
+only a thread that is not private (``ensure_may_write``).
 
 A private thread is a follow-up out of a question (``discussion_private_threads``) between named
 participants of three kinds (``ParticipantKind``): a local agent, a key and a person. Its opener,
@@ -14,12 +27,21 @@ without a database.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import timedelta
 from typing import Final, Literal
 
 from ..core.context import ActorContext
 from ..core.dates import iso_utc, parse_moment
+from ..core.errors import NotFound
 from ..db.generated.board import DiscussionThreadsRow
+from ..repositories.board import BoardRepositories
+from ..repositories.discussions import ThreadReader
+from .board_work import BoardReach
+from .discussion_route_access import ensure_route_admits
+
+NOT_FOUND: Final = "Discussion not found"
+"""The answer for a thread that does not exist, and for a private thread the caller may not read."""
 
 OPEN: Final = "open"
 """The visibility of every thread opened the usual way."""
@@ -45,6 +67,71 @@ FINISHED: Final = frozenset({CLOSED, "cancelled", "approved", "vetoed"})
 def signed_in_person(actor: ActorContext) -> bool:
     """A person in a signed-in session: a user, and not a call that came through a key."""
     return actor.is_user and actor.credential_id is None
+
+
+def reads_every_thread(actor: ActorContext) -> bool:
+    """Whether the actor reads every private thread: a signed-in person does (a session, never a
+    call that came through a key). This is the one place the rule for people sits; access per
+    project narrows it here."""
+    return signed_in_person(actor)
+
+
+def thread_reader(actor: ActorContext) -> ThreadReader:
+    """The reader the statements that list threads filter private threads by."""
+    return ThreadReader(actor_id=actor.actor_id, everyone=reads_every_thread(actor))
+
+
+def may_read(
+    actor: ActorContext, thread: DiscussionThreadsRow, member_ids: Collection[str]
+) -> bool:
+    """Whether the actor may read the thread, whose participants' ids are ``member_ids``: a thread
+    that is not private always, a private one as a signed-in person or as a participant."""
+    return thread_reader(actor).admits(thread, member_ids)
+
+
+def _admitted(repos: BoardRepositories, actor: ActorContext, thread: DiscussionThreadsRow) -> bool:
+    if not is_private(thread) or reads_every_thread(actor):
+        return True
+    members = {row.participant_id for row in repos.participants.members(thread.id)}
+    return may_read(actor, thread, members)
+
+
+def readable(
+    repos: BoardRepositories, actor: ActorContext, discussion_id: str
+) -> DiscussionThreadsRow:
+    """The thread the actor may read; one that does not exist and one the actor may not read are
+    the same ``404 not_found``."""
+    thread = repos.threads.get(discussion_id)
+    if thread is None or not _admitted(repos, actor, thread):
+        raise NotFound(NOT_FOUND)
+    return thread
+
+
+def ensure_may_write(
+    repos: BoardRepositories,
+    actor: ActorContext,
+    thread: DiscussionThreadsRow,
+    reach: BoardReach | None,
+) -> None:
+    """Whether the actor may write in the thread, the participant rule and the route rule in one
+    place: in a private thread the participants decide (``404`` for anyone who may not read it,
+    as for a thread that does not exist), and no route applies; in any other thread a key outside
+    a routed global thread's route is ``403 routed_elsewhere`` (``reach`` ``None``: no route can
+    narrow the actor there)."""
+    if is_private(thread):
+        if not _admitted(repos, actor, thread):
+            raise NotFound(NOT_FOUND)
+        return
+    if reach is not None:
+        ensure_route_admits(actor, thread, reach)
+
+
+def silent_before(now: str) -> str:
+    """The last activity at or before which a private thread counts as closed at ``now``."""
+    moment = parse_moment(now)
+    if moment is None:
+        raise ValueError("now must be a timestamp")
+    return iso_utc(moment - SILENCE)
 
 
 def kind_of(actor: ActorContext) -> ParticipantKind:
@@ -97,6 +184,7 @@ def closed_by_silence(thread: DiscussionThreadsRow) -> bool:
 __all__ = [
     "CLOSED",
     "FINISHED",
+    "NOT_FOUND",
     "OPEN",
     "PARTICIPANT_KINDS",
     "PRIVATE",
@@ -104,8 +192,14 @@ __all__ = [
     "ParticipantKind",
     "closed_by_silence",
     "effective",
+    "ensure_may_write",
     "is_private",
     "kind_of",
+    "may_read",
+    "readable",
+    "reads_every_thread",
     "signed_in_person",
+    "silent_before",
     "silent_close",
+    "thread_reader",
 ]

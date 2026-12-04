@@ -182,7 +182,7 @@ def world(settings: Settings, *, roles: bool = True, unreadable: bool = False) -
     )
     discussions.runs = runs
     # As the composition root wires it: a round is a write in the thread.
-    runs.route_check = discussions.ensure_route_admits
+    runs.write_check = discussions.ensure_may_write
     return World(state, boards, agents, work, engine, runs, discussions)
 
 
@@ -418,7 +418,7 @@ def test_without_an_organisation_role_the_thread_says_so_and_stays_open(
     assert created["status"] == "open"
     assert w.boards[GLOBAL].state.runs == {}
     thread_id = str(created["id"])
-    assert [entry["roles"] for entry in w.discussions.list(GLOBAL)] == [no_roles()]
+    assert [entry["roles"] for entry in w.discussions.list(GLOBAL, reader=OPENER)] == [no_roles()]
     assert events(caplog.records) == [
         {"event": "global_thread_without_roles", "board_id": GLOBAL, "discussion_id": thread_id}
     ]
@@ -428,7 +428,7 @@ def test_a_round_whose_calls_all_fail_says_why(settings: Settings) -> None:
     w = world(settings)
     w.discussions.runs = None  # opened without a start, then asked inline as a person would
     thread_id = str(ask(w)["id"])
-    assert w.discussions.get(GLOBAL, thread_id)["roles"] == {
+    assert w.discussions.get(GLOBAL, thread_id, reader=OPENER)["roles"] == {
         "state": "not_started",
         "reason": None,
         "message": "The organisation's roles take part but no round has run.",
@@ -437,14 +437,14 @@ def test_a_round_whose_calls_all_fail_says_why(settings: Settings) -> None:
     (run,) = w.boards[GLOBAL].state.runs.values()
     assert (run.status, run.stop_reason) == ("failed", "all_participants_failed")
     assert run.error == "Architect: unreachable; Coordinator: unreachable"
-    roles = w.discussions.get(GLOBAL, thread_id)["roles"]
+    roles = w.discussions.get(GLOBAL, thread_id, reader=OPENER)["roles"]
     assert roles == {
         "state": "failed",
         "reason": "Architect: unreachable; Coordinator: unreachable",
         "message": "The organisation's roles could not answer. The thread stays open for "
         "everyone.",
     }
-    assert w.discussions.get(GLOBAL, thread_id)["status"] == "discussing"
+    assert w.discussions.get(GLOBAL, thread_id, reader=OPENER)["status"] == "discussing"
 
 
 def test_a_round_with_an_answer_says_the_roles_answered(settings: Settings) -> None:
@@ -455,7 +455,7 @@ def test_a_round_with_an_answer_says_the_roles_answered(settings: Settings) -> N
         "agent-arch": [answer("Both call shop-api.", "yes", guidance="Ask the shop team.")]
     }
     w.runs.start(OPENER, GLOBAL, thread_id, rounds=1, background=False)
-    assert w.discussions.get(GLOBAL, thread_id)["roles"] == {
+    assert w.discussions.get(GLOBAL, thread_id, reader=OPENER)["roles"] == {
         "state": "answered",
         "reason": None,
         "message": "The organisation's roles answered.",

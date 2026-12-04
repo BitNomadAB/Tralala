@@ -406,20 +406,23 @@ def test_the_board_list_narrows_to_one_ticket() -> None:
     thread(state, "second", card_id="card-2", at="2026-11-02T00:00:00Z")
     thread(state, "third", card_id="card-1", at="2026-11-03T00:00:00Z")
     discussions = service(state)
-    assert [e["id"] for e in discussions.list(BOARD_ID, card_id="card-1")] == ["third", "first"]
-    assert [e["id"] for e in discussions.list(BOARD_ID)] == ["third", "second", "first"]
-    assert discussions.list(BOARD_ID, card_id="card-1", status="vetoed") == []
+    on_ticket = discussions.list(BOARD_ID, card_id="card-1", reader=READER)
+    assert [e["id"] for e in on_ticket] == ["third", "first"]
+    every = discussions.list(BOARD_ID, reader=READER)
+    assert [e["id"] for e in every] == ["third", "second", "first"]
+    assert discussions.list(BOARD_ID, card_id="card-1", status="vetoed", reader=READER) == []
 
 
 def test_a_decision_carries_the_deciders_name_on_the_thread() -> None:
     state = board_state()
     thread(state, "wait")
     discussions = service(state)
-    assert discussions.get(BOARD_ID, "wait")["decided_by_name"] is None
+    assert discussions.get(BOARD_ID, "wait", reader=READER)["decided_by_name"] is None
     decided = discussions.review(ADA, BOARD_ID, "wait", decision="veto", reason="Too early.")
     assert decided["decided_by_name"] == "Ada"
     assert json.loads(state.outcomes[-1].payload_json)["actor_name"] == "Ada"
-    assert discussions.list(BOARD_ID, card_id="card-1")[0]["decided_by_name"] == "Ada"
+    (listed,) = discussions.list(BOARD_ID, card_id="card-1", reader=READER)
+    assert listed["decided_by_name"] == "Ada"
 
 
 # --- what is new for whom ------------------------------------------------------------------------
@@ -559,11 +562,7 @@ def test_the_list_and_the_detail_carry_unread_and_opened_by_me_for_the_reader(
     assert calls == [["mine", "theirs", "quiet"]]
     detail = discussions.get(BOARD_ID, "mine", reader=READER)
     assert (detail["unread"], detail["opened_by_me"]) == (True, True)
-    # An internal caller without a reader reads both as false.
-    assert {(e["unread"], e["opened_by_me"]) for e in discussions.list(BOARD_ID)} == {
-        (False, False)
-    }
-    assert (discussions.get(BOARD_ID, "mine")["unread"], len(calls)) == (False, 2)
+    assert len(calls) == 2
 
 
 def test_marking_a_thread_read_moves_the_marker_and_reading_never_does() -> None:

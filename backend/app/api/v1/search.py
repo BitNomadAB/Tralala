@@ -104,6 +104,7 @@ def activity(
     items, total = activity_feed(
         board_id,
         ctx.services.board,
+        reader=ctx.actor,
         entity_type=entity_type,
         entity_id=entity_id,
         actor_type=actor_type,

@@ -436,7 +436,7 @@ def test_pause_resume_and_stop_only_apply_in_their_states() -> None:
     with pytest.raises(Conflict):
         w.runs.stop(ADA, BOARD_ID, THREAD, "run-1")
     with pytest.raises(NotFound):
-        w.runs.get(BOARD_ID, "other-thread", "run-1")
+        w.runs.get(BOARD_ID, "other-thread", "run-1", reader=ADA)
 
 
 def test_recover_fails_interrupted_runs_and_settles_their_threads() -> None:
@@ -605,7 +605,7 @@ def test_each_round_stores_its_synthesis_and_the_thread_answers_the_newest() -> 
         "The participants differ: 1 for going ahead and 1 against."
     )
     assert json.loads(second.synthesis_json)["thread_round"] == 2
-    detail = w.discussions.get(BOARD_ID, THREAD)
+    detail = w.discussions.get(BOARD_ID, THREAD, reader=ADA)
     synthesis = detail["synthesis"]
     assert isinstance(synthesis, dict)
     assert synthesis["round_id"] == second.id
@@ -626,7 +626,7 @@ def test_each_round_stores_its_synthesis_and_the_thread_answers_the_newest() -> 
 def test_a_persons_message_has_no_answer_and_a_thread_without_rounds_no_synthesis() -> None:
     w = world("alpha")
     w.discussions.add_message(BOT, BOARD_ID, THREAD, DiscussionMessageCreate(content="Note."))
-    detail = w.discussions.get(BOARD_ID, THREAD)
+    detail = w.discussions.get(BOARD_ID, THREAD, reader=ADA)
     assert detail["synthesis"] is None
     assert detail["positions"] == []
     assert [m["answer"] for m in entries(detail["messages"])] == [None]

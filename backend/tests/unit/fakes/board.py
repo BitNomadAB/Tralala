@@ -1906,11 +1906,26 @@ class FakeActivityRepository:
             raise ConstraintError(f"activity_log.id {entry.id} exists")
         self._state.activity.append(entry)
 
+    def _hidden(self, entry: ActivityLogRow, query: ActivityQuery) -> bool:
+        """The SQL's ``private_reader`` filter: an entry about a private thread the reader takes
+        no part in."""
+        reader = query.get("private_reader")
+        thread = self._state.discussions.get(entry.entity_id)
+        if reader is None or entry.entity_type != "discussion" or thread is None:
+            return False
+        return thread.visibility == "private" and not any(
+            p.discussion_id == thread.id and p.participant_id == reader
+            for p in self._state.participants
+        )
+
+    def _kept(self, entry: ActivityLogRow, query: ActivityQuery) -> bool:
+        return _matches(entry, query) and not self._hidden(entry, query)
+
     def count(self, query: ActivityQuery) -> int:
-        return sum(1 for entry in self._state.activity if _matches(entry, query))
+        return sum(1 for entry in self._state.activity if self._kept(entry, query))
 
     def page(self, query: ActivityQuery, *, limit: int, offset: int) -> list[ActivityLogRow]:
-        found = [entry for entry in self._state.activity if _matches(entry, query)]
+        found = [entry for entry in self._state.activity if self._kept(entry, query)]
         # ORDER BY timestamp DESC, id: the tie-break first, then the stable descending sort.
         found.sort(key=lambda entry: entry.id)
         found.sort(key=lambda entry: entry.timestamp, reverse=True)
@@ -2350,9 +2365,6 @@ class FakeEventRepository:
             if row.card_id == card_id and row.seq > after
         ]
         return sorted(found, key=lambda row: row.seq)[:limit]
-
-    def discussion_exists(self, discussion_id: str) -> bool:
-        return discussion_id in self._state.discussions
 
 
 class FakeBoardRepositories:

@@ -119,7 +119,7 @@ def list_private_discussions(
 ) -> dict[str, object]:
     """The private threads opened out of the question that the caller may read."""
     ctx.actor.require("discussions:read")
-    items = ctx.services.discussion.private_threads(board_id, discussion_id)
+    items = ctx.services.discussion.private_threads(board_id, discussion_id, reader=ctx.actor)
     return ok(request, {"items": items, "total": len(items)})
 
 
@@ -203,7 +203,7 @@ def list_runs(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> dict[str, object]:
     ctx.actor.require("discussions:read")
-    items = ctx.services.run.list(board_id, discussion_id, limit=limit)
+    items = ctx.services.run.list(board_id, discussion_id, reader=ctx.actor, limit=limit)
     return ok(request, {"items": items, "total": len(items)})
 
 
@@ -219,7 +219,7 @@ def get_run(
     request: Request,
 ) -> dict[str, object]:
     ctx.actor.require("discussions:read")
-    return ok(request, ctx.services.run.get(board_id, discussion_id, run_id))
+    return ok(request, ctx.services.run.get(board_id, discussion_id, run_id, reader=ctx.actor))
 
 
 @router.post(
@@ -360,7 +360,9 @@ def discussion_event_history(
     limit: Annotated[int, Query(ge=1, le=500)] = 200,
 ) -> dict[str, object]:
     ctx.actor.require("discussions:read")
-    items = ctx.services.event.replay(board_id, discussion_id, after=after, limit=limit)
+    items = ctx.services.event.replay(
+        board_id, discussion_id, reader=ctx.actor, after=after, limit=limit
+    )
     return ok(request, {"items": items, "total": len(items)})
 
 
@@ -389,7 +391,7 @@ def discussion_event_stream(
     """
     ctx.actor.require("discussions:read")
     events = ctx.services.event
-    events.ensure_discussion(board_id, discussion_id)
+    events.ensure_discussion(board_id, discussion_id, ctx.actor)
     header_id = request.headers.get("last-event-id", "").strip()
     if header_id.isdigit():
         after = max(after, int(header_id))
@@ -399,7 +401,7 @@ def discussion_event_stream(
             after=after,
             subscribe=lambda: events.subscribe(board_id, discussion_id),
             unsubscribe=lambda listener: events.unsubscribe(board_id, discussion_id, listener),
-            replay=lambda: events.replay(board_id, discussion_id, after=after),
+            replay=lambda: events.replay(board_id, discussion_id, reader=ctx.actor, after=after),
         ),
         media_type="text/event-stream",
         headers=STREAM_HEADERS,

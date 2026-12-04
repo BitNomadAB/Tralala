@@ -287,7 +287,7 @@ def test_a_role_answer_that_names_a_board_routes_the_thread_and_strikes_the_unkn
         "organisation_role_answer",
     ]
     assert "Tralala checks every name against the overview" in str(r.w.agents.prompts[0])
-    thread = r.w.discussions.get(GLOBAL, r.thread_id)
+    thread = r.w.discussions.get(GLOBAL, r.thread_id, reader=PERSON)
     assert thread["route"] == {
         "boards": [{"id": PROJECT, "name": "Shop"}],
         "repositories": [],
@@ -322,7 +322,7 @@ def test_without_a_valid_name_the_thread_stays_global(settings: Settings) -> Non
         "agent-coord": [routed("Same.", "Keep it here for now.", None)],
     }
     run_round(r)
-    route = r.w.discussions.get(GLOBAL, r.thread_id)["route"]
+    route = r.w.discussions.get(GLOBAL, r.thread_id, reader=PERSON)["route"]
     assert route == {
         "boards": [],
         "repositories": [],
@@ -351,7 +351,7 @@ def test_a_routed_agent_with_an_address_is_asked_in_the_same_round(settings: Set
     assert len(joined) == 1
     assert joined[0].role_template_name == "Lead Developer"
     assert joined[0].system_prompt_sha256
-    thread = r.w.discussions.get(GLOBAL, r.thread_id)
+    thread = r.w.discussions.get(GLOBAL, r.thread_id, reader=PERSON)
     route = thread["route"]
     assert isinstance(route, dict) and route["agents"] == [{"id": "agent-lead", "name": "Lead"}]
 
@@ -366,7 +366,7 @@ def test_a_route_a_person_set_is_not_changed_by_the_roles(settings: Settings) ->
         "agent-coord": [routed("Shop.", "Ask the shop team.", {"boards": ["Shop"]})],
     }
     run_round(r)
-    route = r.w.discussions.get(GLOBAL, r.thread_id)["route"]
+    route = r.w.discussions.get(GLOBAL, r.thread_id, reader=PERSON)["route"]
     assert isinstance(route, dict)
     assert route["boards"] == [{"id": "22222222-2222-4222-8222-222222222222", "name": "Billing"}]
     assert route["source"] == "person"
@@ -464,5 +464,5 @@ def test_a_failed_role_answer_keeps_no_routing(settings: Settings) -> None:
     r = routed_world(settings)
     r.w.agents.scripts = {"agent-arch": [said("I think shop.", 3), said("Still prose.", 3)]}
     run_round(r)
-    thread = r.w.discussions.get(GLOBAL, r.thread_id)
+    thread = r.w.discussions.get(GLOBAL, r.thread_id, reader=PERSON)
     assert all(message["routing"] is None for message in messages_of(thread))

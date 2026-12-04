@@ -34,6 +34,8 @@ from app.services.discussion_private_threads import (
     PARTICIPANT_UNKNOWN,
 )
 from app.services.discussions import ROUTE_PRIVATE, DiscussionEntry, DiscussionService
+from app.services.events import EventService
+from app.services.find import FindService
 from app.services.orchestrator import Orchestrator
 from app.services.organisation_overview import OrganisationOverviewService
 from app.services.runs import RunService
@@ -108,6 +110,10 @@ class Private:
     discussions: DiscussionService
     runs: RunService
     question: str
+    agent: AgentService
+    events: EventService
+    find: FindService
+    checks: FakeBoardChecks
 
     def global_state(self) -> BoardState:
         return self.boards.stores[GLOBAL].state
@@ -152,20 +158,34 @@ def private_world(settings: Settings) -> Private:
     checks = FakeBoardChecks()
     runs = RunService(RunSettings(), checks, engine, boards, clock=clock, new_id=ids)
     runs.shutdown()
+    agent = AgentService(settings, store)
     discussions = DiscussionService(
         checks,
-        AgentService(settings, store),
+        agent,
         boards,
         store,
         clock=clock,
         new_id=ids,
         board_work=work,
     )
+    events = EventService(checks, boards, clock=clock, new_id=ids)
     discussions.runs = runs
+    discussions.events = events
+    runs.events = events
     discussions.overview = OrganisationOverviewService(store, boards, work).read
-    runs.route_check = discussions.ensure_route_admits
+    runs.write_check = discussions.ensure_may_write
     question = discussions.create(OPENER, GLOBAL, asking(), start_roles=False)
-    return Private(clock, boards, discussions, runs, str(question["id"]))
+    return Private(
+        clock,
+        boards,
+        discussions,
+        runs,
+        str(question["id"]),
+        agent,
+        events,
+        FindService(boards, store, clock=clock),
+        checks,
+    )
 
 
 def asking(**extra: object) -> DiscussionCreate:
@@ -271,7 +291,7 @@ def test_a_private_thread_is_opened_out_of_a_question_with_an_agent_a_key_and_a_
     )
 
     question = w.discussions.get(GLOBAL, w.question, reader=ADA)
-    (child,) = w.discussions.private_threads(GLOBAL, w.question)
+    (child,) = w.discussions.private_threads(GLOBAL, w.question, reader=ADA)
     assert child["discussion_id"] == thread_id
     assert child["state"] == "open"
     assert [p["name"] for p in child["participants"]] == ["Claude", "Lead", "Codex", "Ada"]
@@ -290,7 +310,7 @@ def test_a_private_thread_can_live_on_a_projects_board(settings: Settings) -> No
     )
 
     assert members(entry) == [("person", ADA.actor_id, "Ada"), ("key", CODEX.actor_id, "Codex")]
-    shop = w.discussions.private_threads(PROJECT, str(on_shop["id"]))
+    shop = w.discussions.private_threads(PROJECT, str(on_shop["id"]), reader=ADA)
     assert [child["discussion_id"] for child in shop] == [entry["id"]]
 
 
@@ -332,7 +352,7 @@ def test_a_person_a_key_that_wrote_in_the_question_and_a_key_its_route_reaches_m
     )
     open_private(w, COORDINATOR, one)
 
-    assert len(w.discussions.private_threads(GLOBAL, w.question)) == 4
+    assert len(w.discussions.private_threads(GLOBAL, w.question, reader=ADA)) == 4
 
 
 def test_a_key_that_neither_asked_nor_wrote_nor_is_routed_may_not_open_one(
@@ -347,7 +367,7 @@ def test_a_key_that_neither_asked_nor_wrote_nor_is_routed_may_not_open_one(
 
     assert (refused.value.status_code, refused.value.code) == (403, NOT_IN_QUESTION)
     assert agent.value.code == NOT_IN_QUESTION
-    assert w.discussions.private_threads(GLOBAL, w.question) == []
+    assert w.discussions.private_threads(GLOBAL, w.question, reader=ADA) == []
 
 
 def test_a_private_thread_is_never_the_question_of_another_nor_is_a_thread_on_a_ticket(
@@ -387,7 +407,7 @@ def test_an_unknown_or_disabled_participant_and_naming_only_yourself_are_refused
         }
     with pytest.raises(ValidationFailure):
         open_private(w, ADA, (("person", ADA.actor_id),))
-    assert w.discussions.private_threads(GLOBAL, w.question) == []
+    assert w.discussions.private_threads(GLOBAL, w.question, reader=ADA) == []
 
 
 def test_a_private_thread_has_no_route_of_its_own(settings: Settings) -> None:
@@ -456,7 +476,7 @@ def test_after_seven_days_of_silence_it_counts_as_closed_and_is_still_there(
     assert stored(w, thread_id).status == "open"
     listed = {str(row["id"]): row["state"] for row in w.discussions.list(GLOBAL, reader=ADA)}
     assert listed[thread_id] == "closed"
-    (child,) = w.discussions.private_threads(GLOBAL, w.question)
+    (child,) = w.discussions.private_threads(GLOBAL, w.question, reader=ADA)
     assert (child["state"], child["closed_by_silence"]) == ("closed", True)
     # The question itself is open to everyone and never closes by silence.
     assert w.discussions.get(GLOBAL, w.question, reader=ADA)["state"] == "open"

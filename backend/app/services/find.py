@@ -7,12 +7,14 @@ handful of exact statements per board and no readiness computed, and answers in 
 
 - ``direct``: the thing an id names, on every board that has it (the same key may exist on two
   boards, and then each row names its own board): a Ticket by its key or its id, a Loop by its key,
-  a POC decision by its key, and a discussion by its id when the actor may read discussions;
+  a POC decision by its key, and a discussion by its id when the actor may read discussions and
+  that discussion (a private thread only for a signed-in person and its participants,
+  ``discussion_privacy``);
 - ``boards``: the project boards whose name or description holds the text as typed
   (``board_group``), read from the registry alone, archived ones included, so no board database is
   opened for them and ``MAX_BOARDS`` does not bound them; empty when the caller names one board;
 - ``discussions``: the threads that point at the Ticket the id names, are on it, or mention the
-  text (``discussion_group``), for an actor who may read discussions;
+  text (``discussion_group``), for an actor who may read discussions, each one the actor may read;
 - ``tickets``: the other Tickets whose title, description or a comment holds the text
   (``ticket_group``); the Ticket the id names is never among them on its own board.
 
@@ -27,19 +29,27 @@ though the group ``boards`` names it when its name or description holds the text
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final, Literal, TypedDict
 
 from ..core.context import ActorContext
+from ..core.dates import utcnow
 from ..core.errors import NotFound, ValidationFailure
 from ..core.identifiers import canonical_board_id
 from ..db.generated.board import CardsRow, DiscussionThreadsRow, LoopsRow, PocDecisionsRow
 from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
-from ..repositories.discussions import MentioningThread, MentionReason, ThreadState
+from ..repositories.discussions import (
+    MentioningThread,
+    MentionReason,
+    ThreadReader,
+    ThreadState,
+)
 from ..repositories.registry import RegistryUnitOfWork
 from ..repositories.search import FoundIn, MentioningCard
 from .boards_registry import project_boards
+from .discussion_privacy import CLOSED, effective, thread_reader
 from .loop_identifiers import LOOP_KEY_PATTERN, POC_KEY_PATTERN, TICKET_KEY_PATTERN
 
 MAX_BOARDS: Final = 25
@@ -306,12 +316,17 @@ def _discussion_hit(board: BoardsRow, named: _Named, thread: DiscussionThreadsRo
 
 
 def direct_hits(
-    repos: BoardRepositories, board: BoardsRow, reading: Reading, *, discussions: bool
+    repos: BoardRepositories,
+    board: BoardsRow,
+    reading: Reading,
+    *,
+    discussions: ThreadReader | None,
 ) -> list[DirectHit]:
     """What the id in ``reading`` names on one board: a Ticket by its key, a Loop by its key, a
     POC decision by its key, or every Ticket and every discussion whose id starts with it, archived
-    and closed ones included. ``discussions`` says whether the actor may read discussions; without
-    it a discussion is left out, silently."""
+    and closed ones included. ``discussions`` is the reader when the actor may read discussions,
+    and only the threads it reads are hits (a private one for a signed-in person and its
+    participants); without it a discussion is left out, silently."""
     named = _Named(repos)
     match reading.kind:
         case "ticket_key":
@@ -326,8 +341,8 @@ def direct_hits(
         case "uuid" | "id_prefix":
             cards = repos.cards.by_id_prefix(reading.value)
             hits = [_ticket_hit(board, named, card) for card in cards]
-            if discussions:
-                threads = repos.threads.by_id_prefix(reading.value)
+            if discussions is not None:
+                threads = repos.threads.by_id_prefix(reading.value, reader=discussions)
                 hits += [_discussion_hit(board, named, thread) for thread in threads]
             return hits
         case "words":
@@ -393,14 +408,17 @@ def _cut[H](found: list[Ranked[H]]) -> tuple[list[H], bool]:
     return [entry.hit for entry in found[:GROUP_LIMIT]], len(found) > GROUP_LIMIT
 
 
-def _discussion_mention(board: BoardsRow, found: MentioningThread) -> Ranked[DiscussionHit]:
-    thread, card = found.thread, found.card
+def _discussion_mention(
+    board: BoardsRow, found: MentioningThread, now: str
+) -> Ranked[DiscussionHit]:
+    """The thread as it stands ``now``: a private thread whose silence ran out is closed."""
+    thread, card = effective(found.thread, now), found.card
     hit: DiscussionHit = {
         "board_id": board.id,
         "board_name": board.name,
         "discussion_id": thread.id,
         "title": thread.title,
-        "status": "closed" if thread.status == "closed" else "open",
+        "status": "closed" if thread.status == CLOSED else "open",
         "card_id": card.id if card is not None else None,
         "ticket_key": card.ticket_key if card is not None else None,
         "loop_id": card.loop_id if card is not None else None,
@@ -411,17 +429,24 @@ def _discussion_mention(board: BoardsRow, found: MentioningThread) -> Ranked[Dis
 
 
 def discussion_group(
-    repos: BoardRepositories, board: BoardsRow, subject: Subject, *, discussions: bool
+    repos: BoardRepositories,
+    board: BoardsRow,
+    subject: Subject,
+    *,
+    discussions: ThreadReader | None,
+    now: str,
 ) -> list[Ranked[DiscussionHit]]:
     """The threads on one board that point at the subject's Ticket, are on it or mention its text,
-    closed ones included and cancelled ones not, at most ``_PER_BOARD`` (one statement).
-    ``discussions`` says whether the actor may read discussions; without it there are none, and no
-    error."""
-    if not discussions:
+    closed ones included and cancelled ones not, at most ``_PER_BOARD`` (one statement), each as it
+    stands ``now``. ``discussions`` is the reader when the actor may read discussions, and only
+    the threads it reads are found; without it there are none, and no error."""
+    if discussions is None:
         return []
     card_id = subject.card.id if subject.card is not None else None
-    found = repos.threads.mentioning(subject.text, card_id=card_id, limit=_PER_BOARD)
-    return [_discussion_mention(board, entry) for entry in found]
+    found = repos.threads.mentioning(
+        subject.text, card_id=card_id, limit=_PER_BOARD, reader=discussions
+    )
+    return [_discussion_mention(board, entry, now) for entry in found]
 
 
 def _ticket_mention(board: BoardsRow, found: MentioningCard) -> Ranked[TicketHit]:
@@ -474,9 +499,16 @@ def board_group(accounts: RegistryUnitOfWork, reading: Reading) -> tuple[list[Bo
 
 
 class FindService:
-    def __init__(self, store: BoardUnitOfWork, accounts: RegistryUnitOfWork) -> None:
+    def __init__(
+        self,
+        store: BoardUnitOfWork,
+        accounts: RegistryUnitOfWork,
+        *,
+        clock: Callable[[], str] = utcnow,
+    ) -> None:
         self.store = store
         self.accounts = accounts
+        self._clock = clock
 
     def find(
         self,
@@ -495,7 +527,8 @@ class FindService:
         if not q.strip():
             raise ValidationFailure("Search text must not be blank")
         reading = read_text(q)
-        discussions = actor.has_scope("discussions:read")
+        discussions = thread_reader(actor) if actor.has_scope("discussions:read") else None
+        now = self._clock()
         if board_id is None:
             selection = searchable_boards(self.accounts, limit=max_boards)
             boards, more_boards = board_group(self.accounts, reading)
@@ -510,7 +543,9 @@ class FindService:
                 with self.store.reader(board.id) as repos:
                     direct += direct_hits(repos, board, reading, discussions=discussions)
                     subject = mention_subject(repos, reading)
-                    threads += discussion_group(repos, board, subject, discussions=discussions)
+                    threads += discussion_group(
+                        repos, board, subject, discussions=discussions, now=now
+                    )
                     tickets += ticket_group(repos, board, subject)
             except NotFound:
                 continue

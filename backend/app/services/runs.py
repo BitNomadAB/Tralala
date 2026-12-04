@@ -24,7 +24,7 @@ from ..core.errors import Conflict, NotFound, ValidationFailure
 from ..core.logging import carry_request_id
 from ..db.generated.board import DiscussionRunsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
-from .discussion_privacy import effective
+from .discussion_privacy import effective, readable
 from .events import RUN_FINISHED, RUN_STARTED, STATUS_CHANGED, Event, EventService
 from .orchestrator import Failure, RoundOutcome
 from .runs_rounds import (
@@ -123,14 +123,14 @@ class RunService:
         self._lock = Lock()
         self._run_locks: WeakValueDictionary[str, Lock] = WeakValueDictionary()
         self._run_locks_guard = Lock()
-        # Whether the actor may write in the thread at all: a key outside a routed global
-        # thread's route may not (``DiscussionService.ensure_route_admits``); set by the
-        # composition root.
-        self.route_check: Callable[[ActorContext, str, str], None] | None = None
+        # Whether the actor may write in the thread at all: not in a private thread it may not
+        # read, and not as a key outside a routed global thread's route
+        # (``DiscussionService.ensure_may_write``); set by the composition root.
+        self.write_check: Callable[[ActorContext, str, str], None] | None = None
 
     def _admit(self, actor: ActorContext, board_id: str, discussion_id: str) -> None:
-        if self.route_check is not None:
-            self.route_check(actor, board_id, discussion_id)
+        if self.write_check is not None:
+            self.write_check(actor, board_id, discussion_id)
 
     def shutdown(self) -> None:
         with self._lock:
@@ -154,14 +154,24 @@ class RunService:
 
     # --- serialization -------------------------------------------------------
 
-    def list(self, board_id: str, discussion_id: str, *, limit: int = 20) -> list[RunEntry]:
+    def list(
+        self, board_id: str, discussion_id: str, *, reader: ActorContext, limit: int = 20
+    ) -> list[RunEntry]:
+        """The thread's runs, newest first; a private thread the reader may not read is ``404``,
+        as a thread that does not exist (``discussion_privacy.readable``)."""
         self.board_service.require_row(board_id)
         with self.store.reader(board_id) as repos:
+            readable(repos, reader, discussion_id)
             return recent_runs(repos, discussion_id, limit=limit)
 
-    def get(self, board_id: str, discussion_id: str, run_id: str) -> RunEntry:
+    def get(
+        self, board_id: str, discussion_id: str, run_id: str, *, reader: ActorContext
+    ) -> RunEntry:
+        """One run of the thread; a private thread the reader may not read is ``404``, as a
+        thread that does not exist."""
         self.board_service.require_row(board_id)
         with self.store.reader(board_id) as repos:
+            readable(repos, reader, discussion_id)
             return serialize_run(repos, require_run(repos, discussion_id, run_id))
 
     # --- helpers -------------------------------------------------------------

@@ -207,10 +207,10 @@ def test_the_list_reads_the_replies_once_for_the_page_and_the_detail_from_its_me
     ]
     assert calls == [["asked", "quiet"]]
     assert replies_fields(discussions.get(BOARD_ID, "asked", reader=READER)) == (3, ALPHA)
-    assert replies_fields(discussions.get(BOARD_ID, "quiet")) == (0, None)
+    assert replies_fields(discussions.get(BOARD_ID, "quiet", reader=READER)) == (0, None)
     # The detail counts the messages it loads; it reads no replies of its own.
     assert len(calls) == 1
-    assert discussions.list(BOARD_ID, status="vetoed") == []
+    assert discussions.list(BOARD_ID, status="vetoed", reader=READER) == []
     assert len(calls) == 1
 
 
