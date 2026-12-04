@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "playwright/test";
 import { blockingViolations } from "./axe";
-import { activityTab, askOnly, createAgent } from "./discussion";
+import { activityTab, askGlobally, askOnly, createAgent } from "./discussion";
+import { mcpCall } from "./mcp";
 import { closedEndpoint } from "./ports";
 import {
   addCard,
@@ -8,6 +9,8 @@ import {
   closeDialog,
   createBoard,
   createLoop,
+  csrfToken,
+  issueToken,
   login,
   openBoardFromDashboard,
   openCard,
@@ -154,6 +157,47 @@ test.describe("accessibility", () => {
       page.getByRole("list", { name: "Waits for your decision" }).getByText(question),
     ).toBeVisible();
     expect(await blockingViolations(page, testInfo, "axe-discussion-inbox")).toEqual([]);
+  });
+
+  test("the Discussions page with a global and a private thread has no serious or critical axe violations", async ({
+    page,
+  }, testInfo) => {
+    await login(page);
+    const title = uniqueName("An accessible global question");
+    const question = "Who answers questions that belong to no project?";
+    const { boardId, discussionId: questionId } = await askGlobally(page, title, question);
+
+    // A private thread out of it, with a key of the administrator's own besides the administrator.
+    const token = await issueToken(page, ["boards:read", "discussions:read"]);
+    const key = (await mcpCall(page, token, "whoami")).actor as { id: string };
+    const privateTitle = uniqueName("An accessible private thread");
+    const opened = await page.request.post(
+      `/api/v1/boards/${boardId}/discussions/${questionId}/private`,
+      {
+        headers: { "X-CSRF-Token": await csrfToken(page) },
+        data: {
+          title: privateTitle,
+          question: "Can this be read by everyone it concerns?",
+          participants: [{ kind: "key", id: key.id }],
+        },
+      },
+    );
+    expect(opened.status(), await opened.text()).toBe(201);
+
+    await page.goto("/discussions");
+    const global = page.getByRole("list", { name: "Open global threads" });
+    await expect(global.getByRole("link", { name: new RegExp(title) })).toBeVisible();
+    await expect(global.getByRole("link", { name: new RegExp(privateTitle) })).toContainText(
+      "Private",
+    );
+    expect(await blockingViolations(page, testInfo, "axe-discussions-global")).toEqual([]);
+
+    await global.getByRole("link", { name: new RegExp(title) }).click();
+    await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
+    await expect(
+      page.getByRole("list", { name: "Private threads" }).getByText(privateTitle),
+    ).toBeVisible();
+    expect(await blockingViolations(page, testInfo, "axe-global-question")).toEqual([]);
   });
 
   test("the header with the search list open has no serious or critical axe violations", async ({
