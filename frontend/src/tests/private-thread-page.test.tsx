@@ -107,8 +107,17 @@ describe("a private thread's header", () => {
     expect(within(head).getByRole("button", { name: "Reopen" })).toBeVisible();
   });
 
-  it("offers Close discussion to a person who did not open it", async () => {
-    await renderDiscussion(privateThread({ opened_by_me: false }), BOARD_PAGE_URL);
-    expect(screen.getByRole("button", { name: "Close discussion" })).toBeVisible();
+  it("is closed by a signed-in person who did not open it", async () => {
+    const { api, user } = await renderDiscussion(
+      privateThread({ opened_by_me: false }),
+      BOARD_PAGE_URL,
+    );
+    await user.click(screen.getByRole("button", { name: "Close discussion" }));
+    const dialog = await screen.findByRole("dialog", { name: "Close this discussion?" });
+    await user.click(within(dialog).getByRole("button", { name: "Close discussion" }));
+    expect(await screen.findByRole("button", { name: "Reopen" })).toBeVisible();
+    expect(api.state.bodies.filter((entry) => entry.route === "close")).toHaveLength(1);
+    const status = screen.getByRole("group", { name: "Status" });
+    expect(within(status).getByText("Closed")).toBeVisible();
   });
 });

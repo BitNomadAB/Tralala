@@ -40,7 +40,8 @@ export function after(state: DiscussionApiState, route: string): Discussion {
 
 /**
  * The thread's own actions at `path`, as the server answers them: read gives the reader's marker;
- * close is for the opener only (403 `not_opener`) and a thread already closed is a 409; reopen
+ * close is for the opener only (403 `not_opener`), on a private thread for any signed-in person
+ * too, and a thread already closed is a 409; reopen
  * opens a closed thread for anyone signed in, with the status `discussing`.
  */
 export function threadHandlers(state: DiscussionApiState, path: string) {
@@ -58,7 +59,8 @@ export function threadHandlers(state: DiscussionApiState, path: string) {
     }),
     http.post(apiPath(`${path}/close`), ({ request }) => {
       record("close", request);
-      if (!state.discussion.opened_by_me) {
+      // The opener closes a thread; a private thread any signed-in person closes too.
+      if (!state.discussion.opened_by_me && state.discussion.visibility !== "private") {
         return failure(403, "not_opener", "Only the one who opened the discussion can close it");
       }
       if (state.discussion.status === "closed") {
