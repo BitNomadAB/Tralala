@@ -331,7 +331,7 @@ class FakeDiscussionMessageRepository:
         roles = {
             row.participant_id
             for row in self._state.participants
-            if row.discussion_id == discussion_id
+            if row.discussion_id == discussion_id and row.participant_type == "agent"
         }
         return sum(
             1

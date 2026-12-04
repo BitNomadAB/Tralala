@@ -114,6 +114,7 @@ class Private:
     events: EventService
     find: FindService
     checks: FakeBoardChecks
+    scripted: ScriptedAgents
 
     def global_state(self) -> BoardState:
         return self.boards.stores[GLOBAL].state
@@ -146,11 +147,12 @@ def private_world(settings: Settings) -> Private:
     work = BoardWorkService(
         FakeRegistryUnitOfWork(state), clock=lambda: datetime(2026, 12, 2, 9, tzinfo=UTC)
     )
+    scripted = ScriptedAgents()
     engine = Orchestrator(
         object(),
         boards,
         store,
-        call_completion=ScriptedAgents(),
+        call_completion=scripted,
         clock=clock,
         new_id=ids,
         monotonic=lambda: 0.0,
@@ -185,6 +187,7 @@ def private_world(settings: Settings) -> Private:
         events,
         FindService(boards, store, clock=clock),
         checks,
+        scripted,
     )
 
 

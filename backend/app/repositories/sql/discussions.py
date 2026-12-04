@@ -365,12 +365,13 @@ _NEWEST_MESSAGES = text(
 )
 _COUNT_MESSAGES = text(f"SELECT COUNT(*) FROM discussion_messages WHERE {_LIVE}")  # noqa: S608
 # An answer is a role agent's: an agent's message whose author is one of the thread's participants
-# (a key writes as an agent too, under its own actor id); its entry that says it could not answer
-# (status ``failed``) is not an answer.
+# of kind ``agent`` (a key writes as an agent too, under its own actor id, and a key or a person may
+# take part in a private thread); its entry that says it could not answer (status ``failed``) is
+# not an answer.
 _AGENT_ANSWERS = text(
     f"SELECT COUNT(*) FROM discussion_messages WHERE {_LIVE} AND author_type = 'agent'"  # noqa: S608
     " AND status != 'failed' AND author_actor_id IN (SELECT p.participant_id"
-    " FROM discussion_participants p WHERE p.discussion_id = :id)"
+    " FROM discussion_participants p WHERE p.discussion_id = :id AND p.participant_type = 'agent')"
 )
 # Each thread's replies in one statement: what anyone but its opener wrote, not deleted, and the
 # author of the newest such message.

@@ -248,9 +248,9 @@ class DiscussionMessageRepository(Protocol):
 
     def agent_answers(self, discussion_id: str) -> int:
         """How many answers the thread's role agents wrote: messages that are not deleted, by an
-        agent that is one of the thread's participants. A key's own message (also
-        ``author_type`` ``agent``) and a role's entry that says it could not answer (status
-        ``failed``) do not count."""
+        agent that is one of the thread's participants of kind ``agent``. A key's own message
+        (also ``author_type`` ``agent``), a key that takes part in a private thread included, and
+        a role's entry that says it could not answer (status ``failed``) do not count."""
         ...
 
     def replies(self, discussion_ids: Sequence[str]) -> dict[str, Replies]:
