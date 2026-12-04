@@ -143,8 +143,9 @@ test.describe("accessibility", () => {
     await askOnly(page, agentName, question);
     const thread = page.getByRole("dialog", { name: question });
     // The round runs in the background and fails at the closed endpoint; the page reads it a poll later.
+    const answers = thread.getByRole("list", { name: "Answers" });
     await expect(
-      thread.getByText(`No answer from ${agentName}: the agent could not be reached.`),
+      answers.getByText(`${agentName} could not answer: its provider could not be reached.`),
     ).toBeVisible({ timeout: 30_000 });
 
     expect(await blockingViolations(page, testInfo, "axe-discussion-modal")).toEqual([]);
