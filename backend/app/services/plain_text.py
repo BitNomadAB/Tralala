@@ -11,7 +11,7 @@ answer share: every rule a text breaks, as the rule's name and the phrase a writ
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 
 # What visible text must not hold. A code fence or an inline code span is code formatting; a token
 # with a slash (or a backslash) and a file extension is a path (a URL's path is not, since a host
@@ -127,19 +127,31 @@ def _tokens(text: str) -> Iterator[str]:
             yield token
 
 
-def code_symbol(text: str) -> str | None:
+def known_words(names: Iterable[str]) -> frozenset[str]:
+    """The words of ``names`` as ``code_symbol`` compares a token with them: each name's tokens as
+    ``_tokens`` yields them (the edges and the possessive stripped), letter case folded. A name of
+    several words contributes each of its words."""
+    return frozenset(token.casefold() for name in names for token in _tokens(name))
+
+
+def code_symbol(text: str, known: Iterable[str] = ()) -> str | None:
     """The first token of ``text`` that looks like a code symbol: ``snake_case``, a lowercase letter
     followed by an uppercase one (``loopQuestions``), or ``()``, ``::``, ``->``, ``=>`` or ``${``.
     A word in ``ALLOWED_WORDS``, a link, a file name and code already in backticks are left to
-    their own rules."""
+    their own rules. A token that equals one of the ``known`` names' words (``known_words``,
+    letter case ignored) is a name, not code: ``BitNomad`` passes when the caller knows it. Only
+    the ``snake_case`` and the lowercase-uppercase checks are skipped for it; an operator is
+    refused whatever the word around it."""
     for raw in text.split():
         operator = next((mark for mark in _OPERATORS if mark in raw), None)
         if operator is not None and "`" not in raw:
             return raw.strip(_QUOTES) or operator
+    words = known_words(known)
     for token in _tokens(text):
         if (
             token in ALLOWED_WORDS
             or token.removesuffix("s") in ALLOWED_WORDS
+            or token.casefold() in words
             or "`" in token
             or token.lower().startswith(("http://", "https://"))
             or _FILE_NAME.search(token)
@@ -150,12 +162,12 @@ def code_symbol(text: str) -> str | None:
     return None
 
 
-def plain_rules(text: str) -> list[tuple[str, str]]:
+def plain_rules(text: str, known: Iterable[str] = ()) -> list[tuple[str, str]]:
     """``(rule, phrase)`` for every plain-text rule ``text`` breaks, in a fixed order: the rules of
     ``text_problems`` (``code_fence``, ``code_span``, ``file_path``, ``id``, ``finding_id``), then a
-    file name without a folder (``file_path``) and a code symbol (``code_symbol``). The phrase is
-    what a writer reads, with the offending text in brackets: ``looks like a file path
-    (Banner.tsx)``."""
+    file name without a folder (``file_path``) and a code symbol (``code_symbol``, which takes the
+    ``known`` names as names). The phrase is what a writer reads, with the offending text in
+    brackets: ``looks like a file path (Banner.tsx)``."""
     found: list[tuple[str, str]] = []
     path_found = False
     for problem in text_problems(text, []):
@@ -168,7 +180,7 @@ def plain_rules(text: str) -> list[tuple[str, str]]:
     name = None if path_found else _FILE_NAME.search(text)
     if name is not None:
         found.append(("file_path", f"looks like a file path ({name.group(0)})"))
-    symbol = code_symbol(text)
+    symbol = code_symbol(text, known)
     if symbol is not None:
         found.append(("code_symbol", f"looks like a code symbol ({symbol})"))
     return found
@@ -177,6 +189,7 @@ def plain_rules(text: str) -> list[tuple[str, str]]:
 __all__ = [
     "ALLOWED_WORDS",
     "code_symbol",
+    "known_words",
     "plain_rules",
     "sentence_count",
     "text_problems",

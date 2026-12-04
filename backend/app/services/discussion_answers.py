@@ -17,19 +17,24 @@ technical and unchecked but for its length. Every finding names the field, the r
 (``AnswerFinding``), for example ``conditions[1]: looks like a file path (Banner.tsx)``; a list
 item is named by its 0-based index. An answer stored under older, looser limits is read as it is
 (``read_answer``).
+
+How an answer is judged beyond those fixed limits is ``AnswerRules``: the names its sign may use
+although they look like a code symbol (``BitNomad``, ``GitHub``), because the thread or the
+installation names them (``discussion_names.known_names``); every other plain-text rule holds for
+them.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import TypedDict, TypeIs
 
 from pydantic import JsonValue
 
-from .plain_text import plain_rules, sentence_count, word_count
+from .plain_text import known_words, plain_rules, sentence_count, word_count
 from .runtime import ResponseSchema
 
 VERSION = 1
@@ -122,6 +127,60 @@ def shape_error(field: str, rule: str, text: str) -> AnswerShapeError:
     return AnswerShapeError([finding(field, rule, text)])
 
 
+@dataclass(frozen=True, slots=True)
+class AnswerRules:
+    """How an answer is judged beyond the standard's fixed limits: ``known``, the words of the
+    names its sign may use although they look like a code symbol (``plain_text.known_words``),
+    and ``needs_items``: whether a position must name its items (``POSITION_ITEMS``). Only an
+    answer kept after its repair is read without them (``only_position_items``)."""
+
+    known: frozenset[str] = frozenset()
+    needs_items: bool = True
+
+
+STRICT = AnswerRules()
+
+# The positions that must name at least one item of a list: a yes with conditions names a
+# condition, an unclear answer an open question. Each pair is the position and its list.
+POSITION_ITEMS: tuple[tuple[str, str], ...] = (
+    ("yes_with_conditions", "conditions"),
+    ("unclear", "open_questions"),
+)
+# What a writer is told, per list, when its position named none: in the instructions and a repair.
+_ITEM_ADVICE: dict[str, str] = {
+    "conditions": (
+        "Your position is yes_with_conditions, so conditions must name at least one thing that "
+        "must hold; if nothing must hold, answer yes."
+    ),
+    "open_questions": (
+        "Your position is unclear, so open_questions must name at least one question you could "
+        "not settle; if you have none, choose the position you can stand behind."
+    ),
+}
+
+
+def _is_position_item(item: AnswerFinding) -> bool:
+    return item.rule == "missing" and any(item.field == key for _, key in POSITION_ITEMS)
+
+
+def only_position_items(problem: AnswerShapeError) -> bool:
+    """Whether every finding is a position that named no item of its list (``POSITION_ITEMS``):
+    an answer whose sign is whole otherwise, which is kept after its repair rather than lost."""
+    return bool(problem.findings) and all(_is_position_item(item) for item in problem.findings)
+
+
+def position_item_advice(problem: AnswerShapeError) -> list[str]:
+    """The plain sentence for each position in ``problem`` that named no item of its list, in the
+    order of ``POSITION_ITEMS``."""
+    fields = {item.field for item in problem.findings if _is_position_item(item)}
+    return [_ITEM_ADVICE[key] for _, key in POSITION_ITEMS if key in fields]
+
+
+def answer_rules(known: Iterable[str] = ()) -> AnswerRules:
+    """The rules with ``known`` as the names the sign may use, each name split into its words."""
+    return AnswerRules(known=known_words(known))
+
+
 def _is_object(value: JsonValue) -> TypeIs[dict[str, JsonValue]]:
     return isinstance(value, dict)
 
@@ -143,7 +202,9 @@ def answer_instructions() -> str:
         'are answering"\n'
         "}\n"
         "`position` answers whether the person should go ahead with what the discussion goal "
-        f"proposes. Each list holds at most {ITEMS} items of at most {ITEM_CHARS} characters; "
+        "proposes. A position of yes_with_conditions needs at least one condition, and a position "
+        "of unclear needs at least one open question: say what must hold, or what you could not "
+        f"settle. Each list holds at most {ITEMS} items of at most {ITEM_CHARS} characters; "
         "leave a list empty rather than repeat yourself. The recommendation and the lists are "
         "what the person reads: plain words, with no file name, code or id in them. The "
         "reasoning is read by the other agents and shown to the person as raw text, so it may be "
@@ -211,15 +272,16 @@ def _candidates(text: str) -> list[tuple[dict[str, JsonValue], str]]:
 class _Reader:
     """Reads an object field by field and collects every finding instead of stopping at one."""
 
-    def __init__(self, payload: dict[str, JsonValue]) -> None:
+    def __init__(self, payload: dict[str, JsonValue], rules: AnswerRules) -> None:
         self.payload = payload
+        self.rules = rules
         self.findings: list[AnswerFinding] = []
 
     def add(self, field: str, rule: str, text: str) -> None:
         self.findings.append(finding(field, rule, text))
 
     def plain(self, field: str, text: str) -> None:
-        for rule, phrase in plain_rules(text):
+        for rule, phrase in plain_rules(text, self.rules.known):
             self.add(field, rule, phrase)
 
     def choice(self, key: str, allowed: tuple[str, ...]) -> str:
@@ -302,10 +364,13 @@ class _Reader:
         return [entry for _, entry in listed]
 
 
-def read_object(payload: dict[str, JsonValue]) -> tuple[DiscussionAnswer, str]:
+def read_object(
+    payload: dict[str, JsonValue], rules: AnswerRules = STRICT
+) -> tuple[DiscussionAnswer, str]:
     """The answer an object states, and its ``reasoning``; ``AnswerShapeError`` with every finding,
-    field by field, when it breaks the standard. Keys outside the standard are ignored."""
-    reader = _Reader(payload)
+    field by field, when it breaks the standard as ``rules`` judge it. Keys outside the standard
+    are ignored."""
+    reader = _Reader(payload, rules)
     position = reader.choice("position", POSITIONS)
     recommendation = reader.recommendation()
     lists = {key: reader.items(key) for key in LISTS}
@@ -314,10 +379,9 @@ def read_object(payload: dict[str, JsonValue]) -> tuple[DiscussionAnswer, str]:
     if position == "yes" and lists["conditions"]:
         # A yes that names its conditions says yes with conditions; no repair is spent on that.
         position = "yes_with_conditions"
-    if position == "yes_with_conditions" and not lists["conditions"]:
-        reader.add("conditions", "missing", "missing; yes_with_conditions needs at least one")
-    if position == "unclear" and not lists["open_questions"]:
-        reader.add("open_questions", "missing", "missing; unclear needs at least one")
+    for needing, key in POSITION_ITEMS if rules.needs_items else ():
+        if position == needing and not lists[key]:
+            reader.add(key, "missing", f"missing; {needing} needs at least one")
     if reader.findings:
         raise AnswerShapeError(reader.findings)
     answer: DiscussionAnswer = {
@@ -364,13 +428,18 @@ def _recommendation(answer: DiscussionAnswer) -> str:
     return answer["recommendation"]
 
 
-def parse_answer(text: str) -> tuple[DiscussionAnswer, str]:
-    """The structured answer in a provider's text and the prose to store as ``content``.
+def parse_answer(text: str, rules: AnswerRules = STRICT) -> tuple[DiscussionAnswer, str]:
+    """The structured answer in a provider's text, as ``rules`` judge it, and the prose to store
+    as ``content``.
 
     The prose is ``reasoning``, else the text around the object, else the recommendation, so a
     message is never empty. ``AnswerShapeError`` carries every finding of the best candidate.
     """
-    return parse_object(text, read_object, _recommendation)
+
+    def read(payload: dict[str, JsonValue]) -> tuple[DiscussionAnswer, str]:
+        return read_object(payload, rules)
+
+    return parse_object(text, read, _recommendation)
 
 
 def prose_answer(problem: str) -> DiscussionAnswer:

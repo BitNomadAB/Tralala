@@ -247,7 +247,10 @@ class DiscussionMessageRepository(Protocol):
     def count(self, discussion_id: str) -> int: ...
 
     def agent_answers(self, discussion_id: str) -> int:
-        """How many messages that are not deleted agents wrote in the thread."""
+        """How many answers the thread's role agents wrote: messages that are not deleted, by an
+        agent that is one of the thread's participants. A key's own message (also
+        ``author_type`` ``agent``) and a role's entry that says it could not answer (status
+        ``failed``) do not count."""
         ...
 
     def replies(self, discussion_ids: Sequence[str]) -> dict[str, Replies]:

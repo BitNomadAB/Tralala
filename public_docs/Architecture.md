@@ -282,8 +282,12 @@ the "one backend process per data directory" rule intact.
   (`RECOMMENDATION_WORDS`, with a 200-character schema cap), each list holds at most 3 items
   (`ITEMS`) of at most 140 characters (`ITEM_CHARS`), and every one of them passes the plain-text
   rules of `services/plain_text.py` (`plain_rules`: no file path or file name, code span or fence,
-  code symbol, UUID or other id). The reasoning is the agents' side: up to 8 000 characters, with no
-  rule on its content. The limits are counted and matched, never judged by a model, and
+  code symbol, UUID or other id). A word that equals a known name passes the code-symbol check:
+  the thread's title and question, the messages people and keys wrote (a role agent's message,
+  an agent's message by one of the thread's participants, counts for nothing), and the names of
+  the project boards, repositories and agents (`services/discussion_names.py`). The reasoning is
+  the agents' side: up to 8 000 characters, with no rule on its content. The limits are counted
+  and matched, never judged by a model, and
   `answer_instructions()` tells the agent who reads which part. `read_object` collects every
   finding as one line that names the field, the rule and the text
   (`conditions[1]: looks like a file path (Banner.tsx)`, a list item by its 0-based index).
@@ -293,7 +297,10 @@ the "one backend process per data directory" rule intact.
   `discussion_answer_repair` on `tralala.discussions` with the discussion, the participant, the
   round and the findings as field and rule (never the text); an answer that still breaks the
   standard logs `discussion_answer_prose`, keeps its first prose and the position `unclear`, with
-  the findings as its `problem`. An answer stored under the older, looser limits is read as it is.
+  the findings as its `problem`. When the only findings left are `unclear` without an open
+  question or `yes_with_conditions` without a condition, the structured answer is kept instead
+  (`kept_answer`, logged as `discussion_answer_kept`), with those findings as its `problem`. An
+  answer stored under the older, looser limits is read as it is.
 - After every round `services/discussion_synthesis.py` computes the decision support from each
   participant's latest answer and stores it in `discussion_rounds.synthesis_json`: who is for going
   ahead, who is against and who cannot tell, the conditions, the open questions and a suggested
@@ -310,9 +317,13 @@ the "one backend process per data directory" rule intact.
   answer the message and vote are not inserted again; a round with only repeats ends the run as
   `no_progress` and is never read as agreement.
 - Termination is explicit: `completed` (rounds used up), `completed` with `stop_reason=consensus`,
-  `stopped`, `failed` (every participant errored), `budget_exhausted` or `no_progress`. A run whose
-  round was interrupted by pause/stop still records that partial round, which is why
-  `rounds_completed` can advance once after a pause.
+  `stopped`, `failed` (every participant errored, `all_participants_failed`, or one did while the
+  others answered, `participant_failed`), `budget_exhausted` or `no_progress`. A participant whose
+  call failed leaves an entry under its own name (`status` `failed`, no answer and no vote) that
+  says it could not answer and the class of the reason (could not connect, timed out, an error
+  status, an answer that could not be read, a stored key that could not be used), never the error
+  itself. A run whose round was interrupted by pause/stop still records that partial round, which
+  is why `rounds_completed` can advance once after a pause.
 - Only one run per thread can be active; review decisions are rejected while a run is running or
   paused.
 - A human message is answered automatically in `roundtable`/`autonomous` threads (one background

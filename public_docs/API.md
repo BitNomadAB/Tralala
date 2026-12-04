@@ -978,8 +978,12 @@ which is what protects the bill. When a caller sends no budget, the run takes
 still means "exhaust immediately".
 
 Run statuses: `running`, `paused`, `stopped`, `completed`, `failed`, `budget_exhausted`,
-`no_progress`. A run stops at consensus, when the requested rounds are used up, when every
-participant fails, when answers repeat (duplicate guard), or when a budget is exhausted. Thread
+`no_progress`. A run stops at consensus, when the requested rounds are used up, when a
+participant fails (`failed`, with `stop_reason` `all_participants_failed` or `participant_failed`;
+the others' answers stand), when answers repeat (duplicate guard), or when a budget is exhausted.
+A participant that could not answer leaves a message under its own name with `status` `failed`
+and `answer` `null`, whose `content` says it could not answer and the class of the reason, never
+the error itself. Thread
 `run_state` mirrors `idle`/`running`/`paused`/`stopped` for the UI.
 
 A round in which every agent repeated its previous text produced no new argument, so it is reported
@@ -1003,7 +1007,9 @@ its prose:
 
 The recommendation and the four lists are the answer's sign, what a person reads by default.
 "Plain text" is the rule a Ticket's face follows: no file path or file name, no code span or fence,
-no code symbol, no UUID or other id. The server counts and matches it, never a model. The
+no code symbol, no UUID or other id. A word that only looks like a code symbol (`BitNomad`) passes
+when the thread's title, question or a message a person or a key wrote in it (not an agent's
+answer), or the name of a project board, repository or agent, holds it, letter case ignored. The server counts and matches it, never a model. The
 reasoning is read by the other agents and shown to the person as raw text, so it may be as long
 and technical as it needs to be.
 
@@ -1019,7 +1025,9 @@ pros: 5 items; at most 3
 ```
 
 One that still does not follow it is kept as prose with the position `unclear`, never dropped, and
-its `problem` holds those lines (cut at 300 characters). An answer stored under the earlier, looser
+its `problem` holds those lines (cut at 300 characters). The one exception: when all that is left
+is `unclear` without an open question or `yes_with_conditions` without a condition, the structured
+answer is kept as it is and `problem` names that line. An answer stored under the earlier, looser
 limits is read as it was written. A message's
 `answer` is `{version, format, position, recommendation, pros, cons, conditions, open_questions,
 confidence, problem}` with `format` `structured`, `repaired` or `prose` (then `problem` says what
@@ -1446,7 +1454,7 @@ Every successful tool answer carries `notices` when a discussion waits for the k
 call's `board_id` (every board that is not archived for `whoami` and `list_boards`, with
 `boards:read`) and only with `discussions:read`: `{count, threads, more, next_step}`, at most five
 threads `{discussion_id, board_id, title, reason}` newest activity first, the title cut to 80
-characters and never a message's text. `reason` is `comment_after_close`, `answer`, `run_failed`,
+characters and never a message's text. `reason` is `run_failed`, `comment_after_close`, `answer`,
 `routed_question` (an open question in the global threads routed to a board the key worked with
 within the window; a key that did not gets no notice of it) or `open_question`;
 [Agent usage](Agent_usage.md) gives each rule. A thread leaves once the key reads it with

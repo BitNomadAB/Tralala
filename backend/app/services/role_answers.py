@@ -26,7 +26,9 @@ from typing import Final, TypeIs
 from pydantic import JsonValue
 
 from .discussion_answers import (
+    STRICT,
     AnswerFinding,
+    AnswerRules,
     AnswerShapeError,
     DiscussionAnswer,
     answer_instructions,
@@ -102,7 +104,9 @@ def role_answer_schema() -> ResponseSchema:
     }
 
 
-def _guidance(payload: dict[str, JsonValue], findings: list[AnswerFinding]) -> str:
+def _guidance(
+    payload: dict[str, JsonValue], findings: list[AnswerFinding], rules: AnswerRules
+) -> str:
     value = payload.get("guidance")
     if not isinstance(value, str) or not value.strip():
         rule, text = (
@@ -128,7 +132,9 @@ def _guidance(payload: dict[str, JsonValue], findings: list[AnswerFinding]) -> s
         findings.append(
             finding("guidance", "sentences", f"{sentences} sentences; at most {GUIDANCE_SENTENCES}")
         )
-    findings.extend(finding("guidance", rule, phrase) for rule, phrase in plain_rules(text))
+    findings.extend(
+        finding("guidance", rule, phrase) for rule, phrase in plain_rules(text, rules.known)
+    )
     return text
 
 
@@ -171,18 +177,18 @@ def _route(payload: dict[str, JsonValue], findings: list[AnswerFinding]) -> Rout
 
 
 def read_role_object(
-    payload: dict[str, JsonValue],
+    payload: dict[str, JsonValue], rules: AnswerRules = STRICT
 ) -> tuple[tuple[DiscussionAnswer, RoleClaim], str]:
     """The standard answer and the role's claim an object states, and its reasoning;
-    ``AnswerShapeError`` with every finding of both, field by field."""
+    ``AnswerShapeError`` with every finding of both, field by field, as ``rules`` judge them."""
     findings: list[AnswerFinding] = []
     answer: DiscussionAnswer | None = None
     reasoning = ""
     try:
-        answer, reasoning = read_object(payload)
+        answer, reasoning = read_object(payload, rules)
     except AnswerShapeError as problem:
         findings.extend(problem.findings)
-    guidance = _guidance(payload, findings)
+    guidance = _guidance(payload, findings, rules)
     names = _route(payload, findings)
     if findings or answer is None:
         raise AnswerShapeError(findings)
@@ -193,9 +199,14 @@ def _fallback(read: tuple[DiscussionAnswer, RoleClaim]) -> str:
     return read[1].guidance or read[0]["recommendation"]
 
 
-def parse_role_answer(text: str) -> Parsed:
-    """A role's answer in a provider's text: the standard answer, the prose and the claim."""
-    (answer, claim), content = parse_object(text, read_role_object, _fallback)
+def parse_role_answer(text: str, rules: AnswerRules = STRICT) -> Parsed:
+    """A role's answer in a provider's text, as ``rules`` judge it: the standard answer, the prose
+    and the claim."""
+
+    def read(payload: dict[str, JsonValue]) -> tuple[tuple[DiscussionAnswer, RoleClaim], str]:
+        return read_role_object(payload, rules)
+
+    (answer, claim), content = parse_object(text, read, _fallback)
     return Parsed(answer, content, claim)
 
 

@@ -10,15 +10,18 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import TypeIs
 
 import pytest
 
 from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import ServiceUnavailable
-from app.schemas.discussions import DiscussionCreate
+from app.repositories.discussions import UNROUTED
+from app.schemas.discussions import DiscussionCreate, DiscussionMessageCreate
 from app.services.agents import AgentService
 from app.services.board_work import BoardWorkService
+from app.services.discussion_privacy import thread_reader
 from app.services.discussions import DiscussionService
 from app.services.global_roles import no_roles, roles_view
 from app.services.orchestrator import Orchestrator
@@ -452,7 +455,8 @@ def test_a_round_with_an_answer_says_the_roles_answered(settings: Settings) -> N
     w.discussions.runs = None
     thread_id = str(ask(w)["id"])
     w.agents.scripts = {
-        "agent-arch": [answer("Both call shop-api.", "yes", guidance="Ask the shop team.")]
+        "agent-arch": [answer("Both call shop-api.", "yes", guidance="Ask the shop team.")],
+        "agent-coord": [answer("Billing owns it.", "yes", guidance="Ask the billing team.")],
     }
     w.runs.start(OPENER, GLOBAL, thread_id, rounds=1, background=False)
     assert w.discussions.get(GLOBAL, thread_id, reader=OPENER)["roles"] == {
@@ -460,6 +464,72 @@ def test_a_round_with_an_answer_says_the_roles_answered(settings: Settings) -> N
         "reason": None,
         "message": "The organisation's roles answered.",
     }
+
+
+def test_a_role_that_cannot_be_reached_says_so_under_its_name_and_fails_the_run(
+    settings: Settings,
+) -> None:
+    w = world(settings)
+    w.discussions.runs = None
+    thread_id = str(ask(w)["id"])
+    # The Coordinator has no script: its provider cannot be reached.
+    w.agents.scripts = {
+        "agent-arch": [answer("Both call shop-api.", "yes", guidance="Ask the shop team.")]
+    }
+    w.runs.start(OPENER, GLOBAL, thread_id, rounds=1, background=False)
+    (run,) = w.boards[GLOBAL].state.runs.values()
+    assert (run.status, run.stop_reason, run.error) == (
+        "failed",
+        "participant_failed",
+        "Coordinator: unreachable",
+    )
+    detail = w.discussions.get(GLOBAL, thread_id, reader=OPENER)
+    messages = [
+        (m["author_name"], m["status"], m["content"], m["answer"] is None)
+        for m in detail_rows(detail, "messages")
+    ]
+    assert messages == [
+        ("Claude", "posted", "Two projects call it. Who decides changes?", True),
+        ("Architect", "posted", "Both call shop-api.", False),
+        (
+            "Coordinator",
+            "failed",
+            "Coordinator could not answer: its provider could not be reached.",
+            True,
+        ),
+    ]
+    # The Architect's answer stands; the Coordinator has no position and reads as not answered.
+    assert [p["participant"] for p in detail_rows(detail, "positions")] == ["Architect"]
+    synthesis = detail["synthesis"]
+    assert isinstance(synthesis, dict)
+    assert synthesis["missing"] == ["Coordinator"]
+    assert detail["roles"] == {
+        "state": "answered",
+        "reason": "Coordinator: unreachable",
+        "message": "The organisation's roles answered. Some could not; the thread says which.",
+    }
+    # The run counts as failed for whoever started it.
+    with w.boards[GLOBAL].reader(GLOBAL) as repos:
+        (notice,) = repos.reads.notices(thread_reader(OPENER), limit=10, reach=UNROUTED)
+        # Only the Architect's answer counts: not the opening key's question, not the entry.
+        assert repos.messages.agent_answers(thread_id) == 1
+    assert notice.run_failed is True
+
+
+def _is_row(value: object) -> TypeIs[Mapping[str, object]]:
+    return isinstance(value, Mapping)
+
+
+def _is_list(value: object) -> TypeIs[list[object]]:
+    return isinstance(value, list)
+
+
+def detail_rows(detail: Mapping[str, object], key: str) -> list[Mapping[str, object]]:
+    value = detail[key]
+    assert _is_list(value)
+    rows = [row for row in value if _is_row(row)]
+    assert len(rows) == len(value)
+    return rows
 
 
 class RefusingRuns(RunService):
@@ -540,3 +610,32 @@ def test_the_global_board_asks_organisation_profiles_and_a_project_board_board_p
         "agent-coord",
     ]
     assert [entry["id"] for entry in service.askable_agents(PROJECT)] == ["agent-lead"]
+
+
+def test_a_run_that_failed_with_some_roles_reads_answered_only_when_a_role_answered() -> None:
+    run = run_row(status="failed").__replace__(
+        stop_reason="participant_failed", error="Coordinator: unreachable"
+    )
+    assert roles_view(2, run, 1)["state"] == "answered"
+    assert roles_view(2, run, 0) == {
+        "state": "failed",
+        "reason": "Coordinator: unreachable",
+        "message": "The organisation's roles could not answer. The thread stays open for everyone.",
+    }
+
+
+def test_a_thread_with_only_a_key_s_messages_has_no_agent_answer(settings: Settings) -> None:
+    """A key writes as an agent too; its question and its comment are no answer of the roles."""
+    w = world(settings)
+    w.discussions.runs = None
+    thread_id = str(ask(w)["id"])
+    w.discussions.add_message(
+        OPENER, GLOBAL, thread_id, DiscussionMessageCreate(content="Anyone? BitNomad waits.")
+    )
+    state = w.boards[GLOBAL].state
+    state.runs["run-1"] = run_row(status="completed").__replace__(discussion_id=thread_id)
+    with w.boards[GLOBAL].reader(GLOBAL) as repos:
+        assert repos.messages.agent_answers(thread_id) == 0
+    roles = w.discussions.get(GLOBAL, thread_id, reader=OPENER)["roles"]
+    assert isinstance(roles, dict)
+    assert roles["state"] == "failed"

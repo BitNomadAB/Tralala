@@ -3,7 +3,10 @@
 Each participant answers with a ``DiscussionAnswer`` (``discussion_answers``), asked and repaired by
 ``discussion_ask``; the prose is the message's ``content`` and the structure its ``answer_json``.
 The engine never decides whether another round should follow; ``RunService`` owns the loop, the
-budgets and the run record.
+budgets and the run record. A participant whose call failed is a failure of the round and leaves
+an entry under its own name that says it could not answer and the class of the reason
+(``discussion_ask.could_not_answer``); it is not an answer, so it carries no position and no
+vote.
 
 On the global board the organisation's roles answer in their own form (``role_answers``): guidance
 and a route, which the engine checks against the overview (``discussion_routes.check_route``) and
@@ -38,8 +41,18 @@ from ..repositories.registry import RegistryUnitOfWork
 from . import runtime
 from .agents import RoleSnapshot
 from .discussion_answers import GO, answer_instructions, answer_line, read_answer
-from .discussion_ask import STANDARD, AnswerCall, AnswerFor, AnswerForm, ask_participant
+from .discussion_ask import (
+    AGENT_MISSING,
+    COULD_NOT_ANSWER,
+    STANDARD,
+    AnswerCall,
+    AnswerFor,
+    AnswerForm,
+    ask_participant,
+    could_not_answer,
+)
 from .discussion_ask import usage_tokens as usage_tokens  # mentions and the tests read it here
+from .discussion_names import InstallationNames, installation_names, known_names
 from .discussion_routes import (
     RoleClaim,
     Route,
@@ -228,7 +241,8 @@ class _Place:
 
 @dataclass(frozen=True, slots=True)
 class _Step:
-    """What every participant of one round is asked with."""
+    """What every participant of one round is asked with, and the installation's names its
+    answers' signs may use (``discussion_names``)."""
 
     board_id: str
     run_id: str
@@ -238,6 +252,7 @@ class _Step:
     thread: DiscussionThreadsRow
     history: str
     place: _Place
+    names: InstallationNames
 
 
 @dataclass(slots=True)
@@ -317,6 +332,16 @@ class Orchestrator:
             return _Place(organisation_briefing(overview, title), overview, roles)
         return _Place(board_briefing(board, title))
 
+    def _names(self) -> InstallationNames:
+        """The installation's project boards, repositories and agents by name, read once a
+        round."""
+        with self.registry.reader() as registry:
+            return installation_names(
+                registry.boards.all(),
+                registry.code_repositories.all(),
+                registry.agents.listing(contains=None, enabled=None),
+            )
+
     def run_round(
         self,
         board_id: str,
@@ -352,6 +377,7 @@ class Orchestrator:
             thread=thread,
             history=history,
             place=place,
+            names=self._names(),
         )
         tally = _Tally()
         for participant in participants:
@@ -418,17 +444,21 @@ class Orchestrator:
             return False
         with self.registry.reader() as registry:
             agent = registry.agents.get(participant.participant_id)
-        if agent is None:
-            tally.failures.append({"agent": participant.display_name, "error": "agent_missing"})
-            return True
         identity = {
             "participant_id": participant.participant_id,
             "agent": participant.display_name,
             "round_number": step.round_number,
         }
+        if agent is None:
+            self._failed(step, participant, tally, identity, AGENT_MISSING, duration_ms=0)
+            return True
         with self.store.writer(board_id) as repos:
             started_event = self._record(repos, discussion_id, AGENT_STARTED, identity)
+            # What people and keys wrote in the thread so far, and who its role agents are.
+            written = repos.messages.for_thread(discussion_id)
+            roles = {row.participant_id for row in repos.participants.for_thread(discussion_id)}
         self._emit(board_id, started_event)
+        known = known_names(step.thread, written, roles, step.names)
         call_started = self._monotonic()
         asked = ask_participant(
             self._call_completion,
@@ -438,19 +468,12 @@ class Orchestrator:
             messages=messages,
             about=AnswerFor(discussion_id, participant.participant_id, step.round_number),
             form=form,
+            known=known,
         )
         duration_ms = int((self._monotonic() - call_started) * 1000)
         if not asked["ok"]:
             error = str(asked["error"])
-            tally.failures.append({"agent": participant.display_name, "error": error})
-            with self.store.writer(board_id) as repos:
-                failed_event = self._record(
-                    repos,
-                    discussion_id,
-                    AGENT_FAILED,
-                    {**identity, "error": error, "duration_ms": duration_ms},
-                )
-            self._emit(board_id, failed_event)
+            self._failed(step, participant, tally, identity, error, duration_ms=duration_ms)
             return True
         answer = asked["content"]
         structured = asked["answer"]
@@ -564,6 +587,71 @@ class Orchestrator:
             tally.budget_hit = True
             return False
         return True
+
+    def _failed(
+        self,
+        step: _Step,
+        participant: DiscussionParticipantsRow,
+        tally: _Tally,
+        identity: Mapping[str, object],
+        error: str,
+        *,
+        duration_ms: int,
+    ) -> None:
+        """A participant that could not answer: the round counts it as a failure, the run's events
+        carry the error, and the thread keeps an entry under its name that says, in plain words,
+        that it could not answer and the class of the reason (``could_not_answer``), never the
+        error itself. The entry is not an answer: no position, no vote, no digest."""
+        board_id = step.board_id
+        discussion_id = step.thread.id
+        tally.failures.append({"agent": participant.display_name, "error": error})
+        message_id = self._new_id()
+        content = could_not_answer(participant.display_name, error)
+        with self.store.writer(board_id) as repos:
+            repos.messages.add(
+                DiscussionMessagesRow(
+                    id=message_id,
+                    discussion_id=discussion_id,
+                    parent_message_id=None,
+                    author_actor_id=participant.participant_id,
+                    author_type="agent",
+                    author_name=participant.display_name,
+                    author_role=participant.role_template_name,
+                    content=content,
+                    status=COULD_NOT_ANSWER,
+                    model=None,
+                    created_at=self._clock(),
+                    deleted_at=None,
+                    round_number=step.round_number,
+                    content_sha256=None,
+                    answer_json="{}",
+                    after_closed=0,
+                    ref_card_id=None,
+                )
+            )
+            message_event = self._record(
+                repos,
+                discussion_id,
+                MESSAGE_CREATED,
+                {
+                    "message_id": message_id,
+                    "author_actor_id": participant.participant_id,
+                    "author_type": "agent",
+                    "author_name": participant.display_name,
+                    "author_role": participant.role_template_name,
+                    "round_number": step.round_number,
+                    "status": COULD_NOT_ANSWER,
+                    "content": content,
+                },
+            )
+            failed_event = self._record(
+                repos,
+                discussion_id,
+                AGENT_FAILED,
+                {**identity, "error": error, "duration_ms": duration_ms},
+            )
+        self._emit(board_id, message_event)
+        self._emit(board_id, failed_event)
 
     @staticmethod
     def _routing(step: _Step, claim: RoleClaim | None, tally: _Tally) -> Routing | None:

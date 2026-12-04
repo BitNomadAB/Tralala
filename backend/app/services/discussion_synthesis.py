@@ -139,13 +139,19 @@ def _counted(go: int, stop: int, unclear: int, missing: int) -> str:
 
 
 def suggest(
-    go: list[Stance], stop: list[Stance], unclear: list[Stance], missing: list[str]
+    go: list[Stance],
+    stop: list[Stance],
+    unclear: list[Stance],
+    missing: list[str],
+    *,
+    questions: int = 0,
 ) -> Suggestion:
     """The verdict the answers point to, by fixed rules, with the reason; never a decision.
 
     The reason is the sign's sentence: one sentence of at most ``RECOMMENDATION_WORDS`` words on
     every branch. It counts who stands where and names nobody; who cannot tell and who is missing
-    are shown from ``unclear`` and ``missing``."""
+    are shown from ``unclear`` and ``missing``. It points to the open questions only when there
+    are some (``questions``): an unclear answer may name none."""
     if not go and not stop and not unclear:
         return {"verdict": "unclear", "reason": "Nobody has answered in the standard form yet."}
     if go and not stop and not unclear and not missing:
@@ -162,7 +168,7 @@ def suggest(
     lead = "The participants differ" if split else "Not settled yet"
     counted = _counted(len(go), len(stop), len(unclear), len(missing))
     # A split already fills the sentence; the hint to the open questions fits only without one.
-    tail = "; read the open questions" if unclear and not split else ""
+    tail = "; read the open questions" if unclear and questions and not split else ""
     return {"verdict": "unclear", "reason": f"{lead}: {counted}{tail}."}
 
 
@@ -198,19 +204,20 @@ def synthesize(
         conditions += [(participant.display_name, text) for text in answer["conditions"]]
         questions += [(participant.display_name, text) for text in answer["open_questions"]]
     counts["missing"] = len(missing)
+    open_questions = _points(questions)
     return {
         "version": VERSION,
         "kind": "decision_support",
         "written_by": "tralala",
         "round_number": round_number,
         "thread_round": thread_round,
-        "suggestion": suggest(go, stop, unclear, missing),
+        "suggestion": suggest(go, stop, unclear, missing, questions=len(open_questions)),
         "counts": counts,
         "go": go,
         "stop": stop,
         "unclear": unclear,
         "conditions": _points(conditions),
-        "open_questions": _points(questions),
+        "open_questions": open_questions,
         "missing": missing,
     }
 

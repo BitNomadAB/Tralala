@@ -10,9 +10,12 @@ selected for the global board) and starts one round in the background
 - ``no_roles``: no organisation role is set up. That is not an error: the thread stays open, and
   people and other keys answer it.
 - ``answering``: a round is running (or paused).
-- ``answered``: the newest round ended and an agent has answered.
-- ``failed``: the newest round ended without an answer; ``reason`` says why (each agent's error
-  when every call failed, else why the run stopped).
+- ``answered``: the newest round ended and an agent has answered. When some roles could not
+  answer while others did (the run failed with ``participant_failed``), the message says so and
+  ``reason`` carries each failed call's error; each such role has an entry in the thread under its
+  name.
+- ``failed``: the newest round ended without an answer; ``reason`` says why (each failed call's
+  error, else why the run stopped).
 - ``not_started``: roles take part but no round ran; the answer to the opening call carries the
   reason when the start was refused.
 """
@@ -68,6 +71,10 @@ def not_started(reason: str | None) -> RolesView:
     }
 
 
+PARTLY_FAILED: Final = "participant_failed"
+"""The stop reason of a run in which some participants could not answer and others did."""
+
+
 def _failed(reason: str) -> RolesView:
     return {
         "state": "failed",
@@ -90,7 +97,15 @@ def roles_view(participants: int, run: DiscussionRunsRow | None, agent_answers: 
             "message": "The organisation's roles are answering.",
         }
     if run.status == "failed":
-        return _failed(run.error or run.stop_reason or "failed")
+        reason = run.error or run.stop_reason or "failed"
+        if run.stop_reason == PARTLY_FAILED and agent_answers > 0:
+            return {
+                "state": "answered",
+                "reason": reason,
+                "message": "The organisation's roles answered. Some could not; the thread says "
+                "which.",
+            }
+        return _failed(reason)
     if agent_answers == 0:
         return _failed(run.stop_reason or run.status)
     return {"state": "answered", "reason": None, "message": "The organisation's roles answered."}

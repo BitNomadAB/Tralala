@@ -23,7 +23,7 @@ from app.services.discussions import (
 )
 from app.services.orchestrator import Orchestrator, RoundOutcome, usage_tokens
 from app.services.runs import RunService, classify
-from app.services.runtime import Completion, ResponseSchema
+from app.services.runtime import Completion, CredentialUnusable, ResponseSchema, timeout_error
 from app.services.runtime_tools import Message
 from tests.unit.fakes.board import (
     BOARD_ID,
@@ -74,13 +74,15 @@ class Ids:
 
 @dataclass
 class ScriptedAgents:
-    """Answers per agent id, in order; a missing script means the call failed. Every call's
-    messages and schema are kept, so a test reads what a repair asked."""
+    """Answers per agent id, in order; a missing script means the call failed, and an agent in
+    ``unusable_keys`` has a stored key that cannot be decrypted, as ``runtime`` refuses it. Every
+    call's messages and schema are kept, so a test reads what a repair asked."""
 
     scripts: dict[str, list[Completion]] = field(default_factory=dict[str, list[Completion]])
     calls: list[str] = field(default_factory=list[str])
     prompts: list[Sequence[Message]] = field(default_factory=list[Sequence[Message]])
     schemas: list[ResponseSchema | None] = field(default_factory=list[ResponseSchema | None])
+    unusable_keys: set[str] = field(default_factory=set[str])
 
     def __call__(
         self,
@@ -96,6 +98,8 @@ class ScriptedAgents:
         self.calls.append(agent_id)
         self.prompts.append(messages)
         self.schemas.append(response_schema)
+        if agent_id in self.unusable_keys:
+            raise CredentialUnusable("Agent credential cannot be decrypted")
         script = self.scripts.get(agent_id) or []
         if not script:
             return {"ok": False, "error": "unreachable", "text": "", "tool_calls": []}
@@ -112,6 +116,11 @@ def said(text: str, tokens: int = 10) -> Completion:
         "model": "m",
         "usage": {"total_tokens": tokens},
     }
+
+
+def fails(error: str) -> Completion:
+    """A provider call that failed with ``error``."""
+    return {"ok": False, "error": error, "text": "", "tool_calls": []}
 
 
 def answer(
@@ -305,10 +314,104 @@ def test_a_failed_or_missing_agent_is_a_failure_not_an_answer() -> None:
         {"agent": "Alpha", "error": "unreachable"},
         {"agent": "Beta", "error": "agent_missing"},
     ]
+    # Each one says so in the thread under its own name; no vote, no answer, no digest.
+    assert [
+        (m.author_actor_id, m.author_type, m.status, m.content, m.answer_json, m.content_sha256)
+        for m in w.state.discussion_messages
+    ] == [
+        (
+            "alpha",
+            "agent",
+            "failed",
+            "Alpha could not answer: its provider could not be reached.",
+            "{}",
+            None,
+        ),
+        (
+            "beta",
+            "agent",
+            "failed",
+            "Beta could not answer: the agent no longer exists.",
+            "{}",
+            None,
+        ),
+    ]
+    assert w.state.votes == []
+    assert w.state.discussion_messages[0].round_number == 1
+
+
+def test_one_participant_that_cannot_answer_leaves_the_others_answers_and_fails_the_run() -> None:
+    w = world("alpha", "beta")
+    w.agents.scripts = {
+        "alpha": [answer("Yes.")],
+        "beta": [fails("HTTP 503: down at 10.0.0.9")],
+    }
+    w.runs.start(ADA, BOARD_ID, THREAD, rounds=2, background=False)
+    alpha, beta = w.state.discussion_messages
+    assert (alpha.content, alpha.status, json.loads(alpha.answer_json)["position"]) == (
+        "Yes.",
+        "posted",
+        "yes",
+    )
+    assert beta.content == "Beta could not answer: its provider answered with an error status."
+    assert [v.participant_id for v in w.state.votes] == ["alpha"]
+    run = w.state.runs[next(iter(w.state.runs))]
+    # The run stops after the round with the failure and counts as failed.
+    assert (run.status, run.stop_reason, run.rounds_completed) == (
+        "failed",
+        "participant_failed",
+        1,
+    )
+    assert run.error == "Beta: HTTP 503: down at 10.0.0.9"
+    # The entry is not an answer: a roundtable's next round still needs a real one first.
+    with w.store.reader(BOARD_ID) as repos:
+        assert repos.messages.agent_answers(THREAD) == 1
+
+
+def test_a_participant_that_cannot_answer_on_a_board_thread_leaves_its_entry_too() -> None:
+    w = world("alpha")
+    w.state.discussions[THREAD] = w.state.discussions[THREAD].__replace__(card_id=None)
+    w.agents.scripts = {"alpha": [fails(timeout_error(60))]}
+    outcome = round_of(w)
+    assert outcome["failures"] == [{"agent": "Alpha", "error": timeout_error(60)}]
+    (entry,) = w.state.discussion_messages
+    assert (entry.author_name, entry.status, entry.content) == (
+        "Alpha",
+        "failed",
+        "Alpha could not answer: its provider did not answer in time.",
+    )
+
+
+def test_a_role_whose_stored_key_cannot_be_used_says_so_and_the_round_goes_on() -> None:
+    w = world("alpha", "beta", "gamma")
+    w.agents.unusable_keys = {"beta"}
+    w.agents.scripts = {"alpha": [answer("Yes.")], "gamma": [answer("Yes too.")]}
+    w.runs.start(ADA, BOARD_ID, THREAD, rounds=1, background=False)
+    assert w.agents.calls == ["alpha", "beta", "gamma"]
+    assert [(m.author_actor_id, m.status, m.content) for m in w.state.discussion_messages] == [
+        ("alpha", "posted", "Yes."),
+        ("beta", "failed", "Beta could not answer: its stored key could not be used."),
+        ("gamma", "posted", "Yes too."),
+    ]
+    run = w.state.runs[next(iter(w.state.runs))]
+    assert (run.status, run.stop_reason, run.error) == (
+        "failed",
+        "participant_failed",
+        "Beta: credential_unusable",
+    )
 
 
 def test_a_roundtable_cannot_agree_in_its_opening_round() -> None:
     w = world("alpha", "beta", mode="roundtable")
+    w.agents.scripts = {"alpha": [answer("Yes.")], "beta": [answer("Yes too.")]}
+    assert round_of(w)["unanimous"] is False
+
+
+def test_a_key_s_comment_is_no_earlier_answer_for_a_roundtable() -> None:
+    w = world("alpha", "beta", mode="roundtable")
+    w.discussions.add_message(BOT, BOARD_ID, THREAD, DiscussionMessageCreate(content="Go on."))
+    with w.store.reader(BOARD_ID) as repos:
+        assert repos.messages.agent_answers(THREAD) == 0
     w.agents.scripts = {"alpha": [answer("Yes.")], "beta": [answer("Yes too.")]}
     assert round_of(w)["unanimous"] is False
 
@@ -366,6 +469,11 @@ def test_classify_names_why_a_round_ends_the_run() -> None:
     assert classify(run, outcome_of(budget_hit=True)) == ("budget_exhausted", "token_budget")
     assert classify(run, outcome_of(unanimous=True)) == ("completed", "consensus")
     assert classify(run, outcome_of()) == ("completed", None)
+    one_failed = outcome_of(unanimous=True)
+    one_failed["failures"] = [{"agent": "Beta", "error": "unreachable"}]
+    assert classify(run, one_failed) == ("failed", "participant_failed")
+    one_failed["answers"] = 0
+    assert classify(run, one_failed) == ("failed", "all_participants_failed")
     timed = run.__replace__(time_budget_seconds=1, elapsed_ms=2000)
     assert classify(timed, outcome_of()) == ("budget_exhausted", "time_budget")
 
@@ -568,6 +676,57 @@ def test_a_round_repairs_an_answer_once_and_keeps_one_that_stays_prose() -> None
     assert [v.position for v in w.state.votes] == ["yes", "unclear"]
     assert w.state.votes[1].justification == "Answered in prose only."
     assert outcome["unanimous"] is False
+
+
+def test_a_name_the_installation_or_the_thread_holds_passes_the_sign_and_its_repair() -> None:
+    w = world("alpha", "beta")
+    w.registry.boards["b-2"] = board_row("b-2", name="MatchMap")
+    w.state.discussions[THREAD] = w.state.discussions[THREAD].__replace__(
+        goal="Should bitnomad keep it?"
+    )
+    long = " ".join(["word"] * 25)
+    w.agents.scripts = {
+        "alpha": [answer("Board.", recommendation="Use MatchMap for it.")],
+        # The repair is judged with the same names: a name the question holds passes there too.
+        "beta": [
+            answer("Long.", recommendation=long),
+            answer("Short.", recommendation="Ask BitNomad's owner."),
+        ],
+    }
+    round_of(w)
+    alpha, beta = (json.loads(m.answer_json) for m in w.state.discussion_messages)
+    assert (alpha["format"], alpha["recommendation"]) == ("structured", "Use MatchMap for it.")
+    assert (beta["format"], beta["recommendation"]) == ("repaired", "Ask BitNomad's owner.")
+
+
+def test_a_role_s_reasoning_names_nothing_but_a_key_s_message_does() -> None:
+    w = world("alpha", "beta")
+    key_says = DiscussionMessageCreate(content="See MatchMap.")
+    w.discussions.add_message(BOT, BOARD_ID, THREAD, key_says)
+    w.agents.scripts = {
+        "alpha": [answer("It is loopQuestions in the code.", recommendation="Ship it.")],
+        "beta": [
+            answer("Code.", recommendation="Rename loopQuestions."),
+            answer("Key.", recommendation="Keep MatchMap."),
+        ],
+    }
+    round_of(w)
+    assert w.agents.calls == ["alpha", "beta", "beta"]
+    repair = w.agents.prompts[2][2]["content"]
+    assert repair.startswith("recommendation: looks like a code symbol (loopQuestions)\n")
+    beta = json.loads(w.state.discussion_messages[-1].answer_json)
+    assert (beta["format"], beta["recommendation"]) == ("repaired", "Keep MatchMap.")
+
+
+def test_a_symbol_nothing_names_still_costs_the_repair() -> None:
+    w = world("alpha")
+    w.agents.scripts = {
+        "alpha": [answer("Code.", recommendation="Rename loopQuestions."), answer("Fine.")]
+    }
+    round_of(w)
+    assert w.agents.calls == ["alpha", "alpha"]
+    repair = w.agents.prompts[1][2]["content"]
+    assert repair.startswith("recommendation: looks like a code symbol (loopQuestions)\n")
 
 
 def test_the_next_participant_reads_the_earlier_answer_as_one_line_first() -> None:

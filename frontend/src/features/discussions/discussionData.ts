@@ -28,9 +28,18 @@ export interface StanceRow {
   kind: StanceKind;
   stance: DiscussionStance | null;
   answer: DiscussionAnswer | null;
+  /** What the thread says when the agent's newest entry is that it could not answer, else null. */
+  failure: string | null;
 }
 
-/** Each participant in the order they joined, with their latest answer in the standard. */
+/** The status of the entry an agent that could not answer leaves under its name. */
+export const COULD_NOT_ANSWER = "failed";
+
+/**
+ * Each participant in the order they joined, with their latest answer in the standard. An entry
+ * that says the agent could not answer is not an answer: when it is the agent's newest, its text is
+ * the row's `failure`.
+ */
 export function stanceRows(discussion: Discussion): StanceRow[] {
   const stances = discussion.positions ?? [];
   return discussion.participants.map((participant) => {
@@ -38,10 +47,14 @@ export function stanceRows(discussion: Discussion): StanceRow[] {
     const message = stance
       ? discussion.messages.find((entry) => entry.id === stance.message_id)
       : undefined;
-    const answered = discussion.messages.some(
-      (entry) =>
-        entry.author_type === "agent" && entry.author_actor_id === participant.participant_id,
+    const own = byOldest(
+      discussion.messages.filter(
+        (entry) =>
+          entry.author_type === "agent" && entry.author_actor_id === participant.participant_id,
+      ),
     );
+    const answered = own.some((entry) => entry.status !== COULD_NOT_ANSWER);
+    const newest = own.at(-1);
     const kind: StanceKind = stance
       ? stance.format === "prose"
         ? "prose"
@@ -57,6 +70,7 @@ export function stanceRows(discussion: Discussion): StanceRow[] {
       kind,
       stance: stance ?? null,
       answer: message?.answer ?? null,
+      failure: newest?.status === COULD_NOT_ANSWER ? newest.content : null,
     };
   });
 }

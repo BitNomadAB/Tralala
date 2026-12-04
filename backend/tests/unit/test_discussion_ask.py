@@ -11,14 +11,29 @@ from dataclasses import dataclass, field
 
 import pytest
 
+from app.core.config import Settings
+from app.services import runtime
+from app.services.discussion_answers import (
+    STRICT,
+    AnswerShapeError,
+    finding,
+    only_position_items,
+)
 from app.services.discussion_ask import (
     ANSWER_REPAIR,
+    FAILURE_REASONS,
     MAX_REPAIRS,
+    STANDARD,
     AnswerFor,
     ask_participant,
+    could_not_answer,
+    failure_kind,
+    kept_answer,
+    repair_message,
     usage_tokens,
 )
-from app.services.runtime import Completion, ResponseSchema
+from app.services.role_answers import ROLE_FORM
+from app.services.runtime import Completion, ResponseSchema, timeout_error
 from app.services.runtime_tools import Message
 from tests.unit.log_lines import events
 
@@ -211,3 +226,193 @@ def test_a_failed_first_call_is_a_failure_not_an_answer() -> None:
 def test_usage_reads_the_total_or_adds_the_parts() -> None:
     assert usage_tokens({"usage": {"input_tokens": 2, "output_tokens": 3}}) == 5
     assert usage_tokens({"usage": []}) == 0
+
+
+# --- a position that names no item of its list ---------------------------------------------------
+
+UNCLEAR = standard(position="unclear", recommendation="Ask the owner first.")
+UNCLEAR_LINE = "open_questions: missing; unclear needs at least one"
+UNCLEAR_ADVICE = (
+    "Your position is unclear, so open_questions must name at least one question you could not "
+    "settle; if you have none, choose the position you can stand behind."
+)
+
+
+def test_only_a_position_without_its_item_is_the_rule_that_never_costs_the_sign() -> None:
+    unclear = finding("open_questions", "missing", "missing; unclear needs at least one")
+    conditional = finding(
+        "conditions", "missing", "missing; yes_with_conditions needs at least one"
+    )
+    other = finding("recommendation", "words", "25 words; at most 20")
+    assert only_position_items(AnswerShapeError([unclear, conditional])) is True
+    assert only_position_items(AnswerShapeError([unclear, other])) is False
+    assert only_position_items(AnswerShapeError([])) is False
+
+
+def test_the_repair_says_in_plain_words_what_the_position_needs() -> None:
+    problem = AnswerShapeError(
+        [
+            finding("conditions", "missing", "missing; yes_with_conditions needs at least one"),
+            finding("open_questions", "missing", "missing; unclear needs at least one"),
+        ]
+    )
+    assert repair_message(problem) == (
+        "conditions: missing; yes_with_conditions needs at least one\n"
+        "open_questions: missing; unclear needs at least one\n"
+        "Your position is yes_with_conditions, so conditions must name at least one thing that "
+        "must hold; if nothing must hold, answer yes.\n"
+        f"{UNCLEAR_ADVICE}\n{ANSWER_REPAIR}"
+    )
+
+
+def test_unclear_without_an_open_question_first_asks_for_the_repair() -> None:
+    provider = Provider([said(UNCLEAR), said(standard(open_questions=["Who owns it?"]))])
+    asked = ask(provider)
+    assert provider.asked[1][2]["content"] == f"{UNCLEAR_LINE}\n{UNCLEAR_ADVICE}\n{ANSWER_REPAIR}"
+    answer = asked["answer"]
+    assert isinstance(answer, dict)
+    assert (answer["format"], answer["open_questions"]) == ("repaired", ["Who owns it?"])
+
+
+def test_a_repair_that_still_names_no_open_question_keeps_the_structured_answer(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    provider = Provider([said(UNCLEAR, tokens=5), said(UNCLEAR, tokens=6)])
+    with caplog.at_level(logging.INFO, logger="tralala.discussions"):
+        asked = ask(provider)
+    answer = asked["answer"]
+    assert isinstance(answer, dict)
+    assert answer == {
+        "version": 1,
+        "format": "repaired",
+        "position": "unclear",
+        "recommendation": "Ask the owner first.",
+        "pros": ["Users asked for it."],
+        "cons": ["One more flag to remove."],
+        "conditions": [],
+        "open_questions": [],
+        "confidence": "high",
+        "problem": UNCLEAR_LINE,
+    }
+    assert (asked["ok"], asked["content"], asked["repairs"], asked["tokens"]) == (
+        True,
+        "The **change** is small.",
+        1,
+        11,
+    )
+    assert [event["event"] for event in logged(caplog)] == [
+        "discussion_answer_repair",
+        "discussion_answer_kept",
+    ]
+
+
+def test_a_yes_with_conditions_without_a_condition_is_kept_as_well() -> None:
+    bare = standard(position="yes_with_conditions")
+    asked = ask(Provider([said(bare), said(bare)]))
+    answer = asked["answer"]
+    assert isinstance(answer, dict)
+    assert (answer["format"], answer["position"], answer["conditions"]) == (
+        "repaired",
+        "yes_with_conditions",
+        [],
+    )
+
+
+def test_a_failed_repair_call_keeps_a_first_answer_whose_only_fault_is_the_open_question() -> None:
+    asked = ask(Provider([said(UNCLEAR), failed("timeout")]))
+    answer = asked["answer"]
+    assert isinstance(answer, dict)
+    assert (answer["format"], answer["position"], answer["problem"]) == (
+        "structured",
+        "unclear",
+        UNCLEAR_LINE,
+    )
+
+
+def test_a_repair_that_breaks_this_and_another_rule_stays_prose() -> None:
+    worse = standard(position="unclear", recommendation=LONG)
+    asked = ask(Provider([said(UNCLEAR), said(worse)]))
+    answer = asked["answer"]
+    assert isinstance(answer, dict)
+    assert (answer["format"], answer["position"], asked["content"]) == ("prose", "unclear", UNCLEAR)
+    assert answer["problem"] == f"recommendation: 25 words; at most 20\n{UNCLEAR_LINE}"
+
+
+def test_an_organisation_role_keeps_its_guidance_and_route_when_kept() -> None:
+    text = json.dumps(
+        {
+            **json.loads(UNCLEAR),
+            "guidance": "Ask on the project board first.",
+            "route": {"boards": ["Shop"]},
+        }
+    )
+    with pytest.raises(AnswerShapeError) as broken:
+        ROLE_FORM.parse(text, STRICT)
+    kept = kept_answer(ROLE_FORM, text, broken.value, STRICT)
+    assert kept is not None
+    assert (kept.answer["position"], kept.answer["problem"]) == ("unclear", UNCLEAR_LINE)
+    assert kept.claim is not None
+    assert (kept.claim.guidance, kept.claim.names["boards"]) == (
+        "Ask on the project board first.",
+        ["Shop"],
+    )
+    other = AnswerShapeError([finding("recommendation", "words", "25 words; at most 20")])
+    assert kept_answer(STANDARD, BROKEN, other, STRICT) is None
+
+
+# --- a participant that could not answer ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("error", "kind"),
+    [
+        (timeout_error(60), "timed_out"),
+        ("HTTP 503: upstream down at 10.0.0.5", "error_status"),
+        ("HTTP 401", "error_status"),
+        ("tools_refused: HTTP 400: tools unsupported", "error_status"),
+        ("a2a:-32000", "error_status"),
+        ("malformed_response", "unreadable"),
+        ("a2a_empty_response", "unreadable"),
+        ("ConnectError", "could_not_connect"),
+        ("ValidationFailure", "could_not_connect"),
+        ("agent_missing", "agent_missing"),
+        ("credential_unusable", "credential_unusable"),
+        ("the line went quiet", "failed"),
+    ],
+)
+def test_a_failed_call_is_named_by_its_class(error: str, kind: str) -> None:
+    assert failure_kind(error) == kind
+
+
+def test_the_entry_says_who_could_not_answer_and_why_never_the_error_itself() -> None:
+    assert could_not_answer("Architect", "ConnectError") == (
+        "Architect could not answer: its provider could not be reached."
+    )
+    assert could_not_answer("Architect", timeout_error(30)) == (
+        "Architect could not answer: its provider did not answer in time."
+    )
+    told = could_not_answer("Coordinator", "HTTP 500: key sk-123 at https://10.0.0.5/v1 failed")
+    assert told == "Coordinator could not answer: its provider answered with an error status."
+    assert set(FAILURE_REASONS) == {
+        "could_not_connect",
+        "timed_out",
+        "error_status",
+        "unreadable",
+        "agent_missing",
+        "credential_unusable",
+        "failed",
+    }
+    assert could_not_answer("Architect", "credential_unusable") == (
+        "Architect could not answer: its stored key could not be used."
+    )
+
+
+def test_a_stored_key_that_cannot_be_used_is_the_participant_s_failed_call(
+    settings: Settings,
+) -> None:
+    """The real call refuses the key before anything goes out, so no network is touched."""
+    row = {"id": "a", "base_url": "http://127.0.0.1:9/v1", "api_key_ciphertext": "not-a-token"}
+    asked = ask_participant(
+        runtime.call_completion, settings, row, system_prompt="s", messages=QUESTION, about=ABOUT
+    )
+    assert (asked["ok"], asked["error"], asked["tokens"]) == (False, "credential_unusable", 0)

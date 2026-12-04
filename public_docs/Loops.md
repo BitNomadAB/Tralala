@@ -538,8 +538,9 @@ breadcrumb Board / Loop / Ticket / question. The question is the heading, with a
   position, its one recommendation and how confident it is. **Details** opens what that agent
   named **For**, **Against**, under **Conditions** and as **Open questions**. An agent that
   answered outside the agreed shape reads "Answered in prose only", one that has not answered "No
-  answer yet", and one the round could not reach "No answer from Cy: the agent could not be
-  reached."
+  answer yet", and one that could not answer says so under its row, as the thread does under its
+  name: "Cy could not answer: its provider could not be reached." (or did not answer in time, or
+  answered with an error status).
 - Under the rows, sections that open with a click: **Conditions to accept if you go ahead** and
   **Open questions**, each point with who said it, and **Rounds**: one line per round with who asked
   or replied before it, how many answered and the verdict after it.
@@ -554,9 +555,13 @@ breadcrumb Board / Loop / Ticket / question. The question is the heading, with a
 What an agent writes for you is held to limits the server counts, never a model: the
 recommendation is one sentence of at most 20 words; For, Against, Conditions and Open questions
 hold at most three points each, a point at most 140 characters; and none of them holds a file name
-or path, code or an id. An answer that breaks a limit goes back to its agent once, with every
-finding named; one that still breaks it is kept as written and reads "Answered in prose only". The
-agent's reasoning has no such limit, because it is the agents' side: the other agents read it, and
+or path, code or an id. A name that looks like code, such as BitNomad, is allowed when the
+question, a person's or a key's message or the name of a board, repository or agent already uses
+it. An answer that breaks a
+limit goes back to its agent once, with every finding named; one that still breaks it is kept as
+written and reads "Answered in prose only", unless all it lacks is an open question for "Unclear"
+or a condition for "Yes, with conditions": then it is shown as answered. The agent's
+reasoning has no such limit, because it is the agents' side: the other agents read it, and
 you find it in Raw text.
 
 **Raw text** holds what the agents wrote, as it is and unstyled on purpose: the **Transcript**

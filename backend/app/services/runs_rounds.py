@@ -23,16 +23,24 @@ from .events import (
     Event,
     EventService,
 )
+from .global_roles import PARTLY_FAILED
 from .orchestrator import Failure, RoundOutcome
 from .runs_views import require_run
 
+FAILED_REASONS = frozenset({"all_participants_failed", PARTLY_FAILED})
+"""The reasons a round fails its run because a participant could not answer."""
+
 
 def classify(run: DiscussionRunsRow, outcome: RoundOutcome) -> tuple[str, str | None]:
-    """How a round ends the run, if it does: the run status and the reason."""
+    """How a round ends the run, if it does: the run status and the reason. A participant that
+    could not answer fails the run after its round (``participant_failed``), so whoever started
+    it hears of it, while the other participants' answers stand."""
     if outcome["interrupted"] in {"stopped", "paused"}:
         return str(outcome["interrupted"]), str(outcome["interrupted"])
     if outcome["answers"] == 0 and len(outcome["failures"]) >= outcome["participants"]:
         return "failed", "all_participants_failed"
+    if outcome["failures"]:
+        return "failed", PARTLY_FAILED
     if outcome["answers"] == 0 and outcome["repeats"]:
         return "no_progress", "duplicate_answers"
     if outcome["budget_hit"]:
@@ -48,8 +56,14 @@ def classify(run: DiscussionRunsRow, outcome: RoundOutcome) -> tuple[str, str | 
 
 def failed_calls(failures: Sequence[Failure], *, limit: int = 2000) -> str:
     """Every failed call of a round as ``agent: error``, joined, at most ``limit`` characters:
-    what a run whose every participant failed records as its error."""
+    what a run that a participant's failure ended records as its error."""
     return "; ".join(f"{failure['agent']}: {failure['error']}" for failure in failures)[:limit]
+
+
+def run_error(reason: str | None, failures: Sequence[Failure]) -> str | None:
+    """The error a run ends with for ``reason``: each failed call when a participant could not
+    answer (``FAILED_REASONS``), else none."""
+    return failed_calls(failures) if reason in FAILED_REASONS else None
 
 
 def time_exhausted(run: DiscussionRunsRow) -> bool:

@@ -105,6 +105,7 @@ function Stance({ row, failed, level }: { row: StanceRow; failed: boolean; level
   const [open, setOpen] = useState(false);
   const { stance, answer } = row;
   const confidence = stance ? confidenceText(stance.confidence) : null;
+  const failure = row.failure ?? (failed ? failedLine(row.name) : null);
   return (
     <li
       aria-label={row.name}
@@ -152,10 +153,8 @@ function Stance({ row, failed, level }: { row: StanceRow; failed: boolean; level
           ) : null}
         </div>
       </div>
-      {failed ? (
-        <p className="m-0 mt-2 pl-11 text-[13.5px] text-[var(--destructive)]">
-          {failedLine(row.name)}
-        </p>
+      {failure ? (
+        <p className="m-0 mt-2 pl-11 text-[13.5px] text-[var(--destructive)]">{failure}</p>
       ) : null}
       {row.kind === "answer" && answer ? (
         <AnswerDetails id={detailsId} answer={answer} open={open} level={level} />
@@ -168,7 +167,8 @@ function Stance({ row, failed, level }: { row: StanceRow; failed: boolean; level
  * Who stands where: one row per agent with its position, its one recommendation and its
  * confidence; Details opens what it said for and against, its conditions and its open questions.
  * An agent with no answer, or with an answer outside the standard, says so; its prose is in Raw
- * text. An agent the latest round could not reach (`failed`, by agent id) says so under its row.
+ * text. An agent that could not answer says so under its row: the thread's own entry when it is
+ * the agent's newest (`row.failure`), else the latest round's event (`failed`, by agent id).
  * Without agents it says how many answers anyone but the opener wrote, and from whom (`replies`).
  */
 export function StanceRows({

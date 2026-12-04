@@ -97,9 +97,16 @@ def _failed(error: str) -> Completion:
     return {"ok": False, "error": error, "text": "", "tool_calls": []}
 
 
+TIMEOUT_ERROR = "No answer within"
+"""How ``timeout_error`` begins: what tells a timed-out call from another failure."""
+
+MALFORMED_ERRORS = frozenset({"malformed_response", "a2a_empty_response"})
+"""The errors of a call that was answered with nothing Tralala could read."""
+
+
 def timeout_error(timeout: float) -> str:
     """A call that ran out of time is the agent's setting, not a provider fault; say which."""
-    return f"No answer within {timeout:g} s (the agent's timeout setting)"
+    return f"{TIMEOUT_ERROR} {timeout:g} s (the agent's timeout setting)"
 
 
 def _timeout(agent_row: Mapping[str, object]) -> float:
@@ -214,6 +221,16 @@ def _agent_headers(api_key: str | None) -> dict[str, str]:
     return headers
 
 
+CREDENTIAL_UNUSABLE = "credential_unusable"
+"""The error of a call that never went out because the agent's stored key could not be used."""
+
+
+class CredentialUnusable(ValidationFailure):
+    """The agent's stored key cannot be decrypted: a ``422`` as before, which a caller that asks
+    several agents (a discussion round) tells apart from any other refusal and turns into that
+    agent's failure (``CREDENTIAL_UNUSABLE``)."""
+
+
 def _agent_key(settings: object, agent_row: Mapping[str, object]) -> str | None:
     ciphertext = agent_row.get("api_key_ciphertext")
     if not ciphertext:
@@ -221,7 +238,7 @@ def _agent_key(settings: object, agent_row: Mapping[str, object]) -> str | None:
     try:
         return open_secret(_app_settings(settings), str(ciphertext))
     except CredentialError as exc:
-        raise ValidationFailure("Agent credential cannot be decrypted") from exc
+        raise CredentialUnusable("Agent credential cannot be decrypted") from exc
 
 
 def _transcript(system_prompt: str, messages: Sequence[Message]) -> str:
