@@ -24,6 +24,7 @@ from ..core.errors import Conflict, NotFound, ValidationFailure
 from ..core.logging import carry_request_id
 from ..db.generated.board import DiscussionRunsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
+from .discussion_privacy import effective
 from .events import RUN_FINISHED, RUN_STARTED, STATUS_CHANGED, Event, EventService
 from .orchestrator import Failure, RoundOutcome
 from .runs_rounds import (
@@ -318,9 +319,11 @@ class RunService:
         now = self._clock()
         run_id = self._new_id()
         with self.store.writer(board_id) as repos:
-            thread = repos.threads.get(discussion_id)
-            if thread is None:
+            stored = repos.threads.get(discussion_id)
+            if stored is None:
                 raise NotFound("Discussion not found")
+            # A private thread whose silence ran out is closed and starts no round.
+            thread = effective(stored, now)
             if thread.status in CLOSED_THREAD_STATUSES:
                 raise Conflict("Discussion is closed", details={"status": thread.status})
             if not repos.participants.count(discussion_id):

@@ -226,6 +226,8 @@ def row(discussion_id: str, waits: str, at: str, *, unread: bool = False) -> Inb
         "card_title": None,
         "question": "?",
         "status": "open",
+        "visibility": "open",
+        "parent_discussion_id": None,
         "run_state": "idle",
         "verdict": None,
         "counts": {"go": 0, "stop": 0, "unclear": 0, "missing": 0},
@@ -298,7 +300,7 @@ def test_the_inbox_reads_every_board_it_can_open_and_leaves_out_cancelled_thread
             "b-3": FakeBoardUnitOfWork(BoardState(), databases=("b-3",), unavailable=("b-3",)),
         }
     )
-    page = read_inbox(registry_unit_of_work(registry), boards, READER)
+    page = read_inbox(registry_unit_of_work(registry), boards, READER, now=NOW)
     assert [(r["discussion_id"], r["waits_for"]) for r in page["items"]] == [
         ("wait", "your_decision"),
         ("talk", "agents"),
@@ -351,7 +353,7 @@ def test_an_archived_board_is_left_out_because_nothing_can_be_decided_there() ->
             "b-2": FakeBoardUnitOfWork(old, databases=("b-2",)),
         }
     )
-    page = read_inbox(registry_unit_of_work(registry), boards, READER)
+    page = read_inbox(registry_unit_of_work(registry), boards, READER, now=NOW)
     assert [(r["discussion_id"], r["board_name"]) for r in page["items"]] == [("live", "Homepage")]
     assert page["total"] == 1
 
@@ -362,7 +364,9 @@ def test_a_thread_whose_ticket_has_gone_reads_without_ticket_or_loop() -> None:
     del state.cards["card-1"]
     registry = RegistryState()
     registry.boards[BOARD_ID] = board_row(BOARD_ID, name="Board")
-    page = read_inbox(registry_unit_of_work(registry), FakeBoardUnitOfWork(state), READER)
+    page = read_inbox(
+        registry_unit_of_work(registry), FakeBoardUnitOfWork(state), READER, now=NOW
+    )
     (orphan,) = page["items"]
     assert (orphan["loop_id"], orphan["ticket_key"], orphan["card_title"]) == (None, None, None)
     assert orphan["card_id"] == "card-1"
@@ -510,7 +514,9 @@ def read_state() -> BoardState:
 def test_the_inbox_rows_say_what_is_new_for_the_reader_and_what_the_reader_opened() -> None:
     registry = RegistryState()
     registry.boards[BOARD_ID] = board_row(BOARD_ID, name="Board")
-    page = read_inbox(registry_unit_of_work(registry), FakeBoardUnitOfWork(read_state()), READER)
+    page = read_inbox(
+        registry_unit_of_work(registry), FakeBoardUnitOfWork(read_state()), READER, now=NOW
+    )
     assert [(r["discussion_id"], r["unread"], r["opened_by_me"]) for r in page["items"]] == [
         ("mine", True, True),
         ("theirs", False, False),
@@ -518,7 +524,9 @@ def test_the_inbox_rows_say_what_is_new_for_the_reader_and_what_the_reader_opene
     ]
     # Another reader without markers finds new words in every thread someone else wrote in.
     grace = READER.__replace__(actor_id="actor-2")
-    other = read_inbox(registry_unit_of_work(registry), FakeBoardUnitOfWork(read_state()), grace)
+    other = read_inbox(
+        registry_unit_of_work(registry), FakeBoardUnitOfWork(read_state()), grace, now=NOW
+    )
     assert [(r["discussion_id"], r["unread"], r["opened_by_me"]) for r in other["items"]] == [
         ("mine", True, False),
         ("theirs", True, True),

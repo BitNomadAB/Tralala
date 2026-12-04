@@ -58,7 +58,8 @@ NO_REPLIES = Replies(count=0, last_by_name=None, last_by_type=None)
 class InboxThread:
     """A thread as the inbox reads it, with its rows side by side: the Ticket and its Loop (both
     ``None`` unless the Ticket and its Loop exist), the newest round over all its runs (whose
-    synthesis is current), the newest outcome (who decided), how many take part and what anyone
+    synthesis is current), the newest outcome (who decided), how many local agents take part and
+    what anyone
     but the opener wrote (``replies``)."""
 
     thread: DiscussionThreadsRow
@@ -162,12 +163,25 @@ class DiscussionThreadRepository(Protocol):
         """Set the thread's status and mark it active now."""
         ...
 
-    def close(self, discussion_id: str, *, actor_id: str, now: str) -> None:
-        """The thread is ``closed`` by ``actor_id`` now, and marked active now."""
+    def close(self, discussion_id: str, *, actor_id: str, by_type: str, now: str) -> None:
+        """The thread is ``closed`` by ``actor_id``, an actor of the kind ``by_type`` (``person``,
+        ``key`` or ``agent``), now, and marked active now."""
+        ...
+
+    def close_silently(self, discussion_id: str, *, closed_at: str) -> None:
+        """The thread is ``closed`` at ``closed_at`` by nobody (``closed_by_actor_id`` and
+        ``closed_by_type`` NULL): a private thread whose days of silence ran out, written when
+        the next write comes. Its activity and its last update are left as they are."""
+        ...
+
+    def children(self, parent_id: str) -> list[DiscussionThreadsRow]:
+        """The private threads opened out of the thread ``parent_id``, oldest first (then by
+        id)."""
         ...
 
     def reopen(self, discussion_id: str, *, now: str) -> None:
-        """The thread is ``discussing`` again, no longer closed by anyone, and marked active now."""
+        """The thread is ``discussing`` again, closed by nobody of no kind, and marked active
+        now."""
         ...
 
     def note_message(self, discussion_id: str, *, now: str) -> None:
@@ -252,11 +266,22 @@ class DiscussionReadRepository(Protocol):
 
 
 class DiscussionParticipantRepository(Protocol):
+    """Who takes part in a thread. A participant is a local agent (``participant_type``
+    ``agent``, by its agent id), a key (``key``, by the actor id its calls carry) or a person
+    (``person``, a user's actor id). Only a local agent answers in a round, so ``for_thread`` and
+    ``count`` read the agents; ``members`` reads every kind."""
+
     def for_thread(self, discussion_id: str) -> list[DiscussionParticipantsRow]:
-        """The thread's participants in the order they joined."""
+        """The thread's local agents in the order they joined."""
         ...
 
-    def count(self, discussion_id: str) -> int: ...
+    def count(self, discussion_id: str) -> int:
+        """How many local agents take part in the thread."""
+        ...
+
+    def members(self, discussion_id: str) -> list[DiscussionParticipantsRow]:
+        """Every participant of the thread, of every kind, in the order they joined."""
+        ...
 
     def add(self, row: DiscussionParticipantsRow) -> None: ...
 

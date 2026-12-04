@@ -527,6 +527,9 @@ def discussion_row(
         route_json="{}",
         route_source=None,
         route_changed_at=None,
+        visibility="open",
+        parent_discussion_id=None,
+        closed_by_type=None,
     )
 
 

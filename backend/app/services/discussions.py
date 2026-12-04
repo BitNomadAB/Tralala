@@ -26,6 +26,7 @@ from ..schemas.discussions import (
     DiscussionMessageCreate,
     DiscussionRouteSet,
     DiscussionScope,
+    PrivateDiscussionCreate,
 )
 from .activity import discussion_activity
 from .agents import RoleSnapshot
@@ -35,6 +36,28 @@ from .discussion_answers import read_answer
 from .discussion_closing import CLOSED, close_thread, reopen_thread
 from .discussion_inbox import InboxPage, decided_by, last_reply_by, read_inbox, replies_of
 from .discussion_notices import Notices, global_board_id, read_global_notices, read_notices
+from .discussion_privacy import (
+    OPEN,
+    PRIVATE,
+    closed_by_silence,
+    effective,
+    is_private,
+    silent_close,
+)
+from .discussion_private_threads import (
+    PRIVATE_MAX_ROUNDS,
+    Member,
+    PrivateThreadView,
+    ensure_may_open,
+    ensure_parent,
+    member_row,
+    member_view,
+    private_thread_view,
+    requested_members,
+    resolve_member,
+    state_of,
+    with_roles,
+)
 from .discussion_route_access import ensure_route_admits, narrowed
 from .discussion_routes import (
     RouteNames,
@@ -70,7 +93,14 @@ wrote (``reply_count``, ``last_reply_by``), its ticket and, in detail, its
 participants, messages (each with its structured ``answer``), the newest round's ``synthesis``,
 each participant's current ``positions``, the votes and the runs. A thread on the global board
 also says where the organisation's roles stand (``roles``, a ``global_roles.RolesView``) and where
-it is routed (``route``, a ``discussion_routes.RouteView``)."""
+it is routed (``route``, a ``discussion_routes.RouteView``). Every thread says whether it is
+``open`` or ``closed`` now (``state``; a private thread whose silence ran out is closed,
+``closed_by_silence``) and its ``visibility``; a private thread names its question
+(``parent_discussion_id``) and who takes part (``members``), and a question's detail lists its
+private threads (``private_threads``)."""
+
+ROUTE_PRIVATE = "route_private"
+"""The refusal of a route on a private thread: the route belongs to its question."""
 
 
 class ReadMarker(TypedDict):
@@ -208,7 +238,8 @@ def serialize(
     unread: bool = False,
     replies: Replies | None = None,
 ) -> DiscussionEntry:
-    """A thread as the API answers it; ``unread`` (from ``unread_for``) and ``opened_by_me`` are
+    """A thread as the API answers it, as it stands now (the caller passes it through
+    ``discussion_privacy.effective``); ``unread`` (from ``unread_for``) and ``opened_by_me`` are
     the reader's. ``reply_count`` and ``last_reply_by`` say what anyone but the opener wrote:
     from ``replies`` when a list read them for all its threads at once, from the messages the
     detail loads, else read for this thread."""
@@ -221,6 +252,13 @@ def serialize(
     # The route is a global thread's and is answered as ``route`` there (``on_global``).
     for column in ("route_json", "route_source", "route_changed_at"):
         entry.pop(column, None)
+    entry["state"] = state_of(thread)
+    entry["closed_by_silence"] = closed_by_silence(thread)
+    entry["members"] = (
+        [member_view(row) for row in repos.participants.members(thread.id)]
+        if is_private(thread)
+        else []
+    )
     entry["unread"] = unread
     entry["opened_by_me"] = opened_by(reader, thread)
     entry["participant_count"] = repos.participants.count(thread.id)
@@ -341,7 +379,7 @@ class DiscussionService:
         reach = self._write_reach(actor, board_id)
         now = self._clock()
         with self.store.writer(board_id) as repos:
-            thread = _thread(repos, discussion_id)
+            thread = effective(_thread(repos, discussion_id), now)
             if reach is not None:
                 ensure_route_admits(actor, thread, reach)
             if thread.status in CLOSED_THREAD_STATUSES:
@@ -441,7 +479,14 @@ class DiscussionService:
         self.board_service.ensure_active(board_id)
         ensure_global(self._is_global(board_id), discussion_id)
         with self.store.reader(board_id) as repos:
-            ensure_may_route(actor, _thread(repos, discussion_id))
+            routed = _thread(repos, discussion_id)
+            ensure_may_route(actor, routed)
+            if is_private(routed):
+                raise Conflict(
+                    "A private thread has no route of its own; route the question it came out of",
+                    code=ROUTE_PRIVATE,
+                    details={"discussion_id": discussion_id},
+                )
             present = [row.participant_id for row in repos.participants.for_thread(discussion_id)]
         overview = self.overview() if self.overview is not None else OrganisationOverview((), (), 0)
         names: RouteNames = {
@@ -510,6 +555,7 @@ class DiscussionService:
         it (``opened_by_me``); without a reader both are false. Reading never moves a marker."""
         self.board_service.require_row(board_id)
         on_global = self._is_global(board_id)
+        now = self._clock()
         with self.store.reader(board_id) as repos:
             threads = repos.threads.newest(
                 status=status or None,
@@ -524,7 +570,7 @@ class DiscussionService:
             for thread in threads:
                 entry = serialize(
                     repos,
-                    thread,
+                    effective(thread, now),
                     reader=reader,
                     unread=thread.id in unread,
                     replies=replies.get(thread.id, NO_REPLIES),
@@ -538,17 +584,39 @@ class DiscussionService:
     def get(
         self, board_id: str, discussion_id: str, *, reader: ActorContext | None = None
     ) -> DiscussionEntry:
-        """One thread with its detail, ``unread`` and ``opened_by_me`` as ``list`` reads them."""
+        """One thread with its detail, ``unread`` and ``opened_by_me`` as ``list`` reads them; a
+        question also lists the private threads opened out of it (``private_threads``)."""
         self.board_service.require_row(board_id)
         on_global = self._is_global(board_id)
+        now = self._clock()
         with self.store.reader(board_id) as repos:
-            thread = _thread(repos, discussion_id)
+            thread = effective(_thread(repos, discussion_id), now)
             unread = thread.id in unread_for(repos, reader, [thread])
             entry = serialize(repos, thread, with_detail=True, reader=reader, unread=unread)
+            entry["private_threads"] = self._private_views(repos, thread, now)
             if on_global:
                 entry["roles"] = read_roles(repos, thread.id)
                 entry["route"] = route_view(thread)
             return entry
+
+    def private_threads(self, board_id: str, discussion_id: str) -> list[PrivateThreadView]:
+        """The private threads opened out of the question, oldest first, each as it stands now
+        with who takes part."""
+        self.board_service.require_row(board_id)
+        now = self._clock()
+        with self.store.reader(board_id) as repos:
+            return self._private_views(repos, _thread(repos, discussion_id), now)
+
+    @staticmethod
+    def _private_views(
+        repos: BoardRepositories, parent: DiscussionThreadsRow, now: str
+    ) -> list[PrivateThreadView]:
+        if is_private(parent) or parent.card_id is not None:
+            return []
+        return [
+            private_thread_view(repos, effective(child, now))
+            for child in repos.threads.children(parent.id)
+        ]
 
     def _is_global(self, board_id: str) -> bool:
         """Whether the board is the global one, the home of threads that belong to no project."""
@@ -584,7 +652,7 @@ class DiscussionService:
         ``boards:read`` beside ``discussions:read``."""
         actor.require("boards:read")
         actor.require("discussions:read")
-        return read_inbox(self.registry, self.store, actor)
+        return read_inbox(self.registry, self.store, actor, now=self._clock())
 
     def notices(self, actor: ActorContext, board_id: str | None) -> Notices | None:
         """What waits for the actor in the discussions of one board and of the global board, or
@@ -595,13 +663,15 @@ class DiscussionService:
         actor.require("discussions:read")
         if board_id is None:
             actor.require("boards:read")
-        return read_notices(self.registry, self.store, actor, board_id, self._reach(actor))
+        return read_notices(
+            self.registry, self.store, actor, board_id, self._reach(actor), now=self._clock()
+        )
 
     def global_notices(self, actor: ActorContext) -> Notices | None:
         """What waits for the actor in the global threads alone, for a call that names no board;
         ``None`` when nothing waits or the global board does not exist yet."""
         actor.require("discussions:read")
-        return read_global_notices(self.store, actor, self._reach(actor))
+        return read_global_notices(self.store, actor, self._reach(actor), now=self._clock())
 
     def mark_read(self, actor: ActorContext, board_id: str, discussion_id: str) -> ReadMarker:
         """The actor has read the thread now: its marker moves to now and to the thread's newest
@@ -696,6 +766,9 @@ class DiscussionService:
                 route_json="{}",
                 route_source=None,
                 route_changed_at=None,
+                visibility=OPEN,
+                parent_discussion_id=None,
+                closed_by_type=None,
             )
             repos.threads.add(thread)
             for snapshot in snapshots:
@@ -752,6 +825,118 @@ class DiscussionService:
         if refused is not None:
             entry["roles"] = refused
         return entry
+
+    def create_private(
+        self,
+        actor: ActorContext,
+        board_id: str,
+        parent_id: str,
+        payload: PrivateDiscussionCreate,
+    ) -> DiscussionEntry:
+        """Open a private thread out of the question ``parent_id`` on the same board, with its
+        question as the first message and the participants named, the opener always among them
+        (``discussion_private_threads``). Who may: a signed-in person, the one who asked the
+        question, a key that wrote in it or that its route reaches, and a local agent that takes
+        part in it, which is how an organisation role's step opens one (``403
+        not_in_question``). The question must be on the board itself (``409 parent_on_ticket``)
+        and not private (``409 parent_private``); a participant that is no enabled local agent,
+        key or person is ``422 participant_unknown``. No round starts and nobody else is
+        signalled; the thread is a manual one."""
+        actor.require("discussions:write")
+        self.board_service.ensure_active(board_id)
+        reach = self._write_reach(actor, board_id)
+        requested = requested_members(actor, payload.participants)
+        with self.registry.reader() as registry:
+            found = [resolve_member(registry, kind, member_id) for kind, member_id in requested[1:]]
+        opener = Member(kind=requested[0][0], participant_id=actor.actor_id, name=actor.actor_name)
+        members = with_roles([opener, *found], self.agent.role_snapshot)
+        now = self._clock()
+        discussion_id = self._new_id()
+        with self.store.writer(board_id) as repos:
+            parent = _thread(repos, parent_id)
+            ensure_parent(parent)
+            ensure_may_open(
+                actor,
+                parent,
+                wrote_in_parent=any(
+                    message.author_actor_id == actor.actor_id
+                    for message in repos.messages.for_thread(parent.id)
+                ),
+                agent_in_parent=any(
+                    row.participant_id == actor.actor_id
+                    for row in repos.participants.for_thread(parent.id)
+                ),
+                reach=reach,
+            )
+            thread = DiscussionThreadsRow(
+                id=discussion_id,
+                card_id=None,
+                title=payload.title,
+                goal=payload.question,
+                mode="manual",
+                status="open",
+                created_by_actor_id=actor.actor_id,
+                created_by_type=actor.actor_type,
+                created_by_name=actor.actor_name,
+                max_rounds=PRIVATE_MAX_ROUNDS,
+                origin_comment_id=None,
+                escalation_depth=0,
+                created_at=now,
+                updated_at=now,
+                last_activity_at=now,
+                round_count=0,
+                run_state="idle",
+                tokens_used=0,
+                elapsed_ms=0,
+                closed_at=None,
+                closed_by_actor_id=None,
+                route_json="{}",
+                route_source=None,
+                route_changed_at=None,
+                visibility=PRIVATE,
+                parent_discussion_id=parent.id,
+                closed_by_type=None,
+            )
+            repos.threads.add(thread)
+            for member in members:
+                repos.participants.add(
+                    member_row(member, discussion_id, row_id=self._new_id(), now=now)
+                )
+            repos.messages.add(
+                DiscussionMessagesRow(
+                    id=self._new_id(),
+                    discussion_id=discussion_id,
+                    parent_message_id=None,
+                    author_actor_id=actor.actor_id,
+                    author_type=actor.actor_type,
+                    author_name=actor.actor_name,
+                    author_role=None,
+                    content=payload.question,
+                    status="posted",
+                    model=None,
+                    created_at=now,
+                    deleted_at=None,
+                    round_number=0,
+                    content_sha256=None,
+                    answer_json="{}",
+                    after_closed=0,
+                    ref_card_id=None,
+                )
+            )
+            self._log(
+                repos,
+                actor,
+                "discussion.created",
+                thread,
+                {
+                    "discussion_id": discussion_id,
+                    "title": payload.title,
+                    "visibility": PRIVATE,
+                    "parent_discussion_id": parent.id,
+                },
+                now,
+            )
+        return self.get(board_id, discussion_id, reader=actor)
 
     def _start_roles(
         self, actor: ActorContext, board_id: str, discussion_id: str, *, roles: int
@@ -836,6 +1021,13 @@ class DiscussionService:
             thread = _thread(repos, discussion_id)
             if reach is not None:
                 ensure_route_admits(actor, thread, reach)
+            # A private thread whose silence ran out is closed from then on: the close is written
+            # now, before the message, so the message is a comment after it and the thread stays
+            # closed although the message makes it active again.
+            silenced = silent_close(thread, now)
+            if silenced is not None:
+                repos.threads.close_silently(discussion_id, closed_at=silenced)
+                thread = effective(thread, now)
             if payload.parent_message_id and not repos.messages.belongs(
                 payload.parent_message_id, discussion_id
             ):

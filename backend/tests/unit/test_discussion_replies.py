@@ -21,7 +21,7 @@ from app.services.discussions import DiscussionService
 from tests.unit.fakes.board import BOARD_ID, BoardState, FakeBoardUnitOfWork
 from tests.unit.fakes.discussions import FakeDiscussionMessageRepository
 from tests.unit.fakes.registry import RegistryState, board_row, registry_unit_of_work
-from tests.unit.test_discussion_inbox import READER, board_state, service, thread
+from tests.unit.test_discussion_inbox import NOW, READER, board_state, service, thread
 
 # The opener of every thread ``discussion_row`` makes.
 OPENER = "actor-1"
@@ -218,7 +218,7 @@ def test_the_inbox_rows_carry_the_replies() -> None:
     registry = RegistryState()
     registry.boards[BOARD_ID] = board_row(BOARD_ID, name="Board")
     store = FakeBoardUnitOfWork(replied_state())
-    page = read_inbox(registry_unit_of_work(registry), store, READER)
+    page = read_inbox(registry_unit_of_work(registry), store, READER, now=NOW)
     assert [(r["discussion_id"], r["reply_count"], r["last_reply_by"]) for r in page["items"]] == [
         ("asked", 3, ALPHA),
         ("quiet", 0, None),

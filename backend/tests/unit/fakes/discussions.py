@@ -133,7 +133,9 @@ class FakeDiscussionThreadRepository:
                     latest_round=rounds.newest_for_thread(row.id),
                     outcome=outcomes.newest(row.id),
                     participant_count=sum(
-                        1 for p in self._state.participants if p.discussion_id == row.id
+                        1
+                        for p in self._state.participants
+                        if p.discussion_id == row.id and p.participant_type == "agent"
                     ),
                     replies=replies_in(self._state, row),
                 )
@@ -177,6 +179,11 @@ class FakeDiscussionThreadRepository:
             raise ConstraintError(f"discussion_threads.id {row.id} exists")
         if row.card_id is not None and row.card_id not in self._state.cards:
             raise ConstraintError("FOREIGN KEY constraint failed")
+        parent = row.parent_discussion_id
+        if parent is not None and parent not in self._state.discussions:
+            raise ConstraintError("FOREIGN KEY constraint failed")
+        if row.visibility not in ("open", "private"):
+            raise ConstraintError("CHECK constraint failed: ck_discussion_visibility")
         self._state.discussions[row.id] = row
 
     def decide(self, discussion_id: str, status: str, *, now: str) -> None:
@@ -186,16 +193,32 @@ class FakeDiscussionThreadRepository:
                 status=status, updated_at=now, last_activity_at=now
             )
 
-    def close(self, discussion_id: str, *, actor_id: str, now: str) -> None:
+    def close(self, discussion_id: str, *, actor_id: str, by_type: str, now: str) -> None:
         row = self._state.discussions.get(discussion_id)
         if row is not None:
             self._state.discussions[discussion_id] = row.__replace__(
                 status="closed",
                 closed_at=now,
                 closed_by_actor_id=actor_id,
+                closed_by_type=by_type,
                 updated_at=now,
                 last_activity_at=now,
             )
+
+    def close_silently(self, discussion_id: str, *, closed_at: str) -> None:
+        row = self._state.discussions.get(discussion_id)
+        if row is not None:
+            self._state.discussions[discussion_id] = row.__replace__(
+                status="closed", closed_at=closed_at, closed_by_actor_id=None, closed_by_type=None
+            )
+
+    def children(self, parent_id: str) -> list[DiscussionThreadsRow]:
+        rows = [
+            row
+            for row in self._state.discussions.values()
+            if row.parent_discussion_id == parent_id
+        ]
+        return sorted(rows, key=lambda row: (row.created_at, row.id))
 
     def reopen(self, discussion_id: str, *, now: str) -> None:
         row = self._state.discussions.get(discussion_id)
@@ -204,6 +227,7 @@ class FakeDiscussionThreadRepository:
                 status="discussing",
                 closed_at=None,
                 closed_by_actor_id=None,
+                closed_by_type=None,
                 updated_at=now,
                 last_activity_at=now,
             )
@@ -407,15 +431,21 @@ class FakeDiscussionParticipantRepository:
         self._state = state
 
     def for_thread(self, discussion_id: str) -> list[DiscussionParticipantsRow]:
-        rows = [row for row in self._state.participants if row.discussion_id == discussion_id]
-        return sorted(rows, key=lambda row: row.joined_at)
+        return [row for row in self.members(discussion_id) if row.participant_type == "agent"]
 
     def count(self, discussion_id: str) -> int:
         return len(self.for_thread(discussion_id))
 
+    def members(self, discussion_id: str) -> list[DiscussionParticipantsRow]:
+        # ``sorted`` keeps the insertion order (SQLite's rowid) on a tie of ``joined_at``.
+        rows = [row for row in self._state.participants if row.discussion_id == discussion_id]
+        return sorted(rows, key=lambda row: row.joined_at)
+
     def add(self, row: DiscussionParticipantsRow) -> None:
         if row.discussion_id not in self._state.discussions:
             raise ConstraintError("FOREIGN KEY constraint failed")
+        if row.participant_type not in ("agent", "key", "person"):
+            raise ConstraintError("CHECK constraint failed: ck_discussion_participants_type")
         self._state.participants.append(row)
 
 

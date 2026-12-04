@@ -80,8 +80,8 @@ _INBOX = text(
     f" {sql.column_list(LOOPS_COLUMNS, 'l', _LOOP)},"
     f" {sql.column_list(DISCUSSION_ROUNDS_COLUMNS, 'r', _ROUND)},"
     f" {sql.column_list(DISCUSSION_OUTCOMES_COLUMNS, 'o', _OUTCOME)},"
-    " (SELECT COUNT(*) FROM discussion_participants p WHERE p.discussion_id = t.id)"
-    " AS participant_count,"
+    " (SELECT COUNT(*) FROM discussion_participants p WHERE p.discussion_id = t.id"
+    "   AND p.participant_type = 'agent') AS participant_count,"
     " (SELECT COUNT(*) FROM discussion_messages rc WHERE rc.discussion_id = t.id"
     "   AND rc.deleted_at IS NULL AND rc.author_actor_id != t.created_by_actor_id)"
     " AS reply_count,"
@@ -129,11 +129,13 @@ _ADD_THREAD = text(
     "INSERT INTO discussion_threads (id, card_id, title, goal, mode, status, "
     "created_by_actor_id, created_by_type, created_by_name, max_rounds, origin_comment_id, "
     "escalation_depth, created_at, updated_at, last_activity_at, round_count, run_state, "
-    "tokens_used, elapsed_ms, closed_at, closed_by_actor_id) VALUES (:id, :card_id, :title, "
-    ":goal, :mode, :status, :created_by_actor_id, :created_by_type, :created_by_name, "
+    "tokens_used, elapsed_ms, closed_at, closed_by_actor_id, route_json, route_source, "
+    "route_changed_at, visibility, parent_discussion_id, closed_by_type) VALUES (:id, :card_id, "
+    ":title, :goal, :mode, :status, :created_by_actor_id, :created_by_type, :created_by_name, "
     ":max_rounds, :origin_comment_id, :escalation_depth, :created_at, :updated_at, "
     ":last_activity_at, :round_count, :run_state, :tokens_used, :elapsed_ms, :closed_at, "
-    ":closed_by_actor_id)"
+    ":closed_by_actor_id, :route_json, :route_source, :route_changed_at, :visibility, "
+    ":parent_discussion_id, :closed_by_type)"
 )
 _DECIDE = text(
     "UPDATE discussion_threads SET status = :status, updated_at = :now, last_activity_at = :now"
@@ -141,11 +143,21 @@ _DECIDE = text(
 )
 _CLOSE = text(
     "UPDATE discussion_threads SET status = 'closed', closed_at = :now,"
-    " closed_by_actor_id = :actor, updated_at = :now, last_activity_at = :now WHERE id = :id"
+    " closed_by_actor_id = :actor, closed_by_type = :by_type, updated_at = :now,"
+    " last_activity_at = :now WHERE id = :id"
+)
+_CLOSE_SILENTLY = text(
+    "UPDATE discussion_threads SET status = 'closed', closed_at = :closed_at,"
+    " closed_by_actor_id = NULL, closed_by_type = NULL WHERE id = :id"
 )
 _REOPEN = text(
     "UPDATE discussion_threads SET status = 'discussing', closed_at = NULL,"
-    " closed_by_actor_id = NULL, updated_at = :now, last_activity_at = :now WHERE id = :id"
+    " closed_by_actor_id = NULL, closed_by_type = NULL, updated_at = :now,"
+    " last_activity_at = :now WHERE id = :id"
+)
+_CHILDREN = text(
+    f"SELECT {_THREADS} FROM discussion_threads"  # noqa: S608 - generated
+    " WHERE parent_discussion_id = :parent ORDER BY created_at, id"
 )
 _NOTE_MESSAGE = text(
     "UPDATE discussion_threads SET updated_at = :now, last_activity_at = :now,"
@@ -257,8 +269,16 @@ class SqlDiscussionThreadRepository:
     def decide(self, discussion_id: str, status: str, *, now: str) -> None:
         self._connection.execute(_DECIDE, {"status": status, "now": now, "id": discussion_id})
 
-    def close(self, discussion_id: str, *, actor_id: str, now: str) -> None:
-        self._connection.execute(_CLOSE, {"now": now, "actor": actor_id, "id": discussion_id})
+    def close(self, discussion_id: str, *, actor_id: str, by_type: str, now: str) -> None:
+        parameters = {"now": now, "actor": actor_id, "by_type": by_type, "id": discussion_id}
+        self._connection.execute(_CLOSE, parameters)
+
+    def close_silently(self, discussion_id: str, *, closed_at: str) -> None:
+        self._connection.execute(_CLOSE_SILENTLY, {"closed_at": closed_at, "id": discussion_id})
+
+    def children(self, parent_id: str) -> list[DiscussionThreadsRow]:
+        result = self._connection.execute(_CHILDREN, {"parent": parent_id}).mappings()
+        return [DiscussionThreadsRow.from_mapping(row) for row in result]
 
     def reopen(self, discussion_id: str, *, now: str) -> None:
         self._connection.execute(_REOPEN, {"now": now, "id": discussion_id})
@@ -508,10 +528,15 @@ class SqlDiscussionReadRepository:
 
 _PARTICIPANTS_OF = text(
     f"SELECT {_PARTICIPANTS} FROM discussion_participants"  # noqa: S608 - generated
-    " WHERE discussion_id = :id ORDER BY joined_at"
+    " WHERE discussion_id = :id AND participant_type = 'agent' ORDER BY joined_at"
+)
+_MEMBERS_OF = text(
+    f"SELECT {_PARTICIPANTS} FROM discussion_participants"  # noqa: S608 - generated
+    " WHERE discussion_id = :id ORDER BY joined_at, rowid"
 )
 _COUNT_PARTICIPANTS = text(
     "SELECT COUNT(*) FROM discussion_participants WHERE discussion_id = :id"
+    " AND participant_type = 'agent'"
 )
 _ADD_PARTICIPANT = text(
     "INSERT INTO discussion_participants (id, discussion_id, participant_id, participant_type, "
@@ -553,6 +578,10 @@ class SqlDiscussionParticipantRepository:
     def count(self, discussion_id: str) -> int:
         result = self._connection.execute(_COUNT_PARTICIPANTS, {"id": discussion_id})
         return int(result.scalar_one())
+
+    def members(self, discussion_id: str) -> list[DiscussionParticipantsRow]:
+        result = self._connection.execute(_MEMBERS_OF, {"id": discussion_id}).mappings()
+        return [DiscussionParticipantsRow.from_mapping(row) for row in result]
 
     def add(self, row: DiscussionParticipantsRow) -> None:
         self._connection.execute(_ADD_PARTICIPANT, asdict(row))

@@ -69,7 +69,7 @@ def message(
 def test_close_records_who_closed_the_thread_and_when() -> None:
     state, repos = repositories(discussion_row("t1", status="discussing"))
 
-    repos.threads.close("t1", actor_id=ADA, now=LATER)
+    repos.threads.close("t1", actor_id=ADA, by_type="person", now=LATER)
 
     row = state.discussions["t1"]
     assert (row.status, row.closed_at, row.closed_by_actor_id) == ("closed", LATER, ADA)
@@ -78,7 +78,7 @@ def test_close_records_who_closed_the_thread_and_when() -> None:
 
 def test_reopen_makes_a_closed_thread_discussing_and_forgets_who_closed_it() -> None:
     state, repos = repositories(discussion_row("t1", status="discussing"))
-    repos.threads.close("t1", actor_id=ADA, now=LATER)
+    repos.threads.close("t1", actor_id=ADA, by_type="person", now=LATER)
 
     repos.threads.reopen("t1", now=LATEST)
 
@@ -90,7 +90,7 @@ def test_reopen_makes_a_closed_thread_discussing_and_forgets_who_closed_it() -> 
 def test_close_and_reopen_of_an_unknown_thread_change_nothing() -> None:
     state, repos = repositories(discussion_row("t1"))
 
-    repos.threads.close("missing", actor_id=ADA, now=LATER)
+    repos.threads.close("missing", actor_id=ADA, by_type="person", now=LATER)
     repos.threads.reopen("missing", now=LATER)
 
     assert list(state.discussions) == ["t1"]

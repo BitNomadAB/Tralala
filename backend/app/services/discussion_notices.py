@@ -17,6 +17,9 @@ actor for one reason (``reason_of``), the first that holds:
   that still exist is an open question only for the keys of ``routed_question``; a person, and
   every key while the thread has no valid route, gets it as before.
 
+Each thread is read as it stands now (``discussion_privacy.effective``): a private thread whose
+days of silence ran out is closed, so it is no open question any more.
+
 A thread leaves the notices once the actor reads it (``read_discussion`` moves the marker); an
 open question also once it is closed. Notices name a thread by its id, its board and its title cut
 to ``TITLE_CHARS``, never with a message's text; at most ``NOTICE_THREADS`` of them, newest
@@ -46,6 +49,7 @@ from ..repositories.discussions import NoticeThread, RouteReach
 from ..repositories.registry import RegistryUnitOfWork
 from .board_work import BoardReach
 from .discussion_inbox import each_board
+from .discussion_privacy import effective
 from .discussion_route_access import ROUTED_QUESTION, route_reach
 
 NOTICE_THREADS: Final = 5
@@ -144,10 +148,11 @@ def _readable(
 
 
 def _reading(
-    actor: ActorContext, reach: RouteReach
+    actor: ActorContext, reach: RouteReach, now: str
 ) -> Callable[[BoardRepositories], list[NoticeThread]]:
     def board_notices(repos: BoardRepositories) -> list[NoticeThread]:
-        return repos.reads.notices(actor.actor_id, limit=BOARD_NOTICE_LIMIT, reach=reach)
+        found = repos.reads.notices(actor.actor_id, limit=BOARD_NOTICE_LIMIT, reach=reach)
+        return [entry.__replace__(thread=effective(entry.thread, now)) for entry in found]
 
     return board_notices
 
@@ -158,12 +163,14 @@ def read_notices(
     actor: ActorContext,
     board_id: str | None,
     reach: BoardReach,
+    *,
+    now: str,
 ) -> Notices | None:
     """What waits for ``actor`` on one board and on the global board (read once, also when it is
     the board named), or without ``board_id`` on every board that is not archived, read the way
     the inbox reads them (``each_board``); ``reach`` names the global board and narrows a routed
     global thread's open question (``discussion_route_access``)."""
-    board_notices = _reading(actor, route_reach(actor, reach))
+    board_notices = _reading(actor, route_reach(actor, reach), now)
     if board_id is not None:
         canonical = canonical_board_id(board_id)
         with store.reader(canonical) as repos:
@@ -177,13 +184,14 @@ def read_notices(
 
 
 def read_global_notices(
-    store: BoardUnitOfWork, actor: ActorContext, reach: BoardReach
+    store: BoardUnitOfWork, actor: ActorContext, reach: BoardReach, *, now: str
 ) -> Notices | None:
     """What waits for ``actor`` on the global board alone (``reach.global_id``); ``None`` also
     before it exists."""
     if reach.global_id is None:
         return None
-    return collect(_readable(store, reach.global_id, _reading(actor, route_reach(actor, reach))))
+    reading = _reading(actor, route_reach(actor, reach), now)
+    return collect(_readable(store, reach.global_id, reading))
 
 
 __all__ = [

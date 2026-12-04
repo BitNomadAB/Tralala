@@ -21,6 +21,7 @@ from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.discussions import NO_REPLIES, InboxThread, Replies
 from ..repositories.registry import RegistryUnitOfWork
+from .discussion_privacy import effective
 from .discussion_synthesis import read_synthesis
 
 # The order the inbox shows its groups in: a decision first, then what runs, then what is done.
@@ -63,6 +64,8 @@ class InboxRow(TypedDict):
     card_title: str | None
     question: str
     status: str
+    visibility: str
+    parent_discussion_id: str | None
     run_state: str
     verdict: str | None
     counts: InboxCounts
@@ -211,6 +214,8 @@ def inbox_row(
         "card_title": card.title if joined and card else None,
         "question": thread.goal,
         "status": thread.status,
+        "visibility": thread.visibility,
+        "parent_discussion_id": thread.parent_discussion_id,
         "run_state": run_state,
         "verdict": verdict_of(synthesis),
         "counts": counts_of(synthesis, entry.participant_count),
@@ -262,14 +267,19 @@ def each_board[Read](
 
 
 def read_inbox(
-    registry: RegistryUnitOfWork, store: BoardUnitOfWork, reader: ActorContext
+    registry: RegistryUnitOfWork, store: BoardUnitOfWork, reader: ActorContext, *, now: str
 ) -> InboxPage:
     """Every thread that is not cancelled, on every board that is not archived (``each_board``),
     as the inbox orders them for ``reader``: what is new for the reader is read once per board.
-    The threads of an archived board are read on its Tickets."""
+    The threads of an archived board are read on its Tickets. Each thread is read as it stands
+    ``now`` (``discussion_privacy.effective``): a private thread whose silence ran out is closed
+    and waits for nobody."""
 
     def board_threads(repos: BoardRepositories) -> tuple[list[InboxThread], set[str]]:
-        threads = repos.threads.inbox(limit=BOARD_LIMIT)
+        threads = [
+            entry.__replace__(thread=effective(entry.thread, now))
+            for entry in repos.threads.inbox(limit=BOARD_LIMIT)
+        ]
         ids = [entry.thread.id for entry in threads]
         return threads, repos.reads.unread_ids(reader.actor_id, ids) if ids else set[str]()
 

@@ -822,8 +822,10 @@ Editing a template therefore changes future work and never rewrites a past discu
 | POST | `/boards/{board_id}/discussions` (on a Ticket with `card_id`, on the board with a `title` and no `card_id`) | `discussions:write` |
 | GET | `/boards/{board_id}/discussions/{id}` (participants, messages with their answers, positions, synthesis, votes, runs) | `discussions:read` |
 | POST | `/boards/{board_id}/discussions/{id}/read` (sets the caller's read marker to now) | `discussions:read` |
+| POST | `/boards/{board_id}/discussions/{id}/private` (`201`, a private thread out of the question `{id}`) | `discussions:write` |
+| GET | `/boards/{board_id}/discussions/{id}/private` (the question's private threads) | `discussions:read` |
 | POST | `/boards/{board_id}/discussions/{id}/messages` | `discussions:write` |
-| POST | `/boards/{board_id}/discussions/{id}/close` (the opener only) | `discussions:write` |
+| POST | `/boards/{board_id}/discussions/{id}/close` (the opener only; a private thread also a signed-in person) | `discussions:write` |
 | POST | `/boards/{board_id}/discussions/{id}/reopen` (the opener or a signed-in person) | `discussions:write` |
 | POST | `/boards/{board_id}/discussions/{id}/start` (runs one round inline by default) | `discussions:write` |
 | POST | `/boards/{board_id}/discussions/{id}/runs` (`202`, always background) | `discussions:write` |
@@ -850,7 +852,8 @@ answers it as `ref_ticket` (`{card_id, ticket_key, title, loop_id}`, or `null`).
 carries `after_closed`, true for one written while the thread was closed.
 
 **Closing.** `POST .../close` is for the one who opened the thread, a person or a key alike;
-anyone else, a signed-in person included, is refused with `403 not_opener`. A thread already
+anyone else, a signed-in person included, is refused with `403 not_opener`, except in a private
+thread, which any signed-in person may close too. A thread already
 closed or cancelled answers `409`, and so does one with a run running or paused and one a person
 has approved or vetoed, which is finished by that decision. A closed thread
 has `status: closed` and `closed_at`; it stays readable, still takes messages (each
@@ -860,6 +863,42 @@ opener or a signed-in person (`403 not_opener` for another key) and only for a c
 (`409` otherwise); the thread is `discussing` again and `closed_at` is `null`. Both answer the
 thread, need an active board (`409 board_archived`) and, on a Ticket, a Loop that takes writes
 (`409 loop_read_only`). Nothing deletes a thread or a message.
+
+**Private threads.** A follow-up that should not signal everyone goes into a private thread
+opened out of a question: `POST .../discussions/{id}/private` with
+`{title, question, participants}`, where `{id}` is the question and `participants` is a list of
+one to twelve `{kind, id}`. `kind` is `agent` (a local agent, by its agent id, enabled), `key` (a
+worker key, by the actor id its calls carry: the `actor_id` a credential answers) or
+`person` (a user's actor id, enabled); anything else is `422 participant_unknown` with `kind` and
+`id` in `details`, and naming nobody besides yourself is `422 validation_failed`. The one who
+opens it always takes part, and each participant takes part once. A signed-in person, the one who
+asked the question, a key that has written in it and a key its route reaches (it worked with a
+routed board within the window) may open one; anyone else is `403 not_in_question`. The question
+is a thread on the board itself, on the global board or on a project's board, and never private
+itself: a thread on a Ticket is `409 parent_on_ticket` and a private thread `409 parent_private`.
+The private thread is on the same board, has no Ticket, is `manual`, starts no round and holds the
+question as its first message; the answer is the new thread (`201`). It has no route of its own
+(`PUT .../route` answers `409 route_private`).
+
+Every thread answers `visibility` (`open` or `private`), `parent_discussion_id` (the question a
+private thread came out of, else `null`), `state` (`open` or `closed`), `closed_by_silence`,
+`closed_by_type` (`person`, `key` or `agent` for whoever closed it, `null` while it is open and for
+a thread closed by its silence) and `members`: who takes part in a private thread, every kind, as
+`[{kind, participant_id, name, joined_at}]`, empty for any other thread. `participants` and
+`participant_count` stay the local agents a round asks. A question's detail lists its private
+threads in `private_threads`, and `GET .../discussions/{id}/private` answers the same as
+`{items, total}`, oldest first: `[{discussion_id, title, status, state, closed_by_silence,
+created_by_name, created_at, last_activity_at, participants}]` with `participants` as `members`.
+Inbox rows carry `visibility` and `parent_discussion_id` too.
+
+The one who opened a private thread closes it, and so does any signed-in person; another key is
+`403 not_opener`. A private thread that nobody closed counts as closed seven days after its last
+activity (a message, a round, a close or a reopen). That is computed when it is read, by no
+scheduled job: it then answers `status: closed`, `state: closed`, `closed_by_silence: true` and the
+moment as `closed_at`, waits for nobody in the inbox, is no open question in the notices and starts
+no round (`409`). Nothing is written until the next message, which stores the close as it was
+computed and is itself `after_closed: true`, so the thread stays closed. The opener or a person
+opens it again with `POST .../reopen`. Nothing is ever deleted.
 
 **A routed global thread.** A thread in the global threads whose route names a project board that
 still exists and is not archived is a question for the keys that work with one of those boards: a

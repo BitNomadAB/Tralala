@@ -12,6 +12,7 @@ from ...schemas.discussions import (
     DiscussionListOut,
     DiscussionMessageCreate,
     DiscussionOut,
+    DiscussionPrivateListOut,
     DiscussionReadOut,
     DiscussionReview,
     DiscussionRouteSet,
@@ -20,6 +21,7 @@ from ...schemas.discussions import (
     DiscussionRunStart,
     DiscussionScope,
     DiscussionState,
+    PrivateDiscussionCreate,
 )
 from ...schemas.envelope import Envelope, OpenObject
 from ..deps import RequestContext, get_context, ok
@@ -84,6 +86,41 @@ def get_discussion(
 ) -> dict[str, object]:
     ctx.actor.require("discussions:read")
     return ok(request, ctx.services.discussion.get(board_id, discussion_id, reader=ctx.actor))
+
+
+@router.post(
+    "/boards/{board_id}/discussions/{discussion_id}/private",
+    response_model=Envelope[DiscussionOut],
+    status_code=201,
+)
+def create_private_discussion(
+    board_id: str,
+    discussion_id: str,
+    payload: PrivateDiscussionCreate,
+    ctx: Annotated[RequestContext, Depends(get_context)],
+    request: Request,
+) -> dict[str, object]:
+    """Open a private thread out of the question ``discussion_id``, with named participants."""
+    return ok(
+        request,
+        ctx.services.discussion.create_private(ctx.actor, board_id, discussion_id, payload),
+    )
+
+
+@router.get(
+    "/boards/{board_id}/discussions/{discussion_id}/private",
+    response_model=Envelope[DiscussionPrivateListOut],
+)
+def list_private_discussions(
+    board_id: str,
+    discussion_id: str,
+    ctx: Annotated[RequestContext, Depends(get_context)],
+    request: Request,
+) -> dict[str, object]:
+    """The private threads opened out of the question that the caller may read."""
+    ctx.actor.require("discussions:read")
+    items = ctx.services.discussion.private_threads(board_id, discussion_id)
+    return ok(request, {"items": items, "total": len(items)})
 
 
 @router.post(

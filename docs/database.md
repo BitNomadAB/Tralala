@@ -70,8 +70,8 @@ and who worked with it.
 | `comment_mention_jobs` | id, card_id → cards, comment_id → comments, agent_id, agent_name, status (`queued`, `running`, `completed`, `failed`), attempts, error, response_comment_id → comments, role_snapshot_json, tokens_used, requested_by_*, created_at, started_at, finished_at |
 | `card_events` | seq (autoincrement), id, card_id → cards, type, payload_json, actor_*, created_at |
 | `activity_log` | id, actor_id, actor_type, action, entity_type, entity_id, request_id, timestamp, changes_json |
-| `discussion_threads` | id, card_id → cards, title, goal, mode, status, run_state, round_count, tokens_used, elapsed_ms, created_by_*, max_rounds, origin_comment_id, escalation_depth, created_at, updated_at, last_activity_at, closed_at, closed_by_actor_id (status `closed`: who closed it and when), route_json (a global thread's route: boards, repositories and agents as `{id, name}` lists, `{}` for none), route_source (`role`, `opener`, `person`), route_changed_at |
-| `discussion_participants` | id, discussion_id → discussion_threads, participant_id, participant_type, display_name, role_template_*, role_source, system_prompt, system_prompt_sha256, snapshot_at, joined_at |
+| `discussion_threads` | id, card_id → cards, title, goal, mode, status, run_state, round_count, tokens_used, elapsed_ms, created_by_*, max_rounds, origin_comment_id, escalation_depth, created_at, updated_at, last_activity_at, closed_at, closed_by_actor_id (status `closed`: who closed it and when), route_json (a global thread's route: boards, repositories and agents as `{id, name}` lists, `{}` for none), route_source (`role`, `opener`, `person`), route_changed_at, visibility (`open`, `private`), parent_discussion_id → discussion_threads (RESTRICT: the question a private thread came out of), closed_by_type (`person`, `key`, `agent`; NULL while open and for a private thread closed by its silence) |
+| `discussion_participants` | id, discussion_id → discussion_threads, participant_id, participant_type (`agent`, `key`, `person`), display_name, role_template_*, role_source, system_prompt, system_prompt_sha256, snapshot_at, joined_at |
 | `discussion_messages` | id, discussion_id → discussion_threads, parent_message_id, author_*, content, status, model, round_number, content_sha256, answer_json (the structured answer, `{}` for none), created_at, deleted_at, after_closed (0/1: written after the thread was closed), ref_card_id → cards (SET NULL: the Ticket the message points at) |
 | `discussion_reads` (STRICT) | discussion_id → discussion_threads, actor_id, last_read_at (PK discussion_id, actor_id: when the actor last read the thread), last_read_message_id → discussion_messages (SET NULL: the thread's newest message then; a later one is new for the actor, NULL: every message is) |
 | `discussion_votes` | id, discussion_id → discussion_threads, participant_id, position, justification, round_number, created_at |
@@ -88,6 +88,7 @@ Indexes: `lists(position,id)`, `cards(list_id,position,id)`, `cards(updated_at)`
 `checklist_items(checklist_id,position)`, `comments(card_id,created_at)`,
 `activity_log(timestamp)`, `activity_log(entity_type,entity_id)`,
 `discussion_threads(card_id)`, `discussion_threads(status)`,
+`discussion_threads(parent_discussion_id)`,
 `discussion_participants(discussion_id)`, `discussion_messages(discussion_id,created_at)`,
 `discussion_messages(ref_card_id)`, `discussion_reads(actor_id)`,
 `discussion_votes(discussion_id)`, `discussion_runs(discussion_id,created_at)`,
@@ -116,6 +117,16 @@ for the reader when its rowid is larger, so a reply in the same second as the ma
 means the thread held no message then, and every message is new. The revision gives each existing
 marker the newest message written by its `last_read_at`.
 
+Revision `0027_private_threads` rebuilds `discussion_threads` with `visibility` (TEXT, NOT NULL,
+`open` by default, CHECK `open` or `private`), `parent_discussion_id` (TEXT, NULL, →
+`discussion_threads`, RESTRICT, index `ix_discussion_threads_parent`) and `closed_by_type` (TEXT,
+NULL, CHECK `person`, `key` or `agent`), and gives a thread closed before it the kind of its opener
+(a user is a `person`, anything else a `key`). It rebuilds `discussion_participants` with the CHECK
+`ck_discussion_participants_type` (`agent`, `key` or `person`). A key or a person takes part with
+an empty role prompt and `role_source` `none`. A private thread counts as closed seven days after
+its `last_activity_at`, computed when it is read; the close is written, with NULL closer and kind,
+only by the next message (`services/discussion_privacy.py`).
+
 ### Schema migrations (Alembic)
 
 Two independent Alembic chains live under `backend/migrations`:
@@ -123,7 +134,7 @@ Two independent Alembic chains live under `backend/migrations`:
 | Chain | Database | Version table | Head (current) |
 | --- | --- | --- | --- |
 | `registry` | `data/registry.sqlite` | `alembic_version` | `0024_work_instructions` |
-| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0026_discussion_read_message` |
+| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0027_private_threads` |
 
 - The baseline revisions (`0001_registry_initial`, `0001_board_initial`) reproduce the schema that
   shipped before Alembic. A database that predates version tracking (no `alembic_version`) is

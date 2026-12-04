@@ -11,6 +11,9 @@ DiscussionStatus = str
 DiscussionScope = Literal["board", "ticket"]
 # Which threads by state: ``closed`` (their opener closed them) or ``open`` (every other status).
 DiscussionState = Literal["open", "closed"]
+# Who takes part in a private thread: a local agent (its agent id), a key (the actor id its calls
+# carry) or a person (a user's actor id).
+ParticipantKindIn = Literal["agent", "key", "person"]
 
 
 class DiscussionCreate(StrictModel):
@@ -34,6 +37,22 @@ class DiscussionCreate(StrictModel):
         if value is None and "card_id" in info.data and info.data["card_id"] is None:
             raise ValueError("title is required for a discussion on the board, without a Ticket")
         return value
+
+
+class PrivateParticipantIn(StrictModel):
+    """A participant of a private thread: its kind and its id."""
+
+    kind: ParticipantKindIn
+    id: Id
+
+
+class PrivateDiscussionCreate(StrictModel):
+    """A private thread out of a question: its title, its question as the first message and the
+    participants besides the one who opens it, who always takes part."""
+
+    title: Name
+    question: LongText = Field(min_length=1)
+    participants: list[PrivateParticipantIn] = Field(min_length=1, max_length=12)
 
 
 class DiscussionRunStart(StrictModel):
@@ -83,6 +102,36 @@ class DiscussionParticipantOut(OutModel):
     role_source: str = "template"
     system_prompt_sha256: str
     snapshot_at: str
+
+
+class DiscussionMemberOut(OutModel):
+    """Who takes part in a private thread: a local agent, a key or a person, by id and name."""
+
+    kind: str
+    participant_id: str
+    name: str
+    joined_at: str
+
+
+class DiscussionPrivateThreadOut(OutModel):
+    """A private thread as the question it came out of lists it: its title, whether it is open or
+    closed (``state``; ``closed_by_silence`` when its days of silence ran out), who opened it,
+    its last activity and who takes part."""
+
+    discussion_id: str
+    title: str
+    status: str
+    state: str
+    closed_by_silence: bool = False
+    created_by_name: str
+    created_at: str
+    last_activity_at: str
+    participants: list[DiscussionMemberOut] = Field(default_factory=list[DiscussionMemberOut])
+
+
+class DiscussionPrivateListOut(OutModel):
+    items: list[DiscussionPrivateThreadOut]
+    total: int
 
 
 class DiscussionAnswerOut(OutModel):
@@ -316,6 +365,22 @@ class DiscussionOut(OutModel):
     last_activity_at: str
     # When the opener closed the thread; null while it is not closed.
     closed_at: str | None = None
+    # The kind of whoever closed it (person, key or agent); null while it is open and for a
+    # private thread closed by its silence.
+    closed_by_type: str | None = None
+    # ``open`` or ``closed``: a private thread counts as closed once its days of silence ran out
+    # (``closed_by_silence``), computed when it is read.
+    state: str = "open"
+    closed_by_silence: bool = False
+    # ``open`` or ``private``; a private thread names the question it came out of and who takes
+    # part (``members``, every kind; ``participants`` stays the local agents of a round).
+    visibility: str = "open"
+    parent_discussion_id: str | None = None
+    members: list[DiscussionMemberOut] = Field(default_factory=list[DiscussionMemberOut])
+    # In a question's detail: the private threads opened out of it that the reader may read.
+    private_threads: list[DiscussionPrivateThreadOut] = Field(
+        default_factory=list[DiscussionPrivateThreadOut]
+    )
     # For the one who asks: someone else wrote something after their read marker (or they have
     # none), and whether they opened the thread. Both false where no reader is known.
     unread: bool = False
@@ -391,6 +456,8 @@ class DiscussionInboxRowOut(OutModel):
     card_title: str | None = None
     question: str
     status: str
+    visibility: str = "open"
+    parent_discussion_id: str | None = None
     run_state: str = "idle"
     verdict: str | None = None
     counts: DiscussionInboxCountsOut
