@@ -21,6 +21,7 @@ from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.discussions import NO_REPLIES, InboxThread, Replies
 from ..repositories.registry import RegistryUnitOfWork
+from .discussion_ask import COULD_NOT_ANSWER
 from .discussion_privacy import effective, thread_reader
 from .discussion_synthesis import read_synthesis
 
@@ -139,12 +140,17 @@ def counts_of(synthesis: Mapping[str, JsonValue] | None, participant_count: int)
 def replies_of(opener_actor_id: str, messages: Sequence[DiscussionMessagesRow]) -> Replies:
     """What anyone but the opener wrote, from a thread's messages oldest first: how many are not
     deleted, and who wrote the newest (latest ``created_at``, the later one in ``messages`` on a
-    tie). A participating agent's answer counts like anyone else's message; the structured side
-    (positions, synthesis) is read elsewhere and is not touched here."""
+    tie). A participating agent's answer counts like anyone else's message; the entry a
+    participant that could not answer leaves (``COULD_NOT_ANSWER``) is a message but no reply. The
+    structured side (positions, synthesis) is read elsewhere and is not touched here."""
     count = 0
     newest: DiscussionMessagesRow | None = None
     for message in messages:
-        if message.deleted_at is not None or message.author_actor_id == opener_actor_id:
+        if (
+            message.deleted_at is not None
+            or message.author_actor_id == opener_actor_id
+            or message.status == COULD_NOT_ANSWER
+        ):
             continue
         count += 1
         if newest is None or message.created_at >= newest.created_at:

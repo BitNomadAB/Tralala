@@ -374,17 +374,19 @@ _AGENT_ANSWERS = text(
     " FROM discussion_participants p WHERE p.discussion_id = :id AND p.participant_type = 'agent')"
 )
 # Each thread's replies in one statement: what anyone but its opener wrote, not deleted, and the
-# author of the newest such message.
+# author of the newest such message. The entry a participant that could not answer leaves (status
+# ``failed``) is a message, but no reply.
 _REPLIES = text(
     "SELECT t.id AS discussion_id,"
     " (SELECT COUNT(*) FROM discussion_messages rc WHERE rc.discussion_id = t.id"
-    "   AND rc.deleted_at IS NULL AND rc.author_actor_id != t.created_by_actor_id)"
+    "   AND rc.deleted_at IS NULL AND rc.author_actor_id != t.created_by_actor_id"
+    "   AND rc.status != 'failed')"
     " AS reply_count,"
     " rm.author_name AS last_reply_name, rm.author_type AS last_reply_type"
     " FROM discussion_threads t"
     " LEFT JOIN discussion_messages rm ON rm.id = (SELECT nr.id FROM discussion_messages nr"
     "   WHERE nr.discussion_id = t.id AND nr.deleted_at IS NULL"
-    "   AND nr.author_actor_id != t.created_by_actor_id"
+    "   AND nr.author_actor_id != t.created_by_actor_id AND nr.status != 'failed'"
     "   ORDER BY nr.created_at DESC, nr.rowid DESC LIMIT 1)"
     " WHERE t.id IN :ids"
 ).bindparams(bindparam("ids", expanding=True))

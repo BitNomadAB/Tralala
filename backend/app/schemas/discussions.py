@@ -419,8 +419,9 @@ class DiscussionOut(OutModel):
     opened_by_me: bool = False
     participant_count: int = 0
     message_count: int = 0
-    # What anyone but the opener wrote, not deleted (an agent's answer too), and who wrote the
-    # newest of it; null before any reply.
+    # What anyone but the opener wrote, not deleted (an agent's answer too; the entry a participant
+    # that could not answer leaves is a message, not a reply), and who wrote the newest of it;
+    # null before any reply.
     reply_count: int = 0
     last_reply_by: DiscussionReplyAuthorOut | None = None
     # Who recorded the newest outcome (approve, veto or rework); null before any decision.

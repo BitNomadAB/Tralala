@@ -79,14 +79,16 @@ def closed_now(thread: DiscussionThreadsRow, silent_before: str) -> bool:
 
 
 def replies_in(state: BoardState, thread: DiscussionThreadsRow) -> Replies:
-    """The SQL's replies of one thread: the messages that are not deleted and not the opener's,
-    and the author of the newest by ``created_at``, then by insertion order (SQLite's rowid)."""
+    """The SQL's replies of one thread: the messages that are not deleted, not the opener's and
+    not a participant's ``failed`` entry, and the author of the newest by ``created_at``, then by
+    insertion order (SQLite's rowid)."""
     mine = [
         (row.created_at, position, row)
         for position, row in enumerate(state.discussion_messages)
         if row.discussion_id == thread.id
         and row.deleted_at is None
         and row.author_actor_id != thread.created_by_actor_id
+        and row.status != "failed"
     ]
     if not mine:
         return Replies(count=0, last_by_name=None, last_by_type=None)
