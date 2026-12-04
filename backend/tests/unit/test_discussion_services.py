@@ -667,6 +667,25 @@ def test_a_name_the_installation_or_the_thread_holds_passes_the_sign_and_its_rep
     assert (beta["format"], beta["recommendation"]) == ("repaired", "Ask BitNomad's owner.")
 
 
+def test_a_role_s_reasoning_names_nothing_but_a_key_s_message_does() -> None:
+    w = world("alpha", "beta")
+    key_says = DiscussionMessageCreate(content="See MatchMap.")
+    w.discussions.add_message(BOT, BOARD_ID, THREAD, key_says)
+    w.agents.scripts = {
+        "alpha": [answer("It is loopQuestions in the code.", recommendation="Ship it.")],
+        "beta": [
+            answer("Code.", recommendation="Rename loopQuestions."),
+            answer("Key.", recommendation="Keep MatchMap."),
+        ],
+    }
+    round_of(w)
+    assert w.agents.calls == ["alpha", "beta", "beta"]
+    repair = w.agents.prompts[2][2]["content"]
+    assert repair.startswith("recommendation: looks like a code symbol (loopQuestions)\n")
+    beta = json.loads(w.state.discussion_messages[-1].answer_json)
+    assert (beta["format"], beta["recommendation"]) == ("repaired", "Keep MatchMap.")
+
+
 def test_a_symbol_nothing_names_still_costs_the_repair() -> None:
     w = world("alpha")
     w.agents.scripts = {

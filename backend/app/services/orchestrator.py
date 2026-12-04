@@ -454,10 +454,11 @@ class Orchestrator:
             return True
         with self.store.writer(board_id) as repos:
             started_event = self._record(repos, discussion_id, AGENT_STARTED, identity)
-            # What the thread holds now, earlier answers of this round included.
+            # What people and keys wrote in the thread so far, and who its role agents are.
             written = repos.messages.for_thread(discussion_id)
+            roles = {row.participant_id for row in repos.participants.for_thread(discussion_id)}
         self._emit(board_id, started_event)
-        known = known_names(step.thread, written, participant.participant_id, step.names)
+        known = known_names(step.thread, written, roles, step.names)
         call_started = self._monotonic()
         asked = ask_participant(
             self._call_completion,

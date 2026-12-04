@@ -283,9 +283,11 @@ the "one backend process per data directory" rule intact.
   (`ITEMS`) of at most 140 characters (`ITEM_CHARS`), and every one of them passes the plain-text
   rules of `services/plain_text.py` (`plain_rules`: no file path or file name, code span or fence,
   code symbol, UUID or other id). A word that equals a known name passes the code-symbol check:
-  the thread's title, question and other participants' earlier messages, and the names of the
-  project boards, repositories and agents (`services/discussion_names.py`). The reasoning is the
-  agents' side: up to 8 000 characters, with no rule on its content. The limits are counted and matched, never judged by a model, and
+  the thread's title and question, the messages people and keys wrote (a role agent's message,
+  an agent's message by one of the thread's participants, counts for nothing), and the names of
+  the project boards, repositories and agents (`services/discussion_names.py`). The reasoning is
+  the agents' side: up to 8 000 characters, with no rule on its content. The limits are counted
+  and matched, never judged by a model, and
   `answer_instructions()` tells the agent who reads which part. `read_object` collects every
   finding as one line that names the field, the rule and the text
   (`conditions[1]: looks like a file path (Banner.tsx)`, a list item by its 0-based index).

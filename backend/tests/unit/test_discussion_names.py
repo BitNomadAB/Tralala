@@ -10,7 +10,12 @@ import pytest
 
 from app.db.generated.board import DiscussionMessagesRow
 from app.services.discussion_answers import AnswerShapeError, answer_rules, parse_answer
-from app.services.discussion_names import InstallationNames, installation_names, known_names
+from app.services.discussion_names import (
+    InstallationNames,
+    installation_names,
+    known_names,
+    role_message,
+)
 from app.services.plain_text import code_symbol, known_words, plain_rules
 from tests.unit.fakes.board import discussion_row
 from tests.unit.fakes.registry import agent_row, board_row, repository_row
@@ -19,13 +24,17 @@ NOW = "2026-12-04T10:00:00Z"
 NOBODY = InstallationNames()
 
 
-def message(author: str, content: str) -> DiscussionMessagesRow:
+# The thread's role agents: its participants.
+ROLES = frozenset({"alpha", "beta"})
+
+
+def message(author: str, content: str, author_type: str = "agent") -> DiscussionMessagesRow:
     return DiscussionMessagesRow(
         id=f"m-{author}",
         discussion_id="t",
         parent_message_id=None,
         author_actor_id=author,
-        author_type="agent",
+        author_type=author_type,
         author_name=author.title(),
         author_role=None,
         content=content,
@@ -44,9 +53,10 @@ def message(author: str, content: str) -> DiscussionMessagesRow:
 def asked(
     question: str, *messages: DiscussionMessagesRow, names: InstallationNames = NOBODY
 ) -> frozenset[str]:
-    """The names the participant ``alpha`` knows in a thread that asks ``question``."""
+    """The names a sign knows in a thread that asks ``question``, whose role agents are
+    ``ROLES``."""
     thread = discussion_row("t").__replace__(title="Projects", goal=question)
-    return known_names(thread, list(messages), "alpha", names)
+    return known_names(thread, list(messages), ROLES, names)
 
 
 def answered(recommendation: str, known: frozenset[str]) -> str:
@@ -99,15 +109,34 @@ def test_every_other_plain_text_rule_holds_for_a_known_name() -> None:
 # --- the names one answer knows ------------------------------------------------------------------
 
 
-def test_the_thread_s_title_question_and_other_participants_words_are_known() -> None:
+def test_the_thread_s_title_question_and_what_people_and_keys_wrote_are_known() -> None:
     known = asked(
         "Which BitNomad projects are active?",
-        message("person", "And the GitHub ones?"),
-        message("beta", "MatchMap is one."),
-        message("alpha", "I named myOwnSymbol before."),
+        message("person", "And the GitHub ones?", author_type="user"),
+        # A key writes as an agent too, under its own actor id.
+        message("key-codex", "MatchMap is one.", author_type="agent"),
     )
     assert {"bitnomad", "github", "matchmap", "projects"} <= known
-    assert "myownsymbol" not in known
+
+
+def test_a_role_agent_s_message_contributes_nothing() -> None:
+    known = asked(
+        "Which projects are active?",
+        message("beta", "Its reasoning names loopQuestions and BitNomad."),
+        message("alpha", "I named myOwnSymbol before."),
+    )
+    assert {"loopquestions", "bitnomad", "myownsymbol"}.isdisjoint(known)
+    assert role_message(message("beta", "x"), ROLES)
+    assert not role_message(message("key-codex", "x"), ROLES)
+    assert not role_message(message("beta", "x", author_type="user"), ROLES)
+
+
+def test_a_symbol_in_another_role_s_reasoning_fails_a_later_role_s_sign() -> None:
+    known = asked("Which projects?", message("beta", "Rename loopQuestions."))
+    with pytest.raises(AnswerShapeError):
+        answered("Rename loopQuestions.", known)
+    known = asked("Which projects?", message("key-codex", "Rename loopQuestions."))
+    assert answered("Rename loopQuestions.", known) == "Rename loopQuestions."
 
 
 def test_the_installation_s_boards_repositories_and_agents_are_known() -> None:

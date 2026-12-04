@@ -955,8 +955,8 @@ its prose:
 The recommendation and the four lists are the answer's sign, what a person reads by default.
 "Plain text" is the rule a Ticket's face follows: no file path or file name, no code span or fence,
 no code symbol, no UUID or other id. A word that only looks like a code symbol (`BitNomad`) passes
-when the thread's title, question or earlier messages, or the name of a project board, repository
-or agent, holds it, letter case ignored. The server counts and matches it, never a model. The
+when the thread's title, question or a message a person or a key wrote in it (not an agent's
+answer), or the name of a project board, repository or agent, holds it, letter case ignored. The server counts and matches it, never a model. The
 reasoning is read by the other agents and shown to the person as raw text, so it may be as long
 and technical as it needs to be.
 

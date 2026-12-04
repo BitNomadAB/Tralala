@@ -5,9 +5,10 @@ or ``snake_case`` as code, and a name such as ``BitNomad``, ``GitHub`` or ``Matc
 same. A participant may write a name that the thread or the installation already uses, so for one
 answer the known names are:
 
-- the words people and the other participants wrote in the thread before this answer: its title,
-  its question and the text of its earlier messages (the answering participant's own messages do
-  not count);
+- the words people and keys wrote in the thread before this answer: its title, its question and
+  the text of their messages. A message a role agent of the thread wrote (``role_message``: an
+  agent's message whose author is one of the thread's participants) contributes nothing: its sign
+  was checked already, and its reasoning is text for the AI that may hold code symbols;
 - the names of the installation's project boards, its code repositories and its agents.
 
 ``known_names`` gathers them, pure; the round engine reads the thread and the registry
@@ -18,7 +19,7 @@ other plain-text rule holds for it.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 
 from ..db.generated.board import DiscussionMessagesRow, DiscussionThreadsRow
@@ -49,19 +50,24 @@ def installation_names(
     )
 
 
+def role_message(message: DiscussionMessagesRow, role_ids: Collection[str]) -> bool:
+    """Whether a role agent of the thread wrote ``message``: an agent's message whose author is one
+    of the thread's participants (``role_ids``, their ``participant_id``). A key also writes as
+    ``author_type`` ``agent``, but under its own actor id, which is never a participant's."""
+    return message.author_type == "agent" and message.author_actor_id in role_ids
+
+
 def known_names(
     thread: DiscussionThreadsRow,
     messages: Sequence[DiscussionMessagesRow],
-    participant_id: str,
+    role_ids: Collection[str],
     installation: InstallationNames,
 ) -> frozenset[str]:
-    """The words a sign of ``participant_id``'s answer may use as names: the thread's title and
-    question, the text of every message in ``messages`` that someone else wrote, and the
-    installation's names, each split into its words with letter case folded
-    (``plain_text.known_words``)."""
-    written = (
-        message.content for message in messages if message.author_actor_id != participant_id
-    )
+    """The words a sign may use as names: the thread's title and question, the text of every
+    message in ``messages`` that a person or a key wrote (not a role agent of the thread, whose
+    ids are ``role_ids``), and the installation's names, each split into its words with letter
+    case folded (``plain_text.known_words``)."""
+    written = (message.content for message in messages if not role_message(message, role_ids))
     return known_words(
         [
             thread.title,
@@ -74,4 +80,4 @@ def known_names(
     )
 
 
-__all__ = ["InstallationNames", "installation_names", "known_names"]
+__all__ = ["InstallationNames", "installation_names", "known_names", "role_message"]

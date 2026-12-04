@@ -556,7 +556,8 @@ What an agent writes for you is held to limits the server counts, never a model:
 recommendation is one sentence of at most 20 words; For, Against, Conditions and Open questions
 hold at most three points each, a point at most 140 characters; and none of them holds a file name
 or path, code or an id. A name that looks like code, such as BitNomad, is allowed when the
-discussion or the name of a board, repository or agent already uses it. An answer that breaks a
+question, a person's or a key's message or the name of a board, repository or agent already uses
+it. An answer that breaks a
 limit goes back to its agent once, with every finding named; one that still breaks it is kept as
 written and reads "Answered in prose only", unless all it lacks is an open question for "Unclear"
 or a condition for "Yes, with conditions": then it is shown as answered. The agent's
