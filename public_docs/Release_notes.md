@@ -81,6 +81,11 @@ Worth knowing when you work on the code:
   workflow from the repository's Actions page or with `gh workflow run`. The checks are run
   locally before a merge ([Installation](Installation.md#verify-the-installation)), and that run is
   the gate.
+- **Playwright is a development dependency, and `pnpm typecheck` covers the journeys.**
+  `pnpm install` puts the Playwright version in the lockfile in `frontend/node_modules`, and
+  `pnpm test:e2e` runs that one instead of whichever copy it found on the machine, so the journeys
+  and the accessibility check run on one version. `pnpm typecheck` now also checks the types of
+  the journeys in `frontend/e2e` (`tsc --noEmit -p e2e`).
 
 Worth knowing when you look at the dashboard:
 

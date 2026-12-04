@@ -225,9 +225,10 @@ The backend also writes every line to standard error, unchanged, as one JSON obj
 
 ## Tests
 
-- **`pnpm test:e2e` cannot find a browser** — the runner reuses a local Playwright install and only
-  downloads Chromium when none is present. Install it with `npx playwright install chromium`, or
-  point at an existing CLI with `PLAYWRIGHT_CLI=<path to cli.js>`.
+- **`pnpm test:e2e` cannot find a browser** — the runner uses the Playwright that `pnpm install`
+  installed and only downloads Chromium when none is present. Install it with
+  `npx playwright install chromium`, or point at an existing CLI with
+  `PLAYWRIGHT_CLI=<path to cli.js>`.
 - **A journey fails only on a busy machine** — the suites are serial (`workers: 1`) and some
   journeys wait on timers. Re-run before investigating; a real failure reproduces.
 - **The backend suite fails on a fresh clone** — it needs `backend/requirements-dev.txt`, not

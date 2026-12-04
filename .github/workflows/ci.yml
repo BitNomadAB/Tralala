@@ -287,8 +287,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Install Chromium
         working-directory: frontend
-        # The runner script reuses whichever Playwright it finds; installing here keeps the browser
-        # and the client library on one version instead of downloading mid-test.
+        # npx runs the Playwright the lockfile installed, the one the runner script uses, so the
+        # browser and the client library are on one version instead of downloading mid-test.
         run: npx --yes playwright install --with-deps chromium
       - name: Run the journeys
         working-directory: frontend

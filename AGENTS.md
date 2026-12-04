@@ -184,7 +184,7 @@ Frontend (run from `frontend/`):
 
 ```powershell
 pnpm test           # vitest unit/component tests
-pnpm typecheck      # tsc --noEmit
+pnpm typecheck      # tsc --noEmit, then the journeys (tsc --noEmit -p e2e)
 pnpm lint           # Prettier --check, then ESLint (eslint.config.js), every rule an error
 pnpm format         # Prettier rewrites what pnpm lint would reject for formatting
 pnpm build          # production build (includes typecheck and ESLint)
@@ -193,9 +193,9 @@ pnpm test:e2e       # Playwright journeys against an isolated stack (:8077 + :52
 pnpm lint:md        # markdownlint on README.md, AGENTS.md, docs/ and public_docs/
 ```
 
-Use pnpm for frontend work. `pnpm test:e2e` reuses a locally installed Playwright (no vendored
-copy) and starts each run from an empty `frontend/e2e/.data` so one run cannot affect the next
-(`E2E_KEEP_DATA=1` keeps the directory); see `scripts/run-playwright.mjs`.
+Use pnpm for frontend work. Playwright is a development dependency, so `pnpm test:e2e` runs the
+version in the lockfile, and it starts each run from an empty `frontend/e2e/.data` so one run cannot
+affect the next (`E2E_KEEP_DATA=1` keeps the directory); see `scripts/run-playwright.mjs`.
 
 ## Conventions
 

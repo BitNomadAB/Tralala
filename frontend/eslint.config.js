@@ -304,8 +304,9 @@ export default allErrors(
       },
     },
     {
-      // No type information here: the JavaScript files are outside tsconfig.json, and the journeys
-      // import Playwright, which scripts/run-playwright.mjs links in rather than installs.
+      // No type information here: the JavaScript files and playwright.config.ts are outside
+      // tsconfig.json, and the journeys read the API's JSON without narrowing it, which the typed
+      // rules refuse. `pnpm typecheck` still checks the journeys' types (tsc -p e2e).
       files: ["**/*.{js,mjs}", "e2e/**/*.ts", "playwright.config.ts"],
       extends: [tseslint.configs.disableTypeChecked],
       languageOptions: {

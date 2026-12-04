@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * Runs Playwright with whatever local installation is available, so the project does not
- * need to vendor a second copy:
+ * Runs the Playwright journeys. Playwright is a development dependency of frontend/, so
+ * `pnpm install` puts the locked version in frontend/node_modules, and that is the one used:
  *
  *   1. PLAYWRIGHT_CLI (explicit override)
- *   2. frontend/node_modules (pnpm/npm install)
- *   3. global npm root
- *   4. npm/npx cache (_npx) — the common case when Playwright was only ever run via npx
+ *   2. frontend/node_modules/playwright (the normal case)
+ *   3. otherwise the newest stable copy found in frontend/node_modules/@playwright/test, the
+ *      global npm root or the npm/npx cache (_npx), linked into frontend/node_modules
  *
  * The chosen package directory is also exported as NODE_PATH so tests can `import` from
  * "playwright/test". Chromium is installed on demand if no browser build is present.
@@ -40,14 +40,13 @@ function compareVersions(a, b) {
   return 0;
 }
 
-function collectCandidates() {
+/** Installations elsewhere on the machine, for a checkout whose dependencies are not installed. */
+function collectFallbacks() {
   const candidates = [];
   const push = (cliPath) => {
     if (cliPath && existsSync(cliPath)) candidates.push(path.resolve(cliPath));
   };
 
-  push(process.env.PLAYWRIGHT_CLI);
-  push(path.join(frontendDir, "node_modules", "playwright", "cli.js"));
   push(path.join(frontendDir, "node_modules", "@playwright", "test", "cli.js"));
 
   try {
@@ -124,20 +123,37 @@ function hasChromium() {
   return readdirSync(root).some((entry) => entry.startsWith("chromium"));
 }
 
-const candidates = collectCandidates();
-if (candidates.length === 0) {
+/**
+ * The explicit override, then the project's own installation (the version in the lockfile, the
+ * one @axe-core/playwright resolves too); a fallback only when neither exists.
+ */
+function chooseCandidate() {
+  const preferred = [
+    process.env.PLAYWRIGHT_CLI,
+    path.join(frontendDir, "node_modules", "playwright", "cli.js"),
+  ];
+  for (const cliPath of preferred) {
+    if (cliPath && existsSync(cliPath)) {
+      return { cliPath: path.resolve(cliPath), version: versionOf(cliPath) };
+    }
+  }
+  return rankCandidates(collectFallbacks())[0];
+}
+
+const chosen = chooseCandidate();
+if (chosen === undefined) {
   console.error(
-    "No local Playwright installation found.\n" +
-      "Install one with `pnpm add -D playwright` in frontend/, or set PLAYWRIGHT_CLI.",
+    "No Playwright installation found.\n" +
+      "Run `pnpm install` in frontend/ (Playwright is a development dependency), " +
+      "or set PLAYWRIGHT_CLI.",
   );
   process.exit(1);
 }
 
-const ranked = rankCandidates(candidates);
-const cli = ranked[0].cliPath;
+const cli = chosen.cliPath;
 const packageDir = path.dirname(cli);
 const nodeModules = path.dirname(packageDir);
-const version = ranked[0].version;
+const version = chosen.version;
 
 console.error(`[playwright] using ${version} from ${packageDir}`);
 ensureModuleLink(packageDir);

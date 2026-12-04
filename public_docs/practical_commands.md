@@ -61,7 +61,7 @@ Run these from `frontend/`.
 | `pnpm install --frozen-lockfile` | Install exactly the locked dependency versions; what CI does. |
 | `pnpm install` | Install and update the lockfile if `package.json` changed. |
 | `pnpm dev` | Development server with hot reload on `:5173`. |
-| `pnpm typecheck` | `tsc --noEmit`: types only, no output. |
+| `pnpm typecheck` | `tsc --noEmit`, then `tsc --noEmit -p e2e` for the journeys: types only, no output. |
 | `pnpm lint` | `prettier --check .` (`.prettierrc.json`; a file Prettier would reformat fails), then ESLint with type information (`eslint.config.js`); every rule is an error and any warning fails. |
 | `pnpm format` | Prettier rewrites the frontend's TypeScript, JavaScript, JSON, CSS and HTML; run it before a commit. Markdown is left to `pnpm lint:md`. |
 | `pnpm exec eslint . --fix` | Apply the fixes ESLint can make on its own (import order, braces), then re-run `pnpm lint`. |
@@ -92,9 +92,10 @@ Environment variables the config reads: `E2E_PYTHON` (interpreter for the test b
 repository `.venv`, else `python`/`python3`), `E2E_BACKEND_PORT`, `E2E_FRONTEND_PORT`,
 `E2E_ADMIN_PASSWORD` (default `e2e-password`).
 
-If Playwright is not present at all, the runner exits with a message and does not silently skip:
-`cd frontend && pnpm add -D playwright` adds it to this package (that is also what CI's e2e job does
-with `npx playwright install --with-deps chromium`).
+Playwright is a development dependency, so `pnpm install` puts the version in the lockfile in
+`frontend/node_modules` and the runner uses that one. If it is not present at all, the runner exits
+with a message and does not silently skip. CI's e2e job installs only the browser, with
+`npx playwright install --with-deps chromium`.
 
 ## Layer 2 — Backend
 

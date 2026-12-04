@@ -423,9 +423,9 @@ pnpm test:e2e       # the browser journeys against an isolated stack
 ```
 
 `pnpm test:e2e` starts its own backend on `:8077` with `frontend/e2e/.data` and Vite on `:5273`, from
-an empty data directory every run (`E2E_KEEP_DATA=1` keeps it). It reuses whichever Playwright install
-already exists and only downloads Chromium when no browser build is present
-(`PLAYWRIGHT_CLI=<path to cli.js>` overrides).
+an empty data directory every run (`E2E_KEEP_DATA=1` keeps it). It runs the Playwright that
+`pnpm install` installed (a development dependency) and only downloads Chromium when no browser
+build is present (`PLAYWRIGHT_CLI=<path to cli.js>` overrides).
 
 ## Where the data lives
 
