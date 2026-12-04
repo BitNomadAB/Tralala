@@ -18,6 +18,10 @@ class BoardWorkRepository(Protocol):
         """The board's rows whose ``worked_at`` is at or after ``since``, newest first."""
         ...
 
+    def of_actor(self, actor_id: str, *, since: str) -> list[BoardWorkRow]:
+        """The actor's rows whose ``worked_at`` is at or after ``since``, newest first."""
+        ...
+
     def everywhere(self, *, since: str) -> list[BoardWorkRow]:
         """Every row whose ``worked_at`` is at or after ``since``, newest first."""
         ...

@@ -16,7 +16,9 @@ Every key with ``discussions:read`` sees it among the notices of its next tool a
 board that call names, and its opener sees there when someone has answered. The roles' answers point
 out where the question belongs (``route``: project boards, repositories, agents); the key that
 opened the thread changes that route with ``route_discussion`` (a signed-in person in Tralala), and
-another key is refused (``403 not_opener``).
+another key is refused (``403 not_opener``). A thread routed to project boards reaches only the
+keys that work with one of them: they alone see it in their notices (``routed_question``) and
+write in it, beside its opener and people (``discussion_route_access``, ``403 routed_elsewhere``).
 
 Each handler is public and typed on the attribute of the composition root it uses
 (``BoardDiscussing``), so a unit test runs it with the real service on the typed fakes. Their
@@ -52,8 +54,15 @@ OPEN_NEXT_STEP: Final = (
 )
 GLOBAL_NEXT_STEP: Final = (
     "Other keys see the thread in the notices of their next tool answer, and people in Global "
-    "threads; they answer with reply_discussion and this board_id. Your next tool answer after "
-    "theirs names it in notices: read it with read_discussion and close it with close_discussion."
+    "threads; they answer with reply_discussion and this board_id. Once it is routed to project "
+    "boards, only the keys that work with one of them do. Your next tool answer after theirs "
+    "names it in notices: read it with read_discussion and close it with close_discussion."
+)
+ROUTED_REACH: Final = (
+    "Once it is routed to project boards, only a key whose tool calls named one of them within "
+    "the installation's window (14 days unless set) sees it in its notices (routed_question), and "
+    "any other key that writes in it is refused with 403 routed_elsewhere; its opener and people "
+    "never are."
 )
 GLOBAL_PLACE: Final = (
     "A global thread is the place to ask what belongs to no project, and to tell everyone that a "
@@ -263,7 +272,7 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
                 "and board_id, and the discussion tools work on that board as on any other. Every "
                 "other key that reads discussions sees the thread in the notices of its next tool "
                 "answer, and your own next answer after a reply names it there; you close it with "
-                "close_discussion. "
+                "close_discussion. " + ROUTED_REACH + " "
                 "Before the global board exists the call is refused with 404 "
                 "global_board_missing. " + OTHERS_WORDS
             ),
@@ -326,7 +335,8 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
             name="reopen_discussion",
             description=(
                 "Open a closed discussion again. The one who opened it or a signed-in person may; "
-                "another key is refused with 403 not_opener."
+                "another key is refused with 403 not_opener, and in a global thread routed to "
+                "project boards a key that works with none of them with 403 routed_elsewhere."
             ),
             scopes=("discussions:write",),
             input_schema=object_schema(
@@ -347,7 +357,7 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
                 "key that opened it may; another key is refused with 403 not_opener. A name "
                 "Tralala does not know is refused with 422 route_unknown, a thread outside the "
                 "global threads with 409 route_not_global. A routed agent with an address of its "
-                "own joins the thread, so the next round asks it."
+                "own joins the thread, so the next round asks it. " + ROUTED_REACH
             ),
             scopes=("discussions:write",),
             input_schema=object_schema(
@@ -368,6 +378,7 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
 __all__ = [
     "GLOBAL_NEXT_STEP",
     "GLOBAL_PLACE",
+    "ROUTED_REACH",
     "BoardDiscussing",
     "ask_globally",
     "board_discussion_tools",

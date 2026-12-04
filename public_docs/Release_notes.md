@@ -73,6 +73,13 @@ Read this one before upgrading an installation that a coding agent connects to:
   …". Resets, QA and closing a Loop stay in Tralala. Tralala cannot see whether a person or a
   program answered the form; read [Deciding in the editor](Security_defaults.md#deciding-in-the-editor)
   before you turn it on.
+- **A question routed to a project reaches the keys that work there.** A question in the global
+  threads was in the notices of every key, routed or not. Once the organisation's roles, its
+  opener or a person route it to project boards, only a key whose tool calls named one of those
+  boards in the last 14 days (`TRALALA_BOARD_WORK_WINDOW_DAYS`) is told, with the new reason
+  `routed_question`, and only such a key may write in it; any other key is refused with
+  `403 routed_elsewhere`, which names the boards. The key that asked and every person keep
+  their access, and a route whose boards were all archived or deleted reaches everyone as before.
 
 Worth knowing when you work on the code:
 

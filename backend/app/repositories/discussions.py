@@ -78,7 +78,9 @@ class NoticeThread:
     a read marker for it. ``news``: someone else wrote a message, not deleted, after the message
     the marker names (or there is no marker); ``news_after_closed``: the newest such message came
     after the close. ``run_failed``: a run the actor started failed after the marker's time (or
-    there is no marker)."""
+    there is no marker). ``route_valid``: the thread's route names a board of ``RouteReach.live``;
+    ``routed_here``: it names one of ``RouteReach.worked``. Both are false for a thread without a
+    route and for a reach that narrows nothing (``UNROUTED``)."""
 
     thread: DiscussionThreadsRow
     involved: bool
@@ -86,6 +88,22 @@ class NoticeThread:
     news: bool
     news_after_closed: bool
     run_failed: bool
+    route_valid: bool = False
+    routed_here: bool = False
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RouteReach:
+    """What a global thread's route means for the actor reading the notices: ``live`` the project
+    boards a route still means (in the registry, not archived), ``worked`` those of them the actor
+    worked with within the window. A route that names no board of ``live`` is no route."""
+
+    live: frozenset[str]
+    worked: frozenset[str]
+
+
+UNROUTED = RouteReach(live=frozenset(), worked=frozenset())
+"""The reach of an actor no route narrows (a signed-in person): every route reads as none."""
 
 
 class NamedVote(TypedDict):
@@ -223,12 +241,14 @@ class DiscussionReadRepository(Protocol):
         writing, not the second, so a reply in the same second as the marker is new."""
         ...
 
-    def notices(self, actor_id: str, *, limit: int) -> list[NoticeThread]:
+    def notices(self, actor_id: str, *, limit: int, reach: RouteReach) -> list[NoticeThread]:
         """The threads that may wait for the actor, newest activity first, at most ``limit``, in
         one statement: one the actor is involved in that has news, one where a run the actor
         started failed after its marker, and an open question: a thread on the board (no Ticket)
         that is not closed, cancelled, approved or vetoed, the actor is not involved in and holds
-        no marker for."""
+        no marker for, and whose route (``route_json``'s ``boards``, by ``id``) names no board of
+        ``reach.live`` or names one of ``reach.worked``. Each row says which of the two holds
+        (``route_valid``, ``routed_here``)."""
         ...
 
 

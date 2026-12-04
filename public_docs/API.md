@@ -861,6 +861,17 @@ opener or a signed-in person (`403 not_opener` for another key) and only for a c
 thread, need an active board (`409 board_archived`) and, on a Ticket, a Loop that takes writes
 (`409 loop_read_only`). Nothing deletes a thread or a message.
 
+**A routed global thread.** A thread in the global threads whose route names a project board that
+still exists and is not archived is a question for the keys that work with one of those boards: a
+key whose tool call named the board within `TRALALA_BOARD_WORK_WINDOW_DAYS` (14). Any other key
+that posts a message, reopens it, starts, pauses, resumes or stops a run in it, or reviews it is
+refused with `403 routed_elsewhere`, before anything is written. Its message names the routed
+boards by their names now ("This question was routed to Shop. Only a key that works with one of
+those boards, the one who asked and a person can write in it"), and `details` holds
+`discussion_id` and `routed_to` (`[{id, name}]`). The key that opened the thread and a signed-in
+person are never refused, and a route whose boards were all archived or deleted, or that names no
+board, refuses nobody. Closing is the opener's alone, so the route never refuses it.
+
 **Read markers.** Every thread in the board's list, its detail and every inbox row carry two fields
 for the caller: `unread`, true when someone else wrote a message after the caller's read marker,
 or wrote one at all when the caller has none, and `opened_by_me`. Reading with `GET` never moves a
@@ -1380,19 +1391,21 @@ the handler runs.
 | `ask_person` | `loops:read`, `cards:read` | Ask the key's person for one decision (`decision`: `analysis`, `roadmap`, `implementation` or `qa` on the Loop, `wait` or `confirmation` on a Ticket with `card_id`) and report it. Answers `not_pending` with `why` when nothing waits; in MCP 2026-07-28 with the elicitation mode `url` declared and `TRALALA_PUBLIC_URL` set, `resultType: input_required` (below); otherwise `waiting_for_person` with `decision_link`. With `editor_decisions` on, `loops:decide` on the key and the mode `form` declared, the analysis, the RoadMap, a wait, a confirmation and the implementation of a Loop with a plan come as a form the person answers in their editor, never the agent (below). The repeated call with `requestState` answers `decided` (`outcome`, `decided_by`, `decided_by_id`, `decided_at`, and `taken_through` for a form), `declined`, `cancelled`, `not_decided` or `input_required` again |
 | `ask_agents` | `discussions:write` | Create a `roundtable` discussion with the board's askable agents (or `agent_ids`; at most 12) on the Ticket (`card_id`) or, without one, on the board under a `title`, and run one round; returns the synthesis, the positions and the structured answers, which the person sees as the sign; with `background` it answers at once with the `discussion_id` and `next_step`; without an askable agent `422 no_agents_available` |
 | `read_discussion` | `discussions:read` | Read a thread: its `title`, `state` (`open` or `closed`) and `closed_at`, the newest round's synthesis, each agent's position and the messages with their structured answers, `after_closed` and `ref_ticket` (the reasoning, which the person reads as raw text, with `include_prose`); sets the caller's read marker |
-| `reply_discussion` | `discussions:write` | Post a message, in a closed thread too (`after_closed`), optionally pointing at a `ticket` (id or key); a round runs by default in a thread on a Ticket and only with `run: true` on the board, and never in a thread without agents or one that is closed, cancelled, approved or vetoed, where `run_skipped` (`no_participants`, `thread_closed`, `thread_decided`) says why; `background` as for `ask_agents` |
+| `reply_discussion` | `discussions:write` | Post a message, in a closed thread too (`after_closed`), optionally pointing at a `ticket` (id or key); a round runs by default in a thread on a Ticket and only with `run: true` on the board, and never in a thread without agents or one that is closed, cancelled, approved or vetoed, where `run_skipped` (`no_participants`, `thread_closed`, `thread_decided`) says why; `background` as for `ask_agents`; in a routed global thread a key outside the route `403 routed_elsewhere` |
 | `open_discussion` | `discussions:write` | Open a discussion on the board with a `title`, the `question` and an optional `ticket` it points at: no agent and no round; others answer with `reply_discussion` |
 | `list_discussions` | `discussions:read` | A board's threads, newest activity first, never their text: `scope` (`board`, `ticket`), `state` (`open`, `closed`), `unread`, `mine` and `limit` (50, at most 100); each row with its id, title, status, state, Ticket, opener, `opened_by_me`, last activity, message count and `unread`, and `more` |
 | `close_discussion` | `discussions:write` | Close a thread the caller opened; anyone else `403 not_opener` |
-| `reopen_discussion` | `discussions:write` | Open a closed thread again; the opener or a signed-in person, another key `403 not_opener` |
+| `reopen_discussion` | `discussions:write` | Open a closed thread again; the opener or a signed-in person, another key `403 not_opener`; in a routed global thread a key outside the route `403 routed_elsewhere` |
 
 Every successful tool answer carries `notices` when a discussion waits for the key, read on the
 call's `board_id` (every board that is not archived for `whoami` and `list_boards`, with
 `boards:read`) and only with `discussions:read`: `{count, threads, more, next_step}`, at most five
 threads `{discussion_id, board_id, title, reason}` newest activity first, the title cut to 80
-characters and never a message's text. `reason` is `comment_after_close`, `answer`, `run_failed`
-or `open_question`; [Agent usage](Agent_usage.md) gives each rule. A thread leaves once the key
-reads it with `read_discussion`. Reading the notices never fails the tool: a failure is logged
+characters and never a message's text. `reason` is `comment_after_close`, `answer`, `run_failed`,
+`routed_question` (an open question in the global threads routed to a board the key worked with
+within the window; a key that did not gets no notice of it) or `open_question`;
+[Agent usage](Agent_usage.md) gives each rule. A thread leaves once the key reads it with
+`read_discussion`. Reading the notices never fails the tool: a failure is logged
 (`tool_notices_failed`) and the answer goes out without them.
 
 What waits for a person carries `decision_link`, the address of the tab, dialog or button in the

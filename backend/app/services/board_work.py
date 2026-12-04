@@ -3,7 +3,8 @@
 Every tool call of a key that names a board records the time for that key's actor and board
 (``record``), at most once a minute per pair and never for the global board, which holds no
 project. A key counts as working with a board for ``window_days`` after its last call there
-(``workers``, ``recent``); the organisation's roles read it to say who works where.
+(``workers``, ``recent``); the organisation's roles read it to say who works where, and a global
+thread routed to project boards reaches the keys that work with one of them (``reach``).
 
 The minute is kept in memory, per process (AGENTS.md rule 8), behind a lock because requests run
 in parallel. The clock is passed in, so the minute and the window are decided in a unit test
@@ -12,7 +13,8 @@ without a database or a wait.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from threading import Lock
 from typing import Final, TypedDict
@@ -33,6 +35,19 @@ class BoardWorker(TypedDict):
     actor_id: str
     name: str
     worked_at: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BoardReach:
+    """The boards as a global thread's route reads them for one actor, from one reader of the
+    registry: the global board's id (``None`` before a start made it), the project boards a route
+    still means (``live``: each id with its name now; a board that is archived or deleted is not
+    there) and those of them the actor worked with within the window (``worked``; empty when no
+    actor was named)."""
+
+    global_id: str | None
+    live: Mapping[str, str]
+    worked: frozenset[str]
 
 
 def _now() -> datetime:
@@ -108,6 +123,22 @@ class BoardWorkService:
             for row in rows
             if (actor := actors.get(row.actor_id)) is not None and actor.disabled_at is None
         ]
+
+    def reach(self, actor_id: str | None) -> BoardReach:
+        """The global board, the project boards that are not archived and, for ``actor_id``, the
+        ones of them it worked with within the window, read in one reader of the registry."""
+        since = self._since(None)
+        with self.store.reader() as repos:
+            boards = repos.boards.all()
+            rows = [] if actor_id is None else repos.board_work.of_actor(actor_id, since=since)
+        global_id = next((board.id for board in boards if board.is_global == 1), None)
+        live = {
+            board.id: board.name
+            for board in boards
+            if board.is_global != 1 and board.status != "archived"
+        }
+        worked = frozenset(row.board_id for row in rows if row.board_id in live)
+        return BoardReach(global_id=global_id, live=live, worked=worked)
 
     def recent(self, *, days: int | None = None) -> dict[str, list[BoardWorker]]:
         """``workers`` for every board at once, by board id; a board nobody worked with within

@@ -16,6 +16,10 @@ _ON_BOARD = text(
     f"{_SELECT_WORK} WHERE board_id = :board_id AND worked_at >= :since"
     " ORDER BY worked_at DESC, actor_id"
 )
+_OF_ACTOR = text(
+    f"{_SELECT_WORK} WHERE actor_id = :actor_id AND worked_at >= :since"
+    " ORDER BY worked_at DESC, board_id"
+)
 _EVERYWHERE = text(
     f"{_SELECT_WORK} WHERE worked_at >= :since ORDER BY worked_at DESC, board_id, actor_id"
 )
@@ -40,6 +44,12 @@ class SqlBoardWorkRepository:
     def on_board(self, board_id: str, *, since: str) -> list[BoardWorkRow]:
         result = self._connection.execute(
             _ON_BOARD, {"board_id": board_id, "since": since}
+        ).mappings()
+        return [BoardWorkRow.from_mapping(row) for row in result]
+
+    def of_actor(self, actor_id: str, *, since: str) -> list[BoardWorkRow]:
+        result = self._connection.execute(
+            _OF_ACTOR, {"actor_id": actor_id, "since": since}
         ).mappings()
         return [BoardWorkRow.from_mapping(row) for row in result]
 
