@@ -570,7 +570,9 @@ def tool_catalog() -> dict[str, AgentTool]:
                 "decided the agents answer it in one round unless run is false; in a discussion "
                 "on the board only when run is true. A thread without local agents, or a closed "
                 "or decided one, never runs a round: the message is kept and run_skipped says "
-                "why. This is how a question becomes a conversation. " + OTHERS_WORDS
+                "why. This is how a question becomes a conversation. In a global thread routed "
+                "to project boards a key that works with none of them is refused with 403 "
+                "routed_elsewhere, which names the boards. " + OTHERS_WORDS
             ),
             scopes=("discussions:write",),
             input_schema=_object(

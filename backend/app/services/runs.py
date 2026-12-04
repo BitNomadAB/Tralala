@@ -122,6 +122,14 @@ class RunService:
         self._lock = Lock()
         self._run_locks: WeakValueDictionary[str, Lock] = WeakValueDictionary()
         self._run_locks_guard = Lock()
+        # Whether the actor may write in the thread at all: a key outside a routed global
+        # thread's route may not (``DiscussionService.ensure_route_admits``); set by the
+        # composition root.
+        self.route_check: Callable[[ActorContext, str, str], None] | None = None
+
+    def _admit(self, actor: ActorContext, board_id: str, discussion_id: str) -> None:
+        if self.route_check is not None:
+            self.route_check(actor, board_id, discussion_id)
 
     def shutdown(self) -> None:
         with self._lock:
@@ -209,6 +217,7 @@ class RunService:
         """Start a run. A single interactive round runs inline; anything longer runs in the back."""
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
+        self._admit(actor, board_id, discussion_id)
         run_id, deferred = self._prepare(
             actor,
             board_id,
@@ -229,6 +238,7 @@ class RunService:
     ) -> RunEntry:
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
+        self._admit(actor, board_id, discussion_id)
         with self.store.writer(board_id) as repos:
             run = require_run(repos, discussion_id, run_id)
             if run.status != "running":
@@ -247,6 +257,7 @@ class RunService:
     ) -> RunEntry:
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
+        self._admit(actor, board_id, discussion_id)
         with self.store.writer(board_id) as repos:
             run = require_run(repos, discussion_id, run_id)
             if run.status != "paused":
@@ -266,6 +277,7 @@ class RunService:
     ) -> RunEntry:
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
+        self._admit(actor, board_id, discussion_id)
         with self.store.writer(board_id) as repos:
             run = require_run(repos, discussion_id, run_id)
             if run.status not in ACTIVE_RUN_STATUSES:

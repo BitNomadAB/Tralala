@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from app.db.generated.board import DiscussionMessagesRow, DiscussionThreadsRow
 from app.repositories.board import BoardRepositories
+from app.repositories.discussions import UNROUTED
 from tests.unit.fakes.board import (
     CREATED,
     BoardState,
@@ -215,7 +216,7 @@ def test_the_marker_names_the_newest_message_and_a_later_one_in_the_same_second_
     state.discussion_messages.append(message("m2", "t1", author=GRACE, created_at=LATER))
 
     assert repos.reads.unread_ids(ADA, ["t1"]) == {"t1"}
-    (notice,) = repos.reads.notices(ADA, limit=10)
+    (notice,) = repos.reads.notices(ADA, limit=10, reach=UNROUTED)
     assert notice.news
 
 

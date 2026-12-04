@@ -241,7 +241,11 @@ class Services:
             self.board, self.board_store, self.registry_store
         )
         self.discussion = DiscussionService(
-            self.board, self.agent, self.board_store, self.registry_store
+            self.board,
+            self.agent,
+            self.board_store,
+            self.registry_store,
+            board_work=self.board_work,
         )
         self.event = EventService(self.board, self.board_store)
         self.card_note = CardNoteService(self.board, self.board_store, self.event)
@@ -261,6 +265,8 @@ class Services:
             settings, self.board, self.orchestrator, self.board_store, self.event
         )
         self.discussion.runs = self.run
+        # A round in a routed global thread is a write in it, refused to a key outside the route.
+        self.run.route_check = self.discussion.ensure_route_admits
         self.discussion.events = self.event
         # A route on a global thread is checked against the same overview the roles are given.
         self.discussion.overview = self.organisation_overview.read

@@ -178,8 +178,11 @@ def world(settings: Settings, *, roles: bool = True, unreadable: bool = False) -
         store,
         clock=lambda: NOW,
         new_id=ids,
+        board_work=work,
     )
     discussions.runs = runs
+    # As the composition root wires it: a round is a write in the thread.
+    runs.route_check = discussions.ensure_route_admits
     return World(state, boards, agents, work, engine, runs, discussions)
 
 

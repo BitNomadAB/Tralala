@@ -3,8 +3,11 @@ services change. List order stands in for SQLite's rowid order."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeIs
+
+from pydantic import JsonValue
 
 from app.db.generated.board import (
     CommentMentionJobsRow,
@@ -24,6 +27,7 @@ from app.repositories.discussions import (
     NamedVote,
     NoticeThread,
     Replies,
+    RouteReach,
     ThreadState,
 )
 from tests.unit.fakes.registry import ConstraintError, nocase
@@ -34,6 +38,27 @@ if TYPE_CHECKING:
 ACTIVE = ("running", "paused")
 # A thread on the board in one of these is no open question any more.
 OPEN_QUESTION_ENDS = frozenset({"closed", "cancelled", "approved", "vetoed"})
+
+
+def _is_object(value: JsonValue) -> TypeIs[dict[str, JsonValue]]:
+    return isinstance(value, dict)
+
+
+def routed_board_ids(route_json: str) -> list[JsonValue]:
+    """The SQL's ``json_each(route_json, '$.boards')``: the ``id`` of each entry that is an
+    object; nothing for a route that is not valid JSON, has no ``boards`` or holds a scalar."""
+    try:
+        payload: JsonValue = json.loads(route_json)
+    except ValueError:
+        return []
+    boards = payload.get("boards") if _is_object(payload) else None
+    if _is_object(boards):
+        entries: list[JsonValue] = list(boards.values())
+    elif isinstance(boards, list):
+        entries = boards
+    else:
+        return []
+    return [entry.get("id") for entry in entries if _is_object(entry)]
 
 
 def replies_in(state: BoardState, thread: DiscussionThreadsRow) -> Replies:
@@ -328,9 +353,12 @@ class FakeDiscussionReadRepository:
             )
         }
 
-    def notices(self, actor_id: str, *, limit: int) -> list[NoticeThread]:
+    def notices(self, actor_id: str, *, limit: int, reach: RouteReach) -> list[NoticeThread]:
         found: list[NoticeThread] = []
         for thread in self._state.discussions.values():
+            routed = routed_board_ids(thread.route_json)
+            route_valid = any(board in reach.live for board in routed)
+            routed_here = any(board in reach.worked for board in routed)
             marker = self._state.discussion_reads.get((thread.id, actor_id))
             read_at = None if marker is None else marker.last_read_at
             messages = [m for m in self._state.discussion_messages if m.discussion_id == thread.id]
@@ -354,6 +382,7 @@ class FakeDiscussionReadRepository:
                 and thread.status not in OPEN_QUESTION_ENDS
                 and not involved
                 and marker is None
+                and (routed_here or not route_valid)
             )
             if (involved and news) or run_failed or open_question:
                 found.append(
@@ -364,6 +393,8 @@ class FakeDiscussionReadRepository:
                         news=bool(news),
                         news_after_closed=bool(news) and bool(max(news)[2].after_closed),
                         run_failed=run_failed,
+                        route_valid=route_valid,
+                        routed_here=routed_here,
                     )
                 )
         found.sort(key=lambda entry: entry.thread.id)

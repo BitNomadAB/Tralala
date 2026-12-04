@@ -29,11 +29,13 @@ from ..schemas.discussions import (
 )
 from .activity import discussion_activity
 from .agents import RoleSnapshot
+from .board_work import BoardReach, BoardWorkService
 from .boards import GLOBAL_BOARD_MISSING
 from .discussion_answers import read_answer
 from .discussion_closing import CLOSED, close_thread, reopen_thread
 from .discussion_inbox import InboxPage, decided_by, last_reply_by, read_inbox, replies_of
 from .discussion_notices import Notices, global_board_id, read_global_notices, read_notices
+from .discussion_route_access import ensure_route_admits, narrowed
 from .discussion_routes import (
     RouteNames,
     checked_or_refused,
@@ -257,6 +259,7 @@ class DiscussionService:
         *,
         clock: Callable[[], str] = utcnow,
         new_id: Callable[[], str] = _new_id,
+        board_work: BoardWorkService | None = None,
     ) -> None:
         self.board_service = board_service
         self.agent = agent_service
@@ -264,6 +267,9 @@ class DiscussionService:
         self.registry = registry
         self._clock = clock
         self._new_id = new_id
+        # Which key works with which board: a routed global thread reaches those keys alone
+        # (``discussion_route_access``).
+        self.board_work = board_work if board_work is not None else BoardWorkService(registry)
         self.runs: RunService | None = None
         self.events: EventService | None = None
         # The installation's overview a route is checked against (``organisation_overview``).
@@ -332,9 +338,12 @@ class DiscussionService:
                 "An explanation is required for this decision", details={"field": "reason"}
             )
         self.board_service.ensure_active(board_id)
+        reach = self._write_reach(actor, board_id)
         now = self._clock()
         with self.store.writer(board_id) as repos:
             thread = _thread(repos, discussion_id)
+            if reach is not None:
+                ensure_route_admits(actor, thread, reach)
             if thread.status in CLOSED_THREAD_STATUSES:
                 raise Conflict("Discussion is already closed", details={"status": thread.status})
             if repos.runs.active(discussion_id) is not None:
@@ -400,10 +409,14 @@ class DiscussionService:
 
     def reopen(self, actor: ActorContext, board_id: str, discussion_id: str) -> DiscussionEntry:
         """The opener, or a signed-in person, opens a closed thread again
-        (``discussion_closing``)."""
+        (``discussion_closing``). A key outside a routed global thread's route is ``403
+        routed_elsewhere`` (``discussion_route_access``)."""
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
+        reach = self._write_reach(actor, board_id)
         with self.store.writer(board_id) as repos:
+            if reach is not None:
+                ensure_route_admits(actor, _thread(repos, discussion_id), reach)
             event = reopen_thread(
                 repos,
                 actor,
@@ -541,6 +554,29 @@ class DiscussionService:
         """Whether the board is the global one, the home of threads that belong to no project."""
         return board_id == global_board_id(self.registry)
 
+    def _reach(self, actor: ActorContext) -> BoardReach:
+        """The boards as a route reads them for the actor: what it worked with only when a route
+        narrows it (``discussion_route_access.narrowed``)."""
+        return self.board_work.reach(actor.actor_id if narrowed(actor) else None)
+
+    def _write_reach(self, actor: ActorContext, board_id: str) -> BoardReach | None:
+        """The reach a write by the actor on the board is checked against: ``None`` when no route
+        can narrow it, for a person or on a board that is not the global one."""
+        if not narrowed(actor):
+            return None
+        reach = self._reach(actor)
+        return reach if reach.global_id == board_id else None
+
+    def ensure_route_admits(self, actor: ActorContext, board_id: str, discussion_id: str) -> None:
+        """A key outside a routed global thread's route may not write in it: ``403
+        routed_elsewhere``, naming the routed boards (``discussion_route_access``). A round, and
+        pausing, resuming or stopping one (``RunService``), asks this first."""
+        reach = self._write_reach(actor, board_id)
+        if reach is None:
+            return
+        with self.store.reader(board_id) as repos:
+            ensure_route_admits(actor, _thread(repos, discussion_id), reach)
+
     def inbox(self, actor: ActorContext) -> InboxPage:
         """What waits for the person across every board that is not archived: the threads that
         wait for a decision, the ones the agents are talking in and the decided ones, each with
@@ -554,17 +590,18 @@ class DiscussionService:
         """What waits for the actor in the discussions of one board and of the global board, or
         without ``board_id`` of every board that is not archived, which names the boards and so
         needs ``boards:read`` beside ``discussions:read``; ``None`` when nothing waits
-        (``discussion_notices``)."""
+        (``discussion_notices``). A routed global thread's open question reaches a key only when
+        it works with a routed board (``discussion_route_access``)."""
         actor.require("discussions:read")
         if board_id is None:
             actor.require("boards:read")
-        return read_notices(self.registry, self.store, actor, board_id)
+        return read_notices(self.registry, self.store, actor, board_id, self._reach(actor))
 
     def global_notices(self, actor: ActorContext) -> Notices | None:
         """What waits for the actor in the global threads alone, for a call that names no board;
         ``None`` when nothing waits or the global board does not exist yet."""
         actor.require("discussions:read")
-        return read_global_notices(self.registry, self.store, actor)
+        return read_global_notices(self.store, actor, self._reach(actor))
 
     def mark_read(self, actor: ActorContext, board_id: str, discussion_id: str) -> ReadMarker:
         """The actor has read the thread now: its marker moves to now and to the thread's newest
@@ -789,12 +826,16 @@ class DiscussionService:
     ) -> DiscussionEntry:
         """Post a message, which may point at a Ticket (``payload.ticket``). A closed thread takes
         it as a comment after the close (``after_closed``), stays closed and never starts a round;
-        ``auto_run`` then reads ``thread_closed``."""
+        ``auto_run`` then reads ``thread_closed``. A key outside a routed global thread's route is
+        ``403 routed_elsewhere`` (``discussion_route_access``)."""
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
+        reach = self._write_reach(actor, board_id)
         now = self._clock()
         with self.store.writer(board_id) as repos:
             thread = _thread(repos, discussion_id)
+            if reach is not None:
+                ensure_route_admits(actor, thread, reach)
             if payload.parent_message_id and not repos.messages.belongs(
                 payload.parent_message_id, discussion_id
             ):
