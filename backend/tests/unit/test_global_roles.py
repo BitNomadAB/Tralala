@@ -18,7 +18,7 @@ from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import ServiceUnavailable
 from app.repositories.discussions import UNROUTED
-from app.schemas.discussions import DiscussionCreate
+from app.schemas.discussions import DiscussionCreate, DiscussionMessageCreate
 from app.services.agents import AgentService
 from app.services.board_work import BoardWorkService
 from app.services.discussions import DiscussionService
@@ -510,8 +510,8 @@ def test_a_role_that_cannot_be_reached_says_so_under_its_name_and_fails_the_run(
     # The run counts as failed for whoever started it.
     with w.boards[GLOBAL].reader(GLOBAL) as repos:
         (notice,) = repos.reads.notices(OPENER.actor_id, limit=10, reach=UNROUTED)
-        # The opener is a key, so its question counts with the Architect's answer; the entry not.
-        assert repos.messages.agent_answers(thread_id) == 2
+        # Only the Architect's answer counts: not the opening key's question, not the entry.
+        assert repos.messages.agent_answers(thread_id) == 1
     assert notice.run_failed is True
 
 
@@ -621,3 +621,20 @@ def test_a_run_that_failed_with_some_roles_reads_answered_only_when_a_role_answe
         "reason": "Coordinator: unreachable",
         "message": "The organisation's roles could not answer. The thread stays open for everyone.",
     }
+
+
+def test_a_thread_with_only_a_key_s_messages_has_no_agent_answer(settings: Settings) -> None:
+    """A key writes as an agent too; its question and its comment are no answer of the roles."""
+    w = world(settings)
+    w.discussions.runs = None
+    thread_id = str(ask(w)["id"])
+    w.discussions.add_message(
+        OPENER, GLOBAL, thread_id, DiscussionMessageCreate(content="Anyone? BitNomad waits.")
+    )
+    state = w.boards[GLOBAL].state
+    state.runs["run-1"] = run_row(status="completed").__replace__(discussion_id=thread_id)
+    with w.boards[GLOBAL].reader(GLOBAL) as repos:
+        assert repos.messages.agent_answers(thread_id) == 0
+    roles = w.discussions.get(GLOBAL, thread_id)["roles"]
+    assert isinstance(roles, dict)
+    assert roles["state"] == "failed"

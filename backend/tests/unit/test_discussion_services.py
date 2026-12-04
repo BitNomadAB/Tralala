@@ -384,6 +384,15 @@ def test_a_roundtable_cannot_agree_in_its_opening_round() -> None:
     assert round_of(w)["unanimous"] is False
 
 
+def test_a_key_s_comment_is_no_earlier_answer_for_a_roundtable() -> None:
+    w = world("alpha", "beta", mode="roundtable")
+    w.discussions.add_message(BOT, BOARD_ID, THREAD, DiscussionMessageCreate(content="Go on."))
+    with w.store.reader(BOARD_ID) as repos:
+        assert repos.messages.agent_answers(THREAD) == 0
+    w.agents.scripts = {"alpha": [answer("Yes.")], "beta": [answer("Yes too.")]}
+    assert round_of(w)["unanimous"] is False
+
+
 def test_a_round_stops_when_the_run_is_no_longer_running() -> None:
     w = world("alpha")
     w.state.runs["run-1"] = run_row(status="paused")
