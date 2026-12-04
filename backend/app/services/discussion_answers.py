@@ -17,19 +17,24 @@ technical and unchecked but for its length. Every finding names the field, the r
 (``AnswerFinding``), for example ``conditions[1]: looks like a file path (Banner.tsx)``; a list
 item is named by its 0-based index. An answer stored under older, looser limits is read as it is
 (``read_answer``).
+
+How an answer is judged beyond those fixed limits is ``AnswerRules``: the names its sign may use
+although they look like a code symbol (``BitNomad``, ``GitHub``), because the thread or the
+installation names them (``discussion_names.known_names``); every other plain-text rule holds for
+them.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import TypedDict, TypeIs
 
 from pydantic import JsonValue
 
-from .plain_text import plain_rules, sentence_count, word_count
+from .plain_text import known_words, plain_rules, sentence_count, word_count
 from .runtime import ResponseSchema
 
 VERSION = 1
@@ -122,6 +127,22 @@ def shape_error(field: str, rule: str, text: str) -> AnswerShapeError:
     return AnswerShapeError([finding(field, rule, text)])
 
 
+@dataclass(frozen=True, slots=True)
+class AnswerRules:
+    """How an answer is judged beyond the standard's fixed limits: ``known``, the words of the
+    names its sign may use although they look like a code symbol (``plain_text.known_words``)."""
+
+    known: frozenset[str] = frozenset()
+
+
+STRICT = AnswerRules()
+
+
+def answer_rules(known: Iterable[str] = ()) -> AnswerRules:
+    """The rules with ``known`` as the names the sign may use, each name split into its words."""
+    return AnswerRules(known=known_words(known))
+
+
 def _is_object(value: JsonValue) -> TypeIs[dict[str, JsonValue]]:
     return isinstance(value, dict)
 
@@ -211,15 +232,16 @@ def _candidates(text: str) -> list[tuple[dict[str, JsonValue], str]]:
 class _Reader:
     """Reads an object field by field and collects every finding instead of stopping at one."""
 
-    def __init__(self, payload: dict[str, JsonValue]) -> None:
+    def __init__(self, payload: dict[str, JsonValue], rules: AnswerRules) -> None:
         self.payload = payload
+        self.rules = rules
         self.findings: list[AnswerFinding] = []
 
     def add(self, field: str, rule: str, text: str) -> None:
         self.findings.append(finding(field, rule, text))
 
     def plain(self, field: str, text: str) -> None:
-        for rule, phrase in plain_rules(text):
+        for rule, phrase in plain_rules(text, self.rules.known):
             self.add(field, rule, phrase)
 
     def choice(self, key: str, allowed: tuple[str, ...]) -> str:
@@ -302,10 +324,13 @@ class _Reader:
         return [entry for _, entry in listed]
 
 
-def read_object(payload: dict[str, JsonValue]) -> tuple[DiscussionAnswer, str]:
+def read_object(
+    payload: dict[str, JsonValue], rules: AnswerRules = STRICT
+) -> tuple[DiscussionAnswer, str]:
     """The answer an object states, and its ``reasoning``; ``AnswerShapeError`` with every finding,
-    field by field, when it breaks the standard. Keys outside the standard are ignored."""
-    reader = _Reader(payload)
+    field by field, when it breaks the standard as ``rules`` judge it. Keys outside the standard
+    are ignored."""
+    reader = _Reader(payload, rules)
     position = reader.choice("position", POSITIONS)
     recommendation = reader.recommendation()
     lists = {key: reader.items(key) for key in LISTS}
@@ -364,13 +389,18 @@ def _recommendation(answer: DiscussionAnswer) -> str:
     return answer["recommendation"]
 
 
-def parse_answer(text: str) -> tuple[DiscussionAnswer, str]:
-    """The structured answer in a provider's text and the prose to store as ``content``.
+def parse_answer(text: str, rules: AnswerRules = STRICT) -> tuple[DiscussionAnswer, str]:
+    """The structured answer in a provider's text, as ``rules`` judge it, and the prose to store
+    as ``content``.
 
     The prose is ``reasoning``, else the text around the object, else the recommendation, so a
     message is never empty. ``AnswerShapeError`` carries every finding of the best candidate.
     """
-    return parse_object(text, read_object, _recommendation)
+
+    def read(payload: dict[str, JsonValue]) -> tuple[DiscussionAnswer, str]:
+        return read_object(payload, rules)
+
+    return parse_object(text, read, _recommendation)
 
 
 def prose_answer(problem: str) -> DiscussionAnswer:

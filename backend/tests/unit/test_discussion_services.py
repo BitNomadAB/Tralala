@@ -570,6 +570,38 @@ def test_a_round_repairs_an_answer_once_and_keeps_one_that_stays_prose() -> None
     assert outcome["unanimous"] is False
 
 
+def test_a_name_the_installation_or_the_thread_holds_passes_the_sign_and_its_repair() -> None:
+    w = world("alpha", "beta")
+    w.registry.boards["b-2"] = board_row("b-2", name="MatchMap")
+    w.state.discussions[THREAD] = w.state.discussions[THREAD].__replace__(
+        goal="Should bitnomad keep it?"
+    )
+    long = " ".join(["word"] * 25)
+    w.agents.scripts = {
+        "alpha": [answer("Board.", recommendation="Use MatchMap for it.")],
+        # The repair is judged with the same names: a name the question holds passes there too.
+        "beta": [
+            answer("Long.", recommendation=long),
+            answer("Short.", recommendation="Ask BitNomad's owner."),
+        ],
+    }
+    round_of(w)
+    alpha, beta = (json.loads(m.answer_json) for m in w.state.discussion_messages)
+    assert (alpha["format"], alpha["recommendation"]) == ("structured", "Use MatchMap for it.")
+    assert (beta["format"], beta["recommendation"]) == ("repaired", "Ask BitNomad's owner.")
+
+
+def test_a_symbol_nothing_names_still_costs_the_repair() -> None:
+    w = world("alpha")
+    w.agents.scripts = {
+        "alpha": [answer("Code.", recommendation="Rename loopQuestions."), answer("Fine.")]
+    }
+    round_of(w)
+    assert w.agents.calls == ["alpha", "alpha"]
+    repair = w.agents.prompts[1][2]["content"]
+    assert repair.startswith("recommendation: looks like a code symbol (loopQuestions)\n")
+
+
 def test_the_next_participant_reads_the_earlier_answer_as_one_line_first() -> None:
     w = world("alpha", "beta")
     w.agents.scripts = {"alpha": [answer("Small.")], "beta": [answer("Fine.")]}

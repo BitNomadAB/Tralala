@@ -40,6 +40,7 @@ from .agents import RoleSnapshot
 from .discussion_answers import GO, answer_instructions, answer_line, read_answer
 from .discussion_ask import STANDARD, AnswerCall, AnswerFor, AnswerForm, ask_participant
 from .discussion_ask import usage_tokens as usage_tokens  # mentions and the tests read it here
+from .discussion_names import InstallationNames, installation_names, known_names
 from .discussion_routes import (
     RoleClaim,
     Route,
@@ -228,7 +229,8 @@ class _Place:
 
 @dataclass(frozen=True, slots=True)
 class _Step:
-    """What every participant of one round is asked with."""
+    """What every participant of one round is asked with, and the installation's names its
+    answers' signs may use (``discussion_names``)."""
 
     board_id: str
     run_id: str
@@ -238,6 +240,7 @@ class _Step:
     thread: DiscussionThreadsRow
     history: str
     place: _Place
+    names: InstallationNames
 
 
 @dataclass(slots=True)
@@ -317,6 +320,16 @@ class Orchestrator:
             return _Place(organisation_briefing(overview, title), overview, roles)
         return _Place(board_briefing(board, title))
 
+    def _names(self) -> InstallationNames:
+        """The installation's project boards, repositories and agents by name, read once a
+        round."""
+        with self.registry.reader() as registry:
+            return installation_names(
+                registry.boards.all(),
+                registry.code_repositories.all(),
+                registry.agents.listing(contains=None, enabled=None),
+            )
+
     def run_round(
         self,
         board_id: str,
@@ -352,6 +365,7 @@ class Orchestrator:
             thread=thread,
             history=history,
             place=place,
+            names=self._names(),
         )
         tally = _Tally()
         for participant in participants:
@@ -428,7 +442,10 @@ class Orchestrator:
         }
         with self.store.writer(board_id) as repos:
             started_event = self._record(repos, discussion_id, AGENT_STARTED, identity)
+            # What the thread holds now, earlier answers of this round included.
+            written = repos.messages.for_thread(discussion_id)
         self._emit(board_id, started_event)
+        known = known_names(step.thread, written, participant.participant_id, step.names)
         call_started = self._monotonic()
         asked = ask_participant(
             self._call_completion,
@@ -438,6 +455,7 @@ class Orchestrator:
             messages=messages,
             about=AnswerFor(discussion_id, participant.participant_id, step.round_number),
             form=form,
+            known=known,
         )
         duration_ms = int((self._monotonic() - call_started) * 1000)
         if not asked["ok"]:

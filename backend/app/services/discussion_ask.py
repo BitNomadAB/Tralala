@@ -17,7 +17,7 @@ it (``role_answers.ROLE_FORM``: guidance and a route, ``claim`` in what comes ba
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import NamedTuple, Protocol, TypedDict, TypeGuard
 
@@ -25,8 +25,10 @@ from .discussion_answers import (
     ITEM_CHARS,
     ITEMS,
     RECOMMENDATION_WORDS,
+    AnswerRules,
     AnswerShapeError,
     DiscussionAnswer,
+    answer_rules,
     answer_schema,
     parse_answer,
     prose_answer,
@@ -60,16 +62,17 @@ class Parsed(NamedTuple):
 @dataclass(frozen=True, slots=True)
 class AnswerForm:
     """What a participant is asked to answer in: the schema a provider may enforce, the parser
-    (``AnswerShapeError`` with every finding) and the sentence a repair ends with."""
+    (``AnswerShapeError`` with every finding, as the rules judge the answer) and the sentence a
+    repair ends with."""
 
     name: str
     schema: Callable[[], ResponseSchema]
-    parse: Callable[[str], Parsed]
+    parse: Callable[[str, AnswerRules], Parsed]
     repair: str
 
 
-def _standard(text: str) -> Parsed:
-    answer, content = parse_answer(text)
+def _standard(text: str, rules: AnswerRules) -> Parsed:
+    answer, content = parse_answer(text, rules)
     return Parsed(answer, content, None)
 
 
@@ -164,9 +167,13 @@ def ask_participant(
     messages: Sequence[Message],
     about: AnswerFor,
     form: AnswerForm = STANDARD,
+    known: Iterable[str] = (),
 ) -> Asked:
-    """One participant's answer in its form, repaired once, else kept as prose."""
+    """One participant's answer in its form, repaired once, else kept as prose. ``known`` are the
+    names its sign may use although they look like a code symbol
+    (``discussion_names.known_names``); the first answer and the repair are judged alike."""
     schema = form.schema()
+    rules = answer_rules(known)
     row = dict(agent_row)
     first = call(
         settings, row, system_prompt=system_prompt, messages=messages, response_schema=schema
@@ -186,7 +193,7 @@ def ask_participant(
     model = _model(first)
     text = first["text"]
     try:
-        answer, content, claim = form.parse(text)
+        answer, content, claim = form.parse(text, rules)
     except AnswerShapeError as problem:
         shape = problem
         last = str(problem)
@@ -221,7 +228,7 @@ def ask_participant(
         model = _model(again) or model
         attempt = again["text"]
         try:
-            answer, content, claim = form.parse(attempt)
+            answer, content, claim = form.parse(attempt, rules)
         except AnswerShapeError as problem:
             shape = problem
             last = str(problem)
