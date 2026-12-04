@@ -99,7 +99,7 @@ test.describe("a discussion on a Ticket", () => {
       await expect(thread.getByText("No agent could be reached", { exact: true })).toBeVisible();
       const answers = thread.getByRole("list", { name: "Answers" });
       await expect(
-        answers.getByText(`No answer from ${agentName}: the agent could not be reached.`),
+        answers.getByText(`${agentName} could not answer: its provider could not be reached.`),
       ).toBeVisible();
       const facts = thread.getByRole("group", { name: "Facts" });
       await expect(facts).toContainText("1 of 3");
