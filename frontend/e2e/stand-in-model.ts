@@ -4,8 +4,10 @@ import { listeningPort } from "./ports";
 /**
  * A stand-in OpenAI-compatible model for the generation journeys: it answers slowly, so the
  * intermediate steps of a run are visible, fails for one model and calls the connection test's
- * dummy tool for another, as a model that takes tools does. Every chat request is recorded, so a
- * journey can say what the server sent the model.
+ * dummy tool for another, as a model that takes tools does. Asked as one of the organisation's roles
+ * on a global thread, it answers in the role's form and routes the question to the board a journey
+ * named (`routeRolesTo`). Every chat request is recorded, so a journey can say what the server sent
+ * the model.
  */
 export const SLOW_MODEL = "slow-model";
 export const BROKEN_MODEL = "broken-model";
@@ -55,6 +57,41 @@ interface ChatMessage {
   content?: unknown;
 }
 
+/** What a request asks of one of the organisation's roles on a global thread, and only that. */
+const ROLE_ASK = "you also say where this question belongs";
+
+/** The project board the roles route a global question to; none until a journey names one. */
+let roleRoute: string | null = null;
+
+/** Makes an organisation role answer every global question with a route to `boardName`. */
+export function routeRolesTo(boardName: string | null): void {
+  roleRoute = boardName;
+}
+
+/** The answer of an organisation role: a plain yes, its guidance and the route to one board. */
+export const ROLE_RECOMMENDATION = "Take this question to the team of the project board named.";
+export const ROLE_GUIDANCE = "The question belongs to one project. Ask the team that works there.";
+
+function roleAnswer(): unknown {
+  return {
+    position: "yes",
+    recommendation: ROLE_RECOMMENDATION,
+    pros: [],
+    cons: [],
+    conditions: [],
+    open_questions: [],
+    confidence: "high",
+    reasoning: "The overview names one project board whose work matches the question.",
+    guidance: ROLE_GUIDANCE,
+    route: { boards: roleRoute === null ? [] : [roleRoute], repositories: [], agents: [] },
+  };
+}
+
+/** Whether the request asks for an organisation role's answer. */
+function asksRole(messages: unknown): boolean {
+  return JSON.stringify(messages ?? []).includes(ROLE_ASK);
+}
+
 /** The brief for people of a RoadMap: its goal in one line; the page counts the Tickets. */
 const ROADMAP_BRIEF = { schema_version: 2, goal: "The plan is done and its Tickets are complete." };
 
@@ -79,6 +116,8 @@ export interface Received {
   tools: string[];
   analysis: boolean;
   brief: unknown;
+  /** It asked for an organisation role's answer on a global thread. */
+  role: boolean;
 }
 
 export const received: Received[] = [];
@@ -95,9 +134,10 @@ function read(body: string): Received {
       tools: (parsed.tools ?? []).map((tool) => tool.function?.name ?? ""),
       analysis: JSON.stringify(parsed.messages ?? []).includes("Purpose: analysis"),
       brief: briefFor(parsed.messages),
+      role: asksRole(parsed.messages),
     };
   } catch {
-    return { model: "", tools: [], analysis: false, brief: null };
+    return { model: "", tools: [], analysis: false, brief: null, role: false };
   }
 }
 
@@ -128,7 +168,8 @@ function answer(response: http.ServerResponse, request: Received) {
     json(response, 400, { error: { message: "Model Not Exist" } });
     return;
   }
-  const content = "```json\n" + JSON.stringify(request.brief ?? ANALYSIS) + "\n```";
+  const body = request.role ? roleAnswer() : (request.brief ?? ANALYSIS);
+  const content = "```json\n" + JSON.stringify(body) + "\n```";
   setTimeout(
     () => json(response, 200, { choices: [{ message: { content } }], usage: { total_tokens: 21 } }),
     request.model === PATIENT_MODEL ? 6000 : 2500,

@@ -16,6 +16,27 @@ export async function createAgent(page: Page, name: string, url: string): Promis
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
 }
 
+/**
+ * Asks a question in the global threads from the Discussions page, as a person does with Ask
+ * globally, and waits for its page; the global board's id and the thread's id.
+ */
+export async function askGlobally(
+  page: Page,
+  title: string,
+  question: string,
+): Promise<{ boardId: string; discussionId: string }> {
+  await page.goto("/discussions");
+  await page.getByRole("button", { name: "Ask globally" }).click();
+  const ask = page.getByRole("dialog", { name: "Ask globally" });
+  await ask.getByLabel("Title").fill(title);
+  await ask.getByLabel("Question").fill(question);
+  await ask.getByRole("button", { name: "Ask", exact: true }).click();
+  await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
+  const ids = /\/boards\/([0-9a-f-]{36})\/discussions\/([0-9a-f-]{36})/.exec(page.url());
+  if (!ids?.[1] || !ids[2]) throw new Error(`No discussion in ${page.url()}`);
+  return { boardId: ids[1], discussionId: ids[2] };
+}
+
 /** The Ticket's Activity, on the tab whose name matches `tab`; returns the tab's panel. */
 export async function activityTab(ticket: Locator, tab: RegExp): Promise<Locator> {
   const activity = ticket.getByRole("region", { name: "Activity" });
