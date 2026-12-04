@@ -315,7 +315,11 @@ the "one backend process per data directory" rule intact.
   answer the message and vote are not inserted again; a round with only repeats ends the run as
   `no_progress` and is never read as agreement.
 - Termination is explicit: `completed` (rounds used up), `completed` with `stop_reason=consensus`,
-  `stopped`, `failed` (every participant errored), `budget_exhausted` or `no_progress`. A run whose
+  `stopped`, `failed` (every participant errored, `all_participants_failed`, or one did while the
+  others answered, `participant_failed`), `budget_exhausted` or `no_progress`. A participant whose
+  call failed leaves an entry under its own name (`status` `failed`, no answer and no vote) that
+  says it could not answer and the class of the reason (could not connect, timed out, an error
+  status, an answer that could not be read), never the error itself. A run whose
   round was interrupted by pause/stop still records that partial round, which is why
   `rounds_completed` can advance once after a pause.
 - Only one run per thread can be active; review decisions are rejected while a run is running or

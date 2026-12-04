@@ -23,7 +23,7 @@ from app.services.discussions import (
 )
 from app.services.orchestrator import Orchestrator, RoundOutcome, usage_tokens
 from app.services.runs import RunService, classify
-from app.services.runtime import Completion, ResponseSchema
+from app.services.runtime import Completion, ResponseSchema, timeout_error
 from app.services.runtime_tools import Message
 from tests.unit.fakes.board import (
     BOARD_ID,
@@ -112,6 +112,11 @@ def said(text: str, tokens: int = 10) -> Completion:
         "model": "m",
         "usage": {"total_tokens": tokens},
     }
+
+
+def fails(error: str) -> Completion:
+    """A provider call that failed with ``error``."""
+    return {"ok": False, "error": error, "text": "", "tool_calls": []}
 
 
 def answer(
@@ -305,6 +310,72 @@ def test_a_failed_or_missing_agent_is_a_failure_not_an_answer() -> None:
         {"agent": "Alpha", "error": "unreachable"},
         {"agent": "Beta", "error": "agent_missing"},
     ]
+    # Each one says so in the thread under its own name; no vote, no answer, no digest.
+    assert [
+        (m.author_actor_id, m.author_type, m.status, m.content, m.answer_json, m.content_sha256)
+        for m in w.state.discussion_messages
+    ] == [
+        (
+            "alpha",
+            "agent",
+            "failed",
+            "Alpha could not answer: its provider could not be reached.",
+            "{}",
+            None,
+        ),
+        (
+            "beta",
+            "agent",
+            "failed",
+            "Beta could not answer: the agent no longer exists.",
+            "{}",
+            None,
+        ),
+    ]
+    assert w.state.votes == []
+    assert w.state.discussion_messages[0].round_number == 1
+
+
+def test_one_participant_that_cannot_answer_leaves_the_others_answers_and_fails_the_run() -> None:
+    w = world("alpha", "beta")
+    w.agents.scripts = {
+        "alpha": [answer("Yes.")],
+        "beta": [fails("HTTP 503: down at 10.0.0.9")],
+    }
+    w.runs.start(ADA, BOARD_ID, THREAD, rounds=2, background=False)
+    alpha, beta = w.state.discussion_messages
+    assert (alpha.content, alpha.status, json.loads(alpha.answer_json)["position"]) == (
+        "Yes.",
+        "posted",
+        "yes",
+    )
+    assert beta.content == "Beta could not answer: its provider answered with an error status."
+    assert [v.participant_id for v in w.state.votes] == ["alpha"]
+    run = w.state.runs[next(iter(w.state.runs))]
+    # The run stops after the round with the failure and counts as failed.
+    assert (run.status, run.stop_reason, run.rounds_completed) == (
+        "failed",
+        "participant_failed",
+        1,
+    )
+    assert run.error == "Beta: HTTP 503: down at 10.0.0.9"
+    # The entry is not an answer: a roundtable's next round still needs a real one first.
+    with w.store.reader(BOARD_ID) as repos:
+        assert repos.messages.agent_answers(THREAD) == 1
+
+
+def test_a_participant_that_cannot_answer_on_a_board_thread_leaves_its_entry_too() -> None:
+    w = world("alpha")
+    w.state.discussions[THREAD] = w.state.discussions[THREAD].__replace__(card_id=None)
+    w.agents.scripts = {"alpha": [fails(timeout_error(60))]}
+    outcome = round_of(w)
+    assert outcome["failures"] == [{"agent": "Alpha", "error": timeout_error(60)}]
+    (entry,) = w.state.discussion_messages
+    assert (entry.author_name, entry.status, entry.content) == (
+        "Alpha",
+        "failed",
+        "Alpha could not answer: its provider did not answer in time.",
+    )
 
 
 def test_a_roundtable_cannot_agree_in_its_opening_round() -> None:
@@ -366,6 +437,11 @@ def test_classify_names_why_a_round_ends_the_run() -> None:
     assert classify(run, outcome_of(budget_hit=True)) == ("budget_exhausted", "token_budget")
     assert classify(run, outcome_of(unanimous=True)) == ("completed", "consensus")
     assert classify(run, outcome_of()) == ("completed", None)
+    one_failed = outcome_of(unanimous=True)
+    one_failed["failures"] = [{"agent": "Beta", "error": "unreachable"}]
+    assert classify(run, one_failed) == ("failed", "participant_failed")
+    one_failed["answers"] = 0
+    assert classify(run, one_failed) == ("failed", "all_participants_failed")
     timed = run.__replace__(time_budget_seconds=1, elapsed_ms=2000)
     assert classify(timed, outcome_of()) == ("budget_exhausted", "time_budget")
 

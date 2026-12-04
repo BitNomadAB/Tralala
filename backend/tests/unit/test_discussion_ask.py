@@ -19,16 +19,19 @@ from app.services.discussion_answers import (
 )
 from app.services.discussion_ask import (
     ANSWER_REPAIR,
+    FAILURE_REASONS,
     MAX_REPAIRS,
     STANDARD,
     AnswerFor,
     ask_participant,
+    could_not_answer,
+    failure_kind,
     kept_answer,
     repair_message,
     usage_tokens,
 )
 from app.services.role_answers import ROLE_FORM
-from app.services.runtime import Completion, ResponseSchema
+from app.services.runtime import Completion, ResponseSchema, timeout_error
 from app.services.runtime_tools import Message
 from tests.unit.log_lines import events
 
@@ -353,3 +356,45 @@ def test_an_organisation_role_keeps_its_guidance_and_route_when_kept() -> None:
     )
     other = AnswerShapeError([finding("recommendation", "words", "25 words; at most 20")])
     assert kept_answer(STANDARD, BROKEN, other, STRICT) is None
+
+
+# --- a participant that could not answer ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("error", "kind"),
+    [
+        (timeout_error(60), "timed_out"),
+        ("HTTP 503: upstream down at 10.0.0.5", "error_status"),
+        ("HTTP 401", "error_status"),
+        ("tools_refused: HTTP 400: tools unsupported", "error_status"),
+        ("a2a:-32000", "error_status"),
+        ("malformed_response", "unreadable"),
+        ("a2a_empty_response", "unreadable"),
+        ("ConnectError", "could_not_connect"),
+        ("ValidationFailure", "could_not_connect"),
+        ("agent_missing", "agent_missing"),
+        ("the line went quiet", "failed"),
+    ],
+)
+def test_a_failed_call_is_named_by_its_class(error: str, kind: str) -> None:
+    assert failure_kind(error) == kind
+
+
+def test_the_entry_says_who_could_not_answer_and_why_never_the_error_itself() -> None:
+    assert could_not_answer("Architect", "ConnectError") == (
+        "Architect could not answer: its provider could not be reached."
+    )
+    assert could_not_answer("Architect", timeout_error(30)) == (
+        "Architect could not answer: its provider did not answer in time."
+    )
+    told = could_not_answer("Coordinator", "HTTP 500: key sk-123 at https://10.0.0.5/v1 failed")
+    assert told == "Coordinator could not answer: its provider answered with an error status."
+    assert set(FAILURE_REASONS) == {
+        "could_not_connect",
+        "timed_out",
+        "error_status",
+        "unreadable",
+        "agent_missing",
+        "failed",
+    }

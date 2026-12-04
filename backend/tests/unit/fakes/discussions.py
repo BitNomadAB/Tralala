@@ -249,7 +249,11 @@ class FakeDiscussionMessageRepository:
         return len(self._live(discussion_id))
 
     def agent_answers(self, discussion_id: str) -> int:
-        return sum(1 for row in self._live(discussion_id) if row.author_type == "agent")
+        return sum(
+            1
+            for row in self._live(discussion_id)
+            if row.author_type == "agent" and row.status != "failed"
+        )
 
     def replies(self, discussion_ids: Sequence[str]) -> dict[str, Replies]:
         threads = (self._state.discussions.get(discussion_id) for discussion_id in discussion_ids)

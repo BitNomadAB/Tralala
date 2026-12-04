@@ -207,6 +207,36 @@ describe("the rows and the rounds", () => {
     expect(rows[0]?.answer?.open_questions).toEqual(["Who rewrites a wrong assumption?"]);
   });
 
+  it("reads an agent's entry that it could not answer as no answer, with what the thread says", () => {
+    const base = thread();
+    const could = (id: string, name: string, minute: number) => ({
+      id,
+      parent_message_id: null,
+      author_actor_id: `agent-${name}`,
+      author_type: "agent",
+      author_name: name,
+      author_role: null,
+      content: `${name} could not answer: its provider could not be reached.`,
+      status: "failed",
+      model: null,
+      round_number: 3,
+      created_at: `2026-11-08T11:${String(minute).padStart(2, "0")}:00Z`,
+      answer: null,
+      after_closed: false,
+      ref_ticket: null,
+    });
+    const rows = stanceRows({
+      ...base,
+      messages: [...base.messages, could("f-delta", "Delta", 1), could("f-charlie", "Charlie", 2)],
+    });
+    expect(rows.map((row) => [row.name, row.kind, row.failure])).toEqual([
+      ["Alpha", "answer", null],
+      ["Bravo", "answer", null],
+      ["Charlie", "prose", "Charlie could not answer: its provider could not be reached."],
+      ["Delta", "none", "Delta could not answer: its provider could not be reached."],
+    ]);
+  });
+
   it("reads an answer from before the standard as prose", () => {
     const base = thread();
     const rows = stanceRows({

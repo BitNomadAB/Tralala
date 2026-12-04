@@ -914,8 +914,12 @@ which is what protects the bill. When a caller sends no budget, the run takes
 still means "exhaust immediately".
 
 Run statuses: `running`, `paused`, `stopped`, `completed`, `failed`, `budget_exhausted`,
-`no_progress`. A run stops at consensus, when the requested rounds are used up, when every
-participant fails, when answers repeat (duplicate guard), or when a budget is exhausted. Thread
+`no_progress`. A run stops at consensus, when the requested rounds are used up, when a
+participant fails (`failed`, with `stop_reason` `all_participants_failed` or `participant_failed`;
+the others' answers stand), when answers repeat (duplicate guard), or when a budget is exhausted.
+A participant that could not answer leaves a message under its own name with `status` `failed`
+and `answer` `null`, whose `content` says it could not answer and the class of the reason, never
+the error itself. Thread
 `run_state` mirrors `idle`/`running`/`paused`/`stopped` for the UI.
 
 A round in which every agent repeated its previous text produced no new argument, so it is reported

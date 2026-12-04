@@ -28,11 +28,11 @@ from .events import RUN_FINISHED, RUN_STARTED, STATUS_CHANGED, Event, EventServi
 from .orchestrator import Failure, RoundOutcome
 from .runs_rounds import (
     classify,
-    failed_calls,
     finish_run,
     log_run_activity,
     record_event,
     record_round,
+    run_error,
     time_exhausted,
 )
 from .runs_views import RunEntry, recent_runs, require_run, serialize_run
@@ -443,13 +443,9 @@ class RunService:
                 status, reason = classify(run, outcome)
                 self._record_round(board_id, discussion_id, run, outcome, status)
                 if status != "completed" or reason == "consensus":
-                    # A run whose every call failed keeps each agent's error, so the thread can
-                    # say why nobody answered.
-                    error = (
-                        failed_calls(outcome["failures"])
-                        if reason == "all_participants_failed"
-                        else None
-                    )
+                    # A run that a participant's failure ended keeps each failed call's error, so
+                    # the thread can say why that participant did not answer.
+                    error = run_error(reason, outcome["failures"])
                     self._finish(board_id, discussion_id, run_id, status, reason, error=error)
                     break
         except Exception as exc:  # noqa: BLE001 - recorded on the run, surfaced to the caller

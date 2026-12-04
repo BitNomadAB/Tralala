@@ -97,9 +97,16 @@ def _failed(error: str) -> Completion:
     return {"ok": False, "error": error, "text": "", "tool_calls": []}
 
 
+TIMEOUT_ERROR = "No answer within"
+"""How ``timeout_error`` begins: what tells a timed-out call from another failure."""
+
+MALFORMED_ERRORS = frozenset({"malformed_response", "a2a_empty_response"})
+"""The errors of a call that was answered with nothing Tralala could read."""
+
+
 def timeout_error(timeout: float) -> str:
     """A call that ran out of time is the agent's setting, not a provider fault; say which."""
-    return f"No answer within {timeout:g} s (the agent's timeout setting)"
+    return f"{TIMEOUT_ERROR} {timeout:g} s (the agent's timeout setting)"
 
 
 def _timeout(agent_row: Mapping[str, object]) -> float:

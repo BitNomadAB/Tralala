@@ -305,8 +305,10 @@ _NEWEST_MESSAGES = text(
     f" WHERE {_LIVE} ORDER BY created_at DESC LIMIT :limit"
 )
 _COUNT_MESSAGES = text(f"SELECT COUNT(*) FROM discussion_messages WHERE {_LIVE}")  # noqa: S608
+# An agent's entry that says it could not answer (status ``failed``) is not an answer.
 _AGENT_ANSWERS = text(
     f"SELECT COUNT(*) FROM discussion_messages WHERE {_LIVE} AND author_type = 'agent'"  # noqa: S608
+    " AND status != 'failed'"
 )
 # Each thread's replies in one statement: what anyone but its opener wrote, not deleted, and the
 # author of the newest such message.
