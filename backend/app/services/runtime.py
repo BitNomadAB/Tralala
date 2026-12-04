@@ -221,6 +221,16 @@ def _agent_headers(api_key: str | None) -> dict[str, str]:
     return headers
 
 
+CREDENTIAL_UNUSABLE = "credential_unusable"
+"""The error of a call that never went out because the agent's stored key could not be used."""
+
+
+class CredentialUnusable(ValidationFailure):
+    """The agent's stored key cannot be decrypted: a ``422`` as before, which a caller that asks
+    several agents (a discussion round) tells apart from any other refusal and turns into that
+    agent's failure (``CREDENTIAL_UNUSABLE``)."""
+
+
 def _agent_key(settings: object, agent_row: Mapping[str, object]) -> str | None:
     ciphertext = agent_row.get("api_key_ciphertext")
     if not ciphertext:
@@ -228,7 +238,7 @@ def _agent_key(settings: object, agent_row: Mapping[str, object]) -> str | None:
     try:
         return open_secret(_app_settings(settings), str(ciphertext))
     except CredentialError as exc:
-        raise ValidationFailure("Agent credential cannot be decrypted") from exc
+        raise CredentialUnusable("Agent credential cannot be decrypted") from exc
 
 
 def _transcript(system_prompt: str, messages: Sequence[Message]) -> str:

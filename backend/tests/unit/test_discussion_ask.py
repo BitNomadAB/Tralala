@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 
 import pytest
 
+from app.core.config import Settings
+from app.services import runtime
 from app.services.discussion_answers import (
     STRICT,
     AnswerShapeError,
@@ -374,6 +376,7 @@ def test_an_organisation_role_keeps_its_guidance_and_route_when_kept() -> None:
         ("ConnectError", "could_not_connect"),
         ("ValidationFailure", "could_not_connect"),
         ("agent_missing", "agent_missing"),
+        ("credential_unusable", "credential_unusable"),
         ("the line went quiet", "failed"),
     ],
 )
@@ -396,5 +399,20 @@ def test_the_entry_says_who_could_not_answer_and_why_never_the_error_itself() ->
         "error_status",
         "unreadable",
         "agent_missing",
+        "credential_unusable",
         "failed",
     }
+    assert could_not_answer("Architect", "credential_unusable") == (
+        "Architect could not answer: its stored key could not be used."
+    )
+
+
+def test_a_stored_key_that_cannot_be_used_is_the_participant_s_failed_call(
+    settings: Settings,
+) -> None:
+    """The real call refuses the key before anything goes out, so no network is touched."""
+    row = {"id": "a", "base_url": "http://127.0.0.1:9/v1", "api_key_ciphertext": "not-a-token"}
+    asked = ask_participant(
+        runtime.call_completion, settings, row, system_prompt="s", messages=QUESTION, about=ABOUT
+    )
+    assert (asked["ok"], asked["error"], asked["tokens"]) == (False, "credential_unusable", 0)

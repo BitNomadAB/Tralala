@@ -23,7 +23,7 @@ from app.services.discussions import (
 )
 from app.services.orchestrator import Orchestrator, RoundOutcome, usage_tokens
 from app.services.runs import RunService, classify
-from app.services.runtime import Completion, ResponseSchema, timeout_error
+from app.services.runtime import Completion, CredentialUnusable, ResponseSchema, timeout_error
 from app.services.runtime_tools import Message
 from tests.unit.fakes.board import (
     BOARD_ID,
@@ -74,13 +74,15 @@ class Ids:
 
 @dataclass
 class ScriptedAgents:
-    """Answers per agent id, in order; a missing script means the call failed. Every call's
-    messages and schema are kept, so a test reads what a repair asked."""
+    """Answers per agent id, in order; a missing script means the call failed, and an agent in
+    ``unusable_keys`` has a stored key that cannot be decrypted, as ``runtime`` refuses it. Every
+    call's messages and schema are kept, so a test reads what a repair asked."""
 
     scripts: dict[str, list[Completion]] = field(default_factory=dict[str, list[Completion]])
     calls: list[str] = field(default_factory=list[str])
     prompts: list[Sequence[Message]] = field(default_factory=list[Sequence[Message]])
     schemas: list[ResponseSchema | None] = field(default_factory=list[ResponseSchema | None])
+    unusable_keys: set[str] = field(default_factory=set[str])
 
     def __call__(
         self,
@@ -96,6 +98,8 @@ class ScriptedAgents:
         self.calls.append(agent_id)
         self.prompts.append(messages)
         self.schemas.append(response_schema)
+        if agent_id in self.unusable_keys:
+            raise CredentialUnusable("Agent credential cannot be decrypted")
         script = self.scripts.get(agent_id) or []
         if not script:
             return {"ok": False, "error": "unreachable", "text": "", "tool_calls": []}
@@ -375,6 +379,25 @@ def test_a_participant_that_cannot_answer_on_a_board_thread_leaves_its_entry_too
         "Alpha",
         "failed",
         "Alpha could not answer: its provider did not answer in time.",
+    )
+
+
+def test_a_role_whose_stored_key_cannot_be_used_says_so_and_the_round_goes_on() -> None:
+    w = world("alpha", "beta", "gamma")
+    w.agents.unusable_keys = {"beta"}
+    w.agents.scripts = {"alpha": [answer("Yes.")], "gamma": [answer("Yes too.")]}
+    w.runs.start(ADA, BOARD_ID, THREAD, rounds=1, background=False)
+    assert w.agents.calls == ["alpha", "beta", "gamma"]
+    assert [(m.author_actor_id, m.status, m.content) for m in w.state.discussion_messages] == [
+        ("alpha", "posted", "Yes."),
+        ("beta", "failed", "Beta could not answer: its stored key could not be used."),
+        ("gamma", "posted", "Yes too."),
+    ]
+    run = w.state.runs[next(iter(w.state.runs))]
+    assert (run.status, run.stop_reason, run.error) == (
+        "failed",
+        "participant_failed",
+        "Beta: credential_unusable",
     )
 
 

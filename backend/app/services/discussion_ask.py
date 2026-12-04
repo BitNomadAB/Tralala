@@ -14,7 +14,8 @@ round and the findings (field and rule, never the text).
 
 A first call that fails is no answer: the round keeps an entry for the participant whose text is
 ``could_not_answer``, its name and the class of the failure (``failure_kind``: could not connect,
-timed out, an error status, an unreadable answer), never the error's own words.
+timed out, an error status, an unreadable answer, a stored key that could not be used), never the
+error's own words.
 
 The form decides what is asked and read (``AnswerForm``): the standard (``STANDARD``) for every
 participant but the organisation's roles on a global thread, which answer in their own form beside
@@ -45,7 +46,14 @@ from .discussion_answers import (
     prose_answer,
 )
 from .discussion_routes import RoleClaim
-from .runtime import MALFORMED_ERRORS, TIMEOUT_ERROR, Completion, ResponseSchema
+from .runtime import (
+    CREDENTIAL_UNUSABLE,
+    MALFORMED_ERRORS,
+    TIMEOUT_ERROR,
+    Completion,
+    CredentialUnusable,
+    ResponseSchema,
+)
 from .runtime_tools import TOOLS_REFUSED, Message
 
 logger = logging.getLogger("tralala.discussions")
@@ -61,6 +69,7 @@ FAILURE_REASONS: dict[str, str] = {
     "timed_out": "its provider did not answer in time",
     "error_status": "its provider answered with an error status",
     "unreadable": "its provider's answer could not be read",
+    CREDENTIAL_UNUSABLE: "its stored key could not be used",
     AGENT_MISSING: "the agent no longer exists",
     "failed": "the call to its provider failed",
 }
@@ -71,16 +80,17 @@ _EXCEPTION_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 def failure_kind(error: str) -> str:
     """The class of a failed call's error, a key of ``FAILURE_REASONS``: a timeout
     (``runtime.timeout_error``), a status the provider answered with (``HTTP 503``, an A2A error
-    code), an answer that could not be read, a participant whose agent is gone, or the name of the
-    exception a connection raised; anything else is ``failed``."""
+    code), an answer that could not be read, a participant whose agent is gone or whose stored key
+    could not be used, or the name of the exception a connection raised; anything else is
+    ``failed``."""
     if error.startswith(TIMEOUT_ERROR):
         return "timed_out"
     if _HTTP_STATUS.match(error) or error.startswith("a2a:"):
         return "error_status"
     if error in MALFORMED_ERRORS:
         return "unreadable"
-    if error == AGENT_MISSING:
-        return AGENT_MISSING
+    if error in (AGENT_MISSING, CREDENTIAL_UNUSABLE):
+        return error
     if _EXCEPTION_NAME.match(error):
         return "could_not_connect"
     return "failed"
@@ -229,6 +239,25 @@ def _log(event: str, about: AnswerFor, problem: AnswerShapeError) -> None:
     )
 
 
+def _calling(
+    call: AnswerCall,
+    settings: object,
+    row: dict[str, object],
+    *,
+    system_prompt: str,
+    messages: Sequence[Message],
+    schema: ResponseSchema,
+) -> Completion:
+    """One call; a stored key that cannot be used is that participant's failed call
+    (``CREDENTIAL_UNUSABLE``), not a refusal that ends the round for everyone."""
+    try:
+        return call(
+            settings, row, system_prompt=system_prompt, messages=messages, response_schema=schema
+        )
+    except CredentialUnusable:
+        return {"ok": False, "error": CREDENTIAL_UNUSABLE, "text": "", "tool_calls": []}
+
+
 def ask_participant(
     call: AnswerCall,
     settings: object,
@@ -246,8 +275,8 @@ def ask_participant(
     schema = form.schema()
     rules = answer_rules(known)
     row = dict(agent_row)
-    first = call(
-        settings, row, system_prompt=system_prompt, messages=messages, response_schema=schema
+    first = _calling(
+        call, settings, row, system_prompt=system_prompt, messages=messages, schema=schema
     )
     if not first["ok"]:
         return {
@@ -286,12 +315,13 @@ def ask_participant(
         repairs += 1
         _log("discussion_answer_repair", about, shape)
         repair: Message = {"role": "user", "content": repair_message(shape, form)}
-        again = call(
+        again = _calling(
+            call,
             settings,
             row,
             system_prompt=system_prompt,
             messages=[*messages, {"role": "assistant", "content": attempt}, repair],
-            response_schema=schema,
+            schema=schema,
         )
         if not again["ok"]:
             last = f"the repair call failed: {again['error']}"
