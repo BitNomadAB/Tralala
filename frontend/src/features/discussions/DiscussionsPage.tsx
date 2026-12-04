@@ -80,7 +80,8 @@ export function DiscussionsPage() {
           <p className="mt-1.5 text-[15px] text-[var(--muted-foreground)]">
             Where the agents advise. You decide. A discussion starts from a Ticket with Ask the
             agents, from a board with New discussion, or here with Ask globally when it belongs to
-            no project.
+            no project. A question on a board can have private threads with the agents, people and
+            keys you choose, listed under the question on its page.
           </p>
         </div>
         {!answered(global) ? (

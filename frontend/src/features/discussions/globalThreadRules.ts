@@ -17,6 +17,10 @@ export const ASK_GLOBALLY = "Ask globally";
 export const ASK_GLOBALLY_SENTENCE =
   "Ask a question that belongs to no project. It opens a thread under Global threads.";
 
+/** The one sentence under the section's heading: what it holds, and where private threads are. */
+export const GLOBAL_THREADS_SENTENCE =
+  "Questions that belong to no project. Each can have private threads, listed under the question on its page.";
+
 /** What the section says before the server has made the global board. */
 export const GLOBAL_NOT_AVAILABLE = "Global threads are not available yet.";
 

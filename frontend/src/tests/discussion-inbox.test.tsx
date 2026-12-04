@@ -65,7 +65,7 @@ describe("the Discussions inbox", () => {
     expect(screen.getByRole("heading", { name: "Discussions", level: 1 })).toBeVisible();
     expect(
       screen.getByText(
-        "Where the agents advise. You decide. A discussion starts from a Ticket with Ask the agents, from a board with New discussion, or here with Ask globally when it belongs to no project.",
+        "Where the agents advise. You decide. A discussion starts from a Ticket with Ask the agents, from a board with New discussion, or here with Ask globally when it belongs to no project. A question on a board can have private threads with the agents, people and keys you choose, listed under the question on its page.",
       ),
     ).toBeVisible();
     await screen.findByRole("list", { name: "Waits for your decision" });

@@ -61,11 +61,20 @@ const OPEN = globalThread("g-open", "Which licence text goes in the footer");
 const SHUT = globalThread("g-shut", "Where do the release notes live", { status: "closed" });
 
 describe("Global threads on the Discussions page", () => {
+  it("says under its heading what it holds and where a question's private threads are", async () => {
+    renderGlobal([OPEN]);
+    expect(
+      (await section()).getByText(
+        "Questions that belong to no project. Each can have private threads, listed under the question on its page.",
+      ),
+    ).toBeVisible();
+  });
+
   it("says a discussion can start here, and lists the open threads, the closed ones under Closed", async () => {
     const { api, user } = renderGlobal([OPEN, SHUT]);
     expect(
       screen.getByText(
-        "Where the agents advise. You decide. A discussion starts from a Ticket with Ask the agents, from a board with New discussion, or here with Ask globally when it belongs to no project.",
+        "Where the agents advise. You decide. A discussion starts from a Ticket with Ask the agents, from a board with New discussion, or here with Ask globally when it belongs to no project. A question on a board can have private threads with the agents, people and keys you choose, listed under the question on its page.",
       ),
     ).toBeVisible();
     const part = await section();

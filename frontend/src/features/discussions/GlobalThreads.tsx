@@ -11,6 +11,7 @@ import { FilterRows } from "./BoardDiscussions";
 import {
   GLOBAL_NOT_AVAILABLE,
   GLOBAL_THREADS,
+  GLOBAL_THREADS_SENTENCE,
   globalThreadsLabel,
   isGlobalBoardMissing,
   noGlobalThread,
@@ -19,8 +20,9 @@ import type { useGlobalBoard } from "./useGlobalBoard";
 import { useGlobalThreads } from "./useGlobalThreads";
 
 /**
- * Global threads on the Discussions page: the questions that belong to no project, open or closed
- * under the filter, newest activity first, listed as a board lists its own discussions. Each is a
+ * Global threads on the Discussions page: one sentence on what they hold and where their private
+ * threads are, then the questions that belong to no project, open or closed under the filter,
+ * newest activity first, listed as a board lists its own discussions. Each is a
  * discussion on the global board and opens at that board's address in the same view as a
  * discussion on any board. Before the server has made the board, the section says quietly that
  * global threads are not available yet.
@@ -56,6 +58,9 @@ export function GlobalThreads({ board }: { board: ReturnType<typeof useGlobalBoa
         ) : null
       }
     >
+      <p className="m-0 mb-3 text-[13.5px] text-[var(--muted-foreground)]">
+        {GLOBAL_THREADS_SENTENCE}
+      </p>
       {loading ? (
         <QuietPlaceholder>
           <SkeletonRows count={2} />
