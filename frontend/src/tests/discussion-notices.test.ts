@@ -8,7 +8,7 @@ import {
   type LiveState,
 } from "@/features/discussions/discussionNotices";
 import { runView } from "@/features/discussions/runEvents";
-import type { Discussion, DiscussionEvent } from "@/lib/types";
+import type { Discussion, DiscussionEvent, DiscussionMessage } from "@/lib/types";
 import { ended, event, RUN_ID, talkEvents, talking, talkRun } from "./msw/discussionRuns";
 import { discussion } from "./msw/discussions";
 import { MEMBER } from "./msw/session";
@@ -62,8 +62,35 @@ describe("what a screen reader is told as the agents answer", () => {
     const events = talkEvents();
     const before = look(talking(), events.slice(0, 4));
     const after = look(talking(), events);
-    expect(said(before, after)).toEqual(["No answer from Bravo: the agent could not be reached."]);
+    expect(said(before, after)).toEqual(["Bravo could not answer."]);
     expect(said(after, look(talking(), events))).toEqual([]);
+  });
+
+  it("says why an agent could not answer as the thread's own entry under its name says it", () => {
+    const events = talkEvents();
+    // The entry the round left under Bravo's name, newer than Bravo's earlier answer.
+    const entry: DiscussionMessage = {
+      id: "m-bravo-failed",
+      parent_message_id: null,
+      author_actor_id: "agent-Bravo",
+      author_type: "agent",
+      author_name: "Bravo",
+      author_role: null,
+      content: "Bravo could not answer: it did not answer in time.",
+      status: "failed",
+      model: null,
+      round_number: 3,
+      created_at: "2026-12-31T00:00:00Z",
+      answer: null,
+      after_closed: false,
+      ref_ticket: null,
+    };
+    const base = talking();
+    const thread: Discussion = { ...base, messages: [...base.messages, entry] };
+    const before = look(thread, events.slice(0, 4));
+    expect(said(before, look(thread, events))).toEqual([
+      "Bravo could not answer: it did not answer in time.",
+    ]);
   });
 
   it("tells how the run ended and where that leaves the discussion", () => {

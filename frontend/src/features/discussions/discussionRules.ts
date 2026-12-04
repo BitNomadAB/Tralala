@@ -376,9 +376,12 @@ export function outcomeLine(run: DiscussionRun | null, stoppedBy: string | null)
   return outcomeWords(run, stoppedBy);
 }
 
-/** Under the row of an agent the latest round could not reach. */
+/**
+ * Under the row of an agent the latest round got no answer from, until the thread holds the entry
+ * that says why; it names no reason, so it never contradicts that entry.
+ */
 export function failedLine(name: string): string {
-  return `No answer from ${name}: the agent could not be reached.`;
+  return `${name} could not answer.`;
 }
 
 export type RunAction = "pause" | "resume" | "stop";

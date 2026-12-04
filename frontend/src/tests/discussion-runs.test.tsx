@@ -127,11 +127,7 @@ describe("the runs: while the agents talk", () => {
 
   it("says under its row that an agent could not be reached", async () => {
     await renderDiscussion(talking(), MODAL_URL, talkEvents());
-    expect(
-      await within(row("Bravo")).findByText(
-        "No answer from Bravo: the agent could not be reached.",
-      ),
-    ).toBeVisible();
+    expect(await within(row("Bravo")).findByText("Bravo could not answer.")).toBeVisible();
     expect(row("Alpha")).not.toHaveTextContent("could not be reached");
     expect(screen.getByRole("tabpanel", { name: "For you" })).not.toHaveTextContent(
       "connection_refused",
@@ -221,11 +217,7 @@ describe("the runs: finished", () => {
     const { user } = await renderDiscussion(failed, MODAL_URL, events);
     expect(await screen.findByText("No agent could be reached")).toBeVisible();
     expect(screen.getByRole("button", { name: "Let them talk it out" })).toBeEnabled();
-    expect(
-      await within(row("Charlie")).findByText(
-        "No answer from Charlie: the agent could not be reached.",
-      ),
-    ).toBeVisible();
+    expect(await within(row("Charlie")).findByText("Charlie could not answer.")).toBeVisible();
     const forYou = screen.getByRole("tabpanel", { name: "For you" });
     expect(forYou).not.toHaveTextContent("all_participants_failed");
     await user.click(screen.getByRole("tab", { name: "Raw text" }));

@@ -91,8 +91,8 @@ describe("the outcome words", () => {
     expect(outcomeLine(run({ status: "stopped" }), "Ada Member")).toBe("Stopped by Ada Member");
   });
 
-  it("names an agent that could not be reached", () => {
-    expect(failedLine("Bravo")).toBe("No answer from Bravo: the agent could not be reached.");
+  it("names an agent that could not answer without a reason of its own", () => {
+    expect(failedLine("Bravo")).toBe("Bravo could not answer.");
   });
 
   it("tells the progress of a round", () => {

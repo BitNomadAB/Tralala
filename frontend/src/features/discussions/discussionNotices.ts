@@ -1,5 +1,6 @@
 import type { Discussion, DiscussionRun } from "@/lib/types";
 import { CLOSED_NOTICE, isThreadClosed, REOPENED_NOTICE } from "./closingRules";
+import { stanceRows } from "./discussionData";
 import {
   countText,
   failedLine,
@@ -41,7 +42,11 @@ export interface LiveState {
   /** Agents that have answered the round under way. */
   answered: number;
   agents: number;
-  /** The newest run's unreachable agents, by run, round and agent, with the agent's name. */
+  /**
+   * The newest run's agents that could not answer, by run, round and agent, each with what to say:
+   * the entry the thread keeps under the agent's name (which says why), or until it has come, that
+   * the agent could not answer.
+   */
   failures: ReadonlyMap<string, string>;
   /** How the newest run ended, said once it has. */
   ended: string;
@@ -72,9 +77,14 @@ export function liveState(discussion: Discussion, view: RunView | null): LiveSta
   const talking = isTalking(discussion);
   const runId = run?.id ?? null;
   const failures = new Map<string, string>();
+  const entries = new Map(stanceRows(discussion).map((row) => [row.participantId, row.failure]));
   for (const entry of runId === null ? [] : (view?.failures.get(runId) ?? [])) {
     const round = entry.round === null ? "" : String(entry.round);
-    failures.set(`${runId ?? ""}:${round}:${entry.participantId ?? entry.name}`, entry.name);
+    const why = entry.participantId === null ? null : (entries.get(entry.participantId) ?? null);
+    failures.set(
+      `${runId ?? ""}:${round}:${entry.participantId ?? entry.name}`,
+      why ?? failedLine(entry.name),
+    );
   }
   return {
     discussionId: discussion.id,
@@ -109,8 +119,8 @@ export function discussionNotices(before: LiveState | null, after: LiveState): s
       notices.push(progressLine(after.answered, after.agents));
     }
   }
-  for (const [key, name] of after.failures) {
-    if (!before.failures.has(key)) notices.push(failedLine(name));
+  for (const [key, line] of after.failures) {
+    if (!before.failures.has(key)) notices.push(line);
   }
   // A run that ended between two looks, and one too short to be seen running, both tell the end.
   const ended = !after.talking && (before.talking || (newRun && after.runId !== null));
