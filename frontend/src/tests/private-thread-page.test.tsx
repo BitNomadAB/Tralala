@@ -8,9 +8,7 @@ import {
   privateThread,
   QUESTION_ID,
   QUESTION_TITLE,
-  questionHandler,
 } from "./msw/privateThreads";
-import { server } from "./msw/server";
 import { BOARD_PAGE_URL, BOARD_URL, renderDiscussion } from "./renderDiscussion";
 
 const SILENT = {
@@ -53,7 +51,6 @@ describe("a question's private threads", () => {
   });
 
   it("is not shown under a private thread, which is no question of its own", async () => {
-    server.use(questionHandler());
     await renderDiscussion(privateThread(), BOARD_PAGE_URL);
     expect(screen.queryByRole("region", { name: /^Private threads/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Open a private thread" })).toBeNull();
@@ -62,7 +59,6 @@ describe("a question's private threads", () => {
 
 describe("a private thread's header", () => {
   it("is marked Private, links to its question and names who takes part by kind", async () => {
-    server.use(questionHandler());
     await renderDiscussion(privateThread(), BOARD_PAGE_URL);
     const heading = screen.getByRole("heading", { level: 1, name: PRIVATE_TITLE });
     const head = heading.parentElement;
@@ -79,17 +75,28 @@ describe("a private thread's header", () => {
     expect(within(head).queryByText("Closed after seven days without activity")).toBeNull();
   });
 
-  it("still links to its question when the question cannot be read", async () => {
-    server.use(questionHandler(false));
-    await renderDiscussion(privateThread(), BOARD_PAGE_URL);
-    expect(await screen.findByRole("link", { name: "the question" })).toHaveAttribute(
+  it("still links to its question when its answer carries no title for it", async () => {
+    await renderDiscussion(privateThread({ parent_title: null }), BOARD_PAGE_URL);
+    expect(screen.getByRole("link", { name: "the question" })).toHaveAttribute(
       "href",
       `${BOARD_URL}/discussions/${QUESTION_ID}`,
     );
   });
 
+  it("counts who takes part in the line under the question and in the rail", async () => {
+    await renderDiscussion(privateThread(), BOARD_PAGE_URL);
+    expect(screen.getByText("Asked by Ada Member · 4 taking part · no round yet")).toBeVisible();
+    const facts = screen.getByRole("group", { name: "Facts" });
+    expect(within(facts).getByText("Taking part").nextElementSibling).toHaveTextContent("4");
+    expect(within(facts).queryByText("Agents")).toBeNull();
+  });
+
+  it("keeps the round facts when a round ran", async () => {
+    await renderDiscussion(privateThread({ round_count: 1 }), BOARD_PAGE_URL);
+    expect(screen.getByText("Asked by Ada Member · 4 taking part · round 1 of 4")).toBeVisible();
+  });
+
   it("says it is closed after seven days without activity, in the head and the rail", async () => {
-    server.use(questionHandler());
     await renderDiscussion(privateThread(SILENT), BOARD_PAGE_URL);
     const heading = screen.getByRole("heading", { level: 1, name: PRIVATE_TITLE });
     const head = heading.parentElement;
@@ -101,7 +108,6 @@ describe("a private thread's header", () => {
   });
 
   it("offers Close discussion to a person who did not open it", async () => {
-    server.use(questionHandler());
     await renderDiscussion(privateThread({ opened_by_me: false }), BOARD_PAGE_URL);
     expect(screen.getByRole("button", { name: "Close discussion" })).toBeVisible();
   });

@@ -76,18 +76,10 @@ export function privateThread(extra: Partial<Discussion> = {}): Discussion {
     round_count: 0,
     visibility: "private",
     parent_discussion_id: QUESTION_ID,
+    parent_title: QUESTION_TITLE,
     members: MEMBERS,
     ...extra,
   });
-}
-
-/** The question's detail at `QUESTION_ID`, which a private thread's head reads for its title. */
-export function questionHandler(found = true) {
-  return http.get(apiPath(`/boards/${BOARD_ID}/discussions/${QUESTION_ID}`), () =>
-    found
-      ? ok(boardThread({ id: QUESTION_ID, title: QUESTION_TITLE }))
-      : failure(404, "not_found", "Discussion not found"),
-  );
 }
 
 /** A key of the signed-in person's own, as `GET /credentials/mine` lists it. */

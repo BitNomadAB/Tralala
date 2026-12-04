@@ -23,6 +23,7 @@ import {
   tokensText,
   type RunAction,
 } from "./discussionRules";
+import { isPrivate } from "./privateThreadRules";
 
 // The quiet button, made to read as a line of text in the rail's More.
 const MORE_ITEM =
@@ -35,8 +36,8 @@ const LINK = "text-[13px] text-[var(--primary)] hover:underline";
 /**
  * The rail beside the discussion, the Ticket rail's shape: where it stands in words, the facts
  * (the Ticket as a link that opens it over the Kanban, or the board for a discussion on the board,
- * who asked, the agents, the rounds, the tokens, when it started and when it was closed), and More
- * (Pause or Resume and Stop the run while the agents answer, Copy link, Cancel discussion). Status
+ * who asked, the agents (on a private thread how many take part), the rounds, the tokens, when it
+ * started and when it was closed), and More (Pause or Resume and Stop the run while the agents answer, Copy link, Cancel discussion). Status
  * and Facts are named groups, not landmarks: the rail is the one landmark. Their headings sit at
  * `level`, under the view's heading. The board's name holds its place until it has come.
  */
@@ -105,9 +106,15 @@ export function DiscussionRail({
             <Avatar name={discussion.created_by_name} size="sm" />
             {discussion.created_by_name}
           </Fact>
-          <Fact label="Agents">
-            <span className="tabular-nums">{discussion.participants.length}</span>
-          </Fact>
+          {isPrivate(discussion) ? (
+            <Fact label="Taking part">
+              <span className="tabular-nums">{discussion.members.length}</span>
+            </Fact>
+          ) : (
+            <Fact label="Agents">
+              <span className="tabular-nums">{discussion.participants.length}</span>
+            </Fact>
+          )}
           <Fact label="Rounds">
             <span className="tabular-nums">{roundsText(discussion)}</span>
           </Fact>

@@ -7,7 +7,7 @@ import type {
   DiscussionRun,
   DiscussionSynthesis,
 } from "@/lib/types";
-import { CLOSED_BY_SILENCE } from "./privateThreadRules";
+import { CLOSED_BY_SILENCE, isPrivate } from "./privateThreadRules";
 
 /**
  * The words a person reads about a discussion. A database status, a run state or a stop code is
@@ -68,13 +68,19 @@ export function roundsText(discussion: Discussion): string {
   return `${String(discussion.round_count)} of ${String(discussion.max_rounds)}`;
 }
 
+/**
+ * Who takes part, as the line under the question and the rail count it: "3 agents", the local
+ * agents a round asks, or on a private thread everyone who takes part, "4 taking part".
+ */
+export function takingPart(discussion: Discussion): string {
+  if (isPrivate(discussion)) return `${String(discussion.members.length)} taking part`;
+  return countText(discussion.participants.length, "agent");
+}
+
 /** The line under the question: "Asked by Mike · 3 agents · round 2 of 4". */
 export function askedLine(discussion: Discussion): string {
   const rounds = discussion.round_count === 0 ? "no round yet" : `round ${roundsText(discussion)}`;
-  return `Asked by ${discussion.created_by_name} · ${countText(
-    discussion.participants.length,
-    "agent",
-  )} · ${rounds}`;
+  return `Asked by ${discussion.created_by_name} · ${takingPart(discussion)} · ${rounds}`;
 }
 
 /** Decided for good: no decision, no reply and no run follows. */

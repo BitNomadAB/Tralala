@@ -8,7 +8,6 @@ import {
   CREATED_ID,
   OWN_KEY,
   privateHandlers,
-  questionHandler,
   ROUTE_KEY,
   WRITER_KEY,
 } from "./msw/privateThreads";
@@ -39,7 +38,7 @@ const KEY_MESSAGE: DiscussionMessage = {
 /** The question with a key's message, its page, and the dialog opened from its section. */
 async function openDialog(mine: Credential[] = [credential()]) {
   const api = privateHandlers(mine);
-  server.use(...api.handlers, questionHandler());
+  server.use(...api.handlers);
   const question = boardThread({
     messages: [...discussion().messages, KEY_MESSAGE],
     route_keys: [ROUTE_KEY],
