@@ -6,6 +6,7 @@ import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
 import { describeError, fieldErrors } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
+import { ROUND_REFRESH_MS } from "@/lib/refresh";
 import type { Discussion, DiscussionEvent } from "@/lib/types";
 import { REPLY_SENT } from "./discussionNotices";
 import { replyNeedsRound, reviewedText, type ReviewDecision } from "./discussionRules";
@@ -97,7 +98,7 @@ export function useDiscussionView(boardId: string, discussionId: string) {
     queryFn: () => api.getDiscussion(boardId, discussionId),
     enabled: Boolean(boardId && discussionId),
     refetchInterval: (current) =>
-      current.state.data?.run_state === "running" && !live ? 1500 : false,
+      current.state.data?.run_state === "running" && !live ? ROUND_REFRESH_MS : false,
   });
   useMarkRead(boardId, discussionId, query.data !== undefined);
   const running = query.data?.run_state === "running";
@@ -105,7 +106,7 @@ export function useDiscussionView(boardId: string, discussionId: string) {
     queryKey: keys.discussionEvents(boardId, discussionId),
     queryFn: () => allEvents(boardId, discussionId),
     enabled: Boolean(boardId && discussionId),
-    refetchInterval: running && !live ? 1500 : false,
+    refetchInterval: running && !live ? ROUND_REFRESH_MS : false,
   });
   const [shown, setShown] = useState<Shown | null>(null);
   const bothRead = answered(query, events) && !query.isFetching && !events.isFetching;

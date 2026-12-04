@@ -54,7 +54,7 @@ function renderGlobal(threads: Discussion[]) {
 }
 
 async function section() {
-  return within(await screen.findByRole("region", { name: "Global threads" }));
+  return within(await screen.findByRole("region", { name: /^Global threads/ }));
 }
 
 const OPEN = globalThread("g-open", "Which licence text goes in the footer");

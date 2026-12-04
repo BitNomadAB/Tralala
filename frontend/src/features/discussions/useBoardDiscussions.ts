@@ -4,6 +4,7 @@ import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
+import { threadListInterval } from "@/lib/refresh";
 import {
   newDiscussionRequest,
   newestFirst,
@@ -23,6 +24,9 @@ export function useBoardDiscussions(boardId: string) {
     queryFn: () => api.listDiscussions(boardId, { scope: "board", state: filter }),
     enabled: Boolean(boardId),
     select: newestFirst,
+    // Follows the server while the tab is visible: faster while a thread on screen has a round
+    // running, whose answers then show as they come.
+    refetchInterval: (current) => threadListInterval(current.state.data),
   });
   return { query, filter, setFilter, creating, setCreating };
 }

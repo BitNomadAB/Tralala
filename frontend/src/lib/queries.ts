@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "./api";
+import { LIST_REFRESH_MS } from "./refresh";
 
 export const keys = {
   me: ["me"] as const,
@@ -340,6 +341,6 @@ export function useDiscussionInbox() {
   return useQuery({
     queryKey: keys.discussionInbox,
     queryFn: () => api.discussionInbox(),
-    refetchInterval: 30_000,
+    refetchInterval: LIST_REFRESH_MS,
   });
 }

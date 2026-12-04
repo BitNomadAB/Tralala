@@ -25,7 +25,8 @@ import { useGlobalThreads } from "./useGlobalThreads";
  * newest activity first, listed as a board lists its own discussions. Each is a
  * discussion on the global board and opens at that board's address in the same view as a
  * discussion on any board. Before the server has made the board, the section says quietly that
- * global threads are not available yet.
+ * global threads are not available yet. The heading counts the threads under the filter shown,
+ * once they have come, and the list follows the server as a board's list does.
  *
  * The board and then its threads are read one after the other, and the list comes in one step:
  * one placeholder holds its place (and the filter's) until both have answered. It is silent, as
@@ -38,9 +39,12 @@ export function GlobalThreads({ board }: { board: ReturnType<typeof useGlobalBoa
   // Asks nothing until the board's id is known.
   const threads = useGlobalThreads(boardId);
   const loading = !answered(board) || (boardId !== "" && !answered(threads.query));
+  // The threads under the filter shown; while another filter loads, the kept list's count.
+  const count = loading ? undefined : threads.query.data?.length;
   return (
     <Section
       title={GLOBAL_THREADS}
+      count={count}
       level={2}
       trailing={
         loading ? (
