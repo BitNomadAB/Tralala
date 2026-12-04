@@ -17,6 +17,7 @@ import pytest
 from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import ServiceUnavailable
+from app.repositories.discussions import UNROUTED
 from app.schemas.discussions import DiscussionCreate
 from app.services.agents import AgentService
 from app.services.board_work import BoardWorkService
@@ -509,7 +510,7 @@ def test_a_role_that_cannot_be_reached_says_so_under_its_name_and_fails_the_run(
     }
     # The run counts as failed for whoever started it.
     with w.boards[GLOBAL].reader(GLOBAL) as repos:
-        (notice,) = repos.reads.notices(OPENER.actor_id, limit=10)
+        (notice,) = repos.reads.notices(OPENER.actor_id, limit=10, reach=UNROUTED)
         # The opener is a key, so its question counts with the Architect's answer; the entry not.
         assert repos.messages.agent_answers(thread_id) == 2
     assert notice.run_failed is True
