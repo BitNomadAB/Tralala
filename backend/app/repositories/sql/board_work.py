@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from sqlalchemy import text
+from collections.abc import Collection
+
+from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Connection
 
 from ...core import sql
@@ -16,6 +18,10 @@ _ON_BOARD = text(
     f"{_SELECT_WORK} WHERE board_id = :board_id AND worked_at >= :since"
     " ORDER BY worked_at DESC, actor_id"
 )
+_ON_BOARDS = text(
+    f"{_SELECT_WORK} WHERE board_id IN :board_ids AND worked_at >= :since"
+    " ORDER BY worked_at DESC, board_id, actor_id"
+).bindparams(bindparam("board_ids", expanding=True))
 _OF_ACTOR = text(
     f"{_SELECT_WORK} WHERE actor_id = :actor_id AND worked_at >= :since"
     " ORDER BY worked_at DESC, board_id"
@@ -44,6 +50,14 @@ class SqlBoardWorkRepository:
     def on_board(self, board_id: str, *, since: str) -> list[BoardWorkRow]:
         result = self._connection.execute(
             _ON_BOARD, {"board_id": board_id, "since": since}
+        ).mappings()
+        return [BoardWorkRow.from_mapping(row) for row in result]
+
+    def on_boards(self, board_ids: Collection[str], *, since: str) -> list[BoardWorkRow]:
+        if not board_ids:
+            return []
+        result = self._connection.execute(
+            _ON_BOARDS, {"board_ids": list(board_ids), "since": since}
         ).mappings()
         return [BoardWorkRow.from_mapping(row) for row in result]
 

@@ -9,6 +9,7 @@ import {
   OWN_KEY,
   privateHandlers,
   questionHandler,
+  ROUTE_KEY,
   WRITER_KEY,
 } from "./msw/privateThreads";
 import { server } from "./msw/server";
@@ -39,7 +40,10 @@ const KEY_MESSAGE: DiscussionMessage = {
 async function openDialog(mine: Credential[] = [credential()]) {
   const api = privateHandlers(mine);
   server.use(...api.handlers, questionHandler());
-  const question = boardThread({ messages: [...discussion().messages, KEY_MESSAGE] });
+  const question = boardThread({
+    messages: [...discussion().messages, KEY_MESSAGE],
+    route_keys: [ROUTE_KEY],
+  });
   const { user } = await renderDiscussion(question, BOARD_PAGE_URL, [], { agents: ASKABLE });
   await user.click(screen.getByRole("button", { name: "Open a private thread" }));
   const dialog = await screen.findByRole("dialog", { name: "Open a private thread" });
@@ -73,6 +77,9 @@ describe("Open a private thread", () => {
     expect(
       within(keys).getByRole("checkbox", { name: `${WRITER_KEY.name} wrote here` }),
     ).toBeVisible();
+    expect(
+      within(keys).getByRole("checkbox", { name: `${ROUTE_KEY.name} works with Shop` }),
+    ).toBeVisible();
     expect(within(keys).queryByRole("checkbox", { name: /Old key/ })).toBeNull();
 
     const submit = dialog.getByRole("button", { name: "Open private thread" });
@@ -90,6 +97,7 @@ describe("Open a private thread", () => {
     await user.click(dialog.getByRole("checkbox", { name: "Alpha Product Owner" }));
     await user.click(dialog.getByRole("checkbox", { name: "Grace Hopper" }));
     await user.click(dialog.getByRole("checkbox", { name: `${WRITER_KEY.name} wrote here` }));
+    await user.click(dialog.getByRole("checkbox", { name: `${ROUTE_KEY.name} works with Shop` }));
     await user.click(dialog.getByRole("checkbox", { name: `${OWN_KEY.name} yours` }));
     await user.click(dialog.getByRole("button", { name: "Open private thread" }));
     await waitFor(() => expect(api.state.bodies).toHaveLength(1));
@@ -100,6 +108,7 @@ describe("Open a private thread", () => {
         { kind: "agent", id: "agent-Alpha" },
         { kind: "person", id: "user-2" },
         { kind: "key", id: OWN_KEY.id },
+        { kind: "key", id: ROUTE_KEY.actor_id },
         { kind: "key", id: WRITER_KEY.id },
       ],
     });

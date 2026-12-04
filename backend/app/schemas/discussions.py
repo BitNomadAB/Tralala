@@ -146,6 +146,16 @@ class DiscussionPrivateThreadOut(OutModel):
     participants: list[DiscussionMemberOut] = Field(default_factory=list[DiscussionMemberOut])
 
 
+class DiscussionRouteKeyOut(OutModel):
+    """A key a global question's route reaches: it worked with one of the routed boards within the
+    window. Its actor id (what a private thread names it by), its name and the names of those
+    routed boards, in the route's order."""
+
+    actor_id: str
+    name: str
+    boards: list[str] = Field(default_factory=list[str])
+
+
 class DiscussionPrivateListOut(OutModel):
     items: list[DiscussionPrivateThreadOut]
     total: int
@@ -400,6 +410,9 @@ class DiscussionOut(OutModel):
     private_threads: list[DiscussionPrivateThreadOut] = Field(
         default_factory=list[DiscussionPrivateThreadOut]
     )
+    # In a routed global question's detail, for a signed-in person only: the keys its route
+    # reaches, which a person may name in a private thread out of it. Empty for a key's call.
+    route_keys: list[DiscussionRouteKeyOut] = Field(default_factory=list[DiscussionRouteKeyOut])
     # For the one who asks: someone else wrote something after their read marker (or they have
     # none), and whether they opened the thread. Both false where no reader is known.
     unread: bool = False

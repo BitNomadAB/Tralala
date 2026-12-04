@@ -44,3 +44,13 @@ export interface PrivateThreadInput {
   question: string;
   participants: PrivateParticipantInput[];
 }
+
+/**
+ * A key a routed global question reaches: it worked with one of the routed boards within the
+ * window. Its actor id, its name and those boards' names in the route's order.
+ */
+export interface RouteKey {
+  actor_id: string;
+  name: string;
+  boards: string[];
+}

@@ -1,5 +1,10 @@
 import type { DiscussionRoles, DiscussionRoute, DiscussionRouting } from "./discussionRoute";
-import type { DiscussionMember, DiscussionVisibility, PrivateThreadSummary } from "./privateThread";
+import type {
+  DiscussionMember,
+  DiscussionVisibility,
+  PrivateThreadSummary,
+  RouteKey,
+} from "./privateThread";
 
 export interface DiscussionParticipant {
   id: string;
@@ -291,6 +296,10 @@ export interface Discussion {
   members: DiscussionMember[];
   /** In a question's detail: the private threads opened out of it. */
   private_threads: PrivateThreadSummary[];
+  /** The title of the question a private thread came out of; null for any other thread. */
+  parent_title: string | null;
+  /** In a routed global question's detail, for a signed-in person: the keys its route reaches. */
+  route_keys: RouteKey[];
   /** Something in the thread is new for the signed-in reader. */
   unread: boolean;
   /** The signed-in reader opened the thread, so only they may close it. */

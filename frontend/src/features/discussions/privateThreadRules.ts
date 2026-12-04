@@ -132,9 +132,11 @@ function live(credential: Credential, now: number): boolean {
 }
 
 /**
- * The keys a person can name: those that have written in the question (a message by an actor of
- * type `agent` that is not one of the question's local agents) and the person's own live keys.
- * The names of other people's keys are not readable to a person, so no other key is offered.
+ * The keys a person can name: the person's own live keys, the keys the question's route reaches
+ * (`route_keys`: they worked with a routed board within the window) and those that have written
+ * in the question (a message by an actor of type `agent` that is not one of the question's local
+ * agents), each once by actor id, in that order. The names of other people's keys are not
+ * readable to a person, so no other key is offered.
  */
 export function keyCandidates(
   question: Discussion,
@@ -147,6 +149,12 @@ export function keyCandidates(
     if (!live(credential, now)) continue;
     const name = credential.actor_name ?? credential.name;
     found.set(credential.actor_id, { kind: "key", id: credential.actor_id, name, detail: "yours" });
+  }
+  for (const key of question.route_keys) {
+    if (found.has(key.actor_id)) continue;
+    const [board] = key.boards;
+    const detail = board === undefined ? undefined : `works with ${board}`;
+    found.set(key.actor_id, { kind: "key", id: key.actor_id, name: key.name, detail });
   }
   for (const message of question.messages) {
     const id = message.author_actor_id;

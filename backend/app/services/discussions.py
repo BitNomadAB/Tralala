@@ -32,7 +32,7 @@ from ..schemas.discussions import (
 )
 from .activity import discussion_activity
 from .agents import RoleSnapshot
-from .board_work import BoardReach, BoardWorkService
+from .board_work import BoardReach, BoardWorkService, RouteKey
 from .boards import GLOBAL_BOARD_MISSING
 from .discussion_answers import read_answer
 from .discussion_closing import CLOSED, close_thread, reopen_thread
@@ -46,6 +46,7 @@ from .discussion_privacy import (
     ensure_may_write,
     is_private,
     readable,
+    signed_in_person,
     silent_before,
     silent_close,
     thread_reader,
@@ -65,7 +66,7 @@ from .discussion_private_threads import (
     state_of,
     with_roles,
 )
-from .discussion_route_access import narrowed
+from .discussion_route_access import narrowed, routed_boards
 from .discussion_routes import (
     RouteNames,
     checked_or_refused,
@@ -104,7 +105,8 @@ it is routed (``route``, a ``discussion_routes.RouteView``). Every thread says w
 ``open`` or ``closed`` now (``state``; a private thread whose silence ran out is closed,
 ``closed_by_silence``) and its ``visibility``; a private thread names its question
 (``parent_discussion_id``, ``parent_title``) and who takes part (``members``), and a question's
-detail lists its private threads (``private_threads``)."""
+detail lists its private threads (``private_threads``) and, for a signed-in person, the keys its
+route reaches (``route_keys``)."""
 
 ROUTE_PRIVATE = "route_private"
 """The refusal of a route on a private thread: the route belongs to its question."""
@@ -609,7 +611,8 @@ class DiscussionService:
         """One thread with its detail, ``unread`` and ``opened_by_me`` as ``list`` reads them; a
         question also lists the private threads opened out of it that the reader may read
         (``private_threads``). A private thread the reader may not read is ``404``, as a thread
-        that does not exist (``discussion_privacy.readable``)."""
+        that does not exist (``discussion_privacy.readable``). A signed-in person also reads the
+        keys a routed question reaches (``route_keys``)."""
         self.board_service.require_row(board_id)
         on_global = self._is_global(board_id)
         now = self._clock()
@@ -621,7 +624,18 @@ class DiscussionService:
             if on_global:
                 entry["roles"] = read_roles(repos, thread.id)
                 entry["route"] = route_view(thread)
-            return entry
+        entry["route_keys"] = self._route_keys(reader, thread) if on_global else []
+        return entry
+
+    def _route_keys(self, reader: ActorContext, thread: DiscussionThreadsRow) -> list[RouteKey]:
+        """The keys a question's route reaches, which a person may name in a private thread out of
+        it: the keys that worked with one of its routed boards within the window. Only for a
+        signed-in person, never for a call through a key, and none for a private thread, a thread
+        on a Ticket or a question without a valid route."""
+        if not signed_in_person(reader) or is_private(thread) or thread.card_id is not None:
+            return []
+        boards = routed_boards(thread, self.board_work.reach(None))
+        return self.board_work.route_keys({point["id"]: point["name"] for point in boards})
 
     def private_threads(
         self, board_id: str, discussion_id: str, *, reader: ActorContext

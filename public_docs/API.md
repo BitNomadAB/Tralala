@@ -890,7 +890,13 @@ for whoever closed it, `null` while it is open and for a thread closed by its si
 threads in `private_threads`, and `GET .../discussions/{id}/private` answers the same as
 `{items, total}`, oldest first: `[{discussion_id, title, status, state, closed_by_silence,
 created_by_name, created_at, last_activity_at, participants}]` with `participants` as `members`.
-Inbox rows carry `visibility` and `parent_discussion_id` too.
+Inbox rows carry `visibility` and `parent_discussion_id` too. For a signed-in person, the detail of
+a routed question in the global threads also lists the keys its route reaches in `route_keys`:
+`[{actor_id, name, boards}]`, each key that worked with one of the routed boards within
+`TRALALA_BOARD_WORK_WINDOW_DAYS`, the most recent first, with the names of those boards in the
+route's order; `actor_id` is what a private thread names the key by. It is empty in an answer to a
+call through a key, for a private thread, a thread on a project's board and a question without a
+valid route.
 
 The one who opened a private thread closes it, and so does any signed-in person; another key is
 `403 not_opener`. A private thread that nobody closed counts as closed seven days after its last

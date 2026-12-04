@@ -4,7 +4,8 @@ Every tool call of a key that names a board records the time for that key's acto
 (``record``), at most once a minute per pair and never for the global board, which holds no
 project. A key counts as working with a board for ``window_days`` after its last call there
 (``workers``, ``recent``); the organisation's roles read it to say who works where, and a global
-thread routed to project boards reaches the keys that work with one of them (``reach``).
+thread routed to project boards reaches the keys that work with one of them (``reach``), and a
+person sees which keys those are (``route_keys``).
 
 The minute is kept in memory, per process (AGENTS.md rule 8), behind a lock because requests run
 in parallel. The clock is passed in, so the minute and the window are decided in a unit test
@@ -35,6 +36,15 @@ class BoardWorker(TypedDict):
     actor_id: str
     name: str
     worked_at: str
+
+
+class RouteKey(TypedDict):
+    """A key a global thread's route reaches: its actor, the actor's name and the names of the
+    routed boards it worked with within the window, in the route's order."""
+
+    actor_id: str
+    name: str
+    boards: list[str]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -139,6 +149,32 @@ class BoardWorkService:
         }
         worked = frozenset(row.board_id for row in rows if row.board_id in live)
         return BoardReach(global_id=global_id, live=live, worked=worked)
+
+    def route_keys(self, boards: Mapping[str, str], *, days: int | None = None) -> list[RouteKey]:
+        """The keys that worked with any of ``boards`` (each id with its name, in the route's
+        order) within ``days`` (the window when None), the one that worked most recently first,
+        each with the names of those boards it worked with in the route's order; a key whose actor
+        is disabled no longer counts. No board, no key."""
+        if not boards:
+            return []
+        since = self._since(days)
+        with self.store.reader() as repos:
+            rows = repos.board_work.on_boards(list(boards), since=since)
+            actors = repos.actors.many({row.actor_id for row in rows})
+        worked: dict[str, set[str]] = {}
+        for row in rows:
+            actor = actors.get(row.actor_id)
+            if actor is None or actor.disabled_at is not None:
+                continue
+            worked.setdefault(row.actor_id, set()).add(row.board_id)
+        return [
+            {
+                "actor_id": actor_id,
+                "name": actors[actor_id].name,
+                "boards": [name for board_id, name in boards.items() if board_id in ids],
+            }
+            for actor_id, ids in worked.items()
+        ]
 
     def recent(self, *, days: int | None = None) -> dict[str, list[BoardWorker]]:
         """``workers`` for every board at once, by board id; a board nobody worked with within

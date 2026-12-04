@@ -13,8 +13,10 @@ export const NOT_PRIVATE = {
   closed_by_silence: false,
   visibility: "open",
   parent_discussion_id: null,
+  parent_title: null,
   members: [],
   private_threads: [],
+  route_keys: [],
 } satisfies Partial<Discussion>;
 
 /**

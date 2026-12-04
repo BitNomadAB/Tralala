@@ -20,6 +20,12 @@ export const PRIVATE_TITLE = "The footer licence, between us";
 /** A key that wrote in the question, and the person's own key. */
 export const WRITER_KEY = { id: "key-actor-writer", name: "codex-desktop" };
 export const OWN_KEY = { id: "key-actor-mine", name: "Ada's laptop" };
+/** A key the question's route reaches: it works with the routed boards Shop and Billing. */
+export const ROUTE_KEY = {
+  actor_id: "key-actor-shop",
+  name: "shop-agent",
+  boards: ["Shop", "Billing"],
+};
 
 const AT = "2026-11-08T10:00:00Z";
 

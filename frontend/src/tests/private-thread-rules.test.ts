@@ -64,6 +64,20 @@ describe("private thread rules", () => {
     ]);
   });
 
+  it("adds the keys the route reaches, once each, with the first board they work with", () => {
+    const question = boardThread({
+      route_keys: [
+        { actor_id: "key-actor-mine", name: "Ada's laptop", boards: ["Shop"] },
+        { actor_id: "route", name: "shop-agent", boards: ["Billing", "Shop"] },
+      ],
+    });
+    const found = keyCandidates(question, [credential()], NOW);
+    expect(found.map((candidate) => [candidate.id, candidate.detail])).toEqual([
+      ["key-actor-mine", "yours"],
+      ["route", "works with Billing"],
+    ]);
+  });
+
   it("says why the dialog cannot open the thread yet", () => {
     expect(openBlocked({ pending: false, loaded: false, chosen: 1 })).toBe(
       "The participants have not come yet.",

@@ -887,6 +887,13 @@ class FakeBoardWorkRepository:
             [row for row in rows if row.board_id == board_id and row.worked_at >= since]
         )
 
+    def on_boards(self, board_ids: Collection[str], *, since: str) -> list[BoardWorkRow]:
+        wanted = set(board_ids)
+        rows = self._state.board_work.values()
+        return self._newest_first(
+            [row for row in rows if row.board_id in wanted and row.worked_at >= since]
+        )
+
     def of_actor(self, actor_id: str, *, since: str) -> list[BoardWorkRow]:
         rows = self._state.board_work.values()
         return self._newest_first(
