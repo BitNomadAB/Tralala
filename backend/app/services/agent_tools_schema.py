@@ -1,7 +1,7 @@
 """The JSON schemas of the worker catalogue's arguments, as ``tools/list`` serves them.
 
 ``agent_tools`` builds each entry's ``inputSchema`` with these helpers; they hold no rule of their
-own, only the shape MCP and ``/llms.txt`` read.
+own, only the shape MCP and ``/llms/tools.md`` read.
 
 Beside them are the catalogue entry itself (``AgentTool``) and what a tool that asks the client
 for input exchanges with the transport: the client's answers it is given (``ToolInput``) and the

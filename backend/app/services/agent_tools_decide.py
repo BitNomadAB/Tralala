@@ -76,8 +76,8 @@ FORM_NOTE: Final = (
     "answered. Your answer is recorded as your decision, taken in a coding session through this "
     "key."
 )
-# The agent's rule in one sentence: the tool's description, the MCP instructions, /llms.txt and
-# whoami say it.
+# The agent's rule in one sentence: the tool's description, the MCP instructions, /llms/tools.md
+# and whoami say it.
 NEVER_ANSWER: Final = (
     "Never answer ask_person's question yourself, by any route, even when you could; only your "
     "person answers it."

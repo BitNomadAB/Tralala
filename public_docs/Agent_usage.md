@@ -66,7 +66,7 @@ agent to find and call a server's tools. `/mcp` speaks two of its revisions on t
 side. Two endpoints, one key:
 
 ```text
-GET  /llms.txt      public bootstrap: envelope, the shared workspace, rules, tool list (no ids, no data)
+GET  /llms.txt      public entry: how to connect, what to ask your person for, links to the rest (no ids, no data)
 POST /mcp           MCP revisions 2026-07-28 and 2025-06-18 over Streamable HTTP (JSON-RPC 2.0), Bearer token
 ```
 
@@ -78,7 +78,10 @@ The address of `/mcp` is the address Tralala runs at, followed by `/mcp` (no sla
 | With Docker on the same machine | `http://localhost:8080/mcp` (the port is `TRALALA_HTTP_PORT`) |
 | On another machine, behind TLS or a tunnel | `https://tralala.example.com/mcp`, or `http://192.168.0.10:8080/mcp` on your network |
 
-`/llms.txt` is plain text at the same address and needs no key.
+`/llms.txt` is plain text at the same address and needs no key. It is short, in the llms.txt
+format, and links three Markdown documents that need no key either: `/llms/workflow.md` (how work
+is planned and done, and the rules), `/llms/tools.md` (every tool) and `/llms/rest.md` (the same
+over REST).
 
 ### Which clients can connect
 
@@ -289,7 +292,7 @@ When Tralala answers `200` and the client still fails:
 
 ## 3. The tools
 
-In the order the catalogue, `tools/list` and `/llms.txt` give them:
+In the order the catalogue, `tools/list` and `/llms/tools.md` give them:
 
 | Tool | Scope | What it does |
 | --- | --- | --- |
@@ -1013,7 +1016,8 @@ in four places:
 
 Anything that is not a tool — checklists, activity, readiness, the history of completed Loops,
 backups, board settings — is `/api/v1/...` with the same key, documented in [API.md](API.md).
-`/llms.txt` is the short version an agent can read without being told anything.
+`/llms.txt` is the short version an agent can read without being told anything, and the documents
+it links hold the rest.
 
 The catalogue is decided on the server: `/mcp` advertises only the tools the key may use, and a key
 acts as its own agent identity, owned by the person who issued it.

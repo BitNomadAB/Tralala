@@ -10,7 +10,7 @@ live in [Loops.md](Loops.md) and the endpoint reference in [API.md](API.md).
 | the exact request/response contract | [API.md](API.md) |
 | tables, revisions and integrity rules | the *Storage model* section below |
 | why something is built the way it is | the reasoning paragraph in the section that describes it |
-| what an external agent may call | [Agent_usage.md](Agent_usage.md) and `GET /llms.txt` |
+| what an external agent may call | [Agent_usage.md](Agent_usage.md), `GET /llms.txt` and the documents it links |
 
 ## Overview
 
@@ -22,7 +22,7 @@ browser ── Caddy ──┬── React UI (built SPA)
                    │
 external agent ────┴── /mcp (JSON-RPC)  ──┬── FastAPI ── Services ── storage
                                           │                  │
-                            /llms.txt ────┘                  ├── registry.sqlite
+                  /llms.txt, /llms/* ─────┘                  ├── registry.sqlite
                                                              └── boards/{uuid}/board.sqlite
                                                                  + attachments/
 ```
@@ -34,7 +34,8 @@ serves the built bundle, proxies the API and terminates TLS.
 
 The worker surface has one source: `backend/app/services/agent_tools.py` describes the tools an
 external agent may call (name, description, JSON Schema, required scopes, handler). `/mcp` serves it
-and `/llms.txt` summarises it; both end in the same service calls the REST routes use. The browser
+and `/llms/tools.md`, one of the documents `/llms.txt` links, describes it; both end in the same
+service calls the REST routes use. The browser
 WebMCP adapter stays a separate, UI-contextual surface for a person's own session.
 
 ### Authoritative hierarchy
@@ -66,7 +67,7 @@ planning groups, not Kanban columns.
 | Schemas | `backend/app/schemas` | Pydantic v2 request/response validation |
 | Core | `backend/app/core` | Settings, errors, security primitives, actor context, rate limiting, host filesystem profile |
 | Seeds | `backend/app/seeds` | Factory data seeded into a new registry, currently the role templates |
-| Worker tools | `backend/app/services/agent_tools.py` | The curated catalogue an external worker may call, served by `/mcp` and summarised by `/llms.txt` |
+| Worker tools | `backend/app/services/agent_tools.py` | The curated catalogue an external worker may call, served by `/mcp` and described by `/llms/tools.md` |
 
 ### Frontend layers
 
@@ -115,7 +116,8 @@ cannot exhaust file handles. A board that goes out of use that way, or at shutdo
 
 ## Request lifecycle
 
-1. Caddy serves the shell or forwards `/api`, `/docs`, `/openapi.json`, `/mcp` and `/llms.txt`, with
+1. Caddy serves the shell or forwards `/api`, `/docs`, `/openapi.json`, `/mcp`, `/llms.txt` and
+   `/llms/*`, with
    a streaming body ceiling one step above the backend's own. It also forwards `/.well-known/*`,
    `/robots.txt`, `/authorize`, `/token` and `/register`, which the backend answers with a `404` in
    the JSON envelope, so a client that probes for OAuth metadata or for `robots.txt` learns that
@@ -485,8 +487,8 @@ scopes before registration, and every tool calls the typed REST client — never
 
 An agent outside the browser cannot see WebMCP at all, so the same capability idea has a second
 transport: `POST /mcp` speaks MCP revisions 2026-07-28 and 2025-06-18 on the same address, with a
-bearer token, and `GET /llms.txt` is the public plain-text bootstrap that explains the product, the
-Loop lifecycle and the rules. Each POST is one JSON-RPC 2.0 request and gets one JSON answer, with
+bearer token, and `GET /llms.txt` is the public plain-text entry that says how to connect and
+links the documents under `/llms/` that explain the Loop lifecycle, the rules and the tools. Each POST is one JSON-RPC 2.0 request and gets one JSON answer, with
 no session and no stream in either revision. In 2026-07-28 a request carries its version and its
 client's capabilities in `_meta`, with the version and the method mirrored into headers; in
 2025-06-18 a client opens with `initialize` and names the negotiated version in a header after
@@ -528,8 +530,8 @@ tool may do.
   `TRALALA_BACKUP_KEEP` (default 10) per board. It runs inside the backend process and logs
   `backup_created` / `backup_failed`; files outside the snapshot pattern are never deleted.
 - Docker Compose mounts a single data volume; the web container (Caddy) serves the built SPA and the
-  licence files under `/licenses/`, and proxies `/api`, `/docs`, `/openapi.json`, `/mcp` and
-  `/llms.txt` to the backend, as well as `/.well-known/*`, `/robots.txt`, `/authorize`, `/token` and
+  licence files under `/licenses/`, and proxies `/api`, `/docs`, `/openapi.json`, `/mcp`,
+  `/llms.txt` and `/llms/*` to the backend, as well as `/.well-known/*`, `/robots.txt`, `/authorize`, `/token` and
   `/register` (so a probe for OAuth metadata or for `robots.txt` gets a `404`, not the shell),
   adding one security header policy for the whole origin. TLS is
   configuration there rather than a second service: `TRALALA_SITE_ADDRESS` selects plain HTTP or

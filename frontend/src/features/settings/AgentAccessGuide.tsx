@@ -143,10 +143,10 @@ export function AgentAccessGuide({
         </ol>
         <p className="text-xs italic">
           The endpoint is <Mono>{"<Your URL>/mcp"}</Mono> and speaks MCP {MCP_REVISION} and{" "}
-          {MCP_LEGACY_REVISION}; its tool list is described in plain text at{" "}
-          <Mono>{"<Your URL>/llms.txt"}</Mono>. Agent usage, in Tralala&apos;s documentation, says
-          how to connect Claude Code, Codex, Kilo Code and any other MCP client, and what to try
-          when one does not connect.
+          {MCP_LEGACY_REVISION}; <Mono>{"<Your URL>/llms.txt"}</Mono> says in plain text how a
+          client connects and links the description of every tool. Agent usage, in Tralala&apos;s
+          documentation, says how to connect Claude Code, Codex, Kilo Code and any other MCP client,
+          and what to try when one does not connect.
         </p>
       </div>
     </details>

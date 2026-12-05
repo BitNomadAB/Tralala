@@ -51,6 +51,10 @@ export default defineConfig({
         target: apiProxyTarget,
         changeOrigin: false,
       },
+      "/llms/": {
+        target: apiProxyTarget,
+        changeOrigin: false,
+      },
       "/mcp": {
         target: apiProxyTarget,
         changeOrigin: false,

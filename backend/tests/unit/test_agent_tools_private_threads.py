@@ -19,7 +19,8 @@ from typing import TypeIs
 import pytest
 from pydantic import JsonValue
 
-from app.api.mcp import INSTRUCTIONS, render_bootstrap
+from app.api.llms_documents import tools_md, workflow_md
+from app.api.mcp import INSTRUCTIONS
 from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import Forbidden, ValidationFailure
@@ -341,8 +342,7 @@ def test_the_texts_say_when_to_use_it_who_reads_it_how_it_closes_and_that_words_
     assert "private thread you take part in" in NOTICES_RULE
     # The private thread comes after the rules that steer the work, which keep their order.
     assert INSTRUCTIONS.index(OBSTACLE_RULE) < INSTRUCTIONS.index(PRIVATE_THREAD_RULE)
-    bootstrap = render_bootstrap(settings)
-    assert "### open_private_thread (requires `discussions:write`)" in bootstrap
-    assert "`private_thread`" in bootstrap
+    assert "### open_private_thread (requires `discussions:write`)" in tools_md(settings)
+    assert "`private_thread`" in workflow_md(settings)
     for name in ("list_discussions", "read_discussion"):
         assert "private" in tool_catalog()[name].description

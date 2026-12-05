@@ -8,7 +8,10 @@ Two more entry points live at the origin rather than under `/api/v1`:
 
 | Path | Auth | Purpose |
 | --- | --- | --- |
-| `/llms.txt` | public | Plain-text bootstrap: envelope, Loop lifecycle, rules and the worker tools. Contains no ids or data. |
+| `/llms.txt` | public | Plain-text entry in the llms.txt format: how an AI client connects, what it asks its person for, and links to the three documents below. Contains no ids or data. |
+| `/llms/workflow.md` | public | Markdown: Boards, Loops and Tickets, how work is planned and done, the rules that never change and asking the agents. |
+| `/llms/tools.md` | public | Markdown: the two MCP revisions, `ask_person` and every worker tool with its scopes and arguments, generated from the catalogue. |
+| `/llms/rest.md` | public | Markdown: authentication, the envelope, the REST equivalents of the tools and the limits. |
 | `/mcp` | Bearer | The curated worker catalogue over MCP revisions 2026-07-28 and 2025-06-18 on the one address (JSON-RPC 2.0 over Streamable HTTP, one JSON answer per POST): `server/discover`, `tools/list` and `tools/call` with `_meta` and the MCP headers in 2026-07-28, `initialize`, `ping`, `tools/list` and `tools/call` in 2025-06-18; no session in either ([The MCP endpoint](#the-mcp-endpoint)). The tool list is filtered to the scopes the token holds. |
 
 ## Envelope
@@ -169,8 +172,9 @@ the operator delivers the link.
 
 A `401` means the request is not authenticated: no session or token, or one that has expired or
 been revoked. It carries `WWW-Authenticate: Bearer` and a `Link` header with the relation `help` to
-`/llms.txt`, the text that says how a client connects and where a key comes from. The web client takes it as the end of its session and shows the sign-in page, which is
-why a mistyped current password on `POST /auth/password` answers `422`, not `401`.
+`/llms.txt`, the text that says how a client connects and where a key comes from. The web client
+takes it as the end of its session and shows the sign-in page, which is why a mistyped current
+password on `POST /auth/password` answers `422`, not `401`.
 
 Logins are rate limited per client address and backed off per username after repeated failures
 (`429 rate_limited` with `details.retry_after_seconds`). Passwords must be at least
@@ -1456,7 +1460,8 @@ without opening any board, so they are not bound by the 25. The answer:
 `backend/app/services/agent_tools.py` holds one catalogue: a name, a description, a JSON Schema, the
 scope it needs and a handler that calls the same services as the routes above. `/mcp` serves it as
 MCP tools in revisions 2026-07-28 and 2025-06-18 (`tools/list` and `tools/call` in both; see
-[The MCP endpoint](#the-mcp-endpoint)), and `/llms.txt` summarises it. The browser WebMCP adapter
+[The MCP endpoint](#the-mcp-endpoint)), and `/llms/tools.md`, which `/llms.txt` links, describes
+every tool in text. The browser WebMCP adapter
 is a separate surface for a person's own session and is not generated from this catalogue yet. A
 tool is listed only when the calling token holds its scope, and `tools/call` re-checks it before
 the handler runs.

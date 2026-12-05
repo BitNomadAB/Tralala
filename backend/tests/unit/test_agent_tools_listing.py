@@ -1,7 +1,7 @@
 """``list_tickets`` and ``write_ticket_summaries`` on the fakes: the real CardService, LoopService
 and ListService on an in-memory board, handed to the tools as the attributes ``TicketListing`` and
 ``SummaryWriting`` declare; which Tickets the key has not reported on; then what ``tools/list`` and
-``/llms.txt`` say about them."""
+``/llms/tools.md`` say about them."""
 
 from __future__ import annotations
 
@@ -13,7 +13,8 @@ from typing import TypeIs
 import pytest
 from pydantic import JsonValue
 
-from app.api.mcp import render_bootstrap, tool_list
+from app.api.llms_documents import tools_md
+from app.api.mcp import tool_list
 from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import Forbidden, NotFound, ValidationFailure
@@ -462,7 +463,7 @@ def test_both_tools_are_offered_and_documented_with_their_scopes(settings: Setti
     offered = {tool["name"] for tool in tool_list(READER)}
     assert "list_tickets" in offered
     assert "write_ticket_summaries" not in offered
-    text = render_bootstrap(settings)
+    text = tools_md(settings)
     assert "### list_tickets (requires `cards:read`, `loops:read`)" in text
     assert "### write_ticket_summaries (requires `cards:write`)" in text
     assert "summary" in str(catalogue["create_ticket"].input_schema["properties"])

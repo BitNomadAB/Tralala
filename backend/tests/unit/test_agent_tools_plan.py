@@ -1,6 +1,6 @@
 """``write_analysis`` and ``write_roadmap`` on the fakes: the real LoopDocumentService and plan
 service on an in-memory board, handed to the tools as the one attribute ``PlanWriting`` declares;
-the id mapping as a pure function; then what ``tools/list`` and ``/llms.txt`` say about the tools.
+the id mapping as a pure function; then what ``tools/list`` and the documents say about the tools.
 """
 
 from __future__ import annotations
@@ -16,7 +16,8 @@ from typing import TypeIs
 import pytest
 from pydantic import JsonValue
 
-from app.api.mcp import render_bootstrap, tool_list
+from app.api.llms_documents import tools_md, workflow_md
+from app.api.mcp import tool_list
 from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import Conflict, Forbidden, ValidationFailure, VersionConflict
@@ -700,7 +701,7 @@ def test_write_brief_never_replaces_an_approved_view() -> None:
     assert field(answer, "documents", "roadmap", "revision_number") == 2
 
 
-# --- the catalogue, tools/list and /llms.txt -----------------------------------------------------
+# --- the catalogue, tools/list and the documents /llms.txt links ---------------------------------
 
 
 def test_an_acceptance_criterion_holds_a_thousand_characters_and_no_more() -> None:
@@ -789,7 +790,7 @@ def test_tools_list_carries_the_payload_schemas_with_their_definitions() -> None
 
 
 def test_the_bootstrap_points_an_object_argument_at_the_loop_context(settings: Settings) -> None:
-    bootstrap = render_bootstrap(settings)
+    bootstrap = tools_md(settings)
     for tool, argument in (("write_analysis", "analysis"), ("write_roadmap", "plan")):
         section = bootstrap.split(f"### {tool} (", 1)[1].split("\n### ", 1)[0]
         (line,) = [entry for entry in section.splitlines() if entry.startswith(f"- `{argument}`")]
@@ -797,5 +798,6 @@ def test_the_bootstrap_points_an_object_argument_at_the_loop_context(settings: S
         assert "`GET /api/v1/boards/{board_id}/loops/{loop_id}/context`" in line
         assert "PlanPhase" not in section
         assert "AnalysisFinding" not in section
-    rules = bootstrap.split("## 4. ", 1)[1].split("\n## 5. ", 1)[0]
+    rules = workflow_md(settings).split("## Rules that never change", 1)[1]
+    rules = rules.split("\n## ", 1)[0]
     assert "You never replace an" in rules

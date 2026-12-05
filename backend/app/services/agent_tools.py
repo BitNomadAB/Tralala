@@ -1,11 +1,11 @@
 """One curated catalogue of what an external worker may do against a Board.
 
-The catalogue is the single description of the worker surface. ``/mcp`` serves it as MCP tools and
-``/llms.txt`` summarises it for anyone who only speaks REST. The browser WebMCP adapter is a
-separate, UI-contextual surface for a person's own browser session; unifying it on this catalogue is
-deliberately left for later. Every handler calls the same services as the REST routes, so
-authorization, version checks and workflow gates are exactly the ones REST already enforces — a tool
-can be narrower than a scope, never wider.
+The catalogue is the single description of the worker surface. ``/mcp`` serves it as MCP tools,
+and ``/llms/tools.md``, one of the documents ``/llms.txt`` links, describes every tool in text.
+The browser WebMCP adapter is a separate, UI-contextual surface for a person's own browser
+session; unifying it on this catalogue is deliberately left for later. Every handler calls the
+same services as the REST routes, so authorization, version checks and workflow gates are exactly
+the ones REST already enforces — a tool can be narrower than a scope, never wider.
 
 Deliberately absent: board and list structure changes, planned Ticket creation, archiving and every
 human decision. A worker lists the boards and finds its Ticket, agrees an intent, creates the Loop,

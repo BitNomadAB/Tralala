@@ -65,7 +65,7 @@ The UI is at <http://localhost:8080>. Two containers run:
 | Container | Job |
 | --- | --- |
 | `backend` | FastAPI, the SQLite databases, the backup scheduler |
-| `frontend` | Caddy: serves the built SPA and the licence files, proxies `/api`, `/docs`, `/openapi.json`, `/mcp` and `/llms.txt`, and `/.well-known/*`, `/robots.txt`, `/authorize`, `/token` and `/register`, so a probe for OAuth metadata or for `robots.txt` gets a `404`, not the shell |
+| `frontend` | Caddy: serves the built SPA and the licence files, proxies `/api`, `/docs`, `/openapi.json`, `/mcp`, `/llms.txt` and `/llms/*`, and `/.well-known/*`, `/robots.txt`, `/authorize`, `/token` and `/register`, so a probe for OAuth metadata or for `robots.txt` gets a `404`, not the shell |
 
 Volumes, so `docker compose down` keeps your work and `docker compose down -v` removes it:
 
@@ -330,7 +330,8 @@ pnpm dev
 
 The backend log shows the registry migration, the board migration batch and
 `Application startup complete.`. Vite serves <http://localhost:5173> and proxies `/api`, `/docs`,
-`/openapi.json`, `/mcp` and `/llms.txt` to the backend, so the browser only needs the one address.
+`/openapi.json`, `/mcp`, `/llms.txt` and `/llms` to the backend, so the browser only needs the one
+address.
 It also proxies `/.well-known`, `/robots.txt`, `/authorize`, `/token` and `/register`, as Caddy
 does, so a probe for OAuth metadata or for `robots.txt` gets the backend's `404`, not the shell.
 

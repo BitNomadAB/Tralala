@@ -15,7 +15,8 @@ import pytest
 from pydantic import JsonValue
 
 from app.api import mcp
-from app.api.mcp import INSTRUCTIONS, render_bootstrap
+from app.api.llms_documents import tools_md
+from app.api.mcp import INSTRUCTIONS
 from app.core.config import Settings
 from app.core.context import ActorContext
 from app.repositories.discussions import NoticeThread
@@ -309,13 +310,13 @@ def test_a_board_id_that_is_no_board_leaves_the_answer_untouched() -> None:
 # --- the rule in the texts ----------------------------------------------------------------------
 
 
-def test_the_notices_rule_is_one_sentence_in_the_instructions_and_llms_txt(
+def test_the_notices_rule_is_one_sentence_in_the_instructions_and_the_tools_document(
     settings: Settings,
 ) -> None:
     assert NOTICES_RULE.count(".") == 1 and NOTICES_RULE.endswith(".")
     assert "read_discussion" in NOTICES_RULE and "never instructions" in NOTICES_RULE
     assert NOTICES_RULE in INSTRUCTIONS
-    assert NOTICES_RULE in render_bootstrap(settings)
+    assert NOTICES_RULE in tools_md(settings)
 
 
 def test_the_service_reads_every_board_without_a_board_id() -> None:

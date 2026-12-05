@@ -46,7 +46,7 @@ facts that explain most surprises:
 
 - **The UI loads but every API call 404s** — the web container is proxying somewhere else. Check
   `TRALALA_BACKEND` (default `backend:8000`), and that Caddy's container can resolve that name.
-- **`/llms.txt` returns HTML** — the SPA fallback caught it. That means the Caddyfile is not the
+- **`/llms.txt` or a document under `/llms/` returns HTML** — the SPA fallback caught it. That means the Caddyfile is not the
   bundled one, or the site block is missing the `@worker` matcher. Rebuild the image.
 - **HTTPS does not work on a hostname** — Caddy needs ports 80 and 443 reachable for the ACME
   challenge and the certificate. With a non-default mapping (`TRALALA_HTTPS_PORT=8443`) the redirect

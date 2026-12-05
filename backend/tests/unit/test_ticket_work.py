@@ -17,7 +17,8 @@ from typing import TypeIs
 import pytest
 from pydantic import JsonValue, ValidationError
 
-from app.api.mcp import render_bootstrap, tool_list
+from app.api.llms_documents import tools_md
+from app.api.mcp import tool_list
 from app.core.config import Settings
 from app.core.context import DECIDE_SCOPE, ActorContext
 from app.core.errors import Conflict, Forbidden, ValidationFailure, VersionConflict
@@ -644,7 +645,7 @@ def test_set_ticket_wait_is_offered_to_cards_write_and_no_tool_clears_a_wait(
     assert "set_ticket_wait" in {tool["name"] for tool in tool_list(WORKER)}
     assert "set_ticket_wait" not in {tool["name"] for tool in tool_list(READER)}
     assert not [name for name in catalogue if "clear" in name or "unblock" in name]
-    text = render_bootstrap(settings)
+    text = tools_md(settings)
     assert "### set_ticket_wait (requires `cards:write`)" in text
     listing = str(catalogue["list_tickets"].input_schema["properties"])
     assert all(word in listing for word in ("state", "workplace", "waiting_for", "needs_person"))

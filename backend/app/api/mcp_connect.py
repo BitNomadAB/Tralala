@@ -1,11 +1,13 @@
-"""The section of ``/llms.txt`` that says how an AI client connects, as a pure function.
+"""The parts of ``/llms.txt`` that say how an AI client connects, as pure functions.
 
-It names the three values every MCP client needs (the endpoint, the transport, the header), says
-that there is no OAuth, and shows the configuration shape many clients share while saying that the
-file and the field names are each client's own. An installation may run anywhere (a person's own
-machine, an internal network, a name of its own), so the only address it ever writes is the one
-the operator stated in ``public_url``; without it the endpoint is a rule in words and the JSON
-holds a placeholder. The request's Host header is never used.
+``connect_block`` names the three values every MCP client needs (the endpoint, the transport, the
+header), says that there is no OAuth, and shows the configuration shape many clients share while
+saying that the file and the field names are each client's own. ``ask_person_block`` gives the
+client the words to tell its person what the person has to do, and ``check_block`` how to check the
+connection and what each refusal means. An installation may run anywhere (a person's own machine,
+an internal network, a name of its own), so the only address these texts ever write is the one the
+operator stated in ``public_url``; without it the endpoint is a rule in words and the JSON holds a
+placeholder. The request's Host header is never used.
 """
 
 from __future__ import annotations
@@ -14,6 +16,15 @@ from .mcp_protocol import LEGACY_VERSION, PROTOCOL_VERSION
 
 ENDPOINT_PLACEHOLDER = "<endpoint>"
 """What the JSON example holds as its ``url`` when the installation states no address."""
+
+SCOPE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("to read the boards, the Loops and the Tickets", ("boards:read", "loops:read", "cards:read")),
+    ("to work on Tickets", ("cards:write", "comments:write")),
+    ("to start Loops and write an analysis or a RoadMap", ("loops:write", "loops:generate")),
+    ("to ask and answer in discussions", ("discussions:read", "discussions:write")),
+)
+"""What a client tells its person to tick, grouped as the guide under Settings groups them; every
+scope is one a member may grant (``MEMBER_TOKEN_SCOPES``, which a unit test holds them to)."""
 
 
 def _endpoint(public_url: str | None) -> tuple[list[str], str]:
@@ -36,20 +47,19 @@ def _endpoint(public_url: str | None) -> tuple[list[str], str]:
     return sentence, endpoint
 
 
-def connect_section(public_url: str | None) -> list[str]:
-    """``## Connect``: the lines that open ``/llms.txt`` after its introduction."""
+def connect_block(public_url: str | None) -> list[str]:
+    """``### Connect``: the three values, the key, no OAuth, and where the values go."""
     endpoint, url = _endpoint(public_url)
     return [
-        "## Connect",
+        "### Connect",
         "",
-        "An AI client reaches Tralala through MCP (the Model Context Protocol). Three values",
-        "connect any MCP client, and they are the same for every client:",
+        "Three values connect any MCP client, and they are the same for every client:",
         "",
         *endpoint,
         "- Transport: Streamable HTTP. Each request is one HTTP POST with one JSON-RPC 2.0",
         "  message and gets one JSON answer; the server opens no event stream and keeps no",
-        f"  session. It speaks MCP {PROTOCOL_VERSION} and {LEGACY_VERSION} on that one address,",
-        "  so a client of either connects.",
+        f"  session. It speaks MCP {PROTOCOL_VERSION} and {LEGACY_VERSION} on that one",
+        "  address, so a client of either connects.",
         "- Header: `Authorization: Bearer <key>` on every request.",
         "",
         "The key: a signed-in person creates it in Tralala under Settings -> New access key, and",
@@ -79,14 +89,60 @@ def connect_section(public_url: str | None) -> list[str]:
         "}",
         "```",
         "",
-        "Check the connection by calling the tool `whoami`: it answers with the key's name and",
-        "what the key may do. When it does not connect: `401` means that no key was sent or that",
-        "the key is wrong, expired or revoked, and its `Link` header names this file; `403` means",
-        "the request carried an `Origin` header this installation does not trust (a client that",
-        "is not a browser sends none); `400` with `-32022` means the client named an MCP version",
-        "other than the two above. A `GET` to the endpoint answers `405`, which is as intended.",
+    ]
+
+
+def ask_person_block() -> list[str]:
+    """``### What to ask your person for``: the words a client gives its person, and the scopes."""
+    scopes = [
+        f"- {purpose}: {', '.join(f'`{scope}`' for scope in names)}"
+        for purpose, names in SCOPE_GROUPS
+    ]
+    return [
+        "### What to ask your person for",
+        "",
+        "You cannot connect on your own: the key is a person's to give. When you have no key,",
+        "or the one you have answers `401`, tell your person exactly this, in their language:",
+        "",
+        '1. "Sign in to Tralala, open Settings and press New access key. Name the key after',
+        '   this machine and tick what I should be able to do." Name the scopes for them',
+        "   (below).",
+        '2. "Copy the key when it is shown; it is shown once. Give it to me in this session, or',
+        '   set it in an environment variable and tell me the variable\'s name."',
+        '3. "Tell me whether I may add Tralala to this client\'s configuration myself, or add it',
+        '   yourself with the three values above."',
+        "",
+        "The scopes, so that you can say which to tick:",
+        "",
+        *scopes,
+        "",
+        "Ask for nothing else: no password, no user name, no session cookie. Never write the key",
+        "into a file of a repository, a Ticket, a comment or a log, and never show it back in",
+        "full.",
         "",
     ]
 
 
-__all__ = ["ENDPOINT_PLACEHOLDER", "connect_section"]
+def check_block() -> list[str]:
+    """``### Check the connection``: ``whoami``, what to tell the person, and each refusal."""
+    return [
+        "### Check the connection",
+        "",
+        "Call the tool `whoami`: it answers with the key's name, when it expires and what the",
+        "key may do. Tell your person those three things once you are connected. When it does",
+        "not connect: `401` means that no key was sent or that the key is wrong, expired or",
+        "revoked, and its `Link` header names this file; `403` means the request carried an",
+        "`Origin` header this installation does not trust (a client that is not a browser sends",
+        "none); `400` with `-32022` means the client named an MCP version other than the two",
+        "above. A `GET` to the endpoint answers `405`, which is as intended.",
+        "",
+    ]
+
+
+__all__ = [
+    "ENDPOINT_PLACEHOLDER",
+    "SCOPE_GROUPS",
+    "ask_person_block",
+    "check_block",
+    "connect_block",
+]

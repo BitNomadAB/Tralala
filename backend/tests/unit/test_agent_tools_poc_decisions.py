@@ -13,7 +13,8 @@ from typing import TypeIs
 import pytest
 from pydantic import JsonValue
 
-from app.api.mcp import INSTRUCTIONS, render_bootstrap, tool_list
+from app.api.llms_documents import tools_md, workflow_md
+from app.api.mcp import INSTRUCTIONS, tool_list
 from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import Conflict, Forbidden, ValidationFailure
@@ -489,7 +490,7 @@ def test_the_tools_are_offered_to_the_scopes_they_declare(settings: Settings) ->
     assert not offered & {"record_poc_decision", "report_missing"}
     # Answering one and writing the stop list are a person's, so no tool does either.
     assert not [name for name in names if "answer" in name or "stop" in name]
-    text = render_bootstrap(settings)
+    text = tools_md(settings)
     for name, scope in (
         ("record_poc_decision", "cards:write"),
         ("report_missing", "cards:write"),
@@ -534,8 +535,8 @@ def test_the_instructions_say_the_three_kinds_and_only_the_last_stops() -> None:
     )
 
 
-def test_llms_txt_works_a_ticket_with_the_three_kinds(settings: Settings) -> None:
-    text = render_bootstrap(settings)
+def test_the_workflow_document_works_a_ticket_with_the_three_kinds(settings: Settings) -> None:
+    text = workflow_md(settings)
     working = text.split("### Working a Ticket", 1)[1].split("### Follow-ups", 1)[0]
     working = " ".join(working.split())
     order = ("`record_poc_decision`", "`report_missing`", "`set_ticket_wait`")
@@ -544,7 +545,8 @@ def test_llms_txt_works_a_ticket_with_the_three_kinds(settings: Settings) -> Non
     assert "`422 not_a_stop`" in working
     assert "`422 poc_decision_invalid`" in working
     assert "done, awaiting confirmation" in working
-    rules = " ".join(text.split("\n## 4. ", 1)[1].split("\n## 5. ", 1)[0].split())
+    rules = text.split("\n## Rules that never change", 1)[1].split("\n## ", 1)[0]
+    rules = " ".join(rules.split())
     assert (
         "answering a POC decision, writing a Loop's stop list, writing a Loop's work "
         "instruction, and finalizing a Loop" in rules

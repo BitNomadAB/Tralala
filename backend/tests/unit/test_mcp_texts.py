@@ -1,10 +1,11 @@
 """The texts about ``/mcp`` say what ``app.api.mcp_protocol`` and ``app.api.mcp_legacy`` do.
 
-The route module's docstring, the instructions a model is given, section 5 of ``/llms.txt`` and
+The route module's docstring, the instructions a model is given, ``/llms/tools.md`` and
 the shipped documents describe both revisions the endpoint speaks on its one address, 2026-07-28
 and 2025-06-18, and none says that only one is spoken or that an older client is refused.
-``/llms.txt`` opens with how any MCP client connects, and writes no address but the one the
-installation states as its own. The
+``/llms.txt`` has the llms.txt format and stays small: it says how any MCP client connects and
+what to ask its person for, links the documents that hold the rest, and writes no address but
+the one the installation states as its own. The
 requests the documents tell a person to send are chosen and dispatched as the route chooses and
 dispatches them, so a document cannot drift from the server. The refusals the documents quote are
 the server's own, the sentences about clients are the ones that were checked, and the guide under
@@ -19,10 +20,14 @@ from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
+from fastapi.routing import APIRoute
 from pydantic import JsonValue
 
 from app.api import mcp
-from app.api.mcp_connect import ENDPOINT_PLACEHOLDER, connect_section
+from app.api.llms_documents import tools_md
+from app.api.llms_texts import DOCUMENTS as LLMS_DOCUMENTS
+from app.api.llms_texts import document_text, llms_txt
+from app.api.mcp_connect import ENDPOINT_PLACEHOLDER, SCOPE_GROUPS, connect_block
 from app.api.mcp_legacy import LEGACY_METHODS, LegacyToolCall, selects_legacy
 from app.api.mcp_legacy import dispatch as dispatch_legacy
 from app.api.mcp_protocol import (
@@ -35,7 +40,7 @@ from app.api.mcp_protocol import (
     tool_list,
 )
 from app.core.config import Settings, checked_public_url
-from app.core.context import SCOPES, ActorContext
+from app.core.context import DECIDE_SCOPE, MEMBER_TOKEN_SCOPES, SCOPES, ActorContext
 
 PUBLIC_DOCS = Path(__file__).resolve().parents[3] / "public_docs"
 FRONTEND = PUBLIC_DOCS.parent / "frontend" / "src"
@@ -179,10 +184,10 @@ def test_the_instructions_name_no_handshake() -> None:
     assert LEGACY_VERSION not in mcp.INSTRUCTIONS
 
 
-def test_llms_txt_tells_an_agent_both_revisions_their_headers_and_their_methods(
+def test_the_tools_document_tells_an_agent_both_revisions_their_headers_and_their_methods(
     settings: Settings,
 ) -> None:
-    tools = _flat(_between(mcp.render_bootstrap(settings), "\n## 5. Tools\n", "\n### "))
+    tools = _flat(_between(tools_md(settings), "\n## The MCP endpoint\n", "\n### "))
     assert (
         f"in two MCP revisions on the one address, {PROTOCOL_VERSION} and {LEGACY_VERSION}" in tools
     )
@@ -193,21 +198,29 @@ def test_llms_txt_tells_an_agent_both_revisions_their_headers_and_their_methods(
     assert ONE_REVISION.search(tools) is None
 
 
-# --- how /llms.txt says to connect ---------------------------------------------------------------
+# --- /llms.txt: the short entry, in the llms.txt format ------------------------------------------
 
 JSON_BLOCK = re.compile(r"```json\n(.*?)```", re.DOTALL)
 ADDRESS = re.compile(r"https?://")
+LINK_ENTRY = re.compile(r"^- \[([^\]]+)\]\((/[^)\s]*)\): \S.*$")
+ENTRY_LIMIT = 6000
+"""The most characters ``/llms.txt`` may hold without ``public_url``: it is read before anything."""
 
 
-def _connect_section(bootstrap: str) -> str:
-    """``## Connect`` of ``/llms.txt``, as written."""
-    return _between(bootstrap, "\n## Connect\n", "\n## 1. ")
+def _stated(settings: Settings, address: str) -> Settings:
+    """The settings with ``public_url`` as ``Settings`` stores the operator's address."""
+    return settings.model_copy(update={"public_url": checked_public_url(address)})
 
 
-def _example_url(section: str) -> JsonValue:
-    """The ``url`` of the one JSON example the section shows a client."""
-    (block,) = JSON_BLOCK.findall(section)
-    example: JsonValue = json.loads(block)
+def _block(entry: str, heading: str) -> str:
+    """The H3 block ``heading`` of ``/llms.txt``, as written."""
+    return _between(entry, f"\n### {heading}\n", "\n#")
+
+
+def _example_url(block: str) -> JsonValue:
+    """The ``url`` of the one JSON example the block shows a client."""
+    (found,) = JSON_BLOCK.findall(block)
+    example: JsonValue = json.loads(found)
     assert isinstance(example, dict)
     servers = example["mcpServers"]
     assert isinstance(servers, dict)
@@ -218,54 +231,115 @@ def _example_url(section: str) -> JsonValue:
     return server["url"]
 
 
-def test_llms_txt_opens_with_how_to_connect_before_it_authenticates(settings: Settings) -> None:
-    bootstrap = mcp.render_bootstrap(settings)
-    assert bootstrap.startswith("# Tralala\n")
-    connect = bootstrap.index("\n## Connect\n")
-    assert connect < bootstrap.index("\n## 1. Authenticate\n")
-    # The introduction comes first, and nothing numbered moved: section 1 is still the first one.
-    assert bootstrap.index("is a self-hosted board service") < connect
-    assert re.search(r"\n## \d+\. ", bootstrap[:connect]) is None
+def _outside_fences(text: str) -> list[str]:
+    """The lines of ``text`` that are not inside a fenced code block."""
+    lines: list[str] = []
+    fenced = False
+    for line in text.splitlines():
+        if line.startswith("```"):
+            fenced = not fenced
+        elif not fenced:
+            lines.append(line)
+    return lines
+
+
+@pytest.mark.parametrize("address", [None, "https://tralala.example.com"])
+def test_llms_txt_has_the_format_of_an_llms_txt_file(
+    settings: Settings, address: str | None
+) -> None:
+    """One H1, then a blockquote; detail under H3; the only H2 is ``## Documents``, and after it
+    come one lead-in paragraph and entries ``- [name](url): notes`` with relative urls."""
+    entry = llms_txt(settings if address is None else _stated(settings, address))
+    lines = _outside_fences(entry)
+    assert lines[0] == "# Tralala" and lines[1] == ""
+    assert lines[2].startswith("> ")
+    assert [line for line in lines if line.startswith("# ")] == ["# Tralala"]
+    assert [line for line in lines if line.startswith("## ")] == ["## Documents"]
+    assert [line for line in lines if line.startswith("### ")] == [
+        "### Connect",
+        "### What to ask your person for",
+        "### Check the connection",
+    ]
+    after = entry.split("\n## Documents\n", 1)[1].strip().split("\n\n")
+    lead_in, listing = after
+    assert not lead_in.startswith(("-", "#", ">"))
+    paths = [document.path for document in LLMS_DOCUMENTS]
+    linked: list[str] = []
+    for line in listing.splitlines():
+        found = LINK_ENTRY.match(line)
+        assert found is not None, line
+        linked.append(found.group(2))
+    assert linked == paths
+
+
+def test_llms_txt_stays_small_and_writes_no_address_of_its_own(settings: Settings) -> None:
+    assert settings.public_url is None
+    entry = llms_txt(settings)
+    assert len(entry) <= ENTRY_LIMIT, len(entry)
+    assert ADDRESS.search(entry) is None
+
+
+def test_each_linked_document_is_served_by_its_literal_path_and_opens_with_an_h1(
+    settings: Settings,
+) -> None:
+    served = {
+        route.path: route.methods
+        for route in mcp.router.routes
+        if isinstance(route, APIRoute) and route.path.startswith("/llms")
+    }
+    assert served == {
+        "/llms.txt": {"GET"},
+        **{document.path: {"GET"} for document in LLMS_DOCUMENTS},
+    }
+    for document in LLMS_DOCUMENTS:
+        text = document_text(document.path, settings)
+        assert text == document.render(settings)
+        first, _, second, *_ = text.splitlines()
+        assert first == f"# {document.name}", first
+        assert "`/llms.txt`" in second
+        assert ADDRESS.search(text) is None, document.path
+        assert re.search(r"section \d", text) is None, document.path
+    with pytest.raises(KeyError):
+        document_text("/llms/../config.md", settings)
 
 
 def test_without_a_public_address_the_endpoint_is_a_rule_in_words(settings: Settings) -> None:
     assert settings.public_url is None
-    section = _connect_section(mcp.render_bootstrap(settings))
-    flat = _flat(section)
+    block = _block(llms_txt(settings), "Connect")
+    flat = _flat(block)
     assert (
         "Endpoint: the address you fetched this file from, with `/mcp` in place of `/llms.txt`."
         in flat
     )
     assert "so no address is written here." in flat
-    assert _example_url(section) == ENDPOINT_PLACEHOLDER == "<endpoint>"
-    assert ADDRESS.search(section) is None
+    assert _example_url(block) == ENDPOINT_PLACEHOLDER == "<endpoint>"
+    assert ADDRESS.search(block) is None
 
 
 def test_a_stated_public_address_is_the_endpoint_and_the_url_of_the_example(
     settings: Settings,
 ) -> None:
     # The operator's address as ``Settings`` stores it: a trailing slash is gone before /mcp.
-    public_url = checked_public_url("https://tralala.example.com/")
-    assert public_url == "https://tralala.example.com"
-    stated = settings.model_copy(update={"public_url": public_url})
-    section = _connect_section(mcp.render_bootstrap(stated))
-    flat = _flat(section)
+    stated = _stated(settings, "https://tralala.example.com/")
+    assert stated.public_url == "https://tralala.example.com"
+    block = _block(llms_txt(stated), "Connect")
+    flat = _flat(block)
     assert (
         "Endpoint: `https://tralala.example.com/mcp`, the address this installation states as "
         "its own. If you reached this file at another address, use that one: the endpoint is "
         "always the address of this file with `/mcp` in place of `/llms.txt`."
     ) in flat
-    assert _example_url(section) == "https://tralala.example.com/mcp"
-    assert "//mcp" not in section and ENDPOINT_PLACEHOLDER not in section
-    assert connect_section(public_url) == connect_section("https://tralala.example.com/")
+    assert _example_url(block) == "https://tralala.example.com/mcp"
+    assert "//mcp" not in block and ENDPOINT_PLACEHOLDER not in block
+    assert connect_block(stated.public_url) == connect_block("https://tralala.example.com/")
 
 
 @pytest.mark.parametrize("public_url", [None, "https://tralala.example.com"])
-def test_the_connect_section_names_the_transport_the_header_and_no_oauth(
+def test_the_connect_block_names_the_transport_the_header_and_no_oauth(
     public_url: str | None,
 ) -> None:
-    flat = _flat("\n".join(connect_section(public_url)))
-    assert flat.startswith("## Connect An AI client reaches Tralala through MCP")
+    flat = _flat("\n".join(connect_block(public_url)))
+    assert flat.startswith("### Connect Three values connect any MCP client")
     assert f"It speaks MCP {PROTOCOL_VERSION} and {LEGACY_VERSION} on that one address" in flat
     assert "Transport: Streamable HTTP." in flat
     assert "Header: `Authorization: Bearer <key>` on every request." in flat
@@ -273,9 +347,37 @@ def test_the_connect_section_names_the_transport_the_header_and_no_oauth(
     assert "turn it off for this one" in flat
     assert "Where the three values go is your client's own." in flat
     assert "`http`, `streamable-http` or `remote`" in flat
-    assert "calling the tool `whoami`" in flat
+
+
+def test_the_entry_tells_the_client_what_to_ask_its_person_for(settings: Settings) -> None:
+    ask = _flat(_block(llms_txt(settings), "What to ask your person for"))
+    for part in (
+        "tell your person exactly this, in their language:",
+        '1. "Sign in to Tralala, open Settings and press New access key.',
+        "it is shown once.",
+        "or set it in an environment variable and tell me the variable's name.",
+        "Tell me whether I may add Tralala to this client's configuration myself",
+        "Ask for nothing else: no password, no user name, no session cookie.",
+        "never show it back in full.",
+    ):
+        assert part in ask, part
+    for purpose, scopes in SCOPE_GROUPS:
+        assert f"- {purpose}: " + ", ".join(f"`{scope}`" for scope in scopes) in ask, purpose
+    named = {scope for _, scopes in SCOPE_GROUPS for scope in scopes}
+    # Every scope named is one a member may grant, and every such scope a client works with is
+    # named: the right to decide in the editor is a person's own choice, and the history no tool
+    # reads.
+    assert named <= set(MEMBER_TOKEN_SCOPES)
+    assert set(MEMBER_TOKEN_SCOPES) - named == {DECIDE_SCOPE, "history:read"}
+
+
+def test_the_entry_says_how_to_check_the_connection(settings: Settings) -> None:
+    check = _flat(_block(llms_txt(settings), "Check the connection"))
+    assert check.startswith("Call the tool `whoami`")
+    assert "Tell your person those three things once you are connected." in check
     for refusal in ("`401`", "`403`", "`400` with `-32022`", "`405`"):
-        assert refusal in flat, refusal
+        assert refusal in check, refusal
+    assert "its `Link` header names this file" in check
 
 
 # --- what the documents tell a person ------------------------------------------------------------
