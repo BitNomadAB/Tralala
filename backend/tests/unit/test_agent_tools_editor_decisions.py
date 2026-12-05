@@ -20,7 +20,9 @@ from typing import TypeIs
 import pytest
 from pydantic import JsonValue
 
-from app.api.mcp import INSTRUCTIONS, render_bootstrap
+from app.api.llms_documents import tools_md
+from app.api.llms_texts import DOCUMENTS, llms_txt
+from app.api.mcp import INSTRUCTIONS
 from app.core.config import Settings
 from app.core.context import DECIDE_SCOPE, ActorContext
 from app.core.errors import Forbidden
@@ -499,10 +501,11 @@ def test_every_text_for_the_agent_states_the_rule_and_the_form_tells_the_person(
     )
     assert NEVER_ANSWER in tool_catalog()["ask_person"].description
     assert NEVER_ANSWER in INSTRUCTIONS
-    assert NEVER_ANSWER in " ".join(render_bootstrap(settings).split())
+    assert NEVER_ANSWER in " ".join(tools_md(settings).split())
     note = section(whoami(identity_world(settings), key_of("laptop"), {}), "editor_decisions")
     assert NEVER_ANSWER in str(note["note"])
-    for text in (FORM_NOTE, INSTRUCTIONS, render_bootstrap(settings)):
+    texts = [document.render(settings) for document in DOCUMENTS]
+    for text in (FORM_NOTE, INSTRUCTIONS, llms_txt(settings), *texts):
         assert "never fills it in" not in text
 
 

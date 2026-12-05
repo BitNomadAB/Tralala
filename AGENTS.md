@@ -109,9 +109,10 @@ message broker.
     same rule when it connects and connects only to the checked address. Never open another HTTP
     client to an agent endpoint.
 13. **The worker surface is one catalogue.** `services/agent_tools.py` is the only description of
-    what an external worker token may call; `/mcp` and `/llms.txt` are generated from it and every
-    handler calls a service. Adding a capability is a catalogue entry plus a handler — never a new
-    transport with its own rules — and a tool may be narrower than a scope, never wider. Its areas
+    what an external worker token may call; `/mcp`, `/llms.txt` and the documents it links are
+    generated from it and every handler calls a service. Adding a capability is a catalogue entry
+    plus a handler — never a new transport with its own rules — and a tool may be narrower than a
+    scope, never wider. Its areas
     are the key's identity (`whoami`), reading (boards, Loop overviews and summaries, documents,
     Tickets by filter, attachments, search), work on a Ticket (summaries, a wait, assigning,
     moving, commenting, completing), work outside the plan (`create_ticket`, an unplanned Ticket),
@@ -126,7 +127,7 @@ message broker.
     the `notices` every answer carries while a discussion waits for the key
     (`services/discussion_notices.py`); the handlers live in `services/agent_tools_*.py`.
     `tests/unit/test_worker_catalogue.py` holds every entry to this: a handler it can read, a
-    section in `/llms.txt` and an entry in the MCP tool list, declared scopes that the opening
+    section in `/llms/tools.md` and an entry in the MCP tool list, declared scopes that the opening
     `actor.require` checks of the handler (or of what it hands the actor to) cover and do not
     exceed, no rule-11a decision but the one named exception (`EDITOR_DECISIONS`: only
     `ask_person`, only the four methods of rule 11a's form mode, each opening with the explicit

@@ -56,7 +56,7 @@ from urllib.parse import urlsplit
 from pydantic import JsonValue
 
 from ..core.context import ActorContext
-from ..core.errors import ApiError
+from ..core.errors import HELP_LINK, ApiError
 from ..services.agent_tools import (
     AgentTool,
     InputRequired,
@@ -233,16 +233,18 @@ def parse_error() -> Reply:
 
 def method_not_allowed() -> Reply:
     """The answer to GET and DELETE in both revisions: Tralala opens no stream and keeps no
-    session, so there is nothing to GET and nothing to DELETE."""
+    session, so there is nothing to GET and nothing to DELETE. A client that GETs the endpoint to
+    find out what it is reads where to look, in the message and in the ``Link`` header."""
     return Reply(
         405,
         _error_body(
             None,
             INVALID_REQUEST,
             "Method not allowed: POST each JSON-RPC request to this endpoint; Tralala opens no "
-            "stream to GET and keeps no session to DELETE",
+            "stream to GET and keeps no session to DELETE. /llms.txt at this address says how to "
+            "connect",
         ),
-        {"Allow": "POST"},
+        {"Allow": "POST", "Link": HELP_LINK},
     )
 
 

@@ -1,7 +1,7 @@
 """``list_attachments``, ``read_attachment`` and ``read_ticket``'s files on the fakes: the real
 AttachmentService on an in-memory board and a file store over a temporary directory holding a text
 file, a binary file and a text file whose bytes are not UTF-8, handed to the tools as the attribute
-``AttachmentReading`` declares; then what ``tools/list`` and ``/llms.txt`` say about them."""
+``AttachmentReading`` declares; then what ``tools/list`` and ``/llms/tools.md`` say about them."""
 
 from __future__ import annotations
 
@@ -11,7 +11,8 @@ from typing import TypeIs
 
 import pytest
 
-from app.api.mcp import render_bootstrap, tool_list
+from app.api.llms_documents import tools_md, workflow_md
+from app.api.mcp import tool_list
 from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import Forbidden, NotFound, ValidationFailure
@@ -363,17 +364,17 @@ def test_read_ticket_names_the_newest_fifty_files_and_counts_them_all() -> None:
     assert ticket_attachments([]) == {"attachments": [], "attachment_count": 0}
 
 
-def test_tools_list_and_llms_txt_describe_the_two_tools(settings: Settings) -> None:
+def test_tools_list_and_the_documents_describe_the_two_tools(settings: Settings) -> None:
     catalogue = tool_catalog()
     for name in ("list_attachments", "read_attachment"):
         assert catalogue[name].scopes == ("cards:read",)
     listed = [tool["name"] for tool in tool_list(READER)]
     assert listed.index("read_ticket") < listed.index("list_attachments")
     assert listed.index("list_attachments") < listed.index("read_attachment")
-    text = render_bootstrap(settings)
+    text = tools_md(settings)
     assert "### list_attachments (requires `cards:read`)" in text
     assert "### read_attachment (requires `cards:read`)" in text
-    section = text.split("## 3.")[1].split("## 4.")[0]
+    section = workflow_md(settings).split("## The shared workspace")[1].split("\n## ")[0]
     assert section.index("`read_ticket`") < section.index("`read_attachment`")
     assert "`list_attachments`" in section
     schema: ToolResult = dict(catalogue["read_attachment"].input_schema)

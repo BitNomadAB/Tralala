@@ -197,6 +197,13 @@ jobs:
             curl -fsSI "http://127.0.0.1:8080/licenses/$name" | grep -qi "^content-type: text/plain"
           done
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/licenses/missing)" = "404"
+          # What a client probes for after a 401 and a crawler asks first goes to the backend, never
+          # to the shell. No backend runs here, so the answer is Caddy's own error for an upstream
+          # it cannot reach; a 200 or an HTML page would be the shell.
+          for probe in .well-known/oauth-protected-resource .well-known/oauth-authorization-server robots.txt authorize token register; do
+            test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080/$probe")" != "200"
+            ! curl -sI "http://127.0.0.1:8080/$probe" | grep -qi "^content-type: text/html"
+          done
       # Caddy keeps the X-Forwarded-For of an address in TRALALA_TRUSTED_PROXIES and replaces it for
       # anyone else. The stand-in backend is the Caddy base image answering with the header it got;
       # `web` above runs without the variable, as an install that never sets it does.

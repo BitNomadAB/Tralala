@@ -39,7 +39,7 @@ from app.api.mcp_protocol import (
 )
 from app.core.config import Settings
 from app.core.context import SCOPES, ActorContext
-from app.core.errors import Forbidden
+from app.core.errors import HELP_LINK, Forbidden
 from app.services.agent_tools import InputRequired, ToolInput
 
 VERSION = "2026-07-28"
@@ -711,13 +711,15 @@ def test_get_and_delete_are_405_with_allow_post() -> None:
     response = mcp.mcp_not_allowed()
     assert response.status_code == 405
     assert response.headers["allow"] == "POST"
+    assert response.headers["link"] == '</llms.txt>; rel="help"; type="text/plain"' == HELP_LINK
     assert response.media_type == "application/json"
     assert json.loads(bytes(response.body)) == {
         "jsonrpc": "2.0",
         "error": {
             "code": -32600,
             "message": "Method not allowed: POST each JSON-RPC request to this endpoint; Tralala "
-            "opens no stream to GET and keeps no session to DELETE",
+            "opens no stream to GET and keeps no session to DELETE. /llms.txt at this address "
+            "says how to connect",
         },
     }
 

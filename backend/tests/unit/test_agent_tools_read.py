@@ -1,8 +1,8 @@
 """The two listing tools on the fakes: ``list_boards`` runs BoardService on the registry fakes and
 ``search_tickets`` runs SearchService, LoopService and ListService on the board fakes, each handed
 only the attributes of the composition root its Protocol declares; then what ``tools/list`` and
-``/llms.txt`` say about them. Last, the parts of ``read_ticket`` that read no service: what the
-approved plan says of a Ticket, and where a person clears its wait or confirms it
+``/llms/workflow.md`` say about them. Last, the parts of ``read_ticket`` that read no service:
+what the approved plan says of a Ticket, and where a person clears its wait or confirms it
 (``decision_link``), with the helpers every tool builds that address and its refusal with.
 """
 
@@ -16,7 +16,8 @@ from typing import TypeIs
 
 import pytest
 
-from app.api.mcp import render_bootstrap, tool_list
+from app.api.llms_documents import workflow_md
+from app.api.mcp import tool_list
 from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import Forbidden, NotFound, ValidationFailure
@@ -443,7 +444,7 @@ def test_search_tickets_takes_a_loop_key_for_an_id_and_for_words(
     assert refused.value.details == {"loop_id": "L-9", "loop_keys": ["L-1", "L-2"]}
 
 
-# --- the catalogue, tools/list and /llms.txt -----------------------------------------------------
+# --- the catalogue, tools/list and the documents /llms.txt links ---------------------------------
 
 
 def test_tools_list_offers_the_listing_tools_to_the_scopes_they_declare() -> None:
@@ -468,9 +469,9 @@ def test_tools_list_offers_the_listing_tools_to_the_scopes_they_declare() -> Non
 
 
 def test_the_bootstrap_starts_the_work_at_list_boards(settings: Settings) -> None:
-    bootstrap = render_bootstrap(settings)
-    section = bootstrap.split("## 3. ", 1)[1].split("\n## 4. ", 1)[0]
-    assert section.startswith("The shared workspace\n\n")
+    bootstrap = workflow_md(settings)
+    section = bootstrap.split("\n## The shared workspace\n", 1)[1].split("\n## ", 1)[0]
+    assert section.startswith("\nA Loop is one coherent change")
     assert "\n### Reading\n\nStart with `whoami`" in section
     names = ("whoami", "list_boards", "loop_summaries", "list_tickets", "read_ticket")
     order = [section.index(f"`{name}`") for name in names]

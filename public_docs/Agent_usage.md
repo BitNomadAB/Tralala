@@ -66,7 +66,7 @@ agent to find and call a server's tools. `/mcp` speaks two of its revisions on t
 side. Two endpoints, one key:
 
 ```text
-GET  /llms.txt      public bootstrap: envelope, the shared workspace, rules, tool list (no ids, no data)
+GET  /llms.txt      public entry: how to connect, what to ask your person for, links to the rest (no ids, no data)
 POST /mcp           MCP revisions 2026-07-28 and 2025-06-18 over Streamable HTTP (JSON-RPC 2.0), Bearer token
 ```
 
@@ -78,7 +78,10 @@ The address of `/mcp` is the address Tralala runs at, followed by `/mcp` (no sla
 | With Docker on the same machine | `http://localhost:8080/mcp` (the port is `TRALALA_HTTP_PORT`) |
 | On another machine, behind TLS or a tunnel | `https://tralala.example.com/mcp`, or `http://192.168.0.10:8080/mcp` on your network |
 
-`/llms.txt` is plain text at the same address and needs no key.
+`/llms.txt` is plain text at the same address and needs no key. It is short, in the llms.txt
+format, and links three Markdown documents that need no key either: `/llms/workflow.md` (how work
+is planned and done, and the rules), `/llms/tools.md` (every tool) and `/llms/rest.md` (the same
+over REST).
 
 ### Which clients can connect
 
@@ -104,6 +107,44 @@ What has been tried:
 
 A client of 2025-06-18 has no way to be asked a question without a stream, and Tralala opens none;
 ask_person gives such a client the link to a decision as text.
+
+### Connect any MCP client
+
+Three values connect any MCP client, and they are the same for every client:
+
+- **Endpoint:** the address of `/mcp` from the table above.
+- **Transport:** Streamable HTTP, the MCP standard for a remote server: one HTTP POST per JSON-RPC
+  2.0 message and one JSON answer, with no event stream and no session.
+- **Header:** `Authorization: Bearer trl_...` on every request, with the key from section 1.
+
+There is no OAuth and no sign-in flow for a client: the key in the header is the whole
+authentication. If your client offers an OAuth sign-in for a remote server, turn it off for
+Tralala.
+
+Where the three values go is the client's own. MCP does not standardise a client's configuration,
+so the file and the field names differ between clients; the client's own documentation for a
+remote (HTTP) MCP server with a custom header says which. The shape many clients share is this one,
+with the transport named `http`, `streamable-http` or `remote` depending on the client:
+
+```json
+{
+  "mcpServers": {
+    "tralala": {
+      "type": "http",
+      "url": "https://tralala.example.com/mcp",
+      "headers": { "Authorization": "Bearer trl_..." }
+    }
+  }
+}
+```
+
+Keep the key out of every file of a repository: where the client can read a header's value from an
+environment variable, use that.
+
+`/llms.txt` at your installation's own address opens with the same three values, written for the
+client itself, so giving an AI client the address and the key is enough for it to read how to
+connect. It writes no address of its own unless `TRALALA_PUBLIC_URL` is set; without it, it says
+that the endpoint is the address the client fetched `/llms.txt` from, with `/mcp` in its place.
 
 ### Connect Claude Code
 
@@ -160,15 +201,12 @@ This is what Codex's own documentation said on 2026-11-26. It names no MCP revis
 that Codex reads the `instructions` field "returned during initialization": Tralala's answer to
 `initialize` carries the same instructions as `server/discover`.
 
-Another client takes the same address and the same `Authorization` header in its own
-configuration, as long as it speaks 2026-07-28 or 2025-06-18.
-
 ### Check that it works
 
 1. `claude mcp list` shows `tralala` as **✔ Connected**; `claude mcp get tralala` shows its details.
 2. In the session, `/mcp` lists `tralala` with its number of tools: one for each tool your key's
    scopes open (section 3). A server that connects with no tools has a key whose scopes open none.
-3. Ask the agent, in Claude Code or in Codex, to call Tralala's `whoami`. It answers with your
+3. Ask the agent, in Claude Code, Codex or any other client, to call Tralala's `whoami`. It answers with your
    key's name, when it expires and the tools its scopes open.
 
 ### When it does not connect
@@ -225,7 +263,7 @@ When Tralala answers `200` and the client still fails:
 
 ## 3. The tools
 
-In the order the catalogue, `tools/list` and `/llms.txt` give them:
+In the order the catalogue, `tools/list` and `/llms/tools.md` give them:
 
 | Tool | Scope | What it does |
 | --- | --- | --- |
@@ -949,7 +987,8 @@ in four places:
 
 Anything that is not a tool — checklists, activity, readiness, the history of completed Loops,
 backups, board settings — is `/api/v1/...` with the same key, documented in [API.md](API.md).
-`/llms.txt` is the short version an agent can read without being told anything.
+`/llms.txt` is the short version an agent can read without being told anything, and the documents
+it links hold the rest.
 
 The catalogue is decided on the server: `/mcp` advertises only the tools the key may use, and a key
 acts as its own agent identity, owned by the person who issued it.

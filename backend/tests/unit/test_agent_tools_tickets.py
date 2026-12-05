@@ -2,7 +2,7 @@
 in-memory board, handed to the tool as the attributes ``TicketCompleting`` declares; then which
 Tickets ``read_ticket`` offers it for, when it leaves ``move_ticket`` out because the key owes a
 report on another Ticket, the longer comment it writes, and what ``tools/list``, the MCP
-instructions and ``/llms.txt`` say about it and about that rule.
+instructions and the documents ``/llms.txt`` links say about it and about that rule.
 
 The comments keep the service's own clock, so the dedupe window, which counts from the wall clock,
 sees a comment written by this test as seconds old.
@@ -18,7 +18,8 @@ from typing import TypeIs
 import pytest
 from pydantic import JsonValue, ValidationError
 
-from app.api.mcp import INSTRUCTIONS, render_bootstrap, tool_list
+from app.api.llms_documents import tools_md, workflow_md
+from app.api.mcp import INSTRUCTIONS, tool_list
 from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import ApiError, Conflict, Forbidden, ValidationFailure
@@ -650,13 +651,13 @@ def test_a_comment_holds_a_completion_summary_not_only_a_title() -> None:
     assert completion_comment("Done.", []) == "Done."
 
 
-def test_complete_ticket_is_described_in_tools_list_and_llms_txt(settings: Settings) -> None:
+def test_complete_ticket_is_described_in_tools_list_and_the_documents(settings: Settings) -> None:
     tool = tool_catalog()["complete_ticket"]
     assert tool.scopes == ("cards:write", "comments:write")
     assert tool.input_schema["required"] == ["board_id", "card_id", "summary"]
     assert "complete_ticket" in [entry["name"] for entry in tool_list(WORKER)]
     assert "complete_ticket" not in [entry["name"] for entry in tool_list(MOVER)]
-    text = render_bootstrap(settings)
+    text = workflow_md(settings)
     assert "A Ticket is done through `complete_ticket`" in text
     assert "a column named Done completes nothing" in text
     assert "Its Tickets still take comments (`comment_ticket`)" in text
@@ -665,16 +666,16 @@ def test_complete_ticket_is_described_in_tools_list_and_llms_txt(settings: Setti
     assert "complete_ticket" in INSTRUCTIONS
 
 
-def test_move_ticket_the_instructions_and_llms_txt_say_the_report_rule(
+def test_move_ticket_the_instructions_and_the_documents_say_the_report_rule(
     settings: Settings,
 ) -> None:
     assert f"409 {REPORT_REQUIRED_CODE};" in REPORT_RULE
     (move,) = [tool for tool in tool_list(KEY) if tool["name"] == "move_ticket"]
     assert str(move["description"]).endswith(" " + REPORT_RULE)
     assert REPORT_RULE in INSTRUCTIONS
-    text = render_bootstrap(settings)
-    assert REPORT_RULE in text  # move_ticket's own section
-    working = text.split("### Working a Ticket", 1)[1].split("### Follow-ups", 1)[0]
+    assert REPORT_RULE in tools_md(settings)  # move_ticket's own section
+    working = workflow_md(settings).split("### Working a Ticket", 1)[1]
+    working = working.split("### Follow-ups", 1)[0]
     working = " ".join(working.split())
     assert REPORT_RULE.replace("409 report_required", "`409 report_required`") in working
     assert "`loop_summaries` and `list_tickets` name the Tickets your key" in working

@@ -66,7 +66,7 @@ SEARCH_DEFAULT = 25
 TICKET_ATTACHMENTS = 50
 
 # The rule of 409 report_required in one sentence: move_ticket's description, the MCP instructions
-# and /llms.txt give it in these words.
+# and /llms/workflow.md give it in these words.
 REPORT_RULE: Final = (
     "A key that took another Ticket and has not reported on it since, with a comment, a wait or a "
     "completion, is refused with 409 report_required; moving a Ticket back to the first column "
@@ -77,14 +77,14 @@ REPORT_FIRST: Final = (
     "Report on each Ticket under unreported with comment_ticket, set_ticket_wait or "
     "complete_ticket before you move another Ticket."
 )
-# The address of a person's decision in one sentence: the MCP instructions, /llms.txt and whoami's
-# note on what only a person decides give it in these words.
+# The address of a person's decision in one sentence: the MCP instructions, /llms/workflow.md and
+# whoami's note on what only a person decides give it in these words.
 DECISION_LINK_RULE: Final = (
     "An answer or a refusal that waits for a person carries decision_link, the address in "
     "Tralala where that person decides."
 )
-# What a tool answer's notices mean in one sentence: the MCP instructions and /llms.txt (through
-# read_discussion's description) give it in these words.
+# What a tool answer's notices mean in one sentence: the MCP instructions and /llms/tools.md
+# (through read_discussion's description) give it in these words.
 NOTICES_RULE: Final = (
     "A tool answer carries notices when a discussion waits for you (a failed run, something new "
     "in a private thread you take part in, an answer, a comment after its close, an open "

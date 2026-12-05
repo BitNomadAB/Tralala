@@ -31,6 +31,9 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // The backend's paths, as Caddy forwards them. `/.well-known`, `/robots.txt`, `/authorize`,
+    // `/token` and `/register` get the backend's 404 rather than the shell with a 200, so a client
+    // that probes for OAuth after a 401 learns that there is none.
     proxy: {
       "/api": {
         target: apiProxyTarget,
@@ -48,7 +51,31 @@ export default defineConfig({
         target: apiProxyTarget,
         changeOrigin: false,
       },
+      "/llms/": {
+        target: apiProxyTarget,
+        changeOrigin: false,
+      },
       "/mcp": {
+        target: apiProxyTarget,
+        changeOrigin: false,
+      },
+      "/.well-known": {
+        target: apiProxyTarget,
+        changeOrigin: false,
+      },
+      "/robots.txt": {
+        target: apiProxyTarget,
+        changeOrigin: false,
+      },
+      "/authorize": {
+        target: apiProxyTarget,
+        changeOrigin: false,
+      },
+      "/token": {
+        target: apiProxyTarget,
+        changeOrigin: false,
+      },
+      "/register": {
         target: apiProxyTarget,
         changeOrigin: false,
       },

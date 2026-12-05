@@ -15,7 +15,7 @@ import * as plan from "./worker-plan";
 import { obstaclesNeverStop } from "./worker-poc";
 
 /**
- * The shared workspace as `/llms.txt` section 3 describes it: a worker key starts a Loop over
+ * The shared workspace as `/llms/workflow.md` describes it: a worker key starts a Loop over
  * `/mcp`, a person approves its analysis and RoadMap in the UI, and the worker then works the
  * published Tickets. Every write is read back from the UI, never from the API alone.
  */

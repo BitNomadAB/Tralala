@@ -10,7 +10,8 @@ from itertools import count
 import pytest
 from pydantic import ValidationError
 
-from app.api.mcp import INSTRUCTIONS, render_bootstrap
+from app.api.llms_documents import rest_md, workflow_md
+from app.api.mcp import INSTRUCTIONS
 from app.core.config import Settings
 from app.core.context import DECIDE_SCOPE, ActorContext, EditorDecision
 from app.core.errors import Conflict, Forbidden, ValidationFailure
@@ -325,19 +326,17 @@ def test_the_instructions_give_the_work_instruction_after_the_obstacle_rule() ->
     assert DEFAULT_WORK_INSTRUCTION not in flat
 
 
-def test_llms_txt_gives_the_work_instruction_where_the_stop_list_is_explained(
+def test_the_workflow_document_gives_the_work_instruction_where_the_stop_list_is_explained(
     settings: Settings,
 ) -> None:
-    text = render_bootstrap(settings)
-    working = " ".join(
-        text.split("### Working a Ticket", 1)[1].split("### Follow-ups", 1)[0].split()
-    )
+    working = workflow_md(settings).split("### Working a Ticket", 1)[1]
+    working = " ".join(working.split("### Follow-ups", 1)[0].split())
     assert working.index("`422 not_a_stop`") < working.index("`work_instruction`")
     assert "Keep within it." in working
     assert "The stop list still stops what it names, whatever the work instruction says." in (
         working
     )
-    assert "/work-instruction" in text
+    assert "/work-instruction" in rest_md(settings)
 
 
 def test_whoami_names_writing_the_work_instruction_as_a_persons() -> None:
