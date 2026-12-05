@@ -13,7 +13,8 @@ from typing import TypeIs
 import pytest
 from pydantic import JsonValue
 
-from app.api.mcp import render_bootstrap, tool_list
+from app.api.llms_documents import tools_md
+from app.api.mcp import tool_list
 from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import Forbidden, ValidationFailure
@@ -823,7 +824,7 @@ def test_loop_summaries_names_nothing_for_a_person_or_a_role_agent_or_after_a_re
 def test_loop_summaries_is_offered_to_loops_read_and_documented(settings: Settings) -> None:
     assert tool_catalog()["loop_summaries"].scopes == ("loops:read",)
     assert "loop_summaries" in {tool["name"] for tool in tool_list(READER)}
-    assert "### loop_summaries (requires `loops:read`)" in render_bootstrap(settings)
+    assert "### loop_summaries (requires `loops:read`)" in tools_md(settings)
 
 
 # --- the POC decisions a Loop holds --------------------------------------------------------------

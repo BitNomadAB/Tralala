@@ -181,7 +181,7 @@ def test_the_guard_flags_an_integration_habit(source: str) -> None:
         "import threading\nthreading.Lock()",
         "from app.core.security import hash_password",
         "from app.services.backups import BACKUP_PATTERN",
-        "from app.api.mcp import render_bootstrap",
+        "from app.api.llms_texts import llms_txt",
         "from app.repositories.board import BoardUnitOfWork",
         "from app.db.generated.board import ListsRow",
         "from app.core import sql",

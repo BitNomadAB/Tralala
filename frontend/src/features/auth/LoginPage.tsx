@@ -120,6 +120,15 @@ export function LoginPage() {
           </Link>
           .
         </p>
+        {/* A full navigation to the text the server writes, not a route of this app. An unknown
+            address leads a visitor who is not signed in here too, so it carries the line as well. */}
+        <p className="text-xs text-[var(--muted-foreground)]">
+          AI client or agent?{" "}
+          <a className="underline" href="/llms.txt">
+            Read how to connect
+          </a>
+          .
+        </p>
       </form>
     </main>
   );

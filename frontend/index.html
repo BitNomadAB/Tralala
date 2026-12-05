@@ -10,10 +10,22 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
+    <meta
+      name="description"
+      content="Tralala plans and tracks work in Loops. AI clients and agents: read /llms.txt at this address for how to connect with a key."
+    />
+    <link rel="help" type="text/plain" href="/llms.txt" title="How an AI client connects" />
     <title>Tralala</title>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <p>Tralala runs in a browser and needs JavaScript. Turn it on to sign in and plan work.</p>
+      <p>
+        An AI client or agent does not use this page: it reads
+        <a href="/llms.txt">/llms.txt</a> at this address for how to connect with a key.
+      </p>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

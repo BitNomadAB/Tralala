@@ -6,7 +6,8 @@ owner approved, read from the plan items of the board's newest approved RoadMap 
 run's input. A face that breaks its template is sent back with its messages first, one per line;
 every round is a repair step whose text is the first problem, every problem a
 ``roadmap_face_repair`` log line, and the run's tree ends its checking with "Repairs: N (face: M)".
-A worker reads the same good and bad step in ``write_roadmap``'s description and in ``/llms.txt``.
+A worker reads the same good and bad step in ``write_roadmap``'s description and in
+``/llms/tools.md``.
 Everything runs on the fakes, the provider scripted.
 """
 
@@ -18,7 +19,7 @@ import logging
 import pytest
 from pydantic import JsonValue
 
-from app.api.mcp import render_bootstrap
+from app.api.llms_documents import tools_md
 from app.core.config import Settings
 from app.core.errors import ValidationFailure
 from app.db.generated.board import LoopPlanItemsRow
@@ -423,10 +424,12 @@ def test_the_report_counts_repairs_and_the_face_repairs_apart() -> None:
 # --- what a worker reads -------------------------------------------------------------------------
 
 
-def test_write_roadmap_and_llms_txt_show_the_same_good_and_bad_step(settings: Settings) -> None:
+def test_write_roadmap_and_the_tools_document_show_the_same_good_and_bad_step(
+    settings: Settings,
+) -> None:
     description = tool_catalog()["write_roadmap"].description
     shown = f'Step, good: "{FACE_STEP_GOOD}" Step, bad: "{FACE_STEP_BAD}"'
     assert shown in description and shown in FACE_RULE
-    bootstrap = render_bootstrap(settings)
+    bootstrap = tools_md(settings)
     section = bootstrap.split("### write_roadmap (", 1)[1].split("\n### ", 1)[0]
     assert section.splitlines()[2] == description

@@ -99,6 +99,9 @@ DISCOVER_TTL_MS = 3_600_000
 TOOLS_LIST_TTL_MS = 300_000
 
 DEFAULT_PORTS = {"http": 80, "https": 443}
+# Where a client reads how to connect: the same value a 401 carries in its Link header. It equals
+# ``core.errors.HELP_LINK`` on the branch that adds that header; the two become one at the merge.
+HELP_LINK = '</llms.txt>; rel="help"; type="text/plain"'
 # The longest stretch of a header or body value an error message repeats.
 SHOWN_CHARACTERS = 80
 
@@ -233,16 +236,18 @@ def parse_error() -> Reply:
 
 def method_not_allowed() -> Reply:
     """The answer to GET and DELETE in both revisions: Tralala opens no stream and keeps no
-    session, so there is nothing to GET and nothing to DELETE."""
+    session, so there is nothing to GET and nothing to DELETE. A client that GETs the endpoint to
+    find out what it is reads where to look, in the message and in the ``Link`` header."""
     return Reply(
         405,
         _error_body(
             None,
             INVALID_REQUEST,
             "Method not allowed: POST each JSON-RPC request to this endpoint; Tralala opens no "
-            "stream to GET and keeps no session to DELETE",
+            "stream to GET and keeps no session to DELETE. /llms.txt at this address says how to "
+            "connect",
         ),
-        {"Allow": "POST"},
+        {"Allow": "POST", "Link": HELP_LINK},
     )
 
 

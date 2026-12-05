@@ -1,7 +1,8 @@
 """The worker catalogue tells the truth: each tool runs, is documented and tested, stays a worker's.
 
 ``app/services/agent_tools.py`` is the only description of what an external worker token may call
-(AGENTS.md rule 13), and ``/llms.txt`` and the MCP ``tools/list`` payload are generated from it.
+(AGENTS.md rule 13), and ``/llms/tools.md`` (which ``/llms.txt`` links) and the MCP
+``tools/list`` payload are generated from it.
 This guard reads the catalogue, the generated text and payload, and the syntax tree of every handler
 and of the service methods it calls, and holds each entry to five rules:
 
@@ -12,10 +13,10 @@ and of the service methods it calls, and holds each entry to five rules:
    tool that asks the client for input (``AgentTool.asks``, only ``ask_person``) keeps such a
    handler, which runs the asking function with no input, so the guard reads what the asking
    function does through it; the rule is not widened.
-2. **Documented.** ``/llms.txt`` has a ``### name (requires ...)`` section with exactly the entry's
-   scopes and its description, and ``tools/list`` for an actor holding every scope carries the
-   entry's name, description and input schema. Neither lists a tool the catalogue lacks, and both
-   keep the catalogue's order.
+2. **Documented.** ``/llms/tools.md`` has a ``### name (requires ...)`` section with exactly the
+   entry's scopes and its description, and ``tools/list`` for an actor holding every scope carries
+   the entry's name, description and input schema. Neither lists a tool the catalogue lacks, and
+   both keep the catalogue's order.
 3. **Never wider than its handler.** Every declared scope is checked by one of the
    ``actor.require("<scope>")`` statements that *open* a body (after the docstring, before anything
    else runs): of the handler, of a catalogue-module helper the handler passes the actor to
@@ -53,7 +54,8 @@ from types import MappingProxyType
 
 import pytest
 
-from app.api.mcp import render_bootstrap, tool_list
+from app.api.llms_documents import tools_md
+from app.api.mcp import tool_list
 from app.core.config import Settings
 from app.core.context import SCOPES, ActorContext
 from app.services import agent_tools, agent_tools_identity
@@ -521,12 +523,14 @@ def _listing_problems(where: str, listed: Sequence[str], catalogue: Sequence[Ent
 
 
 HEADING = re.compile(r"^### (\S+) \(requires (.*)\)$", re.MULTILINE)
+TOOLS_DOCUMENT = "/llms/tools.md"
 
 
 def documentation_problems(
     catalogue: Sequence[Entry], bootstrap: str, listed: Sequence[Mapping[str, object]]
 ) -> list[str]:
-    """`/llms.txt` and `tools/list` (for an actor holding every scope) against the catalogue."""
+    """`/llms/tools.md` and `tools/list` (for an actor holding every scope) against the
+    catalogue."""
     headings = list(HEADING.finditer(bootstrap))
     sections: dict[str, tuple[str, str]] = {}
     for index, heading in enumerate(headings):
@@ -534,7 +538,8 @@ def documentation_problems(
         body = bootstrap[heading.end() : end].split("\n## ", 1)[0]
         sections.setdefault(heading.group(1), (heading.group(2), body))
     offered = [str(item.get("name")) for item in listed]
-    problems = _listing_problems("/llms.txt", [heading.group(1) for heading in headings], catalogue)
+    names = [heading.group(1) for heading in headings]
+    problems = _listing_problems(TOOLS_DOCUMENT, names, catalogue)
     problems += _listing_problems("tools/list", offered, catalogue)
     for entry in catalogue:
         required = ", ".join(f"`{scope}`" for scope in entry.scopes)
@@ -542,10 +547,11 @@ def documentation_problems(
             scopes, body = sections[entry.name]
             if scopes != required:
                 problems.append(
-                    f"/llms.txt says {entry.name} requires {scopes}, the catalogue {required}"
+                    f"{TOOLS_DOCUMENT} says {entry.name} requires {scopes}, "
+                    f"the catalogue {required}"
                 )
             if entry.description not in body:
-                problems.append(f"/llms.txt does not carry the description of {entry.name}")
+                problems.append(f"{TOOLS_DOCUMENT} does not carry the description of {entry.name}")
         if entry.name in offered:
             item = listed[offered.index(entry.name)]
             if (
@@ -756,8 +762,8 @@ def test_every_tool_has_a_handler_the_guard_can_read(code: Code) -> None:
     assert handler_problems(CATALOGUE, code) == []
 
 
-def test_every_tool_is_in_llms_txt_and_tools_list(settings: Settings) -> None:
-    problems = documentation_problems(CATALOGUE, render_bootstrap(settings), tool_list(EVERY_SCOPE))
+def test_every_tool_is_in_the_tools_document_and_tools_list(settings: Settings) -> None:
+    problems = documentation_problems(CATALOGUE, tools_md(settings), tool_list(EVERY_SCOPE))
     assert problems == []
 
 
@@ -1027,24 +1033,24 @@ def test_a_handler_outside_the_catalogue_module_has_no_name() -> None:
     assert all(entry.handler for entry in CATALOGUE)
 
 
-def test_a_tool_missing_from_llms_txt_or_tools_list_fails(settings: Settings) -> None:
-    bootstrap = render_bootstrap(settings)
+def test_a_tool_missing_from_the_tools_document_or_tools_list_fails(settings: Settings) -> None:
+    bootstrap = tools_md(settings)
     listed = tool_list(EVERY_SCOPE)
     extra = _entry("archive_board", "_read", "boards:write")
     assert documentation_problems([*CATALOGUE, extra], bootstrap, listed) == [
-        "archive_board is missing from /llms.txt",
+        f"archive_board is missing from {TOOLS_DOCUMENT}",
         "archive_board is missing from tools/list",
     ]
     last = CATALOGUE[-1].name
-    cut = bootstrap.split(f"### {last} (", 1)[0] + "## 6. REST equivalents\n"
+    cut = bootstrap.split(f"### {last} (", 1)[0]
     assert documentation_problems(CATALOGUE, cut, listed[:-1]) == [
-        f"{last} is missing from /llms.txt",
+        f"{last} is missing from {TOOLS_DOCUMENT}",
         f"{last} is missing from tools/list",
     ]
 
 
 def test_a_tool_documented_wrongly_fails(settings: Settings) -> None:
-    bootstrap = render_bootstrap(settings)
+    bootstrap = tools_md(settings)
     listed = tool_list(EVERY_SCOPE)
     first = CATALOGUE[0]
     required = ", ".join(f"`{scope}`" for scope in first.scopes)
@@ -1053,19 +1059,16 @@ def test_a_tool_documented_wrongly_fails(settings: Settings) -> None:
     )
     changed = [{**listed[0], "description": "Something else."}, *listed[1:]]
     assert documentation_problems(CATALOGUE, narrowed, changed) == [
-        f"/llms.txt says {first.name} requires `cards:read`, the catalogue {required}",
+        f"{TOOLS_DOCUMENT} says {first.name} requires `cards:read`, the catalogue {required}",
         f"tools/list carries another description or schema for {first.name}",
     ]
-    added = bootstrap.replace(
-        "## 6. REST equivalents",
-        "### delete_board (requires `boards:admin`)\n\nDelete a board.\n\n## 6. REST equivalents",
-    )
+    added = bootstrap + "### delete_board (requires `boards:admin`)\n\nDelete a board.\n"
     assert documentation_problems(CATALOGUE, added, listed) == [
-        "/llms.txt lists delete_board, which the catalogue lacks"
+        f"{TOOLS_DOCUMENT} lists delete_board, which the catalogue lacks"
     ]
     swapped = [CATALOGUE[1], CATALOGUE[0], *CATALOGUE[2:]]
     assert documentation_problems(swapped, bootstrap, listed) == [
-        "/llms.txt lists the tools in another order than the catalogue",
+        f"{TOOLS_DOCUMENT} lists the tools in another order than the catalogue",
         "tools/list lists the tools in another order than the catalogue",
     ]
 

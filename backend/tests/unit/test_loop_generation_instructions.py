@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 import pytest
 from pydantic import JsonValue
 
-from app.api.mcp import render_bootstrap
+from app.api.llms_documents import tools_md, workflow_md
 from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailure
@@ -310,11 +310,12 @@ def test_the_write_tools_and_the_bootstrap_point_at_the_instructions(settings: S
     for name in ("write_analysis", "write_roadmap", "write_brief"):
         assert "read_instructions" in catalog[name].description
         assert "instructions_id" in catalog[name].input_schema.get("required", [])
-    bootstrap = render_bootstrap(settings)
+    bootstrap = tools_md(settings)
     assert "### read_instructions (requires `loops:generate`)" in bootstrap
-    rules = bootstrap.split("## 4. ", 1)[1].split("\n## 5. ", 1)[0]
+    rules = workflow_md(settings).split("## Rules that never change", 1)[1]
+    rules = rules.split("\n## ", 1)[0]
     assert "(`read_instructions`)" in rules
-    # /llms.txt marks what the write tools require as required, not optional.
+    # /llms/tools.md marks what the write tools require as required, not optional.
     for name in ("write_analysis", "write_roadmap"):
         section = bootstrap.split(f"### {name} (", 1)[1].split("\n### ", 1)[0]
         assert "- `brief` (required): " in section

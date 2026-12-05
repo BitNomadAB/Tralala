@@ -46,7 +46,7 @@ facts that explain most surprises:
 
 - **The UI loads but every API call 404s** — the web container is proxying somewhere else. Check
   `TRALALA_BACKEND` (default `backend:8000`), and that Caddy's container can resolve that name.
-- **`/llms.txt` returns HTML** — the SPA fallback caught it. That means the Caddyfile is not the
+- **`/llms.txt` or a document under `/llms/` returns HTML** — the SPA fallback caught it. That means the Caddyfile is not the
   bundled one, or the site block is missing the `@worker` matcher. Rebuild the image.
 - **HTTPS does not work on a hostname** — Caddy needs ports 80 and 443 reachable for the ACME
   challenge and the certificate. With a non-default mapping (`TRALALA_HTTPS_PORT=8443`) the redirect
@@ -72,7 +72,8 @@ facts that explain most surprises:
 
 `/mcp` speaks MCP revisions 2026-07-28 and 2025-06-18 on the same address.
 [When it does not connect](Agent_usage.md#when-it-does-not-connect) has a request in each revision
-that tests the address and the key, and what each answer means.
+that tests the address and the key, and what each answer means. An AI client needs only the
+installation's address and the key: `/llms.txt` at that address opens with how to connect.
 
 - **A coding agent cannot connect, and Tralala answers `400` with `-32022`** — the client named an
   MCP version that neither revision is, in `params._meta` or in the `MCP-Protocol-Version` header

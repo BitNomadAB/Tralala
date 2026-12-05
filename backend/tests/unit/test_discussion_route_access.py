@@ -13,7 +13,7 @@ from dataclasses import dataclass
 import pytest
 from pydantic import JsonValue
 
-from app.api.mcp import render_bootstrap
+from app.api.llms_documents import workflow_md
 from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import Forbidden
@@ -338,7 +338,7 @@ def test_the_new_reason_and_the_refusal_are_in_the_texts_an_agent_and_a_person_r
     settings: Settings,
 ) -> None:
     assert "routed to a board you work with" in NOTICES_RULE
-    assert ROUTED_QUESTION in render_bootstrap(settings)
+    assert ROUTED_QUESTION in workflow_md(settings)
     catalogue = tool_catalog()
     for name in ("reply_discussion", "reopen_discussion", "ask_globally", "route_discussion"):
         assert ROUTED_ELSEWHERE in catalogue[name].description or (
