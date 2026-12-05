@@ -64,6 +64,30 @@ describe("the guide for connecting a computer", () => {
     expect(guide).not.toHaveTextContent(/VS Code|mcp\.json|"servers"|alone|no older|2\.1\.274/);
   });
 
+  it("gives any other MCP client the three values, with no format and no OAuth", async () => {
+    const { guide } = await openGuide();
+    const block = screen.getByText("Any other MCP client").parentElement;
+    expect(block).toHaveTextContent("Address: https://<Your URL>/mcp");
+    expect(block).toHaveTextContent("Transport: Streamable HTTP");
+    expect(block).toHaveTextContent("Header: Authorization: Bearer <your-token>");
+    expect(block).toHaveTextContent(
+      "The file and the field names these go into are the client's own,",
+    );
+    expect(block).toHaveTextContent("Tralala has no OAuth sign-in to turn on");
+    expect(block).toHaveTextContent(
+      "An AI client that reads <Your URL>/llms.txt is told the same.",
+    );
+    expect(guide).not.toHaveTextContent("another client takes the same address");
+    expect(guide).not.toHaveTextContent(/https?:\/\/(?!<Your URL>)/);
+  });
+
+  it("puts a token it was given in the header for any other client", async () => {
+    await openGuide("trl_issued_123");
+    const block = screen.getByText("Any other MCP client").parentElement;
+    expect(block).toHaveTextContent("Header: Authorization: Bearer trl_issued_123");
+    expect(block).not.toHaveTextContent("<your-token>");
+  });
+
   it("says what 401 and 403 mean, and that a missing scope is an error in the answer", async () => {
     await openGuide();
     const check = step("Check that it works.");

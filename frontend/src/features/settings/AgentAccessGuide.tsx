@@ -24,13 +24,40 @@ function Mono({ children }: { children: string }) {
 }
 
 /**
+ * What connects any other MCP client: the three values are the standard's, while the file and the
+ * field names they go into are each client's own, so the guide names the values and no format.
+ */
+function AnyOtherClient({ header }: { header: string }) {
+  return (
+    <div className="mt-2 rounded-md border border-[var(--border)] p-2">
+      <p className="font-medium text-[var(--foreground)]">Any other MCP client</p>
+      <ul className="mt-1 flex list-disc flex-col gap-0.5 pl-4">
+        <li>
+          Address: <Mono>{`${PLACEHOLDER_ORIGIN}/mcp`}</Mono>
+        </li>
+        <li>Transport: Streamable HTTP</li>
+        <li>
+          Header: <Mono>{header}</Mono>
+        </li>
+      </ul>
+      <p className="mt-1">
+        The file and the field names these go into are the client&apos;s own, so follow its
+        documentation for a remote (HTTP) MCP server with a custom header. Tralala has no OAuth
+        sign-in to turn on: the header is all it needs. An AI client that reads{" "}
+        <Mono>{"<Your URL>/llms.txt"}</Mono> is told the same.
+      </p>
+    </div>
+  );
+}
+
+/**
  * The five steps between "I have a key" and "my agent is working".
  *
  * Deliberately short and self-contained: the person reading it is at their own machine, not in the
  * Tralala UI, so it names the exact command to run and what a failure looks like. `/mcp` speaks
  * two MCP revisions on one address, so the agent needs no setting for either; the command is
- * Claude Code's, Codex is named with where its configuration lives, and the copy button copies the
- * command exactly as it is shown.
+ * Claude Code's, Codex is named with where its configuration lives, any other client gets the three
+ * values every MCP client takes, and the copy button copies the command exactly as it is shown.
  */
 export function AgentAccessGuide({
   token,
@@ -92,9 +119,9 @@ export function AgentAccessGuide({
             <p className="mt-2 text-xs">
               Claude Code keeps the server for that folder; start a new session there. Codex takes
               the same address in <Mono>~/.codex/config.toml</Mono>, with the token in an
-              environment variable; another client takes the same address and the same{" "}
-              <Mono>Authorization</Mono> header in its own configuration.
+              environment variable; any other client takes the three values below.
             </p>
+            <AnyOtherClient header={`Authorization: Bearer ${token ?? PLACEHOLDER_TOKEN}`} />
           </li>
           <li>
             <strong className="text-[var(--foreground)]">Check that it works.</strong>{" "}
@@ -118,7 +145,8 @@ export function AgentAccessGuide({
           The endpoint is <Mono>{"<Your URL>/mcp"}</Mono> and speaks MCP {MCP_REVISION} and{" "}
           {MCP_LEGACY_REVISION}; its tool list is described in plain text at{" "}
           <Mono>{"<Your URL>/llms.txt"}</Mono>. Agent usage, in Tralala&apos;s documentation, says
-          how to connect Claude Code and Codex and what to try when one does not connect.
+          how to connect Claude Code, Codex, Kilo Code and any other MCP client, and what to try
+          when one does not connect.
         </p>
       </div>
     </details>
