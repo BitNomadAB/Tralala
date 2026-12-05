@@ -467,28 +467,16 @@ def test_the_guide_connects_any_client_with_the_three_values_llms_txt_gives() ->
     }
 
 
-def test_the_guide_connects_kilo_code_as_its_documentation_says() -> None:
-    kilo = _between(_connect(), "### Connect Kilo Code\n", "\n### ")
-    (block,) = re.findall(r"```jsonc\n(.*?)```", kilo, re.DOTALL)
-    example: JsonValue = json.loads(block)
-    assert example == {
-        "mcp": {
-            "tralala": {
-                "type": "remote",
-                "url": "https://tralala.example.com/mcp",
-                "headers": {"Authorization": "Bearer trl_..."},
-                "oauth": False,
-            }
-        }
-    }
-    text = _flat(kilo)
-    assert "**Settings → MCP → Add Server → Remote (HTTP)**" in text
-    for path in ("`kilo.jsonc`", "`.kilo/kilo.jsonc`", "`~/.config/kilo/kilo.jsonc`"):
-        assert path in text, path
-    assert "This is what Kilo Code's own documentation said on 2026-12-05." in text
-    # Nobody has tried Kilo Code against Tralala, so the list of what was tried does not name it.
-    tried = _between(_connect(), "What has been tried:", "\n### ")
-    assert "Kilo" not in tried
+CLIENT_PRODUCTS = re.compile(r"Claude|Codex|Cursor|Copilot|Gemini|Cline|Windsurf|VS ?Code")
+"""Client products by name: the texts a client reads at the installation's address are for any
+client, so they name none of them."""
+
+
+def test_llms_txt_and_its_documents_name_no_client_product(settings: Settings) -> None:
+    texts = {"/llms.txt": llms_txt(settings)}
+    texts |= {document.path: document.render(settings) for document in LLMS_DOCUMENTS}
+    for path, text in texts.items():
+        assert CLIENT_PRODUCTS.search(text) is None, (path, CLIENT_PRODUCTS.search(text))
 
 
 @pytest.mark.parametrize("document", [*DOCUMENTS, "../README.md"])

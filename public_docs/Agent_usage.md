@@ -201,35 +201,6 @@ This is what Codex's own documentation said on 2026-11-26. It names no MCP revis
 that Codex reads the `instructions` field "returned during initialization": Tralala's answer to
 `initialize` carries the same instructions as `server/discover`.
 
-### Connect Kilo Code
-
-In the Kilo Code extension for VS Code: **Settings → MCP → Add Server → Remote (HTTP)**, then your
-address from the table above and the header `Authorization` with the value `Bearer trl_...`.
-
-Or in Kilo Code's configuration file, `kilo.jsonc` in the root of the project or `.kilo/kilo.jsonc`
-(or `~/.config/kilo/kilo.jsonc` for every project), under the top-level key `mcp`:
-
-```jsonc
-{
-  "mcp": {
-    "tralala": {
-      "type": "remote",
-      "url": "https://tralala.example.com/mcp",
-      "headers": { "Authorization": "Bearer trl_..." },
-      "oauth": false
-    }
-  }
-}
-```
-
-`"oauth": false` stops Kilo Code from starting an OAuth sign-in, which Tralala does not have. A
-`kilo.jsonc` in the project is a file of the repository: keep the key out of it, and use the file in
-your home folder instead.
-
-This is what Kilo Code's own documentation said on 2026-12-05.
-
-Any other client: [Connect any MCP client](#connect-any-mcp-client).
-
 ### Check that it works
 
 1. `claude mcp list` shows `tralala` as **✔ Connected**; `claude mcp get tralala` shows its details.
