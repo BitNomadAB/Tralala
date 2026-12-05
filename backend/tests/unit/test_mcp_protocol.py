@@ -20,7 +20,6 @@ from pydantic import JsonValue
 
 from app.api import mcp
 from app.api.mcp_protocol import (
-    HELP_LINK,
     ElicitationModes,
     InputContext,
     Reply,
@@ -40,7 +39,7 @@ from app.api.mcp_protocol import (
 )
 from app.core.config import Settings
 from app.core.context import SCOPES, ActorContext
-from app.core.errors import Forbidden
+from app.core.errors import HELP_LINK, Forbidden
 from app.services.agent_tools import InputRequired, ToolInput
 
 VERSION = "2026-07-28"

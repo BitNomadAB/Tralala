@@ -56,7 +56,7 @@ from urllib.parse import urlsplit
 from pydantic import JsonValue
 
 from ..core.context import ActorContext
-from ..core.errors import ApiError
+from ..core.errors import HELP_LINK, ApiError
 from ..services.agent_tools import (
     AgentTool,
     InputRequired,
@@ -99,9 +99,6 @@ DISCOVER_TTL_MS = 3_600_000
 TOOLS_LIST_TTL_MS = 300_000
 
 DEFAULT_PORTS = {"http": 80, "https": 443}
-# Where a client reads how to connect: the same value a 401 carries in its Link header. It equals
-# ``core.errors.HELP_LINK`` on the branch that adds that header; the two become one at the merge.
-HELP_LINK = '</llms.txt>; rel="help"; type="text/plain"'
 # The longest stretch of a header or body value an error message repeats.
 SHOWN_CHARACTERS = 80
 

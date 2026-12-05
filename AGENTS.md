@@ -110,8 +110,9 @@ message broker.
     client to an agent endpoint.
 13. **The worker surface is one catalogue.** `services/agent_tools.py` is the only description of
     what an external worker token may call; `/mcp`, `/llms.txt` and the documents it links are
-    generated from it and every handler calls a service. Adding a capability is a catalogue entry plus a handler — never a new
-    transport with its own rules — and a tool may be narrower than a scope, never wider. Its areas
+    generated from it and every handler calls a service. Adding a capability is a catalogue entry
+    plus a handler — never a new transport with its own rules — and a tool may be narrower than a
+    scope, never wider. Its areas
     are the key's identity (`whoami`), reading (boards, Loop overviews and summaries, documents,
     Tickets by filter, attachments, search), work on a Ticket (summaries, a wait, assigning,
     moving, commenting, completing), work outside the plan (`create_ticket`, an unplanned Ticket),
