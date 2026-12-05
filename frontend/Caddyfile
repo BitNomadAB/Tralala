@@ -43,8 +43,9 @@
 	}
 
 	# The worker surface lives at the origin, so it is matched before the SPA fallback: an agent
-	# fetching /llms.txt must get text, not index.html with a 200.
-	@worker path /mcp /llms.txt
+	# fetching /llms.txt, or a document it links under /llms/, must get text, not index.html with
+	# a 200.
+	@worker path /mcp /llms.txt /llms/*
 	handle @worker {
 		reverse_proxy {$TRALALA_BACKEND:backend:8000}
 	}
