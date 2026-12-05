@@ -36,7 +36,7 @@ from .api.v1 import templates as template_routes
 from .api.v1 import users as user_routes
 from .api.v1 import work_instructions as work_instruction_routes
 from .core.config import Settings, get_settings
-from .core.errors import ApiError, challenge_headers
+from .core.errors import ApiError, error_headers
 from .core.identifiers import accepted_request_id
 from .core.logging import bound_request_id, configure_logging
 from .core.ratelimit import LoginThrottle, RateLimiter
@@ -69,7 +69,7 @@ def _error_response(
         "request_id": getattr(request.state, "request_id", ""),
     }
     return JSONResponse(
-        status_code=status_code, content=body, headers=challenge_headers(status_code)
+        status_code=status_code, content=body, headers=error_headers(status_code, code)
     )
 
 

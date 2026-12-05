@@ -53,13 +53,23 @@ NO_CREDENTIAL_MESSAGE = (
 the address reads here where to go next; the answer says nothing about the installation."""
 
 
-def challenge_headers(status_code: int) -> dict[str, str] | None:
-    """The headers a 401 carries beside its envelope, None for any other status: the Bearer
-    challenge (RFC 6750) and the link to the connection text. There is no OAuth here, so the
-    challenge names no ``resource_metadata`` for a client to follow."""
-    if status_code != UNAUTHORIZED_STATUS:
-        return None
-    return {"WWW-Authenticate": "Bearer", "Link": HELP_LINK}
+UNKNOWN_ROUTE_CODE = "http_404"
+"""The code of a 404 for an address that has no route, as the handler of Starlette's own
+errors names it (``http_<status>``). A missing board or Ticket is ``not_found`` instead."""
+
+
+def error_headers(status_code: int, code: str) -> dict[str, str] | None:
+    """The headers an error answer carries beside its envelope, None for most.
+
+    A 401 carries the Bearer challenge (RFC 6750) and the link to the connection text. There is
+    no OAuth here, so the challenge names no ``resource_metadata`` for a client to follow. An
+    address without a route carries the link alone: a client that guesses its way reads where
+    the real addresses are written."""
+    if status_code == UNAUTHORIZED_STATUS:
+        return {"WWW-Authenticate": "Bearer", "Link": HELP_LINK}
+    if code == UNKNOWN_ROUTE_CODE:
+        return {"Link": HELP_LINK}
+    return None
 
 
 class Forbidden(ApiError):

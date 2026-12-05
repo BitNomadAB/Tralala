@@ -50,11 +50,13 @@
 	}
 
 	# What a client or a crawler probes for and this installation does not have: OAuth metadata
-	# after a 401 from /mcp (/.well-known/oauth-protected-resource and its neighbours) and
-	# /robots.txt. The backend answers 404 in the JSON envelope, where the shell with a 200 would
-	# read as a document that fails to parse. Caddy answers an ACME challenge under /.well-known
+	# after a 401 from /mcp (/.well-known/oauth-protected-resource and its neighbours), the
+	# endpoints an older MCP client falls back to when it finds none (/authorize, /token,
+	# /register) and /robots.txt. The backend answers 404 in the JSON envelope, where the shell
+	# with a 200 would read as a document that fails to parse, or as a sign-in page to open. The
+	# SPA has no route at any of them, and Caddy answers an ACME challenge under /.well-known
 	# before any of these routes.
-	@absent path /.well-known/* /robots.txt
+	@absent path /.well-known/* /robots.txt /authorize /token /register
 	handle @absent {
 		reverse_proxy {$TRALALA_BACKEND:backend:8000}
 	}
