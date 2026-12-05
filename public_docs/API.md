@@ -1765,7 +1765,8 @@ A result has no `resultType` and no `_meta`. Before the body is read the same `4
 #### Both revisions
 
 `GET` and `DELETE` answer `405` with `Allow: POST` and `-32600`: Tralala opens no stream and keeps
-no session. An `Mcp-Session-Id` or `Last-Event-ID` header is ignored, and no session id is ever
+no session. The message ends with where to read how to connect, and the answer carries the same
+`Link` header with the relation `help` to `/llms.txt` as a `401`. An `Mcp-Session-Id` or `Last-Event-ID` header is ignored, and no session id is ever
 sent, not even in the answer to `initialize`. The tools never change while the server runs (`listChanged: false`), so there is no
 change stream: a client keeps the list it read. A page in a browser on another origin cannot call
 `/mcp` today, because the server's CORS settings do not allow the MCP headers.

@@ -140,6 +140,15 @@ describe("the sign-in form", () => {
   });
 });
 
+describe("the line for an AI client", () => {
+  it("points at the text that says how to connect, as a plain link out of the app", () => {
+    renderAt("/login");
+    const link = screen.getByRole("link", { name: "Read how to connect" });
+    expect(link).toHaveAttribute("href", "/llms.txt");
+    expect(link.closest("p")).toHaveTextContent("AI client or agent? Read how to connect.");
+  });
+});
+
 describe("the invitation form", () => {
   it("shows the username the link names, for the person and their password manager", () => {
     renderAt("/enrol?token=invite-token&user=ada%20member");
