@@ -7,7 +7,7 @@ from typing import Annotated, TypedDict
 from fastapi import Header, Query, Request
 
 from ..core.context import ActorContext
-from ..core.errors import Forbidden, Unauthorized
+from ..core.errors import NO_CREDENTIAL_MESSAGE, Forbidden, Unauthorized
 from ..core.responses import envelope, page_meta
 from ..core.security import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE, csrf_satisfied
 from ..services import Services
@@ -32,7 +32,7 @@ def _resolve_actor(request: Request, services: Services) -> tuple[ActorContext, 
     session = request.cookies.get(SESSION_COOKIE)
     if session:
         return services.auth.actor_from_session(session), True
-    raise Unauthorized("Authentication required")
+    raise Unauthorized(NO_CREDENTIAL_MESSAGE)
 
 
 def get_context(request: Request) -> RequestContext:

@@ -36,7 +36,7 @@ from .api.v1 import templates as template_routes
 from .api.v1 import users as user_routes
 from .api.v1 import work_instructions as work_instruction_routes
 from .core.config import Settings, get_settings
-from .core.errors import ApiError
+from .core.errors import ApiError, challenge_headers
 from .core.identifiers import accepted_request_id
 from .core.logging import bound_request_id, configure_logging
 from .core.ratelimit import LoginThrottle, RateLimiter
@@ -68,8 +68,9 @@ def _error_response(
         "error": {"code": code, "message": message, "retryable": False, **extra},
         "request_id": getattr(request.state, "request_id", ""),
     }
-    headers = {"WWW-Authenticate": "Bearer"} if status_code == 401 else None
-    return JSONResponse(status_code=status_code, content=body, headers=headers)
+    return JSONResponse(
+        status_code=status_code, content=body, headers=challenge_headers(status_code)
+    )
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

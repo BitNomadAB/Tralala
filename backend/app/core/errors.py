@@ -35,6 +35,33 @@ class Unauthorized(ApiError):
     code = "unauthorized"
 
 
+UNAUTHORIZED_STATUS = 401
+
+HELP_PATH = "/llms.txt"
+"""The public text that says how a client connects with a key (``api/mcp.py`` renders it)."""
+
+HELP_LINK = f'<{HELP_PATH}>; rel="help"; type="text/plain"'
+"""The ``Link`` header of a 401 (RFC 8288, relation ``help``). The target is a path, so it
+resolves against the address the client called and names no host: an installation runs where
+its owner put it."""
+
+NO_CREDENTIAL_MESSAGE = (
+    "Authentication required: send a key as 'Authorization: Bearer <key>'. "
+    f"{HELP_PATH} at this address says how to connect and where a key comes from."
+)
+"""What a request that carried neither a key nor a session is told. A client that was only given
+the address reads here where to go next; the answer says nothing about the installation."""
+
+
+def challenge_headers(status_code: int) -> dict[str, str] | None:
+    """The headers a 401 carries beside its envelope, None for any other status: the Bearer
+    challenge (RFC 6750) and the link to the connection text. There is no OAuth here, so the
+    challenge names no ``resource_metadata`` for a client to follow."""
+    if status_code != UNAUTHORIZED_STATUS:
+        return None
+    return {"WWW-Authenticate": "Bearer", "Link": HELP_LINK}
+
+
 class Forbidden(ApiError):
     status_code = 403
     code = "forbidden"
