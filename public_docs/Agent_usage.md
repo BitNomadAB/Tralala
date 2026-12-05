@@ -105,6 +105,44 @@ What has been tried:
 A client of 2025-06-18 has no way to be asked a question without a stream, and Tralala opens none;
 ask_person gives such a client the link to a decision as text.
 
+### Connect any MCP client
+
+Three values connect any MCP client, and they are the same for every client:
+
+- **Endpoint:** the address of `/mcp` from the table above.
+- **Transport:** Streamable HTTP, the MCP standard for a remote server: one HTTP POST per JSON-RPC
+  2.0 message and one JSON answer, with no event stream and no session.
+- **Header:** `Authorization: Bearer trl_...` on every request, with the key from section 1.
+
+There is no OAuth and no sign-in flow for a client: the key in the header is the whole
+authentication. If your client offers an OAuth sign-in for a remote server, turn it off for
+Tralala.
+
+Where the three values go is the client's own. MCP does not standardise a client's configuration,
+so the file and the field names differ between clients; the client's own documentation for a
+remote (HTTP) MCP server with a custom header says which. The shape many clients share is this one,
+with the transport named `http`, `streamable-http` or `remote` depending on the client:
+
+```json
+{
+  "mcpServers": {
+    "tralala": {
+      "type": "http",
+      "url": "https://tralala.example.com/mcp",
+      "headers": { "Authorization": "Bearer trl_..." }
+    }
+  }
+}
+```
+
+Keep the key out of every file of a repository: where the client can read a header's value from an
+environment variable, use that.
+
+`/llms.txt` at your installation's own address opens with the same three values, written for the
+client itself, so giving an AI client the address and the key is enough for it to read how to
+connect. It writes no address of its own unless `TRALALA_PUBLIC_URL` is set; without it, it says
+that the endpoint is the address the client fetched `/llms.txt` from, with `/mcp` in its place.
+
 ### Connect Claude Code
 
 1. **Add Tralala as a server.** Run this in the folder of the project you will work on, with the
@@ -160,15 +198,41 @@ This is what Codex's own documentation said on 2026-11-26. It names no MCP revis
 that Codex reads the `instructions` field "returned during initialization": Tralala's answer to
 `initialize` carries the same instructions as `server/discover`.
 
-Another client takes the same address and the same `Authorization` header in its own
-configuration, as long as it speaks 2026-07-28 or 2025-06-18.
+### Connect Kilo Code
+
+In the Kilo Code extension for VS Code: **Settings → MCP → Add Server → Remote (HTTP)**, then your
+address from the table above and the header `Authorization` with the value `Bearer trl_...`.
+
+Or in Kilo Code's configuration file, `kilo.jsonc` in the root of the project or `.kilo/kilo.jsonc`
+(or `~/.config/kilo/kilo.jsonc` for every project), under the top-level key `mcp`:
+
+```jsonc
+{
+  "mcp": {
+    "tralala": {
+      "type": "remote",
+      "url": "https://tralala.example.com/mcp",
+      "headers": { "Authorization": "Bearer trl_..." },
+      "oauth": false
+    }
+  }
+}
+```
+
+`"oauth": false` stops Kilo Code from starting an OAuth sign-in, which Tralala does not have. A
+`kilo.jsonc` in the project is a file of the repository: keep the key out of it, and use the file in
+your home folder instead.
+
+This is what Kilo Code's own documentation said on 2026-12-05.
+
+Any other client: [Connect any MCP client](#connect-any-mcp-client).
 
 ### Check that it works
 
 1. `claude mcp list` shows `tralala` as **✔ Connected**; `claude mcp get tralala` shows its details.
 2. In the session, `/mcp` lists `tralala` with its number of tools: one for each tool your key's
    scopes open (section 3). A server that connects with no tools has a key whose scopes open none.
-3. Ask the agent, in Claude Code or in Codex, to call Tralala's `whoami`. It answers with your
+3. Ask the agent, in Claude Code, Codex or any other client, to call Tralala's `whoami`. It answers with your
    key's name, when it expires and the tools its scopes open.
 
 ### When it does not connect

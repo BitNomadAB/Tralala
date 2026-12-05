@@ -91,9 +91,11 @@ changes code.
 2. Point the agent at `<your URL>/mcp` with `Authorization: Bearer <key>`. The agent must speak MCP
    revision 2026-07-28 or 2025-06-18: Tralala speaks both on that address.
    For Claude Code it is one command, which **How do I connect my computer?** on the
-   **Interaction agent access** card in Settings shows. `<your URL>/llms.txt` tells the agent the rest. Which clients can connect and
-   how to check the connection are in [Connect](Agent_usage.md#2-connect); the full walkthrough,
-   every tool and its scope in [Agent_usage.md](Agent_usage.md).
+   **Interaction agent access** card in Settings shows. `<your URL>/llms.txt` tells the agent the
+   rest, starting with how to connect, so any other client needs only the address and the key.
+   Which clients can connect and how to check the connection are in
+   [Connect](Agent_usage.md#2-connect); the full walkthrough, every tool and its scope in
+   [Agent_usage.md](Agent_usage.md).
 3. The key belongs to your account: disable the account and it stops. Revoke it under the same list
    when a laptop is retired, and check `last_used_at` if you are unsure which key is which.
 

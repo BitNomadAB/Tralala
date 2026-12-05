@@ -22,8 +22,9 @@ same instructions, and then sends ``MCP-Protocol-Version: 2025-06-18`` (or no su
 session id is minted for it. A version neither revision speaks gets 400 with -32022 and the
 versions that are spoken, and GET and DELETE answer 405 in both.
 
-`/llms.txt` is public and deliberately boring: it names the envelope, the workflow and the tools,
-and contains no ids, no data and no secrets. It exists so that a URL plus a token is enough for an
+`/llms.txt` is public and deliberately boring: it opens with how a client connects
+(`mcp_connect`), names the envelope, the workflow and the tools, and contains no ids, no data and
+no secrets. It exists so that a URL plus a token is enough for an
 agent to start working, without inventing endpoints.
 """
 
@@ -61,6 +62,7 @@ from ..services.loop_work_instruction import WORK_INSTRUCTION_RULE
 from ..services.request_state import RequestStateRefused
 from .body import read_limited_json
 from .deps import get_context
+from .mcp_connect import connect_section
 from .mcp_legacy import call_failure, call_result, selects_legacy
 from .mcp_legacy import dispatch as dispatch_legacy
 from .mcp_protocol import (
@@ -257,6 +259,7 @@ def render_bootstrap(settings: Settings) -> str:
         "path below is relative to this origin and lives under `/api/v1`, except `/mcp` for MCP",
         "clients and this file.",
         "",
+        *connect_section(settings.public_url),
         "## 1. Authenticate",
         "",
         "Create a key in Settings -> New access key: any signed-in person may issue agent access",

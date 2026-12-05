@@ -2,7 +2,9 @@
 
 The route module's docstring, the instructions a model is given, section 5 of ``/llms.txt`` and
 the shipped documents describe both revisions the endpoint speaks on its one address, 2026-07-28
-and 2025-06-18, and none says that only one is spoken or that an older client is refused. The
+and 2025-06-18, and none says that only one is spoken or that an older client is refused.
+``/llms.txt`` opens with how any MCP client connects, and writes no address but the one the
+installation states as its own. The
 requests the documents tell a person to send are chosen and dispatched as the route chooses and
 dispatches them, so a document cannot drift from the server. The refusals the documents quote are
 the server's own, the sentences about clients are the ones that were checked, and the guide under
@@ -20,6 +22,7 @@ import pytest
 from pydantic import JsonValue
 
 from app.api import mcp
+from app.api.mcp_connect import ENDPOINT_PLACEHOLDER, connect_section
 from app.api.mcp_legacy import LEGACY_METHODS, LegacyToolCall, selects_legacy
 from app.api.mcp_legacy import dispatch as dispatch_legacy
 from app.api.mcp_protocol import (
@@ -31,7 +34,7 @@ from app.api.mcp_protocol import (
     origin_refusal,
     tool_list,
 )
-from app.core.config import Settings
+from app.core.config import Settings, checked_public_url
 from app.core.context import SCOPES, ActorContext
 
 PUBLIC_DOCS = Path(__file__).resolve().parents[3] / "public_docs"
@@ -190,6 +193,91 @@ def test_llms_txt_tells_an_agent_both_revisions_their_headers_and_their_methods(
     assert ONE_REVISION.search(tools) is None
 
 
+# --- how /llms.txt says to connect ---------------------------------------------------------------
+
+JSON_BLOCK = re.compile(r"```json\n(.*?)```", re.DOTALL)
+ADDRESS = re.compile(r"https?://")
+
+
+def _connect_section(bootstrap: str) -> str:
+    """``## Connect`` of ``/llms.txt``, as written."""
+    return _between(bootstrap, "\n## Connect\n", "\n## 1. ")
+
+
+def _example_url(section: str) -> JsonValue:
+    """The ``url`` of the one JSON example the section shows a client."""
+    (block,) = JSON_BLOCK.findall(section)
+    example: JsonValue = json.loads(block)
+    assert isinstance(example, dict)
+    servers = example["mcpServers"]
+    assert isinstance(servers, dict)
+    server = servers["tralala"]
+    assert isinstance(server, dict)
+    assert server["type"] == "http"
+    assert server["headers"] == {"Authorization": "Bearer <key>"}
+    return server["url"]
+
+
+def test_llms_txt_opens_with_how_to_connect_before_it_authenticates(settings: Settings) -> None:
+    bootstrap = mcp.render_bootstrap(settings)
+    assert bootstrap.startswith("# Tralala\n")
+    connect = bootstrap.index("\n## Connect\n")
+    assert connect < bootstrap.index("\n## 1. Authenticate\n")
+    # The introduction comes first, and nothing numbered moved: section 1 is still the first one.
+    assert bootstrap.index("is a self-hosted board service") < connect
+    assert re.search(r"\n## \d+\. ", bootstrap[:connect]) is None
+
+
+def test_without_a_public_address_the_endpoint_is_a_rule_in_words(settings: Settings) -> None:
+    assert settings.public_url is None
+    section = _connect_section(mcp.render_bootstrap(settings))
+    flat = _flat(section)
+    assert (
+        "Endpoint: the address you fetched this file from, with `/mcp` in place of `/llms.txt`."
+        in flat
+    )
+    assert "so no address is written here." in flat
+    assert _example_url(section) == ENDPOINT_PLACEHOLDER == "<endpoint>"
+    assert ADDRESS.search(section) is None
+
+
+def test_a_stated_public_address_is_the_endpoint_and_the_url_of_the_example(
+    settings: Settings,
+) -> None:
+    # The operator's address as ``Settings`` stores it: a trailing slash is gone before /mcp.
+    public_url = checked_public_url("https://tralala.example.com/")
+    assert public_url == "https://tralala.example.com"
+    stated = settings.model_copy(update={"public_url": public_url})
+    section = _connect_section(mcp.render_bootstrap(stated))
+    flat = _flat(section)
+    assert (
+        "Endpoint: `https://tralala.example.com/mcp`, the address this installation states as "
+        "its own. If you reached this file at another address, use that one: the endpoint is "
+        "always the address of this file with `/mcp` in place of `/llms.txt`."
+    ) in flat
+    assert _example_url(section) == "https://tralala.example.com/mcp"
+    assert "//mcp" not in section and ENDPOINT_PLACEHOLDER not in section
+    assert connect_section(public_url) == connect_section("https://tralala.example.com/")
+
+
+@pytest.mark.parametrize("public_url", [None, "https://tralala.example.com"])
+def test_the_connect_section_names_the_transport_the_header_and_no_oauth(
+    public_url: str | None,
+) -> None:
+    flat = _flat("\n".join(connect_section(public_url)))
+    assert flat.startswith("## Connect An AI client reaches Tralala through MCP")
+    assert f"It speaks MCP {PROTOCOL_VERSION} and {LEGACY_VERSION} on that one address" in flat
+    assert "Transport: Streamable HTTP." in flat
+    assert "Header: `Authorization: Bearer <key>` on every request." in flat
+    assert "There is no OAuth and no sign-in flow for a client" in flat
+    assert "turn it off for this one" in flat
+    assert "Where the three values go is your client's own." in flat
+    assert "`http`, `streamable-http` or `remote`" in flat
+    assert "calling the tool `whoami`" in flat
+    for refusal in ("`401`", "`403`", "`400` with `-32022`", "`405`"):
+        assert refusal in flat, refusal
+
+
 # --- what the documents tell a person ------------------------------------------------------------
 
 
@@ -217,7 +305,7 @@ def test_the_guide_asks_in_each_revision() -> None:
 
 
 def test_the_guide_says_how_the_revisions_are_told_apart_and_what_was_tried() -> None:
-    clients = _flat(_between(_connect(), "### Which clients can connect", "### Connect Claude"))
+    clients = _flat(_between(_connect(), "### Which clients can connect", "\n### "))
     assert (
         f"A client connects if it speaks MCP {PROTOCOL_VERSION} or {LEGACY_VERSION}." in clients
     )
@@ -246,6 +334,59 @@ def test_the_guide_connects_codex_as_its_documentation_says() -> None:
     said = "This is what Codex's own documentation said on 2026-11-26. It names no MCP revision"
     assert said in text
     assert '"returned during initialization"' in text
+
+
+def test_the_guide_connects_any_client_with_the_three_values_llms_txt_gives() -> None:
+    """The client-neutral subsection comes before the first client's own, gives the same three
+    values and the same JSON shape as ``/llms.txt``, and says that ``/llms.txt`` tells a client."""
+    connect = _connect()
+    assert connect.index("### Connect any MCP client\n") < connect.index("### Connect Claude Code")
+    neutral = _between(connect, "### Connect any MCP client\n", "\n### ")
+    text = _flat(neutral)
+    for part in (
+        "**Endpoint:** the address of `/mcp` from the table above.",
+        "**Transport:** Streamable HTTP",
+        "**Header:** `Authorization: Bearer trl_...` on every request",
+        "There is no OAuth and no sign-in flow for a client",
+        "Where the three values go is the client's own.",
+        "giving an AI client the address and the key is enough for it to read how to connect",
+    ):
+        assert part in text, part
+    (block,) = JSON_BLOCK.findall(neutral)
+    example: JsonValue = json.loads(block)
+    assert example == {
+        "mcpServers": {
+            "tralala": {
+                "type": "http",
+                "url": "https://tralala.example.com/mcp",
+                "headers": {"Authorization": "Bearer trl_..."},
+            }
+        }
+    }
+
+
+def test_the_guide_connects_kilo_code_as_its_documentation_says() -> None:
+    kilo = _between(_connect(), "### Connect Kilo Code\n", "\n### ")
+    (block,) = re.findall(r"```jsonc\n(.*?)```", kilo, re.DOTALL)
+    example: JsonValue = json.loads(block)
+    assert example == {
+        "mcp": {
+            "tralala": {
+                "type": "remote",
+                "url": "https://tralala.example.com/mcp",
+                "headers": {"Authorization": "Bearer trl_..."},
+                "oauth": False,
+            }
+        }
+    }
+    text = _flat(kilo)
+    assert "**Settings → MCP → Add Server → Remote (HTTP)**" in text
+    for path in ("`kilo.jsonc`", "`.kilo/kilo.jsonc`", "`~/.config/kilo/kilo.jsonc`"):
+        assert path in text, path
+    assert "This is what Kilo Code's own documentation said on 2026-12-05." in text
+    # Nobody has tried Kilo Code against Tralala, so the list of what was tried does not name it.
+    tried = _between(_connect(), "What has been tried:", "\n### ")
+    assert "Kilo" not in tried
 
 
 @pytest.mark.parametrize("document", [*DOCUMENTS, "../README.md"])

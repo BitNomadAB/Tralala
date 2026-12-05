@@ -46,7 +46,7 @@ Two processes, two terminals; `Ctrl+C` in each to stop.
 | Command | What it does |
 | --- | --- |
 | `cd backend && ../.venv/bin/python -m uvicorn app.main:create_app --factory --port 8000 --reload` | Start the API on `:8000` and reload on every edit. |
-| `cd frontend && pnpm dev` | Start Vite on `:5173`; it proxies `/api`, `/docs`, `/openapi.json`, `/mcp` and `/llms.txt`. |
+| `cd frontend && pnpm dev` | Start Vite on `:5173`; it proxies `/api`, `/docs`, `/openapi.json`, `/mcp`, `/llms.txt`, `/.well-known`, `/robots.txt`, `/authorize`, `/token` and `/register`. |
 | `Ctrl+C` | Stop the process in that terminal. |
 
 Run the backend **without** `--reload` to reproduce production behaviour, and never with more than one

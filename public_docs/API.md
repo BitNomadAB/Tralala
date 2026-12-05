@@ -168,7 +168,8 @@ user, `POST /users/{id}/invite` returns a token that is stored only as a hash, a
 the operator delivers the link.
 
 A `401` means the request is not authenticated: no session or token, or one that has expired or
-been revoked. The web client takes it as the end of its session and shows the sign-in page, which is
+been revoked. It carries `WWW-Authenticate: Bearer` and a `Link` header with the relation `help` to
+`/llms.txt`, the text that says how a client connects and where a key comes from. The web client takes it as the end of its session and shows the sign-in page, which is
 why a mistyped current password on `POST /auth/password` answers `422`, not `401`.
 
 Logins are rate limited per client address and backed off per username after repeated failures
@@ -1713,9 +1714,10 @@ with `io.modelcontextprotocol/serverInfo` (`name`, `version`). An `id` is a stri
 and comes back unchanged.
 
 Before the body is read, the key is checked and the rate limit applied as on every REST route,
-and those refusals (`401`, `429`) are the REST envelope; so is `413 payload_too_large` for a body
-over `TRALALA_MAX_REQUEST_BYTES`. The rest are JSON-RPC answers, checked in this order, and the
-first rule a request breaks answers it:
+and those refusals (`401`, `429`) are the REST envelope, a `401` with `WWW-Authenticate: Bearer`
+and a `Link` header with the relation `help` to `/llms.txt`, which says how to connect; so is
+`413 payload_too_large` for a body over `TRALALA_MAX_REQUEST_BYTES`. The rest are JSON-RPC
+answers, checked in this order, and the first rule a request breaks answers it:
 
 | HTTP | Code | When |
 | --- | --- | --- |

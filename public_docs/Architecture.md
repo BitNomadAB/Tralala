@@ -116,7 +116,10 @@ cannot exhaust file handles. A board that goes out of use that way, or at shutdo
 ## Request lifecycle
 
 1. Caddy serves the shell or forwards `/api`, `/docs`, `/openapi.json`, `/mcp` and `/llms.txt`, with
-   a streaming body ceiling one step above the backend's own.
+   a streaming body ceiling one step above the backend's own. It also forwards `/.well-known/*`,
+   `/robots.txt`, `/authorize`, `/token` and `/register`, which the backend answers with a `404` in
+   the JSON envelope, so a client that probes for OAuth metadata or for `robots.txt` learns that
+   there is none instead of getting the shell with a `200`.
 2. Middleware assigns `X-Request-ID`, rejects a declared body over the limit and adds security
    headers; the endpoints that read raw bytes (`/mcp`, attachment upload, board import) count the
    bytes as they arrive, so a chunked body without a `Content-Length` header is bounded too.
@@ -526,7 +529,9 @@ tool may do.
   `backup_created` / `backup_failed`; files outside the snapshot pattern are never deleted.
 - Docker Compose mounts a single data volume; the web container (Caddy) serves the built SPA and the
   licence files under `/licenses/`, and proxies `/api`, `/docs`, `/openapi.json`, `/mcp` and
-  `/llms.txt` to the backend, adding one security header policy for the whole origin. TLS is
+  `/llms.txt` to the backend, as well as `/.well-known/*`, `/robots.txt`, `/authorize`, `/token` and
+  `/register` (so a probe for OAuth metadata or for `robots.txt` gets a `404`, not the shell),
+  adding one security header policy for the whole origin. TLS is
   configuration there rather than a second service: `TRALALA_SITE_ADDRESS` selects plain HTTP or
   automatic HTTPS, and certificates live in their own volume so a redeploy does not re-issue them.
   Both images are built from the repository root and carry `NOTICE` and the two licences in
