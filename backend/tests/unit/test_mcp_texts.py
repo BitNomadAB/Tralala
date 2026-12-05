@@ -355,7 +355,8 @@ def test_the_entry_tells_the_client_what_to_ask_its_person_for(settings: Setting
         "tell your person exactly this, in their language:",
         '1. "Sign in to Tralala, open Settings and press New access key.',
         "it is shown once.",
-        "or set it in an environment variable and tell me the variable's name.",
+        "Give it to me in this session, or put it yourself where I tell you this client reads "
+        "it.",
         "Tell me whether I may add Tralala to this client's configuration myself",
         "Ask for nothing else: no password, no user name, no session cookie.",
         "never show it back in full.",
@@ -369,6 +370,32 @@ def test_the_entry_tells_the_client_what_to_ask_its_person_for(settings: Setting
     # reads.
     assert named <= set(MEMBER_TOKEN_SCOPES)
     assert set(MEMBER_TOKEN_SCOPES) - named == {DECIDE_SCOPE, "history:read"}
+
+
+@pytest.mark.parametrize("address", [None, "https://tralala.example.com"])
+def test_the_entry_keeps_the_key_in_the_clients_configuration_and_changes_nothing_else(
+    settings: Settings, address: str | None
+) -> None:
+    """A client that had the address and a key put the key in its configuration and then, on its
+    own, into environment variables too. The entry takes only the MCP way into account, the key as
+    the header's value in the client's own configuration outside every repository, names no
+    environment variable, tells the client to change nothing else and to leave a key in place."""
+    entry = llms_txt(settings if address is None else _stated(settings, address))
+    assert re.search(r"environment\s+variable", entry, re.IGNORECASE) is None
+    connect = _flat(_block(entry, "Connect"))
+    for part in (
+        "The key goes into your client's own configuration for this server, as the value of the "
+        "`Authorization` header, in a file outside every repository",
+        "Keep it out of every file of a repository.",
+        "Change nothing else on your person's machine: adding this server to your client's "
+        "configuration, when your person said you may, is the whole of it.",
+    ):
+        assert part in connect, part
+    ask = _flat(_block(entry, "What to ask your person for"))
+    assert (
+        "Once the key is in place and the connection works, leave it where it is: do not move "
+        "it, copy it or store it a second time."
+    ) in ask
 
 
 def test_the_entry_says_how_to_check_the_connection(settings: Settings) -> None:
@@ -452,8 +479,11 @@ def test_the_guide_connects_any_client_with_the_three_values_llms_txt_gives() ->
         "There is no OAuth and no sign-in flow for a client",
         "Where the three values go is the client's own.",
         "giving an AI client the address and the key is enough for it to read how to connect",
+        "The key belongs in the client's own configuration for Tralala, as the value of the "
+        "`Authorization` header, in a file outside any repository",
     ):
         assert part in text, part
+    assert re.search(r"environment\s+variable", neutral, re.IGNORECASE) is None
     (block,) = JSON_BLOCK.findall(neutral)
     example: JsonValue = json.loads(block)
     assert example == {

@@ -138,8 +138,9 @@ with the transport named `http`, `streamable-http` or `remote` depending on the 
 }
 ```
 
-Keep the key out of every file of a repository: where the client can read a header's value from an
-environment variable, use that.
+The key belongs in the client's own configuration for Tralala, as the value of the `Authorization`
+header, in a file outside any repository, such as the client's settings for your user account; keep
+it out of every file of a repository.
 
 `/llms.txt` at your installation's own address opens with the same three values, written for the
 client itself, so giving an AI client the address and the key is enough for it to read how to

@@ -1,10 +1,12 @@
 """The parts of ``/llms.txt`` that say how an AI client connects, as pure functions.
 
 ``connect_block`` names the three values every MCP client needs (the endpoint, the transport, the
-header), says that there is no OAuth, and shows the configuration shape many clients share while
-saying that the file and the field names are each client's own. ``ask_person_block`` gives the
-client the words to tell its person what the person has to do, and ``check_block`` how to check the
-connection and what each refusal means. An installation may run anywhere (a person's own machine,
+header), says that the key goes into the client's own configuration as the header's value outside
+every repository and that the client changes nothing else on its person's machine, says that there
+is no OAuth, and shows the configuration shape many clients share while saying that the file and
+the field names are each client's own. ``ask_person_block`` gives the client the words to tell its
+person what the person has to do, and ``check_block`` how to check the connection and what each
+refusal means. An installation may run anywhere (a person's own machine,
 an internal network, a name of its own), so the only address these texts ever write is the one the
 operator stated in ``public_url``; without it the endpoint is a rule in words and the JSON holds a
 placeholder. The request's Host header is never used.
@@ -64,8 +66,11 @@ def connect_block(public_url: str | None) -> list[str]:
         "",
         "The key: a signed-in person creates it in Tralala under Settings -> New access key, and",
         "it is shown once. You cannot create one and nothing at this address gives one out: ask",
-        "your person for it. Keep it out of every file of a repository; where your client can",
-        "read a header's value from an environment variable, use that.",
+        "your person for it. The key goes into your client's own configuration for this server,",
+        "as the value of the `Authorization` header, in a file outside every repository (a",
+        "client's settings for the whole user account are such a place). Keep it out of every",
+        "file of a repository. Change nothing else on your person's machine: adding this server",
+        "to your client's configuration, when your person said you may, is the whole of it.",
         "",
         "There is no OAuth and no sign-in flow for a client: the key in the header is the whole",
         "authentication. If your client offers an OAuth sign-in for a remote server, turn it off",
@@ -108,7 +113,7 @@ def ask_person_block() -> list[str]:
         '   this machine and tick what I should be able to do." Name the scopes for them',
         "   (below).",
         '2. "Copy the key when it is shown; it is shown once. Give it to me in this session, or',
-        '   set it in an environment variable and tell me the variable\'s name."',
+        '   put it yourself where I tell you this client reads it."',
         '3. "Tell me whether I may add Tralala to this client\'s configuration myself, or add it',
         '   yourself with the three values above."',
         "",
@@ -118,7 +123,8 @@ def ask_person_block() -> list[str]:
         "",
         "Ask for nothing else: no password, no user name, no session cookie. Never write the key",
         "into a file of a repository, a Ticket, a comment or a log, and never show it back in",
-        "full.",
+        "full. Once the key is in place and the connection works, leave it where it is: do not",
+        "move it, copy it or store it a second time.",
         "",
     ]
 
