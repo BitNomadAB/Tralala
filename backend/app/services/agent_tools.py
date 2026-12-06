@@ -35,6 +35,7 @@ from ..core.context import ActorContext
 from ..core.errors import Forbidden, NotFound
 from .agent_tools_attachments import attachment_tools, list_attachments, read_attachment
 from .agent_tools_board_discussions import (
+    CLOSE_DISCUSSION_RULE,
     ask_globally,
     board_discussion_tools,
     close_discussion,
@@ -742,6 +743,7 @@ def with_notices(
 
 
 __all__ = [
+    "CLOSE_DISCUSSION_RULE",
     "CONFIRMATION_RULE",
     "DECISION_LINK_RULE",
     "EVERY_BOARD_TOOLS",

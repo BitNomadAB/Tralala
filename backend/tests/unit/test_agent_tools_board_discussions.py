@@ -11,7 +11,9 @@ from typing import TypeIs
 import pytest
 from pydantic import JsonValue
 
-from app.api.mcp import tool_list
+from app.api.llms_documents import tools_md, workflow_md
+from app.api.mcp import INSTRUCTIONS, tool_list
+from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import Forbidden, ValidationFailure
 from app.schemas.discussions import DiscussionMessageCreate
@@ -22,7 +24,7 @@ from app.services.agent_tools import (
     open_discussion,
     reopen_discussion,
 )
-from app.services.agent_tools_board_discussions import LIST_LIMIT
+from app.services.agent_tools_board_discussions import CLOSE_DISCUSSION_RULE, LIST_LIMIT
 from app.services.agent_tools_discussions import OTHERS_WORDS
 from app.services.discussions import DiscussionService
 from tests.unit.fakes.board import BOARD_ID, discussion_row
@@ -237,3 +239,13 @@ def test_the_tool_list_offers_the_board_tools_by_scope_and_says_titles_are_data(
     offered = {entry["name"] for entry in tool_list(reader)}
     assert "list_discussions" in offered
     assert offered.isdisjoint({"open_discussion", "close_discussion", "reopen_discussion"})
+
+
+def test_the_close_discussion_reminder_is_in_instructions_and_llms_documents(
+    settings: Settings,
+) -> None:
+    assert CLOSE_DISCUSSION_RULE in INSTRUCTIONS
+    assert CLOSE_DISCUSSION_RULE in tools_md(settings)
+    workflow = workflow_md(settings)
+    assert "close_discussion" in workflow
+    assert "open_question" in workflow

@@ -75,6 +75,10 @@ GLOBAL_PLACE: Final = (
     "A global thread is the place to ask what belongs to no project, and to tell everyone that a "
     "shared resource is busy or a service is not available."
 )
+CLOSE_DISCUSSION_RULE: Final = (
+    "Close every discussion you opened with close_discussion as soon as you have your answer, so "
+    "other keys do not keep receiving open_question notices."
+)
 
 
 class BoardDiscussing(Protocol):
@@ -253,7 +257,7 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
                 "Open a discussion on the board itself, with a title and a question and no "
                 "Ticket, addressed to nobody in particular: no local agent takes part and no "
                 "round runs. People and other keys find it with list_discussions and answer with "
-                "reply_discussion; you close it with close_discussion. " + OTHERS_WORDS
+                "reply_discussion. " + CLOSE_DISCUSSION_RULE + " " + OTHERS_WORDS
             ),
             scopes=("discussions:write",),
             input_schema=object_schema(
@@ -281,8 +285,11 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
                 + " The answer gives discussion_id "
                 "and board_id, and the discussion tools work on that board as on any other. Every "
                 "other key that reads discussions sees the thread in the notices of its next tool "
-                "answer, and your own next answer after a reply names it there; you close it with "
-                "close_discussion. " + ROUTED_REACH + " "
+                "answer, and your own next answer after a reply names it there. "
+                + CLOSE_DISCUSSION_RULE
+                + " "
+                + ROUTED_REACH
+                + " "
                 "Before the global board exists the call is refused with 404 "
                 "global_board_missing. " + OTHERS_WORDS
             ),
@@ -388,6 +395,7 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
 
 
 __all__ = [
+    "CLOSE_DISCUSSION_RULE",
     "GLOBAL_NEXT_STEP",
     "GLOBAL_PLACE",
     "ROUTED_REACH",
