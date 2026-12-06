@@ -73,6 +73,10 @@ function LoopRow({
             {shown.join(" · ")}
           </p>
         ) : null}
+        <p className="m-0 mt-0.5 text-xs tabular-nums text-[var(--foreground-faint)]">
+          Created <time dateTime={loop.created_at}>{formatDate(loop.created_at)}</time> · Last
+          modified <time dateTime={loop.updated_at}>{formatDate(loop.updated_at)}</time>
+        </p>
       </div>
       {waiting && !readOnly ? (
         <QuietPlaceholder>

@@ -10,7 +10,7 @@ import { AwaitingConfirmationChip } from "@/features/cards/AwaitingConfirmation"
 import { NoReportChip } from "@/features/cards/NoReport";
 import { NOT_DONE_REASON } from "@/features/cards/ticketWork";
 import type { Card } from "@/lib/types";
-import { cn, isOverdue } from "@/lib/utils";
+import { cn, formatDate, isOverdue } from "@/lib/utils";
 import type { DragData } from "./dragData";
 import type { CardControl } from "./useKanbanMoves";
 
@@ -238,6 +238,10 @@ export function TicketCard({
           />
         ) : null}
       </div>
+      <p className="m-0 text-xs tabular-nums text-[var(--foreground-faint)]">
+        Created <time dateTime={card.created_at}>{formatDate(card.created_at)}</time> · Last
+        modified <time dateTime={card.updated_at}>{formatDate(card.updated_at)}</time>
+      </p>
     </li>
   );
 }

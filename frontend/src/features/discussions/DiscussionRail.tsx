@@ -122,6 +122,7 @@ export function DiscussionRail({
             <span className="tabular-nums">{tokensText(discussion.tokens_used)}</span>
           </Fact>
           <Fact label="Started">{formatDate(discussion.created_at)}</Fact>
+          <Fact label="Last modified">{formatDate(discussion.updated_at)}</Fact>
           {discussion.closed_at ? (
             <Fact label="Closed">{formatDate(discussion.closed_at)}</Fact>
           ) : null}
