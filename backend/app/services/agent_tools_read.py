@@ -530,6 +530,13 @@ def _read_board(
         {"id": entry["id"], "key": entry["key"], "name": entry["name"], "stage": entry["stage"]}
         for entry in loops
     ]
+    global_row = services.board.global_board_row()
+    if global_row is not None and board["id"] == global_row.id:
+        entries, _ = services.board.list(limit=BOARD_LIST_LIMIT)
+        readable_ids = [entry["id"] for entry in entries if entry["status"] != "archived"]
+        active_keys = services.board_work.active_keys(board_id, readable_board_ids=readable_ids)
+    else:
+        active_keys = services.board_work.active_keys(board_id)
     return {
         "board": {
             "id": board["id"],
@@ -539,6 +546,7 @@ def _read_board(
         "loops": summaries,
         "people": services.agent.assignable_people(),
         "agents": services.agent.askable_agents(board_id),
+        "active_keys": active_keys,
         "next_step": (
             "Call loop_summaries for where each Loop stands and what comes next, list_tickets for "
             "the Tickets, or read_loop with a loop id (or key) for one Loop's overview."

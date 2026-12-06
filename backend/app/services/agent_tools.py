@@ -194,8 +194,10 @@ def tool_catalog() -> dict[str, AgentTool]:
         AgentTool(
             name="read_board",
             description=(
-                "Name a board's Loops (id, key, name and stage), the people you can assign and "
-                "the agents you can ask. Where each Loop stands is loop_summaries."
+                "Name a board's Loops (id, key, name and stage), the people you can assign, the "
+                "agents you can ask and the active_keys (enabled worker keys active on the board "
+                "within the window, or on the global board across boards you may read). "
+                "Where each Loop stands is loop_summaries."
             ),
             scopes=("boards:read", "loops:read"),
             input_schema=_object(
