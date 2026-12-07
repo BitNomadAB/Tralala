@@ -235,7 +235,12 @@ test.describe("the planning journey over /mcp", () => {
     });
 
     await test.step("comment_ticket and complete_ticket show in the dialog and on the Kanban", async () => {
-      await call("comment_ticket", { board_id: boardId, card_id: ids.t1, content: plan.COMMENT });
+      await call("comment_ticket", {
+        board_id: boardId,
+        card_id: ids.t1,
+        for_ai: plan.COMMENT,
+        for_you: plan.COMMENT,
+      });
       const dialog = await openTicket(page, plan.READY);
       await expect(dialog.getByText(plan.COMMENT)).toBeVisible();
       await closeDialog(page);
@@ -243,7 +248,8 @@ test.describe("the planning journey over /mcp", () => {
       await call("complete_ticket", {
         board_id: boardId,
         card_id: ids.t1,
-        summary: "The guard ends sessions idle for more than 30 minutes.",
+        for_ai: "The guard ends sessions idle for more than 30 minutes.",
+        for_you: "The guard ends sessions idle for more than 30 minutes.",
         evidence: ["The unit suite passed"],
       });
       await page.reload();
@@ -266,7 +272,12 @@ test.describe("the planning journey over /mcp", () => {
       await expect(followUp.getByText("Unplanned", { exact: true })).toBeVisible();
       await expect(followUp).toContainText(`${loopKey}-UNP-`);
 
-      await call("write_note", { board_id: boardId, loop_id: loopId, content: plan.NOTE });
+      await call("write_note", {
+        board_id: boardId,
+        loop_id: loopId,
+        for_ai: plan.NOTE,
+        for_you: plan.NOTE,
+      });
       await page.reload();
       const notes = await showTab(page, "Notes");
       await expect(notes.getByRole("list", { name: "Notes" })).toContainText(plan.NOTE);

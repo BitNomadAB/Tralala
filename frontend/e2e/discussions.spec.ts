@@ -111,7 +111,7 @@ test.describe("a discussion on a Ticket", () => {
 
       await thread
         .getByRole("tablist", { name: "View" })
-        .getByRole("tab", { name: "Raw text" })
+        .getByRole("tab", { name: "For AI" })
         .click();
       await expect(thread.getByText(/all_participants_failed/).first()).toBeVisible();
       await thread

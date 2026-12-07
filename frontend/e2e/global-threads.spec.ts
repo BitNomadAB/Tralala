@@ -159,7 +159,8 @@ test("a global question is answered by a role, routed, and followed up in a priv
   const refused = await mcpRefusal(page, outsider.token, "reply_discussion", {
     board_id: globalId,
     discussion_id: questionId,
-    content: "I would like to answer this.",
+    for_ai: "I would like to answer this.",
+    for_you: "I would like to answer this.",
   });
   expect(refused.code).toBe("routed_elsewhere");
   expect(refused.details.routed_to).toEqual([{ id: boardId, name: boardName }]);

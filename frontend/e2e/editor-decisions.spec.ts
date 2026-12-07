@@ -235,7 +235,8 @@ test.describe("deciding in the editor", () => {
       await mcpCall(page, token, "complete_ticket", {
         board_id: boardId,
         card_id: cardId,
-        summary: "The mail is written.",
+        for_ai: "The mail is written.",
+        for_you: "The mail is written.",
         evidence: ["The unit suite passed"],
       });
       const accept = { board_id: boardId, loop_id: loopId, decision: "implementation" };

@@ -154,7 +154,8 @@ test.describe("a discussion on the board", () => {
       const answer = await mcpCall(page, token, "reply_discussion", {
         board_id: boardId,
         discussion_id: discussionId,
-        content: "April works for the integration tests too.",
+        for_ai: "April works for the integration tests too.",
+        for_you: "April works for the integration tests too.",
       });
       expect(answer.discussion_id).toBe(discussionId);
 
@@ -186,7 +187,8 @@ test.describe("a discussion on the board", () => {
     await test.step("the key opens a discussion on the board; nothing waits for it yet", async () => {
       const opened = await call("open_discussion", {
         title,
-        question: "Should the search index be rebuilt nightly?",
+        for_ai: "Should the search index be rebuilt nightly?",
+        for_you: "Should the search index be rebuilt nightly?",
       });
       expect(typeof opened.discussion_id).toBe("string");
       discussionId = String(opened.discussion_id);
