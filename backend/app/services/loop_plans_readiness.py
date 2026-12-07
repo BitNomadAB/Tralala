@@ -154,6 +154,24 @@ def phase_views(
 
     downstream = downstream_phase_numbers(phases, grouped, edges)
 
+    def gate_reaches_tickets(gate_id: str) -> set[str]:
+        """Ticket ids that ``gate_id`` depends on through explicit ticket prerequisites.
+
+        Validation rejects a ``pre_phase_gate`` that depends on a normal Ticket in its own Phase,
+        but plans published before that check existed can still carry such a cycle; skipping the
+        circular gate blocker on the Tickets the gate itself waits for unblocks those legacy plans
+        in their intended order without affecting any valid plan.
+        """
+        seen: set[str] = set()
+        stack = list(item_prerequisites(gate_id).tickets)
+        while stack:
+            current = stack.pop()
+            if current in seen:
+                continue
+            seen.add(current)
+            stack.extend(item_prerequisites(current).tickets)
+        return seen
+
     # Each Phase's entry blockers and each planned Ticket's blockers, before any view is built:
     # whether a Ticket awaits only a confirmation follows the blockers of the Tickets behind it.
     phase_entry: dict[str, list[Blocker]] = {}
@@ -164,12 +182,25 @@ def phase_views(
             prerequisites.phases, prerequisites.tickets, include_gates_of=phase.id
         )
         phase_entry[phase.id] = entry_blockers
+        gate_deps = {
+            gate.item.id: gate_reaches_tickets(gate.item.id)
+            for gate in gates_in(phase.id)
+            if gate.completed_at is None
+        }
         for entry in grouped.get(phase.id, []):
             explicit = item_prerequisites(entry.item.id)
             blockers = blockers_for(explicit.phases, explicit.tickets, include_gates_of=None)
             if entry.item.execution_mode == "normal" and entry_blockers:
                 blockers.extend(
-                    [blocker for blocker in entry_blockers if blocker not in blockers]
+                    [
+                        blocker
+                        for blocker in entry_blockers
+                        if blocker not in blockers
+                        and not (
+                            blocker["reason"] == "pre_phase_gate_incomplete"
+                            and entry.item.id in gate_deps.get(blocker["id"], ())
+                        )
+                    ]
                 )
             item_blockers[entry.item.id] = blockers
     # What keeps each incomplete Phase incomplete: its open Tickets, or, for a Phase without

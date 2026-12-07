@@ -133,26 +133,7 @@ def _validate_ticket(ticket: PlanTicket, phase_ids: set[str], ticket_ids: set[st
         )
 
 
-def _reject_cycles(
-    payload: PlanPayload,
-    tickets: dict[str, PlanTicket],
-    phase_of_ticket: dict[str, str],
-) -> None:
-    """Cycle detection that includes implicit ordinary-Ticket-to-Phase relationships."""
-    graph: dict[str, set[str]] = {}
-    for phase in payload.phases:
-        node = f"phase:{phase.id}"
-        graph.setdefault(node, set())
-        graph[node].update(f"phase:{other}" for other in phase.prerequisite_phase_ids)
-        graph[node].update(f"ticket:{other}" for other in phase.prerequisite_ticket_ids)
-    for ticket in tickets.values():
-        node = f"ticket:{ticket.id}"
-        graph.setdefault(node, set())
-        graph[node].update(f"ticket:{other}" for other in ticket.prerequisite_ticket_ids)
-        graph[node].update(f"phase:{other}" for other in ticket.prerequisite_phase_ids)
-        if ticket.execution_mode == "normal":
-            graph[node].add(f"phase:{phase_of_ticket[ticket.id]}")
-
+def _assert_acyclic(graph: dict[str, set[str]]) -> None:
     state: dict[str, int] = {}
 
     def visit(node: str, path: list[str]) -> None:
@@ -171,3 +152,61 @@ def _reject_cycles(
 
     for node in sorted(graph):
         visit(node, [])
+
+
+def _reject_cycles(
+    payload: PlanPayload,
+    tickets: dict[str, PlanTicket],
+    phase_of_ticket: dict[str, str],
+) -> None:
+    """Cycle detection across explicit edges, pre-Phase gates and Phase completion."""
+    graph: dict[str, set[str]] = {}
+    for phase in payload.phases:
+        node = f"phase:{phase.id}"
+        graph.setdefault(node, set())
+        graph[node].update(f"phase:{other}" for other in phase.prerequisite_phase_ids)
+        graph[node].update(f"ticket:{other}" for other in phase.prerequisite_ticket_ids)
+        for ticket in phase.tickets:
+            if ticket.execution_mode == "pre_phase_gate":
+                graph[node].add(f"ticket:{ticket.id}")
+    for ticket in tickets.values():
+        node = f"ticket:{ticket.id}"
+        graph.setdefault(node, set())
+        graph[node].update(f"ticket:{other}" for other in ticket.prerequisite_ticket_ids)
+        graph[node].update(f"phase:{other}" for other in ticket.prerequisite_phase_ids)
+        if ticket.execution_mode == "normal":
+            graph[node].add(f"phase:{phase_of_ticket[ticket.id]}")
+
+    _assert_acyclic(graph)
+
+    # Full runtime graph: separates a Phase's entry (prerequisites + pre-Phase gates) from its
+    # completion (every Ticket in the Phase, or for an empty Phase its prerequisite Phases). This
+    # catches cross-Phase deadlocks where a Ticket in an earlier Phase waits on a later Phase or
+    # Ticket that depends on the earlier Phase completing, as well as a Ticket waiting on its own
+    # Phase.
+    runtime: dict[str, set[str]] = {}
+    for phase in payload.phases:
+        entry = f"phase_entry:{phase.id}"
+        complete = f"phase_complete:{phase.id}"
+        runtime.setdefault(entry, set())
+        runtime.setdefault(complete, set())
+        runtime[entry].update(f"phase_complete:{other}" for other in phase.prerequisite_phase_ids)
+        runtime[entry].update(f"ticket:{other}" for other in phase.prerequisite_ticket_ids)
+        if phase.tickets:
+            for ticket in phase.tickets:
+                runtime[complete].add(f"ticket:{ticket.id}")
+                if ticket.execution_mode == "pre_phase_gate":
+                    runtime[entry].add(f"ticket:{ticket.id}")
+        else:
+            runtime[complete].update(
+                f"phase_complete:{other}" for other in phase.prerequisite_phase_ids
+            )
+    for ticket in tickets.values():
+        node = f"ticket:{ticket.id}"
+        runtime.setdefault(node, set())
+        runtime[node].update(f"ticket:{other}" for other in ticket.prerequisite_ticket_ids)
+        runtime[node].update(f"phase_complete:{other}" for other in ticket.prerequisite_phase_ids)
+        if ticket.execution_mode == "normal":
+            runtime[node].add(f"phase_entry:{phase_of_ticket[ticket.id]}")
+
+    _assert_acyclic(runtime)

@@ -295,6 +295,79 @@ def test_a_ticket_cycle_through_two_tickets_is_refused() -> None:
     assert error.details == {"cycle": [f"ticket:{T1}", f"ticket:{T2}", f"ticket:{T1}"]}
 
 
+def test_a_pre_phase_gate_cannot_depend_on_a_normal_ticket_in_its_own_phase() -> None:
+    error = refusal(
+        payload(
+            phase(
+                P1,
+                1,
+                ticket(T1),
+                ticket(
+                    T2,
+                    execution_mode="pre_phase_gate",
+                    required_actor="human",
+                    human_action_reason="Sign off",
+                    human_instructions="Verify and confirm.",
+                    prerequisite_ticket_ids=[T1],
+                ),
+            )
+        )
+    )
+    assert error.message == "Plan dependency graph contains a cycle"
+    assert error.details == {
+        "cycle": [f"phase:{P1}", f"ticket:{T2}", f"ticket:{T1}", f"phase:{P1}"]
+    }
+
+
+def test_a_pre_phase_gate_cannot_transitively_depend_on_a_normal_ticket_in_its_own_phase() -> None:
+    error = refusal(
+        payload(
+            phase(
+                P1,
+                1,
+                ticket(T1),
+                ticket(T2, prerequisite_ticket_ids=[T1]),
+                ticket(T3, execution_mode="pre_phase_gate", prerequisite_ticket_ids=[T2]),
+            )
+        )
+    )
+    assert error.message == "Plan dependency graph contains a cycle"
+    assert error.details == {
+        "cycle": [f"phase:{P1}", f"ticket:{T3}", f"ticket:{T2}", f"phase:{P1}"]
+    }
+
+
+def test_a_ticket_in_an_earlier_phase_cannot_wait_on_a_ticket_whose_phase_waits_for_it() -> None:
+    error = refusal(
+        payload(
+            phase(P1, 1, ticket(T1, prerequisite_ticket_ids=[T2])),
+            phase(P2, 2, ticket(T2), prerequisite_phase_ids=[P1]),
+        )
+    )
+    assert error.message == "Plan dependency graph contains a cycle"
+    assert error.details == {
+        "cycle": [
+            f"phase_complete:{P1}",
+            f"ticket:{T1}",
+            f"ticket:{T2}",
+            f"phase_entry:{P2}",
+            f"phase_complete:{P1}",
+        ]
+    }
+
+
+def test_a_ticket_cannot_depend_on_its_own_phase() -> None:
+    error = refusal(
+        payload(
+            phase(P1, 1, ticket(T1, prerequisite_phase_ids=[P1])),
+        )
+    )
+    assert error.message == "Plan dependency graph contains a cycle"
+    assert error.details == {
+        "cycle": [f"phase_complete:{P1}", f"ticket:{T1}", f"phase_complete:{P1}"]
+    }
+
+
 # --- the canonical plan --------------------------------------------------------------------------
 
 
@@ -1209,6 +1282,79 @@ def test_a_gate_ticket_does_not_inherit_its_phases_entry_blockers() -> None:
     opening, waiting = second["tickets"]
     assert (opening["ready"], opening["blockers"]) == (True, [])
     assert (waiting["ready"], waiting["blockers"]) == (False, second["blocked_by"])
+
+
+def test_legacy_plan_with_circular_pre_phase_gate_unblocks_its_prerequisite_ticket() -> None:
+    # A plan stored before validate_plan checked pre_phase_gate cycles can have a gate in Phase 1
+    # waiting on a normal Ticket in Phase 1. Readiness skips the circular gate blocker on the
+    # Tickets the gate itself waits for so the work can complete in order without deadlocking.
+    plan_id = "plan-legacy"
+    phase_one = phase_row(P1, LOOP, plan_id, 1)
+    work = PlannedItem(
+        item=plan_item_row(T1, LOOP, plan_id, P1).__replace__(
+            key="L-1-PH01-001", title="Work", ticket_sequence=1
+        ),
+        card_id=T1,
+        completed_at=None,
+        workplace="anywhere",
+        waiting_for="nothing",
+    )
+    gate = PlannedItem(
+        item=plan_item_row(T2, LOOP, plan_id, P1).__replace__(
+            key="L-1-PH01-002",
+            title="Human sign-off",
+            ticket_sequence=2,
+            required_actor="human",
+            execution_mode="pre_phase_gate",
+        ),
+        card_id=T2,
+        completed_at=None,
+        workplace="anywhere",
+        waiting_for="nothing",
+    )
+    edges = dependencies(
+        [
+            LoopDependenciesRow(
+                id="dep-1",
+                loop_id=LOOP,
+                plan_id=plan_id,
+                source_type="ticket",
+                source_id=T2,
+                target_type="ticket",
+                target_id=T1,
+                created_at=CREATED,
+            )
+        ]
+    )
+
+    views = phase_views(
+        [phase_one], items_by_phase([work, gate]), edges, loop_closed=False
+    )
+    first_work, first_gate = views[0]["tickets"]
+    assert (first_work["ready"], first_work["blockers"], first_work["state"]) == (
+        True,
+        [],
+        "ready",
+    )
+    assert first_gate["ready"] is False
+    assert [b["reason"] for b in first_gate["blockers"]] == ["prerequisite_ticket_incomplete"]
+
+    work_done = PlannedItem(
+        item=work.item,
+        card_id=T1,
+        completed_at=STAMP,
+        workplace="anywhere",
+        waiting_for="nothing",
+    )
+    after = phase_views(
+        [phase_one], items_by_phase([work_done, gate]), edges, loop_closed=False
+    )
+    _, unlocked_gate = after[0]["tickets"]
+    assert (unlocked_gate["ready"], unlocked_gate["blockers"], unlocked_gate["state"]) == (
+        True,
+        [],
+        "ready",
+    )
 
 
 def test_an_inherited_blocker_the_ticket_already_has_is_listed_once() -> None:

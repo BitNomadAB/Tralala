@@ -295,8 +295,10 @@ PURPOSE_PROMPTS = {
         "Reuse the id of an existing Phase or Ticket when it is the same item (explicit "
         "identity retention); never guess identity from similar text. Use a new UUID for a new "
         "item. Mark work that a human must perform with required_actor='human' and fill in "
-        "human_action_reason and human_instructions. Model a human check that gates a later "
-        "Phase as execution_mode='pre_phase_gate'. "
+        "human_action_reason and human_instructions. Model a human check that gates a Phase's "
+        "entry as execution_mode='pre_phase_gate'; a pre_phase_gate runs before every normal "
+        "Ticket in its own Phase and must never depend on a normal Ticket in the same Phase or on "
+        "anything that waits for its Phase. "
         f"{TICKET_WORK_RULES} "
         f"{REPOSITORY_RULES} "
         # The plan rules validate_plan holds every answer to, one sentence each; an answer that
