@@ -18,6 +18,7 @@ from ..db.generated.board import (
     DiscussionParticipantsRow,
     DiscussionThreadsRow,
 )
+from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.discussions import NO_REPLIES, Replies, ThreadState
 from ..repositories.registry import RegistryUnitOfWork
@@ -36,6 +37,7 @@ from .activity import discussion_activity
 from .agents import RoleSnapshot
 from .board_work import BoardReach, BoardWorkService, RouteKey
 from .boards import GLOBAL_BOARD_MISSING
+from .conversation_plain import require_for_you
 from .discussion_answers import read_answer
 from .discussion_closing import CLOSED, close_thread, reopen_thread
 from .discussion_editing import (
@@ -769,6 +771,27 @@ class DiscussionService:
             raise NotFound("The global board does not exist yet", code=GLOBAL_BOARD_MISSING)
         return board_id, self.create(actor, board_id, payload)
 
+    def _installation_names(self) -> list[str]:
+        """Board, repository and agent names that ``for_you`` text may use without tripping
+        the code-symbol check."""
+        with self.registry.reader() as registry:
+            return [
+                *(row.name for row in registry.boards.all() if row.is_global == 0),
+                *(row.name for row in registry.code_repositories.all()),
+                *(row.name for row in registry.agents.listing(contains=None, enabled=None)),
+            ]
+
+    @staticmethod
+    def _human_text(
+        actor: ActorContext, text: str | None, *, known: Sequence[str]
+    ) -> str | None:
+        """Validate ``for_you`` text for AI keys; accept optional text for signed-in people."""
+        if actor.credential_id is not None:
+            return require_for_you(text, field="for_you", known=known)
+        if text is None:
+            return None
+        return text.strip() or None
+
     def create(
         self,
         actor: ActorContext,
@@ -786,7 +809,9 @@ class DiscussionService:
         ``start_roles=False``, so the thread keeps the agents it named and no second round is
         started beside its own."""
         actor.require("discussions:write")
-        self.board_service.ensure_active(board_id)
+        board = self.board_service.ensure_active(board_id)
+        board_name = board.name if isinstance(board, BoardsRow) else ""
+        install_names = self._installation_names() if actor.credential_id is not None else []
         on_global = self._is_global(board_id)
         participant_ids = list(payload.participant_ids)
         if on_global and start_roles:
@@ -798,6 +823,11 @@ class DiscussionService:
         with self.store.writer(board_id) as repos:
             title = self._title(repos, payload)
             ref = resolve_ticket(repos, ticket) if ticket else None
+            human_goal = self._human_text(
+                actor,
+                payload.human_goal,
+                known=[board_name, *install_names, title, ref.title if ref is not None else ""],
+            )
             snapshots = self._snapshots(participant_ids)
             thread = DiscussionThreadsRow(
                 id=discussion_id,
@@ -828,7 +858,7 @@ class DiscussionService:
                 parent_discussion_id=None,
                 closed_by_type=None,
                 deleted_at=None,
-                human_goal=None,
+                human_goal=human_goal,
             )
             repos.threads.add(thread)
             for snapshot in snapshots:
@@ -868,7 +898,7 @@ class DiscussionService:
                     answer_json="{}",
                     after_closed=0,
                     ref_card_id=ref.id if ref is not None else None,
-                    human_content=None,
+                    human_content=human_goal,
                 )
             )
             self._log(
@@ -905,7 +935,12 @@ class DiscussionService:
         person is ``422 participant_unknown``. No round starts and nobody else is signalled; the
         thread is a manual one."""
         actor.require("discussions:write")
-        self.board_service.ensure_active(board_id)
+        board = self.board_service.ensure_active(board_id)
+        board_name = board.name if isinstance(board, BoardsRow) else ""
+        install_names = self._installation_names() if actor.credential_id is not None else []
+        human_goal = self._human_text(
+            actor, payload.human_goal, known=[board_name, *install_names, payload.title]
+        )
         reach = self._write_reach(actor, board_id) if parent_id is not None else None
         requested = requested_members(actor, payload.participants)
         with self.registry.reader() as registry:
@@ -962,7 +997,7 @@ class DiscussionService:
                 parent_discussion_id=resolved_parent_id,
                 closed_by_type=None,
                 deleted_at=None,
-                human_goal=None,
+                human_goal=human_goal,
             )
             repos.threads.add(thread)
             for member in members:
@@ -988,7 +1023,7 @@ class DiscussionService:
                     answer_json="{}",
                     after_closed=0,
                     ref_card_id=None,
-                    human_content=None,
+                    human_content=human_goal,
                 )
             )
             self._log(
@@ -1026,6 +1061,7 @@ class DiscussionService:
         resolved = PrivateDiscussionCreate(
             title=payload.title,
             question=payload.question,
+            human_goal=payload.human_goal,
             participants=[
                 PrivateParticipantIn(kind=member.kind, id=member.participant_id)
                 for member in found
@@ -1115,18 +1151,45 @@ class DiscussionService:
                 "Provide at least one field to edit (title or goal)",
                 details={"fields": ["title", "goal"]},
             )
-        self.board_service.ensure_active(board_id)
+        board = self.board_service.ensure_active(board_id)
+        board_name = board.name if isinstance(board, BoardsRow) else ""
+        install_names = self._installation_names() if actor.credential_id is not None else []
         reach = self._write_reach(actor, board_id)
         with self.store.writer(board_id) as repos:
-            ensure_may_write(repos, actor, _thread(repos, discussion_id), reach)
+            thread = _thread(repos, discussion_id)
+            ensure_may_write(repos, actor, thread, reach)
+            known = [board_name, *install_names, payload.title or thread.title]
+            human_set = "human_goal" in payload.model_fields_set
+            if actor.credential_id is not None:
+                if payload.goal is not None or human_set:
+                    human_goal: str | None = require_for_you(
+                        payload.human_goal, field="for_you", known=known
+                    )
+                    keep_human_goal = False
+                else:
+                    human_goal = None
+                    keep_human_goal = True
+            elif human_set:
+                human_goal = (
+                    (payload.human_goal.strip() or None)
+                    if payload.human_goal is not None
+                    else None
+                )
+                keep_human_goal = False
+            elif payload.goal is not None:
+                human_goal = None
+                keep_human_goal = False
+            else:
+                human_goal = None
+                keep_human_goal = True
             update_thread(
                 repos,
                 actor,
                 discussion_id,
                 title=payload.title,
                 goal=payload.goal,
-                human_goal=payload.human_goal,
-                keep_human_goal="human_goal" not in payload.model_fields_set,
+                human_goal=human_goal,
+                keep_human_goal=keep_human_goal,
                 now=self._clock(),
                 new_id=self._new_id,
             )
@@ -1166,18 +1229,26 @@ class DiscussionService:
     ) -> DiscussionEntry:
         """Edit one live message in a discussion thread."""
         actor.require("discussions:write")
-        self.board_service.ensure_active(board_id)
+        board = self.board_service.ensure_active(board_id)
+        board_name = board.name if isinstance(board, BoardsRow) else ""
+        install_names = self._installation_names() if actor.credential_id is not None else []
         reach = self._write_reach(actor, board_id)
         with self.store.writer(board_id) as repos:
-            ensure_may_write(repos, actor, _thread(repos, discussion_id), reach)
+            thread = _thread(repos, discussion_id)
+            ensure_may_write(repos, actor, thread, reach)
+            human_content = self._human_text(
+                actor,
+                payload.human_content,
+                known=[board_name, *install_names, thread.title],
+            )
             update_message(
                 repos,
                 actor,
                 discussion_id,
                 message_id,
                 content=payload.content,
-                human_content=payload.human_content,
-                keep_human_content="human_content" not in payload.model_fields_set,
+                human_content=human_content,
+                keep_human_content=False,
                 now=self._clock(),
                 new_id=self._new_id,
             )
@@ -1219,7 +1290,9 @@ class DiscussionService:
         ``403 routed_elsewhere`` (``discussion_route_access``), and a private thread the actor may
         not read is ``404``, as a thread that does not exist (``discussion_privacy``)."""
         actor.require("discussions:write")
-        self.board_service.ensure_active(board_id)
+        board = self.board_service.ensure_active(board_id)
+        board_name = board.name if isinstance(board, BoardsRow) else ""
+        install_names = self._installation_names() if actor.credential_id is not None else []
         reach = self._write_reach(actor, board_id)
         now = self._clock()
         with self.store.writer(board_id) as repos:
@@ -1237,6 +1310,16 @@ class DiscussionService:
             ):
                 raise ValidationFailure("Parent message does not belong to this discussion")
             ref = resolve_ticket(repos, payload.ticket) if payload.ticket else None
+            human_content = self._human_text(
+                actor,
+                payload.human_content,
+                known=[
+                    board_name,
+                    *install_names,
+                    thread.title,
+                    ref.title if ref is not None else "",
+                ],
+            )
             closed = thread.status == CLOSED
             message_id = self._new_id()
             repos.messages.add(
@@ -1258,7 +1341,7 @@ class DiscussionService:
                     answer_json="{}",
                     after_closed=int(closed),
                     ref_card_id=ref.id if ref is not None else None,
-                    human_content=None,
+                    human_content=human_content,
                 )
             )
             # A closed thread keeps its status: only an open one becomes ``discussing``.
@@ -1286,6 +1369,7 @@ class DiscussionService:
                     "author_type": actor.actor_type,
                     "author_name": actor.actor_name,
                     "content": payload.content,
+                    "human_content": human_content,
                     "after_closed": closed,
                     "ref_ticket": ref_ticket(ref),
                 },

@@ -34,6 +34,7 @@ from ..db.generated.board import (
     LabelsRow,
     LoopsRow,
 )
+from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.checklists import ChecklistItemChanges
 from ..repositories.labels import LabelChanges
@@ -49,6 +50,7 @@ from ..schemas.subresources import (
 )
 from . import idempotency
 from .activity import activity_entry
+from .conversation_plain import require_for_you
 from .lists import BoardChecks
 from .loops import after_completion, ensure_ticket_commentable, ensure_ticket_writable, ticket_loop
 from .ordering import place
@@ -91,6 +93,7 @@ class CommentEntry(TypedDict):
     card_id: str
     actor_id: str
     content: str
+    human_content: str | None
     created_at: str
     updated_at: str
     actor_name: str | None
@@ -527,6 +530,7 @@ class CommentService(_BoardParts):
                 "card_id": comment.card_id,
                 "actor_id": comment.actor_id,
                 "content": comment.content,
+                "human_content": comment.human_content,
                 "created_at": comment.created_at,
                 "updated_at": comment.updated_at,
                 "actor_name": authors.get(comment.actor_id, (None, None))[0],
@@ -572,6 +576,24 @@ class CommentService(_BoardParts):
     ) -> CommentEntry:
         return self.create_once(actor, board_id, card_id, payload)[0]
 
+    def _installation_names(self) -> list[str]:
+        with self.accounts.reader() as registry:
+            return [
+                *(row.name for row in registry.boards.all() if row.is_global == 0),
+                *(row.name for row in registry.code_repositories.all()),
+                *(row.name for row in registry.agents.listing(contains=None, enabled=None)),
+            ]
+
+    @staticmethod
+    def _human_content(
+        actor: ActorContext, text: str | None, *, known: Sequence[str]
+    ) -> str | None:
+        if actor.credential_id is not None:
+            return require_for_you(text, field="for_you", known=known)
+        if text is None:
+            return None
+        return text.strip() or None
+
     def create_once(
         self,
         actor: ActorContext,
@@ -585,24 +607,43 @@ class CommentService(_BoardParts):
         comment as it is now and True. The same key with another text or Ticket is refused
         (``409 idempotency_key_reused``); a key whose comment was deleted since answers ``404``."""
         actor.require("comments:write")
-        self.boards.ensure_active(board_id)
-        fingerprint = idempotency.request_fingerprint(
-            {
-                "op": "comment.create",
-                "board_id": board_id,
-                "card_id": card_id,
-                "content": payload.content,
-            }
-        )
+        board = self.boards.ensure_active(board_id)
+        board_name = board.name if isinstance(board, BoardsRow) else ""
+        install_names = self._installation_names() if actor.credential_id is not None else []
+        fingerprint_payload: dict[str, object] = {
+            "op": "comment.create",
+            "board_id": board_id,
+            "card_id": card_id,
+            "content": payload.content,
+        }
+        if payload.human_content is not None:
+            fingerprint_payload["human_content"] = payload.human_content
+        fingerprint = idempotency.request_fingerprint(fingerprint_payload)
         with self.store.writer(board_id) as repos:
             loop = ensure_ticket_commentable(repos, card_id)
+            card = repos.cards.get(card_id)
+            human_content = self._human_content(
+                actor,
+                payload.human_content,
+                known=[
+                    board_name,
+                    *install_names,
+                    loop.name,
+                    loop.key,
+                    card.title if card is not None else "",
+                ],
+            )
             first = (
                 self._written_with(repos, actor, idempotency_key, fingerprint)
                 if idempotency_key
                 else None
             )
             replayed = first is not None
-            row = first if first is not None else self._write(repos, actor, card_id, payload)
+            row = (
+                first
+                if first is not None
+                else self._write(repos, actor, card_id, payload, human_content=human_content)
+            )
             if idempotency_key and not replayed:
                 idempotency.remember(
                     repos.idempotency,
@@ -623,7 +664,13 @@ class CommentService(_BoardParts):
         return self._decorate([row], loop)[0], False
 
     def _write(
-        self, repos: BoardRepositories, actor: ActorContext, card_id: str, payload: CommentCreate
+        self,
+        repos: BoardRepositories,
+        actor: ActorContext,
+        card_id: str,
+        payload: CommentCreate,
+        *,
+        human_content: str | None = None,
     ) -> CommentsRow:
         """A new comment by ``actor`` on the Ticket, with its activity entry."""
         now = self._now()
@@ -634,7 +681,7 @@ class CommentService(_BoardParts):
             content=payload.content,
             created_at=now,
             updated_at=now,
-            human_content=None,
+            human_content=human_content,
         )
         repos.comments.add(row)
         self._log(
@@ -670,11 +717,25 @@ class CommentService(_BoardParts):
         self, actor: ActorContext, board_id: str, comment_id: str, payload: CommentCreate
     ) -> CommentEntry:
         actor.require("comments:write")
-        self.boards.ensure_active(board_id)
+        board = self.boards.ensure_active(board_id)
+        board_name = board.name if isinstance(board, BoardsRow) else ""
+        install_names = self._installation_names() if actor.credential_id is not None else []
         with self.store.writer(board_id) as repos:
             comment, loop = self._comment(repos, actor, comment_id)
+            card = repos.cards.get(comment.card_id)
+            human_content = self._human_content(
+                actor,
+                payload.human_content,
+                known=[
+                    board_name,
+                    *install_names,
+                    loop.name,
+                    loop.key,
+                    card.title if card is not None else "",
+                ],
+            )
             now = self._now()
-            repos.comments.edit(comment_id, payload.content, now=now)
+            repos.comments.edit(comment_id, payload.content, now=now, human_content=human_content)
             self._log(
                 repos,
                 actor,
@@ -683,7 +744,9 @@ class CommentService(_BoardParts):
                 entity_id=comment_id,
                 changes={"card_id": comment.card_id},
             )
-        edited = comment.__replace__(content=payload.content, updated_at=now)
+        edited = comment.__replace__(
+            content=payload.content, human_content=human_content, updated_at=now
+        )
         return self._decorate([edited], loop)[0]
 
     def delete(self, actor: ActorContext, board_id: str, comment_id: str) -> None:

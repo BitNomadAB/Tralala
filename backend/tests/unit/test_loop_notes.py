@@ -93,6 +93,7 @@ def test_a_note_is_stored_with_its_author_and_logged_without_its_text() -> None:
         "author_actor_type": "agent",
         "author_name": "Worker",
         "content": "Baseline: master 3d99",
+        "human_content": None,
         "created_at": "2026-11-03T10:00:00Z",
     }
     (entry,) = world.state.activity

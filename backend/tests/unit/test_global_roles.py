@@ -194,6 +194,7 @@ def ask(w: World, **extra: object) -> dict[str, object]:
         {
             "title": "Who owns the payment API?",
             "goal": "Two projects call it. Who decides changes?",
+            "human_goal": "Two projects call it. Who decides changes?",
             "mode": "manual",
             "participant_ids": [],
             **extra,
@@ -388,6 +389,7 @@ def test_a_caller_with_its_own_agents_and_round_starts_no_second_one(settings: S
         {
             "title": "Who owns the payment API?",
             "goal": "Two projects call it.",
+            "human_goal": "Two projects call it.",
             "mode": "roundtable",
             "participant_ids": ["agent-coord"],
         }
@@ -403,7 +405,13 @@ def test_a_caller_with_its_own_agents_and_round_starts_no_second_one(settings: S
 def test_a_thread_on_a_project_board_starts_no_round(settings: Settings) -> None:
     w = world(settings)
     payload = DiscussionCreate.model_validate(
-        {"title": "Status", "goal": "Anyone on checkout?", "mode": "manual", "participant_ids": []}
+        {
+            "title": "Status",
+            "goal": "Anyone on checkout?",
+            "human_goal": "Anyone on checkout?",
+            "mode": "manual",
+            "participant_ids": [],
+        }
     )
     created = w.discussions.create(OPENER, PROJECT, payload)
     assert "roles" not in created
@@ -630,7 +638,13 @@ def test_a_thread_with_only_a_key_s_messages_has_no_agent_answer(settings: Setti
     w.discussions.runs = None
     thread_id = str(ask(w)["id"])
     w.discussions.add_message(
-        OPENER, GLOBAL, thread_id, DiscussionMessageCreate(content="Anyone? BitNomad waits.")
+        OPENER,
+        GLOBAL,
+        thread_id,
+        DiscussionMessageCreate(
+            content="Anyone? BitNomad waits.",
+            human_content="Anyone available to answer?",
+        ),
     )
     state = w.boards[GLOBAL].state
     state.runs["run-1"] = run_row(status="completed").__replace__(discussion_id=thread_id)

@@ -50,7 +50,11 @@ def _open_by(actor: ActorContext):
     created = w.discussions.create(
         actor,
         BOARD_ID,
-        DiscussionCreate(title="Initial title", goal="Initial question"),
+        DiscussionCreate(
+            title="Initial title",
+            goal="Initial question",
+            human_goal="Initial plain summary" if actor.credential_id is not None else None,
+        ),
     )
     return w, str(created["id"])
 
@@ -58,7 +62,12 @@ def _open_by(actor: ActorContext):
 def test_opener_key_can_edit_and_soft_delete_before_any_reply() -> None:
     w, thread_id = _open_by(KEY_A)
     edited = w.discussions.edit(
-        KEY_A, BOARD_ID, thread_id, DiscussionUpdate(title="Fixed title", goal="Fixed question")
+        KEY_A,
+        BOARD_ID,
+        thread_id,
+        DiscussionUpdate(
+            title="Fixed title", goal="Fixed question", human_goal="Updated plain summary"
+        ),
     )
     assert edited["title"] == "Fixed title"
     assert edited["goal"] == "Fixed question"
@@ -74,7 +83,10 @@ def test_opener_key_can_edit_and_soft_delete_before_any_reply() -> None:
 def test_key_cannot_edit_or_delete_after_another_actor_replies() -> None:
     w, thread_id = _open_by(KEY_A)
     w.discussions.add_message(
-        KEY_B, BOARD_ID, thread_id, DiscussionMessageCreate(content="Replying now")
+        KEY_B,
+        BOARD_ID,
+        thread_id,
+        DiscussionMessageCreate(content="Replying now", human_content="Replying now"),
     )
     with pytest.raises(Forbidden) as edit_refused:
         w.discussions.edit(KEY_A, BOARD_ID, thread_id, DiscussionUpdate(title="Sneaky edit"))
@@ -143,15 +155,26 @@ def _messages(entry: Mapping[str, object]) -> list[Mapping[str, object]]:
 def test_edit_and_delete_individual_discussion_messages_enforce_author_or_person() -> None:
     w, thread_id = _open_by(KEY_A)
     after_reply = w.discussions.add_message(
-        KEY_B, BOARD_ID, thread_id, DiscussionMessageCreate(content="Draft reply")
+        KEY_B,
+        BOARD_ID,
+        thread_id,
+        DiscussionMessageCreate(content="Draft reply", human_content="Draft reply"),
     )
     reply_id = str(_messages(after_reply)[-1]["id"])
     with pytest.raises(Forbidden):
         w.discussions.edit_message(
-            KEY_A, BOARD_ID, thread_id, reply_id, DiscussionMessageUpdate(content="Hijack")
+            KEY_A,
+            BOARD_ID,
+            thread_id,
+            reply_id,
+            DiscussionMessageUpdate(content="Hijack", human_content="Hijack"),
         )
     updated = w.discussions.edit_message(
-        KEY_B, BOARD_ID, thread_id, reply_id, DiscussionMessageUpdate(content="Corrected reply")
+        KEY_B,
+        BOARD_ID,
+        thread_id,
+        reply_id,
+        DiscussionMessageUpdate(content="Corrected reply", human_content="Corrected reply"),
     )
     assert _messages(updated)[-1]["content"] == "Corrected reply"
     after_delete = w.discussions.delete_message(PERSON, BOARD_ID, thread_id, reply_id)

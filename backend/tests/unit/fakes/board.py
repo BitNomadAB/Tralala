@@ -2104,10 +2104,14 @@ class FakeCommentRepository:
             raise ConstraintError(f"comments.card_id {row.card_id} does not exist")
         self._state.comments[row.id] = row
 
-    def edit(self, comment_id: str, content: str, *, now: str) -> None:
+    def edit(
+        self, comment_id: str, content: str, *, now: str, human_content: str | None = None
+    ) -> None:
         row = self._state.comments.get(comment_id)
         if row is not None:
-            self._state.comments[comment_id] = row.__replace__(content=content, updated_at=now)
+            self._state.comments[comment_id] = row.__replace__(
+                content=content, human_content=human_content, updated_at=now
+            )
 
     def delete(self, comment_id: str) -> None:
         self._state.comments.pop(comment_id, None)

@@ -335,7 +335,13 @@ def create_ticket(
         kept = _recent(services, actor, board_id, origin["id"], note)
         if kept is None and not replayed:
             kept = services.comment.create(
-                actor, board_id, origin["id"], CommentCreate(content=note)
+                actor,
+                board_id,
+                origin["id"],
+                CommentCreate(
+                    content=note,
+                    human_content="A follow-up Ticket was created for this work.",
+                ),
             )
         answer["follow_up_of"] = {
             "id": origin["id"],

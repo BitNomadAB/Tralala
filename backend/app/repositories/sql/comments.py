@@ -18,7 +18,10 @@ _ADD = text(
     "INSERT INTO comments (id, card_id, actor_id, content, created_at, updated_at, human_content)"
     " VALUES (:id, :card_id, :actor_id, :content, :created_at, :updated_at, :human_content)"
 )
-_EDIT = text("UPDATE comments SET content = :content, updated_at = :now WHERE id = :id")
+_EDIT = text(
+    "UPDATE comments SET content = :content, human_content = :human_content, updated_at = :now"
+    " WHERE id = :id"
+)
 _DELETE = text("DELETE FROM comments WHERE id = :id")
 
 
@@ -48,8 +51,13 @@ class SqlCommentRepository:
             },
         )
 
-    def edit(self, comment_id: str, content: str, *, now: str) -> None:
-        self._connection.execute(_EDIT, {"content": content, "now": now, "id": comment_id})
+    def edit(
+        self, comment_id: str, content: str, *, now: str, human_content: str | None = None
+    ) -> None:
+        self._connection.execute(
+            _EDIT,
+            {"content": content, "human_content": human_content, "now": now, "id": comment_id},
+        )
 
     def delete(self, comment_id: str) -> None:
         self._connection.execute(_DELETE, {"id": comment_id})

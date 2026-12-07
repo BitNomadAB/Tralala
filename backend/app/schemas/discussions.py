@@ -24,6 +24,7 @@ class DiscussionCreate(StrictModel):
     # Checked even when left out, so a thread on the board without a title is refused by name.
     title: Name | None = Field(default=None, validate_default=True)
     goal: LongText = Field(min_length=1)
+    human_goal: LongText | None = None
     mode: str = Field(default="manual", pattern="^(manual|roundtable|autonomous)$")
     participant_ids: list[Id] = Field(default_factory=list, max_length=12)
     # Four rounds is where a discussion still adds something: with sequential answers and a review
@@ -52,6 +53,7 @@ class PrivateDiscussionCreate(StrictModel):
 
     title: Name
     question: LongText = Field(min_length=1)
+    human_goal: LongText | None = None
     participants: list[PrivateParticipantIn] = Field(min_length=1, max_length=12)
 
 
@@ -69,6 +71,7 @@ class PrivateDiscussionNamed(StrictModel):
 
     title: Name
     question: LongText = Field(min_length=1)
+    human_goal: LongText | None = None
     participants: list[PrivateParticipantNamed] = Field(min_length=1, max_length=12)
 
 
