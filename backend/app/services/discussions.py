@@ -24,8 +24,10 @@ from ..repositories.registry import RegistryUnitOfWork
 from ..schemas.discussions import (
     DiscussionCreate,
     DiscussionMessageCreate,
+    DiscussionMessageUpdate,
     DiscussionRouteSet,
     DiscussionScope,
+    DiscussionUpdate,
     PrivateDiscussionCreate,
     PrivateDiscussionNamed,
     PrivateParticipantIn,
@@ -36,6 +38,18 @@ from .board_work import BoardReach, BoardWorkService, RouteKey
 from .boards import GLOBAL_BOARD_MISSING
 from .discussion_answers import read_answer
 from .discussion_closing import CLOSED, close_thread, reopen_thread
+from .discussion_editing import (
+    delete_message as soft_delete_message,
+)
+from .discussion_editing import (
+    delete_thread as soft_delete_thread,
+)
+from .discussion_editing import (
+    edit_message as update_message,
+)
+from .discussion_editing import (
+    edit_thread as update_thread,
+)
 from .discussion_inbox import InboxPage, decided_by, last_reply_by, read_inbox, replies_of
 from .discussion_notices import Notices, global_board_id, read_global_notices, read_notices
 from .discussion_privacy import (
@@ -1082,6 +1096,115 @@ class DiscussionService:
             snapshot = self.agent.role_snapshot(agent.id)
             snapshots.append({**snapshot, "agent_id": agent.id, "agent_name": agent.name})
         return snapshots
+
+    def edit(
+        self,
+        actor: ActorContext,
+        board_id: str,
+        discussion_id: str,
+        payload: DiscussionUpdate,
+    ) -> DiscussionEntry:
+        """Edit a discussion thread's title and/or opening question."""
+        actor.require("discussions:write")
+        if (
+            payload.title is None
+            and payload.goal is None
+            and "human_goal" not in payload.model_fields_set
+        ):
+            raise ValidationFailure(
+                "Provide at least one field to edit (title or goal)",
+                details={"fields": ["title", "goal"]},
+            )
+        self.board_service.ensure_active(board_id)
+        reach = self._write_reach(actor, board_id)
+        with self.store.writer(board_id) as repos:
+            ensure_may_write(repos, actor, _thread(repos, discussion_id), reach)
+            update_thread(
+                repos,
+                actor,
+                discussion_id,
+                title=payload.title,
+                goal=payload.goal,
+                human_goal=payload.human_goal,
+                keep_human_goal="human_goal" not in payload.model_fields_set,
+                now=self._clock(),
+                new_id=self._new_id,
+            )
+        return self.get(board_id, discussion_id, reader=actor)
+
+    def delete(
+        self,
+        actor: ActorContext,
+        board_id: str,
+        discussion_id: str,
+    ) -> dict[str, object]:
+        """Soft-delete a discussion thread (and its live private follow-up threads)."""
+        actor.require("discussions:write")
+        self.board_service.ensure_active(board_id)
+        reach = self._write_reach(actor, board_id)
+        with self.store.writer(board_id) as repos:
+            ensure_may_write(repos, actor, _thread(repos, discussion_id), reach)
+            recorded = soft_delete_thread(
+                repos,
+                actor,
+                discussion_id,
+                now=self._clock(),
+                new_id=self._new_id,
+                events=self.events,
+            )
+        for event in recorded:
+            self._publish(board_id, event)
+        return {"deleted": True, "discussion_id": discussion_id}
+
+    def edit_message(
+        self,
+        actor: ActorContext,
+        board_id: str,
+        discussion_id: str,
+        message_id: str,
+        payload: DiscussionMessageUpdate,
+    ) -> DiscussionEntry:
+        """Edit one live message in a discussion thread."""
+        actor.require("discussions:write")
+        self.board_service.ensure_active(board_id)
+        reach = self._write_reach(actor, board_id)
+        with self.store.writer(board_id) as repos:
+            ensure_may_write(repos, actor, _thread(repos, discussion_id), reach)
+            update_message(
+                repos,
+                actor,
+                discussion_id,
+                message_id,
+                content=payload.content,
+                human_content=payload.human_content,
+                keep_human_content="human_content" not in payload.model_fields_set,
+                now=self._clock(),
+                new_id=self._new_id,
+            )
+        return self.get(board_id, discussion_id, reader=actor)
+
+    def delete_message(
+        self,
+        actor: ActorContext,
+        board_id: str,
+        discussion_id: str,
+        message_id: str,
+    ) -> DiscussionEntry:
+        """Soft-delete one live message in a discussion thread."""
+        actor.require("discussions:write")
+        self.board_service.ensure_active(board_id)
+        reach = self._write_reach(actor, board_id)
+        with self.store.writer(board_id) as repos:
+            ensure_may_write(repos, actor, _thread(repos, discussion_id), reach)
+            soft_delete_message(
+                repos,
+                actor,
+                discussion_id,
+                message_id,
+                now=self._clock(),
+                new_id=self._new_id,
+            )
+        return self.get(board_id, discussion_id, reader=actor)
 
     def add_message(
         self,

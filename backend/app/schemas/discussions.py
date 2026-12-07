@@ -89,9 +89,25 @@ class DiscussionRunStart(StrictModel):
 
 class DiscussionMessageCreate(StrictModel):
     content: LongText = Field(min_length=1)
+    human_content: LongText | None = None
     parent_message_id: Id | None = None
     # The Ticket the message is about, by its id or its key, on the same board.
     ticket: Id | None = None
+
+
+class DiscussionUpdate(StrictModel):
+    """Edit a discussion thread's title and/or opening question."""
+
+    title: Name | None = None
+    goal: LongText | None = Field(default=None, min_length=1)
+    human_goal: LongText | None = None
+
+
+class DiscussionMessageUpdate(StrictModel):
+    """Edit one live discussion message."""
+
+    content: LongText = Field(min_length=1)
+    human_content: LongText | None = None
 
 
 class DiscussionRouteSet(StrictModel):
@@ -288,6 +304,7 @@ class DiscussionMessageOut(OutModel):
     author_name: str
     author_role: str | None = None
     content: str
+    human_content: str | None = None
     status: str
     model: str | None = None
     round_number: int = 0
@@ -378,6 +395,7 @@ class DiscussionOut(OutModel):
     loop_name: str | None = None
     title: str
     goal: str
+    human_goal: str | None = None
     mode: str
     status: str
     run_state: str = "idle"

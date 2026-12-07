@@ -63,7 +63,9 @@ def routed_board_ids(route_json: str) -> list[JsonValue]:
 
 
 def reads(state: BoardState, reader: ThreadReader, thread: DiscussionThreadsRow) -> bool:
-    """The SQL's ``_READABLE``: the reader reads the thread, by its participants of every kind."""
+    """The SQL's ``_READABLE``: live (not deleted) and admitted for the reader."""
+    if thread.deleted_at is not None:
+        return False
     members = {p.participant_id for p in state.participants if p.discussion_id == thread.id}
     return reader.admits(thread, members)
 
@@ -103,7 +105,8 @@ class FakeDiscussionThreadRepository:
         self._state = state
 
     def get(self, discussion_id: str) -> DiscussionThreadsRow | None:
-        return self._state.discussions.get(discussion_id)
+        row = self._state.discussions.get(discussion_id)
+        return None if row is None or row.deleted_at is not None else row
 
     def by_id_prefix(self, prefix: str, *, reader: ThreadReader) -> list[DiscussionThreadsRow]:
         found = (
@@ -252,6 +255,36 @@ class FakeDiscussionThreadRepository:
         ]
         return sorted(rows, key=lambda row: (row.created_at, row.id))
 
+    def all_children(self, parent_id: str) -> list[DiscussionThreadsRow]:
+        rows = [
+            row
+            for row in self._state.discussions.values()
+            if row.parent_discussion_id == parent_id and row.deleted_at is None
+        ]
+        return sorted(rows, key=lambda row: (row.created_at, row.id))
+
+    def edit(
+        self,
+        discussion_id: str,
+        *,
+        title: str,
+        goal: str,
+        human_goal: str | None,
+        now: str,
+    ) -> None:
+        row = self._state.discussions.get(discussion_id)
+        if row is not None and row.deleted_at is None:
+            self._state.discussions[discussion_id] = row.__replace__(
+                title=title, goal=goal, human_goal=human_goal, updated_at=now
+            )
+
+    def soft_delete(self, discussion_id: str, *, now: str) -> None:
+        row = self._state.discussions.get(discussion_id)
+        if row is not None and row.deleted_at is None:
+            self._state.discussions[discussion_id] = row.__replace__(
+                deleted_at=now, updated_at=now
+            )
+
     def reopen(self, discussion_id: str, *, now: str) -> None:
         row = self._state.discussions.get(discussion_id)
         if row is not None:
@@ -311,6 +344,12 @@ class FakeDiscussionMessageRepository:
     def __init__(self, state: BoardState) -> None:
         self._state = state
 
+    def get(self, message_id: str) -> DiscussionMessagesRow | None:
+        for row in self._state.discussion_messages:
+            if row.id == message_id and row.deleted_at is None:
+                return row
+        return None
+
     def _live(self, discussion_id: str) -> list[DiscussionMessagesRow]:
         return [
             row
@@ -361,7 +400,7 @@ class FakeDiscussionMessageRepository:
 
     def belongs(self, message_id: str, discussion_id: str) -> bool:
         return any(
-            row.id == message_id and row.discussion_id == discussion_id
+            row.id == message_id and row.discussion_id == discussion_id and row.deleted_at is None
             for row in self._state.discussion_messages
         )
 
@@ -371,6 +410,20 @@ class FakeDiscussionMessageRepository:
         if row.ref_card_id is not None and row.ref_card_id not in self._state.cards:
             raise ConstraintError("FOREIGN KEY constraint failed")
         self._state.discussion_messages.append(row)
+
+    def edit(self, message_id: str, *, content: str, human_content: str | None) -> None:
+        for index, row in enumerate(self._state.discussion_messages):
+            if row.id == message_id and row.deleted_at is None:
+                self._state.discussion_messages[index] = row.__replace__(
+                    content=content, human_content=human_content
+                )
+                return
+
+    def soft_delete(self, message_id: str, *, now: str) -> None:
+        for index, row in enumerate(self._state.discussion_messages):
+            if row.id == message_id and row.deleted_at is None:
+                self._state.discussion_messages[index] = row.__replace__(deleted_at=now)
+                return
 
 
 class FakeDiscussionReadRepository:

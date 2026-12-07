@@ -66,8 +66,8 @@ _OUTCOME = "outcome__"
 # reads every private thread (``:everyone``), or the reader (``:reader``) takes part in it. Every
 # statement that lists threads ends its condition on ``t`` with it.
 _READABLE: Final = (
-    "(t.visibility != 'private' OR :everyone OR EXISTS (SELECT 1 FROM discussion_participants rp"
-    " WHERE rp.discussion_id = t.id AND rp.participant_id = :reader))"
+    "t.deleted_at IS NULL AND (t.visibility != 'private' OR :everyone OR EXISTS (SELECT 1 FROM"
+    " discussion_participants rp WHERE rp.discussion_id = t.id AND rp.participant_id = :reader))"
 )
 # Whether the thread ``t`` is closed now: closed, or private, neither closed, cancelled nor decided,
 # and last active at or before ``:silent_before`` (``discussion_privacy.effective``).
@@ -77,7 +77,10 @@ _CLOSED_NOW: Final = (
     " AND t.last_activity_at <= :silent_before))"
 )
 
-_THREAD = text(f"SELECT {_THREADS} FROM discussion_threads WHERE id = :id")  # noqa: S608 - generated
+_THREAD = text(
+    f"SELECT {_THREADS} FROM discussion_threads"  # noqa: S608 - generated
+    " WHERE id = :id AND deleted_at IS NULL"
+)
 _THREADS_BY_ID_PREFIX = text(
     f"SELECT {_T_THREADS} FROM discussion_threads t"  # noqa: S608 - generated
     f" WHERE substr(t.id, 1, length(:prefix)) = :prefix AND {_READABLE} ORDER BY t.id"
@@ -93,6 +96,11 @@ _NEWEST_THREADS = text(
 _CHILDREN = text(
     f"SELECT {_T_THREADS} FROM discussion_threads t"  # noqa: S608 - generated
     f" WHERE t.parent_discussion_id = :parent AND {_READABLE} ORDER BY t.created_at, t.id"
+)
+_ALL_CHILDREN = text(
+    f"SELECT {_T_THREADS} FROM discussion_threads t"  # noqa: S608 - generated
+    " WHERE t.parent_discussion_id = :parent AND t.deleted_at IS NULL"
+    " ORDER BY t.created_at, t.id"
 )
 # The inbox reads a board's threads in one statement: each joined row under its own prefix, the
 # newest round and the newest outcome picked by the same order their single reads use.
@@ -178,6 +186,14 @@ _REOPEN = text(
     "UPDATE discussion_threads SET status = 'discussing', closed_at = NULL,"
     " closed_by_actor_id = NULL, closed_by_type = NULL, updated_at = :now,"
     " last_activity_at = :now WHERE id = :id"
+)
+_EDIT_THREAD = text(
+    "UPDATE discussion_threads SET title = :title, goal = :goal, human_goal = :human_goal,"
+    " updated_at = :now WHERE id = :id AND deleted_at IS NULL"
+)
+_SOFT_DELETE_THREAD = text(
+    "UPDATE discussion_threads SET deleted_at = :now, updated_at = :now"
+    " WHERE id = :id AND deleted_at IS NULL"
 )
 
 _NOTE_MESSAGE = text(
@@ -319,6 +335,33 @@ class SqlDiscussionThreadRepository:
         result = self._connection.execute(_CHILDREN, parameters).mappings()
         return [DiscussionThreadsRow.from_mapping(row) for row in result]
 
+    def all_children(self, parent_id: str) -> list[DiscussionThreadsRow]:
+        result = self._connection.execute(_ALL_CHILDREN, {"parent": parent_id}).mappings()
+        return [DiscussionThreadsRow.from_mapping(row) for row in result]
+
+    def edit(
+        self,
+        discussion_id: str,
+        *,
+        title: str,
+        goal: str,
+        human_goal: str | None,
+        now: str,
+    ) -> None:
+        self._connection.execute(
+            _EDIT_THREAD,
+            {
+                "id": discussion_id,
+                "title": title,
+                "goal": goal,
+                "human_goal": human_goal,
+                "now": now,
+            },
+        )
+
+    def soft_delete(self, discussion_id: str, *, now: str) -> None:
+        self._connection.execute(_SOFT_DELETE_THREAD, {"id": discussion_id, "now": now})
+
     def reopen(self, discussion_id: str, *, now: str) -> None:
         self._connection.execute(_REOPEN, {"now": now, "id": discussion_id})
 
@@ -396,7 +439,21 @@ _LAST_DIGEST = text(
     " WHERE discussion_id = :id AND author_actor_id = :actor AND deleted_at IS NULL"
     " ORDER BY created_at DESC, rowid DESC LIMIT 1"
 )
-_BELONGS = text("SELECT 1 FROM discussion_messages WHERE id = :id AND discussion_id = :thread")
+_BELONGS = text(
+    "SELECT 1 FROM discussion_messages WHERE id = :id AND discussion_id = :thread"
+    " AND deleted_at IS NULL"
+)
+_GET_MESSAGE = text(
+    f"SELECT {_MESSAGES} FROM discussion_messages"  # noqa: S608 - generated
+    " WHERE id = :id AND deleted_at IS NULL"
+)
+_EDIT_MESSAGE = text(
+    "UPDATE discussion_messages SET content = :content, human_content = :human_content"
+    " WHERE id = :id AND deleted_at IS NULL"
+)
+_SOFT_DELETE_MESSAGE = text(
+    "UPDATE discussion_messages SET deleted_at = :now WHERE id = :id AND deleted_at IS NULL"
+)
 _ADD_MESSAGE = text(
     "INSERT INTO discussion_messages (id, discussion_id, parent_message_id, author_actor_id, "
     "author_type, author_name, author_role, content, status, model, created_at, deleted_at, "
@@ -410,6 +467,10 @@ _ADD_MESSAGE = text(
 class SqlDiscussionMessageRepository:
     def __init__(self, connection: Connection) -> None:
         self._connection = connection
+
+    def get(self, message_id: str) -> DiscussionMessagesRow | None:
+        row = self._connection.execute(_GET_MESSAGE, {"id": message_id}).mappings().first()
+        return None if row is None else DiscussionMessagesRow.from_mapping(row)
 
     def for_thread(self, discussion_id: str) -> list[DiscussionMessagesRow]:
         result = self._connection.execute(_FOR_THREAD, {"id": discussion_id}).mappings()
@@ -443,6 +504,15 @@ class SqlDiscussionMessageRepository:
 
     def add(self, row: DiscussionMessagesRow) -> None:
         self._connection.execute(_ADD_MESSAGE, asdict(row))
+
+    def edit(self, message_id: str, *, content: str, human_content: str | None) -> None:
+        self._connection.execute(
+            _EDIT_MESSAGE,
+            {"id": message_id, "content": content, "human_content": human_content},
+        )
+
+    def soft_delete(self, message_id: str, *, now: str) -> None:
+        self._connection.execute(_SOFT_DELETE_MESSAGE, {"id": message_id, "now": now})
 
 
 # --- read markers --------------------------------------------------------------------------------

@@ -210,6 +210,26 @@ class DiscussionThreadRepository(Protocol):
         oldest first (then by id)."""
         ...
 
+    def all_children(self, parent_id: str) -> list[DiscussionThreadsRow]:
+        """All live private threads opened out of ``parent_id`` regardless of reader."""
+        ...
+
+    def edit(
+        self,
+        discussion_id: str,
+        *,
+        title: str,
+        goal: str,
+        human_goal: str | None,
+        now: str,
+    ) -> None:
+        """Update the thread's title, goal, human_goal and updated_at."""
+        ...
+
+    def soft_delete(self, discussion_id: str, *, now: str) -> None:
+        """Soft-delete the thread by stamping ``deleted_at`` and ``updated_at``."""
+        ...
+
     def reopen(self, discussion_id: str, *, now: str) -> None:
         """The thread is ``discussing`` again, closed by nobody of no kind, and marked active
         now."""
@@ -237,6 +257,10 @@ class DiscussionThreadRepository(Protocol):
 
 
 class DiscussionMessageRepository(Protocol):
+    def get(self, message_id: str) -> DiscussionMessagesRow | None:
+        """One live (not deleted) message by id."""
+        ...
+
     def for_thread(self, discussion_id: str) -> list[DiscussionMessagesRow]:
         """The thread's messages that are not deleted, oldest first."""
         ...
@@ -268,6 +292,14 @@ class DiscussionMessageRepository(Protocol):
     def belongs(self, message_id: str, discussion_id: str) -> bool: ...
 
     def add(self, row: DiscussionMessagesRow) -> None: ...
+
+    def edit(self, message_id: str, *, content: str, human_content: str | None) -> None:
+        """Update the live message's content and human_content."""
+        ...
+
+    def soft_delete(self, message_id: str, *, now: str) -> None:
+        """Soft-delete the message by stamping ``deleted_at``."""
+        ...
 
 
 class DiscussionReadRepository(Protocol):
