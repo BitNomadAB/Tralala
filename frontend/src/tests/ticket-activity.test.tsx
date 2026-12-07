@@ -118,6 +118,56 @@ describe("Activity", () => {
     expect(work).not.toHaveTextContent("Halfway there.");
   });
 
+  it("shows For you text by default on dual comments and completions, with a toggle to For AI", async () => {
+    const { user } = await renderTicket(
+      ticketCard({
+        completed_at: NOW,
+        state: null,
+        comments: [
+          {
+            ...comment("c-ai", "Updated `backend/app/main.py` and added unit coverage."),
+            human_content: "Updated the server startup setup and verified it with tests.",
+          },
+          {
+            ...comment("c-human", "Plain human note."),
+            actor_type: "user",
+            actor_name: "Ada",
+            human_content: null,
+          },
+          {
+            ...comment("c-done", "Refactored `routes.py`.\n\n**Evidence**\n\n- commit abc123"),
+            human_content: "Completed the endpoint cleanup and verified all checks.",
+          },
+        ],
+      }),
+    );
+
+    const commentsPanel = screen.getByRole("tabpanel", { name: "Comments" });
+    expect(
+      within(commentsPanel).getByText(
+        "Updated the server startup setup and verified it with tests.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(commentsPanel).getByText("Plain human note.")).toBeInTheDocument();
+    expect(within(commentsPanel).queryByText(/backend\/app\/main\.py/)).toBeNull();
+
+    const commentView = within(commentsPanel).getByRole("tablist", { name: "Comment view" });
+    await user.click(within(commentView).getByRole("tab", { name: "For AI" }));
+    expect(within(commentsPanel).getByText(/backend\/app\/main\.py/)).toBeInTheDocument();
+    expect(within(commentsPanel).getByText("Plain human note.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Work" }));
+    const workPanel = screen.getByRole("tabpanel", { name: "Work" });
+    expect(
+      within(workPanel).getByText("Completed the endpoint cleanup and verified all checks."),
+    ).toBeInTheDocument();
+    expect(within(workPanel).queryByText(/commit abc123/)).toBeNull();
+
+    const workView = within(workPanel).getByRole("tablist", { name: "Work view" });
+    await user.click(within(workView).getByRole("tab", { name: "For AI" }));
+    expect(within(workPanel).getByText(/commit abc123/)).toBeInTheDocument();
+  });
+
   it("shows the Comments tab again when the head's Comment is pressed", async () => {
     const { user } = await renderTicket();
     await user.click(screen.getByRole("tab", { name: "History" }));

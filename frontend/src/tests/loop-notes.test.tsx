@@ -65,6 +65,36 @@ describe("the Loop's notes", () => {
     expect(items[0]).toHaveTextContent("Ada");
     expect(items[0]).toHaveTextContent("Baseline: master");
     expect(items[1]).toHaveTextContent("Worker (agent)");
+    // No dual notes present, so the For you / For AI toggle stays hidden.
+    expect(screen.queryByRole("tablist", { name: "Notes view" })).toBeNull();
+  });
+
+  it("shows For you text by default on Loop notes and switches to For AI when toggled", async () => {
+    answerNotes([
+      {
+        ...note(
+          "n-ai",
+          "Merged `feat/demo` (`abc1234`) after running `pytest`.",
+          "Worker",
+          "agent",
+        ),
+        human_content: "Merged the completed changes after all checks passed.",
+      },
+      note("n-human", "Ready for review.", "Ada", "user"),
+    ]);
+    const user = userEvent.setup();
+    openPanel();
+
+    expect(
+      await screen.findByText("Merged the completed changes after all checks passed."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Ready for review.")).toBeInTheDocument();
+    expect(screen.queryByText(/abc1234/)).toBeNull();
+
+    const toggle = screen.getByRole("tablist", { name: "Notes view" });
+    await user.click(within(toggle).getByRole("tab", { name: "For AI" }));
+    expect(screen.getByText(/abc1234/)).toBeInTheDocument();
+    expect(screen.getByText("Ready for review.")).toBeInTheDocument();
   });
 
   it("adds a note, shows it, says so and puts the focus back in the box", async () => {
