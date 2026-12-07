@@ -346,3 +346,28 @@ def test_the_texts_say_when_to_use_it_who_reads_it_how_it_closes_and_that_words_
     assert "`private_thread`" in workflow_md(settings)
     for name in ("list_discussions", "read_discussion"):
         assert "private" in tool_catalog()[name].description
+
+
+def test_open_private_thread_works_standalone_without_a_parent_discussion(
+    settings: Settings,
+) -> None:
+    w = private_world(settings)
+    standalone_args: dict[str, JsonValue] = {
+        "board_id": GLOBAL,
+        "title": "Direct sync between two keys",
+        "question": "Can we align on the payload shape?",
+        "participants": participants(("key", "Codex")),
+    }
+    created = open_private_thread(Tools(w.discussions), OPENER, standalone_args)
+    thread_id = str(created["discussion_id"])
+    assert created["private"] is True
+    assert created["question"] is None
+    assert (thread_id, "private_thread") in notices_of(w, CODEX)
+    assert all(thread != thread_id for thread, _ in notices_of(w, SHOP_KEY))
+    assert all(thread != thread_id for thread, _ in notices_of(w, BO))
+    # Signed-in person Bo still reads the standalone private thread.
+    person_view = read_discussion(
+        Tools(w.discussions), BO, {"board_id": GLOBAL, "discussion_id": thread_id}
+    )
+    assert person_view["private"] is True
+    assert person_view["question"] is None

@@ -74,6 +74,24 @@ def create_discussion(
     return ok(request, ctx.services.discussion.create(ctx.actor, board_id, payload))
 
 
+@router.post(
+    "/boards/{board_id}/discussions/private",
+    response_model=Envelope[DiscussionOut],
+    status_code=201,
+)
+def create_standalone_private_discussion(
+    board_id: str,
+    payload: PrivateDiscussionCreate,
+    ctx: Annotated[RequestContext, Depends(get_context)],
+    request: Request,
+) -> dict[str, object]:
+    """Open a standalone private thread on the board with named participants."""
+    return ok(
+        request,
+        ctx.services.discussion.create_private(ctx.actor, board_id, None, payload),
+    )
+
+
 @router.get(
     "/boards/{board_id}/discussions/{discussion_id}",
     response_model=Envelope[DiscussionOut],

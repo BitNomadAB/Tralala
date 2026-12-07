@@ -137,12 +137,17 @@ def privacy(thread: Mapping[str, object]) -> ToolResult:
     out of (``question``: its id and title) and who takes part (``members``)."""
     if thread.get("visibility") != PRIVATE:
         return {"private": False}
+    parent_id = thread.get("parent_discussion_id")
     return {
         "private": True,
-        "question": {
-            "discussion_id": thread.get("parent_discussion_id"),
-            "title": thread.get("parent_title"),
-        },
+        "question": (
+            None
+            if parent_id is None
+            else {
+                "discussion_id": parent_id,
+                "title": thread.get("parent_title"),
+            }
+        ),
         "members": members_view(thread.get("members", [])),
     }
 

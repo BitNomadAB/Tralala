@@ -874,22 +874,22 @@ class DiscussionService:
         self,
         actor: ActorContext,
         board_id: str,
-        parent_id: str,
+        parent_id: str | None,
         payload: PrivateDiscussionCreate,
     ) -> DiscussionEntry:
-        """Open a private thread out of the question ``parent_id`` on the same board, with its
-        question as the first message and the participants named, the opener always among them
-        (``discussion_private_threads``). Who may: a signed-in person, the one who asked the
-        question, a key that wrote in it or that its route reaches, and a local agent that takes
-        part in it, which is how an organisation role's step opens one (``403
-        not_in_question``). The question must be on the board itself (``409 parent_on_ticket``)
+        """Open a private thread on the board — either as a follow-up out of the question
+        ``parent_id`` or standalone (``parent_id=None``) — with its question as the first message
+        and the participants named, the opener always among them (``discussion_private_threads``).
+        When ``parent_id`` is given, who may open it is checked by ``ensure_may_open`` (``403
+        not_in_question``), the question must be on the board itself (``409 parent_on_ticket``)
         and not private (``409 parent_private``), and a question the actor may not read is
-        ``404``, as one that does not exist; a participant that is no enabled local agent, key or
-        person is ``422 participant_unknown``. No round starts and nobody else is
-        signalled; the thread is a manual one."""
+        ``404``; without ``parent_id`` any actor with ``discussions:write`` on the board may open
+        a standalone private thread directly. A participant that is no enabled local agent, key or
+        person is ``422 participant_unknown``. No round starts and nobody else is signalled; the
+        thread is a manual one."""
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
-        reach = self._write_reach(actor, board_id)
+        reach = self._write_reach(actor, board_id) if parent_id is not None else None
         requested = requested_members(actor, payload.participants)
         with self.registry.reader() as registry:
             found = [resolve_member(registry, kind, member_id) for kind, member_id in requested[1:]]
@@ -898,21 +898,24 @@ class DiscussionService:
         now = self._clock()
         discussion_id = self._new_id()
         with self.store.writer(board_id) as repos:
-            parent = readable(repos, actor, parent_id)
-            ensure_parent(parent)
-            ensure_may_open(
-                actor,
-                parent,
-                wrote_in_parent=any(
-                    message.author_actor_id == actor.actor_id
-                    for message in repos.messages.for_thread(parent.id)
-                ),
-                agent_in_parent=any(
-                    row.participant_id == actor.actor_id
-                    for row in repos.participants.for_thread(parent.id)
-                ),
-                reach=reach,
-            )
+            resolved_parent_id: str | None = None
+            if parent_id is not None:
+                parent = readable(repos, actor, parent_id)
+                ensure_parent(parent)
+                ensure_may_open(
+                    actor,
+                    parent,
+                    wrote_in_parent=any(
+                        message.author_actor_id == actor.actor_id
+                        for message in repos.messages.for_thread(parent.id)
+                    ),
+                    agent_in_parent=any(
+                        row.participant_id == actor.actor_id
+                        for row in repos.participants.for_thread(parent.id)
+                    ),
+                    reach=reach,
+                )
+                resolved_parent_id = parent.id
             thread = DiscussionThreadsRow(
                 id=discussion_id,
                 card_id=None,
@@ -939,7 +942,7 @@ class DiscussionService:
                 route_source=None,
                 route_changed_at=None,
                 visibility=PRIVATE,
-                parent_discussion_id=parent.id,
+                parent_discussion_id=resolved_parent_id,
                 closed_by_type=None,
             )
             repos.threads.add(thread)
@@ -977,7 +980,7 @@ class DiscussionService:
                     "discussion_id": discussion_id,
                     "title": payload.title,
                     "visibility": PRIVATE,
-                    "parent_discussion_id": parent.id,
+                    "parent_discussion_id": resolved_parent_id,
                 },
                 now,
             )
@@ -987,7 +990,7 @@ class DiscussionService:
         self,
         actor: ActorContext,
         board_id: str,
-        parent_id: str,
+        parent_id: str | None,
         payload: PrivateDiscussionNamed,
     ) -> DiscussionEntry:
         """``create_private`` with each participant named as a worker names it, by its name or

@@ -180,6 +180,23 @@ export const discussionsApi = {
     );
   },
 
+  /** A standalone private discussion on the board with named participants. */
+  async createStandalonePrivateDiscussion(
+    boardId: string,
+    payload: {
+      title: string;
+      question: string;
+      participants: { kind: "agent" | "key" | "person"; id: string }[];
+    },
+  ): Promise<Discussion> {
+    return json(
+      await request<Discussion>(`/boards/${boardId}/discussions/private`, {
+        method: "POST",
+        body: payload,
+      }),
+    );
+  },
+
   /** Only the one who opened the thread closes it; it stays readable and takes comments. */
   async closeDiscussion(boardId: string, discussionId: string): Promise<Discussion> {
     return json(await threadAction<Discussion>(boardId, discussionId, "close"));
