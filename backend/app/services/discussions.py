@@ -813,6 +813,8 @@ class DiscussionService:
                 visibility=OPEN,
                 parent_discussion_id=None,
                 closed_by_type=None,
+                deleted_at=None,
+                human_goal=None,
             )
             repos.threads.add(thread)
             for snapshot in snapshots:
@@ -852,6 +854,7 @@ class DiscussionService:
                     answer_json="{}",
                     after_closed=0,
                     ref_card_id=ref.id if ref is not None else None,
+                    human_content=None,
                 )
             )
             self._log(
@@ -944,6 +947,8 @@ class DiscussionService:
                 visibility=PRIVATE,
                 parent_discussion_id=resolved_parent_id,
                 closed_by_type=None,
+                deleted_at=None,
+                human_goal=None,
             )
             repos.threads.add(thread)
             for member in members:
@@ -969,6 +974,7 @@ class DiscussionService:
                     answer_json="{}",
                     after_closed=0,
                     ref_card_id=None,
+                    human_content=None,
                 )
             )
             self._log(
@@ -1129,6 +1135,7 @@ class DiscussionService:
                     answer_json="{}",
                     after_closed=int(closed),
                     ref_card_id=ref.id if ref is not None else None,
+                    human_content=None,
                 )
             )
             # A closed thread keeps its status: only an open one becomes ``discussing``.

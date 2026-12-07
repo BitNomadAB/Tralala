@@ -141,6 +141,7 @@ def test_finalization_carries_the_loops_notes_and_searches_them(tmp_path: Path) 
             content="Merged as fe2a91; deployed to staging.",
             content_sha256="0" * 64,
             created_at=NOW,
+            human_content=None,
         )
     )
     finalize(service, store)
@@ -178,6 +179,7 @@ def test_a_comment_written_after_completion_leaves_the_snapshot_and_its_hash_alo
             content=content,
             created_at="2026-11-03T09:00:00Z",
             updated_at="2026-11-03T09:00:00Z",
+            human_content=None,
         )
     record = finalize(service, store)
     (stored,) = state.history.values()

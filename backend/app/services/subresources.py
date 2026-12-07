@@ -634,6 +634,7 @@ class CommentService(_BoardParts):
             content=payload.content,
             created_at=now,
             updated_at=now,
+            human_content=None,
         )
         repos.comments.add(row)
         self._log(

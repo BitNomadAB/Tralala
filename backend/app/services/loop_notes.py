@@ -118,6 +118,7 @@ class LoopNoteService:
                 content=text,
                 content_sha256=digest,
                 created_at=now,
+                human_content=None,
             )
             repos.notes.add(row)
             # The log names the note and its size, never its text: the note is stored once.

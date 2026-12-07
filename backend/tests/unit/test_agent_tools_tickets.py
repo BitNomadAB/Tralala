@@ -227,6 +227,7 @@ def test_complete_ticket_counts_the_dedupe_window_from_the_first_comment(
         content="Shipped.",
         created_at=CREATED,
         updated_at=CREATED,
+        human_content=None,
     )
     answer = complete_ticket(world, WORKER, done("m"))
     assert answer["already_completed"] is True

@@ -417,6 +417,7 @@ def comment_row(
     actor_id: str,
     content: str = "A comment.",
     created_at: str = CREATED,
+    human_content: str | None = None,
 ) -> CommentsRow:
     """A comment as it was written: ``updated_at`` is ``created_at``."""
     return CommentsRow(
@@ -426,6 +427,7 @@ def comment_row(
         content=content,
         created_at=created_at,
         updated_at=created_at,
+        human_content=human_content,
     )
 
 
@@ -530,6 +532,8 @@ def discussion_row(
         visibility="open",
         parent_discussion_id=None,
         closed_by_type=None,
+        deleted_at=None,
+        human_goal=None,
     )
 
 

@@ -216,6 +216,7 @@ def comment(comment_id: str, card_id: str, actor_id: str, created_at: str) -> Co
         content=f"text of {comment_id}",
         created_at=created_at,
         updated_at=created_at,
+        human_content=None,
     )
 
 
@@ -872,6 +873,7 @@ def test_a_new_comment_is_stored_logged_and_answered_with_its_author() -> None:
         content="Done here",
         created_at=STAMP,
         updated_at=STAMP,
+        human_content=None,
     )
     assert w.actions() == [("comment.created", "comment", "new-1", {"card_id": "c1"})]
     assert w.queue.calls == []

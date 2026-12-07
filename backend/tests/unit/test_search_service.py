@@ -125,7 +125,13 @@ def world(*, fts: bool = True) -> World:
     }
     state.comments = {
         "m": CommentsRow(
-            id="m", card_id="c1", actor_id="a", content="", created_at=CREATED, updated_at=CREATED
+            id="m",
+            card_id="c1",
+            actor_id="a",
+            content="",
+            created_at=CREATED,
+            updated_at=CREATED,
+            human_content=None,
         )
     }
     store = FakeBoardUnitOfWork(state)

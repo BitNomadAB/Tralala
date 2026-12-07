@@ -324,6 +324,7 @@ def add_answer_comment(
             content=answer_comment(actor.actor_name, decision, through, taken),
             created_at=now,
             updated_at=now,
+            human_content=None,
         )
     )
 

@@ -153,12 +153,13 @@ _ADD_THREAD = text(
     "created_by_actor_id, created_by_type, created_by_name, max_rounds, origin_comment_id, "
     "escalation_depth, created_at, updated_at, last_activity_at, round_count, run_state, "
     "tokens_used, elapsed_ms, closed_at, closed_by_actor_id, route_json, route_source, "
-    "route_changed_at, visibility, parent_discussion_id, closed_by_type) VALUES (:id, :card_id, "
-    ":title, :goal, :mode, :status, :created_by_actor_id, :created_by_type, :created_by_name, "
-    ":max_rounds, :origin_comment_id, :escalation_depth, :created_at, :updated_at, "
-    ":last_activity_at, :round_count, :run_state, :tokens_used, :elapsed_ms, :closed_at, "
-    ":closed_by_actor_id, :route_json, :route_source, :route_changed_at, :visibility, "
-    ":parent_discussion_id, :closed_by_type)"
+    "route_changed_at, visibility, parent_discussion_id, closed_by_type, deleted_at, human_goal) "
+    "VALUES (:id, :card_id, :title, :goal, :mode, :status, :created_by_actor_id, "
+    ":created_by_type, :created_by_name, :max_rounds, :origin_comment_id, :escalation_depth, "
+    ":created_at, :updated_at, :last_activity_at, :round_count, :run_state, :tokens_used, "
+    ":elapsed_ms, :closed_at, :closed_by_actor_id, :route_json, :route_source, "
+    ":route_changed_at, :visibility, :parent_discussion_id, :closed_by_type, :deleted_at, "
+    ":human_goal)"
 )
 _DECIDE = text(
     "UPDATE discussion_threads SET status = :status, updated_at = :now, last_activity_at = :now"
@@ -399,10 +400,10 @@ _BELONGS = text("SELECT 1 FROM discussion_messages WHERE id = :id AND discussion
 _ADD_MESSAGE = text(
     "INSERT INTO discussion_messages (id, discussion_id, parent_message_id, author_actor_id, "
     "author_type, author_name, author_role, content, status, model, created_at, deleted_at, "
-    "round_number, content_sha256, answer_json, after_closed, ref_card_id) VALUES (:id, "
-    ":discussion_id, :parent_message_id, :author_actor_id, :author_type, :author_name, "
-    ":author_role, :content, :status, :model, :created_at, :deleted_at, :round_number, "
-    ":content_sha256, :answer_json, :after_closed, :ref_card_id)"
+    "round_number, content_sha256, answer_json, after_closed, ref_card_id, human_content) "
+    "VALUES (:id, :discussion_id, :parent_message_id, :author_actor_id, :author_type, "
+    ":author_name, :author_role, :content, :status, :model, :created_at, :deleted_at, "
+    ":round_number, :content_sha256, :answer_json, :after_closed, :ref_card_id, :human_content)"
 )
 
 

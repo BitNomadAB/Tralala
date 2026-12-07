@@ -166,7 +166,13 @@ def test_an_entry_is_the_row_its_labels_counts_and_readiness_in_the_former_key_o
     }
     w.state.comments = {
         "m": CommentsRow(
-            id="m", card_id="c", actor_id="a", content="x", created_at=CREATED, updated_at=CREATED
+            id="m",
+            card_id="c",
+            actor_id="a",
+            content="x",
+            created_at=CREATED,
+            updated_at=CREATED,
+            human_content=None,
         )
     }
     entry = w.service.get(BOARD_ID, LOOP, "c")

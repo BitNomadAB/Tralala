@@ -419,6 +419,7 @@ def message(
         answer_json="{}",
         after_closed=0,
         ref_card_id=ref_card_id,
+        human_content=None,
     )
 
 

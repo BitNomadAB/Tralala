@@ -15,8 +15,8 @@ _COMMENT = (
 _GET = text(f"{_COMMENT} WHERE id = :id")
 _FOR_CARD = text(f"{_COMMENT} WHERE card_id = :id ORDER BY created_at, rowid")
 _ADD = text(
-    "INSERT INTO comments (id, card_id, actor_id, content, created_at, updated_at)"
-    " VALUES (:id, :card_id, :actor_id, :content, :created_at, :updated_at)"
+    "INSERT INTO comments (id, card_id, actor_id, content, created_at, updated_at, human_content)"
+    " VALUES (:id, :card_id, :actor_id, :content, :created_at, :updated_at, :human_content)"
 )
 _EDIT = text("UPDATE comments SET content = :content, updated_at = :now WHERE id = :id")
 _DELETE = text("DELETE FROM comments WHERE id = :id")
@@ -44,6 +44,7 @@ class SqlCommentRepository:
                 "content": row.content,
                 "created_at": row.created_at,
                 "updated_at": row.updated_at,
+                "human_content": row.human_content,
             },
         )
 
