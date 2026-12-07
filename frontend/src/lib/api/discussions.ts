@@ -228,4 +228,60 @@ export const discussionsApi = {
   async markDiscussionRead(boardId: string, discussionId: string): Promise<DiscussionReadMarker> {
     return json(await threadAction<DiscussionReadMarker>(boardId, discussionId, "read"));
   },
+
+  /** Edit a discussion thread's title and/or opening question. */
+  async editDiscussion(
+    boardId: string,
+    discussionId: string,
+    payload: { title?: string; goal?: string; human_goal?: string | null },
+  ): Promise<Discussion> {
+    return json(
+      await request<Discussion>(`/boards/${boardId}/discussions/${discussionId}`, {
+        method: "PATCH",
+        body: payload,
+      }),
+    );
+  },
+
+  /** Soft-delete a discussion thread (and its live private child threads). */
+  async deleteDiscussion(
+    boardId: string,
+    discussionId: string,
+  ): Promise<{ deleted: boolean; discussion_id: string }> {
+    return json(
+      await request<{ deleted: boolean; discussion_id: string }>(
+        `/boards/${boardId}/discussions/${discussionId}`,
+        { method: "DELETE" },
+      ),
+    );
+  },
+
+  /** Edit one live discussion message. */
+  async editDiscussionMessage(
+    boardId: string,
+    discussionId: string,
+    messageId: string,
+    payload: { content: string; human_content?: string | null },
+  ): Promise<Discussion> {
+    return json(
+      await request<Discussion>(
+        `/boards/${boardId}/discussions/${discussionId}/messages/${messageId}`,
+        { method: "PATCH", body: payload },
+      ),
+    );
+  },
+
+  /** Soft-delete one live discussion message. */
+  async deleteDiscussionMessage(
+    boardId: string,
+    discussionId: string,
+    messageId: string,
+  ): Promise<Discussion> {
+    return json(
+      await request<Discussion>(
+        `/boards/${boardId}/discussions/${discussionId}/messages/${messageId}`,
+        { method: "DELETE" },
+      ),
+    );
+  },
 };

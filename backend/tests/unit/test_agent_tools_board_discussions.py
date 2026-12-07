@@ -20,6 +20,8 @@ from app.schemas.discussions import DiscussionMessageCreate
 from app.services.agent_tools import (
     ToolResult,
     close_discussion,
+    delete_discussion,
+    edit_discussion,
     list_discussions,
     open_discussion,
     reopen_discussion,
@@ -249,3 +251,26 @@ def test_the_close_discussion_reminder_is_in_instructions_and_llms_documents(
     workflow = workflow_md(settings)
     assert "close_discussion" in workflow
     assert "open_question" in workflow
+
+
+def test_edit_discussion_and_delete_discussion_let_opener_fix_or_remove_a_mistake() -> None:
+    w = world()
+    discussion_id = str(opened(w)["discussion_id"])
+    edited = edit_discussion(
+        Tools(w.discussions),
+        CLAUDE,
+        {
+            "board_id": BOARD_ID,
+            "discussion_id": discussion_id,
+            "title": "Corrected title",
+            "question": "Corrected question",
+        },
+    )
+    assert edited["title"] == "Corrected title"
+    deleted = delete_discussion(
+        Tools(w.discussions),
+        CLAUDE,
+        {"board_id": BOARD_ID, "discussion_id": discussion_id},
+    )
+    assert deleted == {"deleted": True, "discussion_id": discussion_id}
+    assert all(row["discussion_id"] != discussion_id for row in rows(listing(w), "discussions"))

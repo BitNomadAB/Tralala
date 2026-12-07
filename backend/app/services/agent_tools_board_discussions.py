@@ -34,7 +34,12 @@ from typing import TYPE_CHECKING, Final, Protocol
 from ..core.context import ActorContext
 from ..core.errors import ValidationFailure
 from ..repositories.discussions import ThreadState
-from ..schemas.discussions import DiscussionCreate, DiscussionRouteSet, DiscussionScope
+from ..schemas.discussions import (
+    DiscussionCreate,
+    DiscussionRouteSet,
+    DiscussionScope,
+    DiscussionUpdate,
+)
 from .agent_tools_discussions import (
     OTHERS_WORDS,
     flag,
@@ -218,6 +223,30 @@ def reopen_discussion(
     return thread_view(services.discussion.reopen(actor, board_id, discussion_id))
 
 
+def edit_discussion(
+    services: BoardDiscussing, actor: ActorContext, args: ToolArguments
+) -> ToolResult:
+    actor.require("discussions:write")
+    board_id = _require(args, "board_id")
+    discussion_id = _require(args, "discussion_id")
+    fields: dict[str, object] = {}
+    if args.get("title") is not None:
+        fields["title"] = args["title"]
+    if args.get("question") is not None:
+        fields["goal"] = args["question"]
+    payload = validated(DiscussionUpdate, fields, {"goal": "question"})
+    return thread_view(services.discussion.edit(actor, board_id, discussion_id, payload))
+
+
+def delete_discussion(
+    services: BoardDiscussing, actor: ActorContext, args: ToolArguments
+) -> ToolResult:
+    actor.require("discussions:write")
+    board_id = _require(args, "board_id")
+    discussion_id = _require(args, "discussion_id")
+    return services.discussion.delete(actor, board_id, discussion_id)
+
+
 ROUTE_ARGUMENTS: Final = ("boards", "repositories", "agents")
 
 
@@ -365,6 +394,42 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
             handler=reopen_discussion,
         ),
         AgentTool(
+            name="edit_discussion",
+            description=(
+                "Edit the title or opening question of a discussion thread that went wrong. "
+                "A key may only edit a thread it opened before anyone else replied and before "
+                "any run started (403 not_opener or discussion_has_activity otherwise). "
+                "Decided threads and read-only Loops are refused with 409."
+            ),
+            scopes=("discussions:write",),
+            input_schema=object_schema(
+                {
+                    "board_id": board_id,
+                    "discussion_id": discussion_id,
+                    "title": string_argument("Optional new title, at most 200 characters"),
+                    "question": string_argument("Optional new opening question, Markdown"),
+                },
+                required=["board_id", "discussion_id"],
+            ),
+            handler=edit_discussion,
+        ),
+        AgentTool(
+            name="delete_discussion",
+            description=(
+                "Soft-delete a discussion thread that was created by mistake so it disappears "
+                "from lists, search and notices while preserving audit history. A key may only "
+                "delete a thread it opened before anyone else replied and before any run started "
+                "(403 not_opener or discussion_has_activity otherwise). Decided threads, active "
+                "runs and read-only Loops are refused with 409."
+            ),
+            scopes=("discussions:write",),
+            input_schema=object_schema(
+                {"board_id": board_id, "discussion_id": discussion_id},
+                required=["board_id", "discussion_id"],
+            ),
+            handler=delete_discussion,
+        ),
+        AgentTool(
             name="route_discussion",
             description=(
                 "Change where a global thread is routed: the project boards, code repositories "
@@ -403,6 +468,8 @@ __all__ = [
     "ask_globally",
     "board_discussion_tools",
     "close_discussion",
+    "delete_discussion",
+    "edit_discussion",
     "list_discussions",
     "listed_row",
     "open_discussion",
