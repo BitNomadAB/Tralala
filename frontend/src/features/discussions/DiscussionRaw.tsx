@@ -22,8 +22,14 @@ export function DiscussionRaw({
   return (
     <div className="grid max-w-[78ch] gap-[18px]">
       <p className="m-0 text-[13px] text-[var(--foreground-faint)]">
-        What the agents wrote to each other, as it is. Shown for when you want to dig.
+        Full technical text for AI agents and developers, plus the raw transcript, structured
+        answers and runs.
       </p>
+      {discussion.human_goal && discussion.messages[0]?.content !== discussion.goal ? (
+        <RawBlock label="Opening · For AI">
+          <RawText text={discussion.goal} />
+        </RawBlock>
+      ) : null}
       <RawBlock label="Transcript">
         {discussion.messages.length === 0 ? (
           <p className="m-0 text-xs text-[var(--foreground-faint)]">No messages.</p>

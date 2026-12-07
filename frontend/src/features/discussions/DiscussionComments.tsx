@@ -47,6 +47,7 @@ export function DiscussionComments({
           const refText = ticketRefText(message);
           const isEditing = editingId === message.id;
           const editable = canModify && message.round_number === 0;
+          const shownText = message.human_content ?? message.content;
           return (
             <li
               key={message.id}
@@ -70,7 +71,7 @@ export function DiscussionComments({
                       className="h-auto px-1 py-0 text-xs text-[var(--muted-foreground)]"
                       onClick={() => {
                         setEditingId(message.id);
-                        setDraft(message.content);
+                        setDraft(shownText);
                       }}
                     >
                       Edit
@@ -123,7 +124,7 @@ export function DiscussionComments({
                   </div>
                 ) : (
                   <div className="max-w-[62ch] text-[15px] leading-normal">
-                    {renderMarkdown(message.content, { headingLevel: level === 3 ? 4 : 5 })}
+                    {renderMarkdown(shownText, { headingLevel: level === 3 ? 4 : 5 })}
                   </div>
                 )}
               </div>

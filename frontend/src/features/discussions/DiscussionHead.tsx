@@ -24,6 +24,7 @@ const TITLE =
  */
 export function DiscussionHead({
   discussion,
+  viewMode = "you",
   level,
   headingRef,
   titleWrap = (heading) => heading,
@@ -34,6 +35,8 @@ export function DiscussionHead({
   children,
 }: {
   discussion: Discussion;
+  /** Whether the viewer is reading the plain human view ("you") or the full AI view ("raw"). */
+  viewMode?: "you" | "raw" | undefined;
   /** h1 on the page, h2 inside the dialog and on the Discussions page. */
   level: 1 | 2;
   headingRef?: Ref<HTMLHeadingElement> | undefined;
@@ -47,6 +50,8 @@ export function DiscussionHead({
 }) {
   const Heading = level === 1 ? "h1" : "h2";
   const onBoard = discussion.card_id === null;
+  const shownGoal =
+    viewMode === "raw" ? discussion.goal : (discussion.human_goal ?? discussion.goal);
   return (
     <div
       className={cn(
@@ -86,12 +91,12 @@ export function DiscussionHead({
       </div>
       {titleWrap(
         <Heading ref={headingRef} tabIndex={-1} className={TITLE}>
-          {onBoard ? discussion.title : discussion.goal}
+          {onBoard ? discussion.title : shownGoal}
         </Heading>,
       )}
       {onBoard ? (
         <p className="m-0 mt-2 max-w-[62ch] text-[16px] leading-normal text-[var(--foreground)]">
-          {discussion.goal}
+          {shownGoal}
         </p>
       ) : null}
       <p className="m-0 mt-2 text-[13.5px] text-[var(--muted-foreground)]">

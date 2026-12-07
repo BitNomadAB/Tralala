@@ -81,6 +81,7 @@ export interface DiscussionMessage {
   author_name: string;
   author_role: string | null;
   content: string;
+  human_content?: string | null;
   status: string;
   model: string | null;
   round_number: number;
@@ -263,6 +264,7 @@ export interface Discussion {
   loop_name: string | null;
   title: string;
   goal: string;
+  human_goal?: string | null;
   mode: string;
   status: string;
   run_state: string;

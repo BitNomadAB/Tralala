@@ -162,8 +162,8 @@ describe("the discussion view", () => {
     const forYou = screen.getByRole("tabpanel", { name: "For you" });
     expect(forYou).not.toHaveTextContent("reset_scope");
     expect(forYou).not.toHaveTextContent("the answer holds no JSON object");
-    await user.click(screen.getByRole("tab", { name: "Raw text" }));
-    const raw = screen.getByRole("tabpanel", { name: "Raw text" });
+    await user.click(screen.getByRole("tab", { name: "For AI" }));
+    const raw = screen.getByRole("tabpanel", { name: "For AI" });
     expect(raw).toHaveTextContent(REASONING);
     expect(within(raw).getByText(/Alpha · Alpha's role · round 2 ·/)).toBeInTheDocument();
     expect(raw).toHaveTextContent("I would rather wait for the export owner.");

@@ -148,7 +148,7 @@ describe("a closed discussion", () => {
     expect(items[0]).not.toHaveTextContent("After closing");
     expect(items[1]).toHaveTextContent("After closing");
     expect(items[1]).toHaveTextContent("Seen too late.");
-    await user.click(screen.getByRole("tab", { name: "Raw text" }));
+    await user.click(screen.getByRole("tab", { name: "For AI" }));
     const transcript = screen.getByRole("list", { name: "Transcript" });
     expect(within(transcript).getAllByRole("listitem").at(-1)).toHaveTextContent(
       /After closing\s*Seen too late\./,

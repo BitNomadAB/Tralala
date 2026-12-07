@@ -44,7 +44,7 @@ type View = "you" | "raw";
 
 const VIEWS = [
   { value: "you", label: "For you" },
-  { value: "raw", label: "Raw text" },
+  { value: "raw", label: "For AI" },
 ] as const;
 
 /** Where the view is shown: over the Kanban in the Ticket's dialog, or as a page of its Ticket. */
@@ -188,6 +188,7 @@ function DiscussionLayout({
     <div ref={root} className={cn(modal && "grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)]")}>
       <DiscussionHead
         discussion={discussion}
+        viewMode={tab}
         level={host === "page" ? 1 : 2}
         headingRef={heading}
         titleWrap={titleWrap}
