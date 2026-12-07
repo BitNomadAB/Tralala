@@ -22,7 +22,9 @@ from ..core.context import ActorContext
 from ..core.dates import iso_utc
 from ..core.errors import ValidationFailure
 from ..db.generated.board import LoopNotesRow
+from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardUnitOfWork
+from .conversation_plain import require_for_you
 from .lists import BoardChecks
 from .loop_qa_cycles import log_loop_activity
 from .loops import ensure_writable, require_loop
@@ -42,6 +44,7 @@ class NoteEntry(TypedDict):
     author_actor_type: str
     author_name: str
     content: str
+    human_content: str | None
     created_at: str
 
 
@@ -60,6 +63,7 @@ def note_entry(row: LoopNotesRow) -> NoteEntry:
         "author_actor_type": row.author_actor_type,
         "author_name": row.author_name,
         "content": row.content,
+        "human_content": row.human_content,
         "created_at": row.created_at,
     }
 
@@ -91,7 +95,13 @@ class LoopNoteService:
         return (self._clock() - written).total_seconds() < NOTE_DEDUPE_SECONDS
 
     def add(
-        self, actor: ActorContext, board_id: str, loop_id: str, content: str
+        self,
+        actor: ActorContext,
+        board_id: str,
+        loop_id: str,
+        content: str,
+        *,
+        human_content: str | None = None,
     ) -> tuple[NoteEntry, bool]:
         """The new note and False, or the same actor's identical note of a moment ago and True."""
         actor.require("loops:write")
@@ -102,9 +112,19 @@ class LoopNoteService:
                 details={"argument": "content", "length": len(text)},
             )
         digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-        self.boards.ensure_active(board_id)
+        board = self.boards.ensure_active(board_id)
+        board_name = board.name if isinstance(board, BoardsRow) else ""
         with self.store.writer(board_id) as repos:
-            ensure_writable(require_loop(repos, loop_id))
+            loop = require_loop(repos, loop_id)
+            ensure_writable(loop)
+            if actor.credential_id is not None:
+                resolved_human: str | None = require_for_you(
+                    human_content, field="for_you", known=[board_name, loop.name, loop.key]
+                )
+            elif human_content is not None:
+                resolved_human = human_content.strip() or None
+            else:
+                resolved_human = None
             earlier = repos.notes.latest_by(loop_id, actor.actor_id, digest)
             if earlier is not None and self._is_retry(earlier):
                 return note_entry(earlier), True
@@ -118,6 +138,7 @@ class LoopNoteService:
                 content=text,
                 content_sha256=digest,
                 created_at=now,
+                human_content=resolved_human,
             )
             repos.notes.add(row)
             # The log names the note and its size, never its text: the note is stored once.

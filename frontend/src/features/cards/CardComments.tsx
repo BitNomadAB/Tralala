@@ -1,10 +1,16 @@
 import { Bot } from "lucide-react";
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import { useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Segmented } from "@/components/ui/segmented";
 import type { AgentDirectoryEntry, Comment, MentionJob } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
 import { CommentComposer } from "./CommentComposer";
+
+const COMMENT_VIEWS = [
+  { value: "you", label: "For you" },
+  { value: "ai", label: "For AI" },
+] as const;
 
 const MENTION_TONES: Record<MentionJob["status"], "neutral" | "brand" | "success" | "danger"> = {
   queued: "neutral",
@@ -55,37 +61,52 @@ export function CardComments({
   /** A comment is on its way: Send is held. */
   sending: boolean;
 }) {
+  const [viewMode, setViewMode] = useState<"you" | "ai">("you");
+  const hasDual = comments.some((entry) => Boolean(entry.human_content));
   return (
     <div>
       {/* The line keeps its height whether or not the events are followed yet, so the thread under
           it does not move when "live" comes. */}
-      <div className="mb-2 flex h-5 items-center">
-        {live ? (
-          <Badge tone="success" className="align-middle">
-            live
-          </Badge>
+      <div className="mb-2 flex min-h-5 items-center justify-between gap-2">
+        <div>
+          {live ? (
+            <Badge tone="success" className="align-middle">
+              live
+            </Badge>
+          ) : null}
+        </div>
+        {hasDual ? (
+          <Segmented
+            label="Comment view"
+            value={viewMode}
+            options={COMMENT_VIEWS}
+            onChange={setViewMode}
+          />
         ) : null}
       </div>
       <ul className="flex flex-col gap-2">
-        {comments.map((entry) => (
-          <li key={entry.id} className="rounded-lg border border-[var(--border)] p-2.5">
-            <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
-              <span className="font-medium text-[var(--foreground)]">
-                {entry.actor_name ?? "Unknown"}
-              </span>
-              <Badge tone={entry.actor_type === "agent" ? "brand" : "neutral"}>
-                {entry.actor_type ?? "user"}
-              </Badge>
-              <span>{formatDateTime(entry.created_at)}</span>
-              {entry.after_loop_completed ? (
-                <Badge title="The Loop's history holds the comments as they were at completion">
-                  written after the Loop was completed
+        {comments.map((entry) => {
+          const shown = viewMode === "ai" ? entry.content : (entry.human_content ?? entry.content);
+          return (
+            <li key={entry.id} className="rounded-lg border border-[var(--border)] p-2.5">
+              <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+                <span className="font-medium text-[var(--foreground)]">
+                  {entry.actor_name ?? "Unknown"}
+                </span>
+                <Badge tone={entry.actor_type === "agent" ? "brand" : "neutral"}>
+                  {entry.actor_type ?? "user"}
                 </Badge>
-              ) : null}
-            </div>
-            <p className="mt-1 whitespace-pre-wrap text-sm">{entry.content}</p>
-          </li>
-        ))}
+                <span>{formatDateTime(entry.created_at)}</span>
+                {entry.after_loop_completed ? (
+                  <Badge title="The Loop's history holds the comments as they were at completion">
+                    written after the Loop was completed
+                  </Badge>
+                ) : null}
+              </div>
+              <p className="mt-1 whitespace-pre-wrap text-sm">{shown}</p>
+            </li>
+          );
+        })}
         {comments.length === 0 ? (
           <li className="text-xs text-[var(--muted-foreground)]">No comments yet.</li>
         ) : null}

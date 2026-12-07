@@ -16,8 +16,10 @@ class CommentRepository(Protocol):
 
     def add(self, row: CommentsRow) -> None: ...
 
-    def edit(self, comment_id: str, content: str, *, now: str) -> None:
-        """The new content, edited at ``now``."""
+    def edit(
+        self, comment_id: str, content: str, *, now: str, human_content: str | None = None
+    ) -> None:
+        """The new content and optional plain human text, edited at ``now``."""
         ...
 
     def delete(self, comment_id: str) -> None:

@@ -124,6 +124,9 @@ def _message(message: Mapping[str, object], *, include_prose: bool) -> ToolResul
     prose_only = not _is_mapping(answer) or answer.get("format") == "prose"
     if include_prose or prose_only:
         entry["content"] = message["content"]
+        entry["for_ai"] = message["content"]
+    if message.get("human_content") is not None:
+        entry["for_you"] = message["human_content"]
     return entry
 
 
@@ -137,12 +140,17 @@ def privacy(thread: Mapping[str, object]) -> ToolResult:
     out of (``question``: its id and title) and who takes part (``members``)."""
     if thread.get("visibility") != PRIVATE:
         return {"private": False}
+    parent_id = thread.get("parent_discussion_id")
     return {
         "private": True,
-        "question": {
-            "discussion_id": thread.get("parent_discussion_id"),
-            "title": thread.get("parent_title"),
-        },
+        "question": (
+            None
+            if parent_id is None
+            else {
+                "discussion_id": parent_id,
+                "title": thread.get("parent_title"),
+            }
+        ),
         "members": members_view(thread.get("members", [])),
     }
 
@@ -177,6 +185,8 @@ def thread_view(thread: DiscussionEntry, *, include_prose: bool = False) -> Tool
         "closed_at": thread.get("closed_at"),
         **privacy(thread),
         "goal": thread["goal"],
+        "for_ai": thread["goal"],
+        "for_you": thread.get("human_goal"),
         "card_id": thread.get("card_id"),
         "ticket_key": thread.get("ticket_key"),
         "opened_by": thread.get("created_by_name"),
@@ -291,18 +301,20 @@ def reply_discussion(
     actor.require("discussions:write")
     board_id = _require(args, "board_id")
     discussion_id = _require(args, "discussion_id")
-    content = _require(args, "content")
+    for_ai = _require(args, "for_ai")
+    for_you = _require(args, "for_you")
     include_prose = _include_prose(args)
     requested = flag(args, "run")
     background = bool(flag(args, "background"))
     message = validated(
         DiscussionMessageCreate,
         {
-            "content": content,
+            "content": for_ai,
+            "human_content": for_you,
             "parent_message_id": _text(args.get("parent_message_id")),
             "ticket": _text(args.get("ticket")),
         },
-        {},
+        {"content": "for_ai", "human_content": "for_you"},
     )
     detail = services.discussion.add_message(actor, board_id, discussion_id, message)
     blocked = blocked_round(detail)
@@ -354,7 +366,8 @@ def ask_agents(services: DiscussionAsking, actor: ActorContext, args: ToolArgume
     card_id = _text(args.get("card_id"))
     # A thread on the board has no Ticket to be named after.
     title = _require(args, "title") if card_id is None else _text(args.get("title"))
-    question = _require(args, "question")
+    for_ai = _require(args, "for_ai")
+    for_you = _require(args, "for_you")
     include_prose = _include_prose(args)
     background = bool(flag(args, "background"))
     max_rounds = _whole_number(args, "rounds", default=1, maximum=MAX_ROUNDS)
@@ -374,7 +387,7 @@ def ask_agents(services: DiscussionAsking, actor: ActorContext, args: ToolArgume
         *services.discussion.list(board_id, status="discussing", limit=50, reader=actor),
     ]
     for existing in recent:
-        if _same_thread(existing, actor, card_id=card_id, title=title, question=question):
+        if _same_thread(existing, actor, card_id=card_id, title=title, question=for_ai):
             thread = services.discussion.get(board_id, str(existing["id"]), reader=actor)
             seen(services, actor, board_id, str(existing["id"]))
             view = thread_view(thread, include_prose=include_prose)
@@ -385,12 +398,13 @@ def ask_agents(services: DiscussionAsking, actor: ActorContext, args: ToolArgume
         {
             "card_id": card_id,
             "title": title,
-            "goal": question,
+            "goal": for_ai,
+            "human_goal": for_you,
             "mode": "roundtable",
             "participant_ids": participants[:12],
             "max_rounds": max_rounds,
         },
-        {"goal": "question", "participant_ids": "agent_ids"},
+        {"goal": "for_ai", "human_goal": "for_you", "participant_ids": "agent_ids"},
     )
     # The round is this tool's own, so a thread on the global board starts no second one.
     created = services.discussion.create(actor, board_id, payload, start_roles=False)

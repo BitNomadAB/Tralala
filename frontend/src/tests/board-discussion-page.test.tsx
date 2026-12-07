@@ -56,7 +56,7 @@ describe("a discussion on the board", () => {
   it("is marked read once when it opens, not again as the view changes", async () => {
     const { api, user } = await renderDiscussion(boardThread(), BOARD_PAGE_URL);
     await waitFor(() => expect(api.state.reads).toBe(1));
-    await user.click(screen.getByRole("tab", { name: "Raw text" }));
+    await user.click(screen.getByRole("tab", { name: "For AI" }));
     await user.click(screen.getByRole("tab", { name: "For you" }));
     expect(api.state.reads).toBe(1);
   });

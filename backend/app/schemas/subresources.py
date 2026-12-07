@@ -62,6 +62,7 @@ class ChecklistOut(OutModel):
 
 class CommentCreate(StrictModel):
     content: CommentText
+    human_content: CommentText | None = None
 
 
 class CommentOut(OutModel):
@@ -71,6 +72,7 @@ class CommentOut(OutModel):
     actor_name: str | None = None
     actor_type: str | None = None
     content: str
+    human_content: str | None = None
     created_at: str
     updated_at: str
     # Written (or last edited) after the Ticket's Loop was completed, so the Loop's history

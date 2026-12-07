@@ -207,3 +207,41 @@ def test_a_failed_write_never_fails_the_tool(caplog: pytest.LogCaptureFixture) -
         }
     ]
     assert state.board_work == {}
+
+
+# --- active_keys for read_board ------------------------------------------------------------------
+
+
+def test_active_keys_on_a_project_board_excludes_other_boards_disabled_and_users() -> None:
+    state, clock = registry(), Clock()
+    state.actors["user-1"] = actor_row("user-1", type_="user", name="Alice")
+    state.actors["key-disabled"] = actor_row(
+        "key-disabled", type_="agent", name="Retired", disabled_at="2026-12-01T00:00:00Z"
+    )
+    work = service(state, clock)
+    work.record("key-claude", PROJECT)
+    clock.advance(minutes=2)
+    work.record("key-codex", OTHER)
+    work.record("key-disabled", PROJECT)
+    work.record("user-1", PROJECT)
+    assert work.active_keys(PROJECT) == [
+        {"id": "key-claude", "name": "Claude", "last_active_at": "2026-12-02T09:00:00Z"}
+    ]
+
+
+def test_active_keys_on_the_global_board_only_returns_keys_from_readable_boards() -> None:
+    state, clock = registry(), Clock()
+    work = service(state, clock)
+    work.record("key-claude", PROJECT)
+    clock.advance(minutes=5)
+    work.record("key-codex", OTHER)
+    clock.advance(minutes=5)
+    work.record("key-claude", OTHER)
+    assert work.active_keys(GLOBAL, readable_board_ids=[]) == []
+    assert work.active_keys(GLOBAL, readable_board_ids=[PROJECT]) == [
+        {"id": "key-claude", "name": "Claude", "last_active_at": "2026-12-02T09:00:00Z"}
+    ]
+    assert work.active_keys(GLOBAL, readable_board_ids=[PROJECT, OTHER]) == [
+        {"id": "key-claude", "name": "Claude", "last_active_at": "2026-12-02T09:10:00Z"},
+        {"id": "key-codex", "name": "Codex", "last_active_at": "2026-12-02T09:05:00Z"},
+    ]

@@ -649,6 +649,7 @@ class NoteWrite(StrictModel):
         max_length=20_000,
         description="Markdown: what belongs to the Loop and to no single Ticket",
     )
+    human_content: LongText | None = None
 
 
 class NoteOut(OutModel):
@@ -658,6 +659,7 @@ class NoteOut(OutModel):
     author_actor_type: str
     author_name: str
     content: str
+    human_content: str | None = None
     created_at: str
     deduplicated: bool = False
 

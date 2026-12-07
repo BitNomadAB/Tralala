@@ -182,6 +182,7 @@ export interface LoopNote {
   author_actor_type: string;
   author_name: string;
   content: string;
+  human_content?: string | null;
   created_at: string;
 }
 

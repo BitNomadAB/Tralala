@@ -38,5 +38,7 @@ def add_note(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    note, deduplicated = ctx.services.loop_notes.add(ctx.actor, board_id, loop_id, payload.content)
+    note, deduplicated = ctx.services.loop_notes.add(
+        ctx.actor, board_id, loop_id, payload.content, human_content=payload.human_content
+    )
     return ok(request, {**note, "deduplicated": deduplicated})

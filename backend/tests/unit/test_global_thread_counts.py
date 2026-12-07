@@ -105,7 +105,13 @@ def test_a_key_s_reply_counts_as_an_answer_and_is_new_for_a_person(settings: Set
     assert row(w, thread_id)["unread"] is False
 
     w.discussions.add_message(
-        CODEX, GLOBAL, thread_id, DiscussionMessageCreate(content="Shop owns the refund call.")
+        CODEX,
+        GLOBAL,
+        thread_id,
+        DiscussionMessageCreate(
+            content="Shop owns the refund call.",
+            human_content="Shop owns the refund call.",
+        ),
     )
 
     assert counts(row(w, thread_id)) == (4, 3, {"name": "Codex", "type": "agent"}, True, "idle")

@@ -418,6 +418,7 @@ class MentionService:
                     content=answer,
                     created_at=now,
                     updated_at=now,
+                    human_content=None,
                 )
             )
             repos.mention_jobs.set_response(job.id, comment_id)

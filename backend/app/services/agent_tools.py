@@ -35,9 +35,12 @@ from ..core.context import ActorContext
 from ..core.errors import Forbidden, NotFound
 from .agent_tools_attachments import attachment_tools, list_attachments, read_attachment
 from .agent_tools_board_discussions import (
+    CLOSE_DISCUSSION_RULE,
     ask_globally,
     board_discussion_tools,
     close_discussion,
+    delete_discussion,
+    edit_discussion,
     list_discussions,
     open_discussion,
     reopen_discussion,
@@ -105,6 +108,11 @@ from .agent_tools_write import (
     _run_analysis,
     _run_roadmap,
     _write_info,
+)
+from .conversation_plain import (
+    CONVERSATION_PLAIN_RULE,
+    FOR_AI_DESCRIPTION,
+    FOR_YOU_DESCRIPTION,
 )
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
@@ -193,8 +201,10 @@ def tool_catalog() -> dict[str, AgentTool]:
         AgentTool(
             name="read_board",
             description=(
-                "Name a board's Loops (id, key, name and stage), the people you can assign and "
-                "the agents you can ask. Where each Loop stands is loop_summaries."
+                "Name a board's Loops (id, key, name and stage), the people you can assign, the "
+                "agents you can ask and the active_keys (enabled worker keys active on the board "
+                "within the window, or on the global board across boards you may read). "
+                "Where each Loop stands is loop_summaries."
             ),
             scopes=("boards:read", "loops:read"),
             input_schema=_object(
@@ -360,16 +370,18 @@ def tool_catalog() -> dict[str, AgentTool]:
             name="comment_ticket",
             description=(
                 "Add a comment to a Ticket, done or not, in a completed Loop too: progress, "
-                "findings, a blocker, or a note on later work such as the Loop that replaced it."
+                "findings, a blocker, or a note on later work such as the Loop that replaced it. "
+                + CONVERSATION_PLAIN_RULE
             ),
             scopes=("comments:write",),
             input_schema=_object(
                 {
                     "board_id": _BOARD_ID,
                     "card_id": _CARD_ID,
-                    "content": _string("Markdown comment"),
+                    "for_ai": _string(FOR_AI_DESCRIPTION),
+                    "for_you": _string(FOR_YOU_DESCRIPTION),
                 },
-                required=["board_id", "card_id", "content"],
+                required=["board_id", "card_id", "for_ai", "for_you"],
             ),
             handler=comment_ticket,
         ),
@@ -381,21 +393,26 @@ def tool_catalog() -> dict[str, AgentTool]:
                 "summary is kept as a comment even when the Ticket is already done or the "
                 "completion is refused (human-only, blocked), and the refusal says why. A "
                 "Ticket held up only by a person's confirmation of earlier work is completed all "
-                "the same and shows as done, awaiting confirmation."
+                "the same and shows as done, awaiting confirmation. "
+                + CONVERSATION_PLAIN_RULE
             ),
             scopes=("cards:write", "comments:write"),
             input_schema=_object(
                 {
                     "board_id": _BOARD_ID,
                     "card_id": _CARD_ID,
-                    "summary": _string("Markdown: what was done and how it meets the criteria"),
+                    "for_ai": _string(
+                        "Technical completion report: what was done and how it meets the "
+                        "criteria. " + FOR_AI_DESCRIPTION
+                    ),
+                    "for_you": _string(FOR_YOU_DESCRIPTION),
                     "evidence": {
                         "type": "array",
                         "items": {"type": "string"},
                         "description": "Optional proof, one item each: a commit, a test, a link",
                     },
                 },
-                required=["board_id", "card_id", "summary"],
+                required=["board_id", "card_id", "for_ai", "for_you"],
             ),
             handler=complete_ticket,
         ),
@@ -454,12 +471,17 @@ def tool_catalog() -> dict[str, AgentTool]:
             description=(
                 "Add a note to a Loop's log: what belongs to the Loop and to no single Ticket, "
                 "such as the baseline, the checks that passed, a merge, a deploy or what is still "
-                "open. Notes are kept in order and never edited."
+                "open. Notes are kept in order and never edited. " + CONVERSATION_PLAIN_RULE
             ),
             scopes=("loops:write",),
             input_schema=_object(
-                {"board_id": _BOARD_ID, "loop_id": _LOOP_ID, "content": _string("Markdown")},
-                required=["board_id", "loop_id", "content"],
+                {
+                    "board_id": _BOARD_ID,
+                    "loop_id": _LOOP_ID,
+                    "for_ai": _string(FOR_AI_DESCRIPTION),
+                    "for_you": _string(FOR_YOU_DESCRIPTION),
+                },
+                required=["board_id", "loop_id", "for_ai", "for_you"],
             ),
             handler=write_note,
         ),
@@ -515,7 +537,10 @@ def tool_catalog() -> dict[str, AgentTool]:
                 "conditions, and Tralala's synthesis of the round. With background the round runs "
                 "in the background and the answer comes at once with the discussion_id; read the "
                 "answers later with read_discussion. They read and advise; they never change the "
-                "Ticket, and a person decides. " + OTHERS_WORDS
+                "Ticket, and a person decides. "
+                + CONVERSATION_PLAIN_RULE
+                + " "
+                + OTHERS_WORDS
             ),
             scopes=("discussions:write",),
             input_schema=_object(
@@ -529,7 +554,8 @@ def tool_catalog() -> dict[str, AgentTool]:
                         "What the thread is about, at most 200 characters; required without "
                         "card_id"
                     ),
-                    "question": _string("What you need answered"),
+                    "for_ai": _string(FOR_AI_DESCRIPTION),
+                    "for_you": _string(FOR_YOU_DESCRIPTION),
                     "agent_ids": {
                         "type": "array",
                         "items": {"type": "string"},
@@ -541,7 +567,7 @@ def tool_catalog() -> dict[str, AgentTool]:
                     "background": _BACKGROUND,
                     "include_prose": _INCLUDE_PROSE,
                 },
-                required=["board_id", "question"],
+                required=["board_id", "for_ai", "for_you"],
             ),
             handler=ask_agents,
         ),
@@ -581,14 +607,18 @@ def tool_catalog() -> dict[str, AgentTool]:
                 "or decided one, never runs a round: the message is kept and run_skipped says "
                 "why. This is how a question becomes a conversation. In a global thread routed "
                 "to project boards a key that works with none of them is refused with 403 "
-                "routed_elsewhere, which names the boards. " + OTHERS_WORDS
+                "routed_elsewhere, which names the boards. "
+                + CONVERSATION_PLAIN_RULE
+                + " "
+                + OTHERS_WORDS
             ),
             scopes=("discussions:write",),
             input_schema=_object(
                 {
                     "board_id": _BOARD_ID,
                     "discussion_id": _DISCUSSION_ID,
-                    "content": _string("Your message: a follow-up, an answer or a finding"),
+                    "for_ai": _string(FOR_AI_DESCRIPTION),
+                    "for_you": _string(FOR_YOU_DESCRIPTION),
                     "parent_message_id": _string("Optional message being answered"),
                     "ticket": _string("Optional Ticket id or key on the board it points at"),
                     "run": {
@@ -601,7 +631,7 @@ def tool_catalog() -> dict[str, AgentTool]:
                     "background": _BACKGROUND,
                     "include_prose": _INCLUDE_PROSE,
                 },
-                required=["board_id", "discussion_id", "content"],
+                required=["board_id", "discussion_id", "for_ai", "for_you"],
             ),
             handler=reply_discussion,
         ),
@@ -742,9 +772,13 @@ def with_notices(
 
 
 __all__ = [
+    "CLOSE_DISCUSSION_RULE",
     "CONFIRMATION_RULE",
+    "CONVERSATION_PLAIN_RULE",
     "DECISION_LINK_RULE",
     "EVERY_BOARD_TOOLS",
+    "FOR_AI_DESCRIPTION",
+    "FOR_YOU_DESCRIPTION",
     "NOTICES_RULE",
     "NO_INPUT",
     "OBSTACLE_RULE",
@@ -777,7 +811,9 @@ __all__ = [
     "comment_ticket",
     "complete_ticket",
     "create_ticket",
+    "delete_discussion",
     "describe_scope",
+    "edit_discussion",
     "list_attachments",
     "list_boards",
     "list_discussions",

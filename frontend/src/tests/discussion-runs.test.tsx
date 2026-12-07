@@ -220,8 +220,8 @@ describe("the runs: finished", () => {
     expect(await within(row("Charlie")).findByText("Charlie could not answer.")).toBeVisible();
     const forYou = screen.getByRole("tabpanel", { name: "For you" });
     expect(forYou).not.toHaveTextContent("all_participants_failed");
-    await user.click(screen.getByRole("tab", { name: "Raw text" }));
-    const raw = screen.getByRole("tabpanel", { name: "Raw text" });
+    await user.click(screen.getByRole("tab", { name: "For AI" }));
+    const raw = screen.getByRole("tabpanel", { name: "For AI" });
     expect(raw).toHaveTextContent(
       "Run 3 · 2026-11-08T10:10:00Z · failed · autonomous · rounds 1 of 2",
     );

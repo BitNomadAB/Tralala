@@ -122,7 +122,12 @@ def global_reasons(w: World, actor: ActorContext) -> list[tuple[str, str]]:
 
 
 def say(w: World, actor: ActorContext, thread_id: str, content: str = "Shop owns it.") -> None:
-    w.discussions.add_message(actor, GLOBAL, thread_id, DiscussionMessageCreate(content=content))
+    w.discussions.add_message(
+        actor,
+        GLOBAL,
+        thread_id,
+        DiscussionMessageCreate(content=content, human_content=content),
+    )
 
 
 # --- acceptance 1: the routed key gets the notice, another key none ------------------------------
@@ -235,7 +240,8 @@ def test_every_write_path_of_a_key_outside_the_route_is_refused(settings: Settin
     arguments: dict[str, JsonValue] = {
         "board_id": GLOBAL,
         "discussion_id": thread_id,
-        "content": "Mine.",
+        "for_ai": "Mine.",
+        "for_you": "Mine.",
     }
     with pytest.raises(Forbidden) as by_tool:
         reply_discussion(Tools(w.discussions, w.runs), BILLING_KEY, arguments)

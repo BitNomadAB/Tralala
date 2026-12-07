@@ -4,6 +4,7 @@ import { HeldButton } from "@/components/ui/held-button";
 import { Field, Textarea } from "@/components/ui/input";
 import { SkeletonLine, SkeletonRows, WhenAnswered } from "@/components/ui/placeholder";
 import { Section } from "@/components/ui/section";
+import { Segmented } from "@/components/ui/segmented";
 import { useAnnounce } from "@/components/ui/useAnnounce";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
@@ -11,6 +12,11 @@ import { describeError } from "@/lib/describeError";
 import { renderMarkdown } from "@/lib/markdown";
 import { keys, useLoopNotes } from "@/lib/queries";
 import type { Loop } from "@/lib/types";
+
+const NOTE_VIEWS = [
+  { value: "you", label: "For you" },
+  { value: "ai", label: "For AI" },
+] as const;
 
 /** The shapes of the Notes tab while its notes load: the list and the box under it. */
 function NotesShape({ withBox }: { withBox: boolean }) {
@@ -42,6 +48,7 @@ export function LoopNotesPanel({
   const announce = useAnnounce();
   const notes = useLoopNotes(boardId, loop.id);
   const [draft, setDraft] = useState("");
+  const [viewMode, setViewMode] = useState<"you" | "ai">("you");
   const boxId = useId();
   const box = useRef<HTMLTextAreaElement>(null);
 
@@ -64,11 +71,22 @@ export function LoopNotesPanel({
   });
 
   const list = notes.data?.notes ?? [];
+  const hasDual = list.some((note) => Boolean(note.human_content));
   return (
     <Section
       title="Notes"
       count={notes.data ? list.length : undefined}
       level={2}
+      trailing={
+        hasDual ? (
+          <Segmented
+            label="Notes view"
+            value={viewMode}
+            options={NOTE_VIEWS}
+            onChange={setViewMode}
+          />
+        ) : undefined
+      }
       className="max-w-3xl"
     >
       <p className="mb-3 text-sm text-[var(--muted-foreground)]">
@@ -101,7 +119,10 @@ export function LoopNotesPanel({
                     </time>
                   </p>
                   <div className="mt-1 text-sm">
-                    {renderMarkdown(note.content, { headingLevel: 3 })}
+                    {renderMarkdown(
+                      viewMode === "ai" ? note.content : (note.human_content ?? note.content),
+                      { headingLevel: 3 },
+                    )}
                   </div>
                 </li>
               ))}

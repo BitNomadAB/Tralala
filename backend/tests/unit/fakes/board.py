@@ -417,6 +417,7 @@ def comment_row(
     actor_id: str,
     content: str = "A comment.",
     created_at: str = CREATED,
+    human_content: str | None = None,
 ) -> CommentsRow:
     """A comment as it was written: ``updated_at`` is ``created_at``."""
     return CommentsRow(
@@ -426,6 +427,7 @@ def comment_row(
         content=content,
         created_at=created_at,
         updated_at=created_at,
+        human_content=human_content,
     )
 
 
@@ -530,6 +532,8 @@ def discussion_row(
         visibility="open",
         parent_discussion_id=None,
         closed_by_type=None,
+        deleted_at=None,
+        human_goal=None,
     )
 
 
@@ -2100,10 +2104,14 @@ class FakeCommentRepository:
             raise ConstraintError(f"comments.card_id {row.card_id} does not exist")
         self._state.comments[row.id] = row
 
-    def edit(self, comment_id: str, content: str, *, now: str) -> None:
+    def edit(
+        self, comment_id: str, content: str, *, now: str, human_content: str | None = None
+    ) -> None:
         row = self._state.comments.get(comment_id)
         if row is not None:
-            self._state.comments[comment_id] = row.__replace__(content=content, updated_at=now)
+            self._state.comments[comment_id] = row.__replace__(
+                content=content, human_content=human_content, updated_at=now
+            )
 
     def delete(self, comment_id: str) -> None:
         self._state.comments.pop(comment_id, None)

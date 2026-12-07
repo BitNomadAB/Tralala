@@ -523,6 +523,7 @@ class Orchestrator:
                         answer_json=json.dumps(stored),
                         after_closed=0,
                         ref_card_id=None,
+                        human_content=None,
                     )
                 )
                 message_event = self._record(
@@ -633,6 +634,7 @@ class Orchestrator:
                     answer_json="{}",
                     after_closed=0,
                     ref_card_id=None,
+                    human_content=None,
                 )
             )
             message_event = self._record(

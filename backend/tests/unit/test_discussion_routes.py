@@ -411,7 +411,13 @@ def test_a_name_the_overview_lacks_is_refused_to_a_person(settings: Settings) ->
 def test_a_thread_outside_the_global_threads_has_no_route(settings: Settings) -> None:
     r = routed_world(settings)
     payload = DiscussionCreate.model_validate(
-        {"title": "Status", "goal": "Anyone?", "mode": "manual", "participant_ids": []}
+        {
+            "title": "Status",
+            "goal": "Anyone?",
+            "human_goal": "Anyone?",
+            "mode": "manual",
+            "participant_ids": [],
+        }
     )
     created = r.w.discussions.create(OPENER, PROJECT, payload)
     assert "route" not in created and "route_json" not in created

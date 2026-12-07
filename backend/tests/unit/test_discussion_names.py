@@ -47,6 +47,7 @@ def message(author: str, content: str, author_type: str = "agent") -> Discussion
         answer_json="{}",
         after_closed=0,
         ref_card_id=None,
+        human_content=None,
     )
 
 

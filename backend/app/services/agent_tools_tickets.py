@@ -207,23 +207,30 @@ def comment_ticket(
     actor.require("comments:write")
     board_id = _require(args, "board_id")
     card_id = _require(args, "card_id")
-    content = _require(args, "content")
+    for_ai = _require(args, "for_ai")
+    for_you = _require(args, "for_you")
     # Resolving the Ticket proves it belongs to this board before anything is written.
     services.card.locate(board_id, card_id)
-    existing = _recent(services, actor, board_id, card_id, content)
+    existing = _recent(services, actor, board_id, card_id, for_ai)
     if existing is not None:
         return {
             "id": existing["id"],
             "actor": existing["actor_name"],
             "content": existing["content"],
+            "for_ai": existing["content"],
+            "for_you": existing["human_content"],
             "created_at": existing["created_at"],
             "deduplicated": True,
         }
-    created = services.comment.create(actor, board_id, card_id, CommentCreate(content=content))
+    created = services.comment.create(
+        actor, board_id, card_id, CommentCreate(content=for_ai, human_content=for_you)
+    )
     return {
         "id": created["id"],
         "actor": created["actor_name"],
         "content": created["content"],
+        "for_ai": created["content"],
+        "for_you": created["human_content"],
         "created_at": created["created_at"],
     }
 
@@ -335,7 +342,13 @@ def create_ticket(
         kept = _recent(services, actor, board_id, origin["id"], note)
         if kept is None and not replayed:
             kept = services.comment.create(
-                actor, board_id, origin["id"], CommentCreate(content=note)
+                actor,
+                board_id,
+                origin["id"],
+                CommentCreate(
+                    content=note,
+                    human_content="A follow-up Ticket was created for this work.",
+                ),
             )
         answer["follow_up_of"] = {
             "id": origin["id"],
@@ -354,7 +367,9 @@ def complete_ticket(
     actor.require("comments:write")
     board_id = _require(args, "board_id")
     card_id = _require(args, "card_id")
-    content = completion_comment(_require(args, "summary"), _evidence(args))
+    for_ai = _require(args, "for_ai")
+    for_you = _require(args, "for_you")
+    content = completion_comment(for_ai, _evidence(args))
     loop_id, _ = services.card.locate(board_id, card_id)
     if services.loop.read_only(board_id, loop_id):
         # Such a Loop takes a comment but no completion, so the summary is not kept either.
@@ -366,7 +381,9 @@ def complete_ticket(
     def comment() -> CommentEntry:
         if earlier is not None:
             return earlier
-        return services.comment.create(actor, board_id, card_id, CommentCreate(content=content))
+        return services.comment.create(
+            actor, board_id, card_id, CommentCreate(content=content, human_content=for_you)
+        )
 
     for attempt in range(2):
         card = services.card.get(board_id, loop_id, card_id)

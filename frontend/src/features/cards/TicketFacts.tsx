@@ -179,6 +179,7 @@ export function TicketFacts({
       </EditableFact>
 
       <Fact label="Created">{createdText(card)}</Fact>
+      <Fact label="Last modified">{formatDate(card.updated_at)}</Fact>
     </Facts>
   );
 }

@@ -43,7 +43,9 @@ from starlette.datastructures import State
 from ..core.errors import ApiError
 from ..core.request_log import TOOL_CHARS, bounded_message
 from ..services.agent_tools import (
+    CLOSE_DISCUSSION_RULE,
     CONFIRMATION_RULE,
+    CONVERSATION_PLAIN_RULE,
     DECISION_LINK_RULE,
     NOTICES_RULE,
     OBSTACLE_RULE,
@@ -116,6 +118,10 @@ INSTRUCTIONS = (
     + " The Loop "
     "is the plan: what you plan or log goes into the Loop, never into a file of a repository. "
     + NOTICES_RULE
+    + " "
+    + CONVERSATION_PLAIN_RULE
+    + " "
+    + CLOSE_DISCUSSION_RULE
     + " "
     + PRIVATE_THREAD_RULE
 )

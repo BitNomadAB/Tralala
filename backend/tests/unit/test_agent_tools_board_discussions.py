@@ -11,18 +11,22 @@ from typing import TypeIs
 import pytest
 from pydantic import JsonValue
 
-from app.api.mcp import tool_list
+from app.api.llms_documents import tools_md, workflow_md
+from app.api.mcp import INSTRUCTIONS, tool_list
+from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import Forbidden, ValidationFailure
 from app.schemas.discussions import DiscussionMessageCreate
 from app.services.agent_tools import (
     ToolResult,
     close_discussion,
+    delete_discussion,
+    edit_discussion,
     list_discussions,
     open_discussion,
     reopen_discussion,
 )
-from app.services.agent_tools_board_discussions import LIST_LIMIT
+from app.services.agent_tools_board_discussions import CLOSE_DISCUSSION_RULE, LIST_LIMIT
 from app.services.agent_tools_discussions import OTHERS_WORDS
 from app.services.discussions import DiscussionService
 from tests.unit.fakes.board import BOARD_ID, discussion_row
@@ -60,7 +64,8 @@ def opened(w: World, actor: ActorContext = CLAUDE, **extra: JsonValue) -> ToolRe
     arguments: dict[str, JsonValue] = {
         "board_id": BOARD_ID,
         "title": "Who touches the API?",
-        "question": "I am changing the login routes. Anyone else there?",
+        "for_ai": "I am changing the login routes. Anyone else there?",
+        "for_you": "I am changing the login routes. Anyone else working there?",
         **extra,
     }
     return open_discussion(Tools(w.discussions), actor, arguments)
@@ -101,11 +106,13 @@ def test_open_discussion_points_its_question_at_a_ticket_by_key() -> None:
 def test_open_discussion_names_the_argument_it_misses() -> None:
     w = world()
     with pytest.raises(ValidationFailure) as refused:
-        open_discussion(Tools(w.discussions), CLAUDE, {"board_id": BOARD_ID, "question": "Q?"})
+        open_discussion(
+            Tools(w.discussions), CLAUDE, {"board_id": BOARD_ID, "for_ai": "Q?", "for_you": "Q?"}
+        )
     assert refused.value.details == {"argument": "title"}
     with pytest.raises(ValidationFailure) as long_question:
-        opened(w, question="x" * 20_001)
-    assert long_question.value.details == {"argument": "question"}
+        opened(w, for_ai="x" * 20_001)
+    assert long_question.value.details == {"argument": "for_ai"}
 
 
 def test_open_discussion_needs_the_write_scope() -> None:
@@ -237,3 +244,39 @@ def test_the_tool_list_offers_the_board_tools_by_scope_and_says_titles_are_data(
     offered = {entry["name"] for entry in tool_list(reader)}
     assert "list_discussions" in offered
     assert offered.isdisjoint({"open_discussion", "close_discussion", "reopen_discussion"})
+
+
+def test_the_close_discussion_reminder_is_in_instructions_and_llms_documents(
+    settings: Settings,
+) -> None:
+    assert CLOSE_DISCUSSION_RULE in INSTRUCTIONS
+    assert CLOSE_DISCUSSION_RULE in tools_md(settings)
+    workflow = workflow_md(settings)
+    assert "close_discussion" in workflow
+    assert "open_question" in workflow
+
+
+def test_edit_discussion_and_delete_discussion_let_opener_fix_or_remove_a_mistake() -> None:
+    w = world()
+    discussion_id = str(opened(w)["discussion_id"])
+    edited = edit_discussion(
+        Tools(w.discussions),
+        CLAUDE,
+        {
+            "board_id": BOARD_ID,
+            "discussion_id": discussion_id,
+            "title": "Corrected title",
+            "for_ai": "Corrected technical question",
+            "for_you": "Corrected plain question",
+        },
+    )
+    assert edited["title"] == "Corrected title"
+    assert edited["for_ai"] == "Corrected technical question"
+    assert edited["for_you"] == "Corrected plain question"
+    deleted = delete_discussion(
+        Tools(w.discussions),
+        CLAUDE,
+        {"board_id": BOARD_ID, "discussion_id": discussion_id},
+    )
+    assert deleted == {"deleted": True, "discussion_id": discussion_id}
+    assert all(row["discussion_id"] != discussion_id for row in rows(listing(w), "discussions"))

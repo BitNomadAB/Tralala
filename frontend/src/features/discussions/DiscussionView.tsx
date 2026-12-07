@@ -24,11 +24,17 @@ import {
   type RunAction,
 } from "./discussionRules";
 import { DiscussionSign } from "./DiscussionSign";
+import { EditDiscussionDialog } from "./EditDiscussionDialog";
 import { PrivateThreadLine } from "./PrivateThreadLine";
 import { mayHavePrivateThreads } from "./privateThreadRules";
 import { PrivateThreads } from "./PrivateThreads";
 import { ReviewDiscussionDialog } from "./ReviewDiscussionDialog";
 import { TalkItOutDialog } from "./TalkItOutDialog";
+import {
+  DELETE_DISCUSSION_QUESTION,
+  DELETE_MESSAGE_QUESTION,
+  useDiscussionEditing,
+} from "./useDiscussionEditing";
 import { useDiscussionLinks } from "./useDiscussionLinks";
 import { useDiscussionNotices } from "./useDiscussionNotices";
 import { useDiscussionView, type DiscussionViewState } from "./useDiscussionView";
@@ -38,7 +44,7 @@ type View = "you" | "raw";
 
 const VIEWS = [
   { value: "you", label: "For you" },
-  { value: "raw", label: "Raw text" },
+  { value: "raw", label: "For AI" },
 ] as const;
 
 /** Where the view is shown: over the Kanban in the Ticket's dialog, or as a page of its Ticket. */
@@ -155,11 +161,15 @@ function DiscussionLayout({
   // The sections under the question: h2 under the page's h1, h3 under the dialog's h2.
   const level = host === "page" ? 2 : 3;
   const links = useDiscussionLinks({ boardId, loopId, discussion, host, onBack });
+  const editing = useDiscussionEditing(boardId, discussion.id, view.invalidate, () => {
+    if (onClose) onClose();
+    else links.back?.();
+  });
 
   const synthesis = discussion.synthesis ?? null;
   const { runs, run } = view;
   const talking = isTalking(discussion);
-  const busy = runs.starting || runs.controlling;
+  const busy = runs.starting || runs.controlling || editing.busy;
   const stoppedBy = run?.stoppedBy ?? null;
   const control = (action: RunAction) => {
     const runId = discussion.active_run?.id;
@@ -178,6 +188,7 @@ function DiscussionLayout({
     <div ref={root} className={cn(modal && "grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)]")}>
       <DiscussionHead
         discussion={discussion}
+        viewMode={tab}
         level={host === "page" ? 1 : 2}
         headingRef={heading}
         titleWrap={titleWrap}
@@ -237,6 +248,7 @@ function DiscussionLayout({
                 boardId={boardId}
                 discussion={discussion}
                 view={view}
+                editing={editing}
                 level={level === 2 ? 3 : 4}
               />
             </SegmentedPanel>
@@ -251,6 +263,8 @@ function DiscussionLayout({
             onControl={control}
             busy={busy}
             onCopyLink={links.copyLink}
+            onEdit={editing.openEdit}
+            onDelete={editing.askDelete}
             level={level}
           />
         </div>
@@ -274,6 +288,27 @@ function DiscussionLayout({
         question={view.closing.asking ? CLOSE_QUESTION : null}
         onConfirm={view.closing.confirm}
         onCancel={view.closing.cancel}
+      />
+      <EditDiscussionDialog
+        key={editing.editOpen ? `edit-${discussion.id}-${discussion.updated_at}` : "edit-closed"}
+        open={editing.editOpen}
+        initialTitle={discussion.title}
+        initialGoal={discussion.goal}
+        pending={editing.savingEdit}
+        onClose={editing.closeEdit}
+        onSave={editing.saveEdit}
+      />
+      <ConfirmDialog
+        question={editing.deleteAsking ? DELETE_DISCUSSION_QUESTION : null}
+        busy={editing.deleting ? "Deleting…" : null}
+        onConfirm={editing.confirmDelete}
+        onCancel={editing.cancelDelete}
+      />
+      <ConfirmDialog
+        question={editing.deletingMessageId ? DELETE_MESSAGE_QUESTION : null}
+        busy={editing.deletingMessage ? "Deleting…" : null}
+        onConfirm={editing.confirmDeleteMessage}
+        onCancel={editing.cancelDeleteMessage}
       />
     </div>
   );

@@ -216,6 +216,7 @@ def comment(comment_id: str, card_id: str, actor_id: str, created_at: str) -> Co
         content=f"text of {comment_id}",
         created_at=created_at,
         updated_at=created_at,
+        human_content=None,
     )
 
 
@@ -830,6 +831,7 @@ def test_comments_are_listed_oldest_first_with_their_authors() -> None:
         "card_id": "c1",
         "actor_id": "person",
         "content": "text of late",
+        "human_content": None,
         "created_at": "2026-11-03T09:00:00Z",
         "updated_at": "2026-11-03T09:00:00Z",
         "actor_name": "Grace",
@@ -859,6 +861,7 @@ def test_a_new_comment_is_stored_logged_and_answered_with_its_author() -> None:
         "card_id": "c1",
         "actor_id": "token-actor",
         "content": "Done here",
+        "human_content": None,
         "created_at": STAMP,
         "updated_at": STAMP,
         "actor_name": "worker",
@@ -872,6 +875,7 @@ def test_a_new_comment_is_stored_logged_and_answered_with_its_author() -> None:
         content="Done here",
         created_at=STAMP,
         updated_at=STAMP,
+        human_content=None,
     )
     assert w.actions() == [("comment.created", "comment", "new-1", {"card_id": "c1"})]
     assert w.queue.calls == []

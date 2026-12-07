@@ -132,6 +132,7 @@ def document_world(settings: Settings, *, public_url: str | None = None) -> Docu
             content=("long " * 200) if index == 1 else f"Note {index}",
             content_sha256=f"sha-{index}",
             created_at=f"2026-11-0{index}T10:00:00Z",
+            human_content=None,
         )
         for index in range(1, 7)
     ]

@@ -116,6 +116,7 @@ export interface Comment {
   actor_name: string | null;
   actor_type: string | null;
   content: string;
+  human_content?: string | null;
   created_at: string;
   updated_at: string;
   /** Written (or last edited) after the Ticket's Loop was completed: not in the Loop's history. */

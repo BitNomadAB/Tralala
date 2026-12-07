@@ -63,6 +63,7 @@ def message(
         answer_json="{}",
         after_closed=0,
         ref_card_id=None,
+        human_content=None,
     )
 
 

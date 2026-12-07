@@ -99,7 +99,8 @@ def global_world(*, unavailable: bool = False) -> World:
 def asked(w: World, actor: ActorContext = CLAUDE, **extra: JsonValue) -> ToolResult:
     arguments: dict[str, JsonValue] = {
         "title": "Is the build server free?",
-        "question": "I need it for an hour. Is anyone using it?",
+        "for_ai": "I need it for an hour. Is anyone using it?",
+        "for_you": "I need the build server for an hour. Is anyone using it?",
         **extra,
     }
     return ask_globally(Tools(w.discussions), actor, arguments)

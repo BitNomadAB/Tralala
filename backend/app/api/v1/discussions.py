@@ -11,6 +11,7 @@ from ...schemas.discussions import (
     DiscussionInboxOut,
     DiscussionListOut,
     DiscussionMessageCreate,
+    DiscussionMessageUpdate,
     DiscussionOut,
     DiscussionPrivateListOut,
     DiscussionReadOut,
@@ -21,6 +22,7 @@ from ...schemas.discussions import (
     DiscussionRunStart,
     DiscussionScope,
     DiscussionState,
+    DiscussionUpdate,
     PrivateDiscussionCreate,
 )
 from ...schemas.envelope import Envelope, OpenObject
@@ -74,6 +76,24 @@ def create_discussion(
     return ok(request, ctx.services.discussion.create(ctx.actor, board_id, payload))
 
 
+@router.post(
+    "/boards/{board_id}/discussions/private",
+    response_model=Envelope[DiscussionOut],
+    status_code=201,
+)
+def create_standalone_private_discussion(
+    board_id: str,
+    payload: PrivateDiscussionCreate,
+    ctx: Annotated[RequestContext, Depends(get_context)],
+    request: Request,
+) -> dict[str, object]:
+    """Open a standalone private thread on the board with named participants."""
+    return ok(
+        request,
+        ctx.services.discussion.create_private(ctx.actor, board_id, None, payload),
+    )
+
+
 @router.get(
     "/boards/{board_id}/discussions/{discussion_id}",
     response_model=Envelope[DiscussionOut],
@@ -86,6 +106,33 @@ def get_discussion(
 ) -> dict[str, object]:
     ctx.actor.require("discussions:read")
     return ok(request, ctx.services.discussion.get(board_id, discussion_id, reader=ctx.actor))
+
+
+@router.patch(
+    "/boards/{board_id}/discussions/{discussion_id}",
+    response_model=Envelope[DiscussionOut],
+)
+def edit_discussion(
+    board_id: str,
+    discussion_id: str,
+    payload: DiscussionUpdate,
+    ctx: Annotated[RequestContext, Depends(get_context)],
+    request: Request,
+) -> dict[str, object]:
+    return ok(request, ctx.services.discussion.edit(ctx.actor, board_id, discussion_id, payload))
+
+
+@router.delete(
+    "/boards/{board_id}/discussions/{discussion_id}",
+    response_model=Envelope[OpenObject],
+)
+def delete_discussion(
+    board_id: str,
+    discussion_id: str,
+    ctx: Annotated[RequestContext, Depends(get_context)],
+    request: Request,
+) -> dict[str, object]:
+    return ok(request, ctx.services.discussion.delete(ctx.actor, board_id, discussion_id))
 
 
 @router.post(
@@ -344,6 +391,43 @@ def post_discussion_message(
 ) -> dict[str, object]:
     return ok(
         request, ctx.services.discussion.add_message(ctx.actor, board_id, discussion_id, payload)
+    )
+
+
+@router.patch(
+    "/boards/{board_id}/discussions/{discussion_id}/messages/{message_id}",
+    response_model=Envelope[DiscussionOut],
+)
+def edit_discussion_message(
+    board_id: str,
+    discussion_id: str,
+    message_id: str,
+    payload: DiscussionMessageUpdate,
+    ctx: Annotated[RequestContext, Depends(get_context)],
+    request: Request,
+) -> dict[str, object]:
+    return ok(
+        request,
+        ctx.services.discussion.edit_message(
+            ctx.actor, board_id, discussion_id, message_id, payload
+        ),
+    )
+
+
+@router.delete(
+    "/boards/{board_id}/discussions/{discussion_id}/messages/{message_id}",
+    response_model=Envelope[DiscussionOut],
+)
+def delete_discussion_message(
+    board_id: str,
+    discussion_id: str,
+    message_id: str,
+    ctx: Annotated[RequestContext, Depends(get_context)],
+    request: Request,
+) -> dict[str, object]:
+    return ok(
+        request,
+        ctx.services.discussion.delete_message(ctx.actor, board_id, discussion_id, message_id),
     )
 
 

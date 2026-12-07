@@ -153,7 +153,13 @@ def ticket_world(settings: Settings, *, public_url: str | None = None) -> Ticket
 
 
 def done(card_id: str, summary: str = "Shipped.", **more: JsonValue) -> dict[str, JsonValue]:
-    return {"board_id": BOARD_ID, "card_id": card_id, "summary": summary, **more}
+    return {
+        "board_id": BOARD_ID,
+        "card_id": card_id,
+        "for_ai": summary,
+        "for_you": summary,
+        **more,
+    }
 
 
 def comments(world: TicketWorld, card_id: str) -> list[str]:
@@ -227,6 +233,7 @@ def test_complete_ticket_counts_the_dedupe_window_from_the_first_comment(
         content="Shipped.",
         created_at=CREATED,
         updated_at=CREATED,
+        human_content=None,
     )
     answer = complete_ticket(world, WORKER, done("m"))
     assert answer["already_completed"] is True
@@ -377,7 +384,12 @@ def test_complete_ticket_writes_nothing_in_a_loop_that_is_read_only(settings: Se
 
 
 def note(card_id: str, content: str) -> dict[str, JsonValue]:
-    return {"board_id": BOARD_ID, "card_id": card_id, "content": content}
+    return {
+        "board_id": BOARD_ID,
+        "card_id": card_id,
+        "for_ai": content,
+        "for_you": content,
+    }
 
 
 def test_comment_ticket_comments_a_ticket_done_or_not_and_answers_a_retry_with_the_first(
@@ -654,7 +666,7 @@ def test_a_comment_holds_a_completion_summary_not_only_a_title() -> None:
 def test_complete_ticket_is_described_in_tools_list_and_the_documents(settings: Settings) -> None:
     tool = tool_catalog()["complete_ticket"]
     assert tool.scopes == ("cards:write", "comments:write")
-    assert tool.input_schema["required"] == ["board_id", "card_id", "summary"]
+    assert tool.input_schema["required"] == ["board_id", "card_id", "for_ai", "for_you"]
     assert "complete_ticket" in [entry["name"] for entry in tool_list(WORKER)]
     assert "complete_ticket" not in [entry["name"] for entry in tool_list(MOVER)]
     text = workflow_md(settings)

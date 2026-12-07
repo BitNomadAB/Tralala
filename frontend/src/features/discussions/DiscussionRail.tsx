@@ -14,7 +14,6 @@ import type { Discussion } from "@/lib/types";
 import { cn, formatDate } from "@/lib/utils";
 import {
   boardPagePath,
-  NOT_YET,
   roundsText,
   runControlBlocked,
   runControls,
@@ -24,6 +23,7 @@ import {
   type RunAction,
 } from "./discussionRules";
 import { isPrivate } from "./privateThreadRules";
+import { modifyBlockedReason } from "./useDiscussionEditing";
 
 // The quiet button, made to read as a line of text in the rail's More.
 const MORE_ITEM =
@@ -48,6 +48,8 @@ export function DiscussionRail({
   onControl,
   busy,
   onCopyLink,
+  onEdit,
+  onDelete,
   level,
 }: {
   boardId: string;
@@ -57,6 +59,8 @@ export function DiscussionRail({
   onControl: (action: RunAction) => void;
   busy: boolean;
   onCopyLink: () => void;
+  onEdit?: (() => void) | undefined;
+  onDelete?: (() => void) | undefined;
   level: 2 | 3;
 }) {
   const statusId = useId();
@@ -64,6 +68,7 @@ export function DiscussionRail({
   // Already read by the page; only a discussion on the board names it.
   const board = useBoard(discussion.card_id === null ? boardId : "");
   const control = runControlBlocked(discussion, busy);
+  const modifyBlocked = modifyBlockedReason(discussion, busy);
   const state = stateOf(discussion, { decidedBy: discussion.decided_by_name, stoppedBy });
   const ticket = discussion.ticket_key ?? discussion.card_title ?? "Ticket";
   return (
@@ -122,6 +127,7 @@ export function DiscussionRail({
             <span className="tabular-nums">{tokensText(discussion.tokens_used)}</span>
           </Fact>
           <Fact label="Started">{formatDate(discussion.created_at)}</Fact>
+          <Fact label="Last modified">{formatDate(discussion.updated_at)}</Fact>
           {discussion.closed_at ? (
             <Fact label="Closed">{formatDate(discussion.closed_at)}</Fact>
           ) : null}
@@ -149,17 +155,32 @@ export function DiscussionRail({
               Copy link
             </Button>
           </li>
-          <li>
-            <ReasonButton
-              variant="quiet"
-              size="sm"
-              className={MORE_ITEM}
-              disabledReason={NOT_YET}
-              onClick={() => undefined}
-            >
-              Cancel discussion
-            </ReasonButton>
-          </li>
+          {onEdit ? (
+            <li>
+              <ReasonButton
+                variant="quiet"
+                size="sm"
+                className={MORE_ITEM}
+                disabledReason={modifyBlocked}
+                onClick={onEdit}
+              >
+                Edit discussion
+              </ReasonButton>
+            </li>
+          ) : null}
+          {onDelete ? (
+            <li>
+              <ReasonButton
+                variant="quiet"
+                size="sm"
+                className={cn(MORE_ITEM, DANGER)}
+                disabledReason={modifyBlocked}
+                onClick={onDelete}
+              >
+                Delete discussion
+              </ReasonButton>
+            </li>
+          ) : null}
         </ul>
       </Expander>
     </aside>

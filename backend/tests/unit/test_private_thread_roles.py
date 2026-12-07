@@ -26,6 +26,7 @@ def private_with_agents(w: Private) -> str:
         {
             "title": "Refund call",
             "question": "Who changes the refund call?",
+            "human_goal": "Who changes the refund call?",
             "participants": [
                 {"kind": "agent", "id": LEAD},
                 {"kind": "agent", "id": COORDINATOR},
@@ -44,7 +45,13 @@ def test_a_key_that_takes_part_writes_no_role_answer_and_its_words_are_known_nam
     w = private_world(settings)
     thread_id = private_with_agents(w)
     w.discussions.add_message(
-        CODEX, GLOBAL, thread_id, DiscussionMessageCreate(content="Shop owns loopQuestions.")
+        CODEX,
+        GLOBAL,
+        thread_id,
+        DiscussionMessageCreate(
+            content="Shop owns loopQuestions.",
+            human_content="Shop owns the question list.",
+        ),
     )
     with w.boards.reader(GLOBAL) as repos:
         roles = {row.participant_id for row in repos.participants.for_thread(thread_id)}
@@ -63,7 +70,13 @@ def test_a_round_in_a_private_thread_asks_its_agents_and_keeps_an_entry_for_one_
     w = private_world(settings)
     thread_id = private_with_agents(w)
     w.discussions.add_message(
-        CODEX, GLOBAL, thread_id, DiscussionMessageCreate(content="Shop owns loopQuestions.")
+        CODEX,
+        GLOBAL,
+        thread_id,
+        DiscussionMessageCreate(
+            content="Shop owns loopQuestions.",
+            human_content="Shop owns the question list.",
+        ),
     )
     # Lead answers with a symbol only the key named; the Coordinator cannot be reached.
     w.scripted.scripts = {

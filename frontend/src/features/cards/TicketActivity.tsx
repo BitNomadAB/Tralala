@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Section } from "@/components/ui/section";
+import { Segmented } from "@/components/ui/segmented";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { renderMarkdown, type MarkdownOptions } from "@/lib/markdown";
 import type { ActivityEntry, CardDetail } from "@/lib/types";
@@ -18,6 +19,11 @@ import type { TicketDiscussions as TicketDiscussionsState } from "./useTicketDis
  * (and a person's confirmation of a human-only one), and each completion comment with its
  * evidence. Says so when nothing is recorded yet.
  */
+const WORK_VIEWS = [
+  { value: "you", label: "For you" },
+  { value: "ai", label: "For AI" },
+] as const;
+
 function TicketWork({
   card,
   level,
@@ -28,56 +34,74 @@ function TicketWork({
   level: 3 | 4;
   ticketHref?: MarkdownOptions["ticketHref"];
 }) {
+  const [viewMode, setViewMode] = useState<"you" | "ai">("you");
   const summary = card.summary_source === "agent" && card.summary ? card.summary : null;
   const completions = completionComments(card.comments ?? []);
+  const hasDual = completions.some((comment) => Boolean(comment.human_content));
   if (summary === null && card.completed_at === null && completions.length === 0) {
     return (
       <EmptyState message="No work recorded yet. A coding session's summaries and the completion with its evidence appear here." />
     );
   }
   return (
-    <ul aria-label="Work" className="m-0 grid list-none grid-cols-1 gap-3 p-0 text-sm">
-      {summary ? (
-        <li className="grid grid-cols-1 gap-1">
-          <span className="text-xs text-[var(--foreground-faint)]">
-            A coding session wrote the summary
-          </span>
-          <p className="m-0">{summary}</p>
-          {card.summary_stale ? (
-            <p className="m-0 text-xs text-[var(--warning)]">
-              The Ticket changed after this summary was written; it may be out of date.
-            </p>
-          ) : null}
-        </li>
+    <div className="grid gap-3">
+      {hasDual ? (
+        <div className="flex justify-end">
+          <Segmented
+            label="Work view"
+            value={viewMode}
+            options={WORK_VIEWS}
+            onChange={setViewMode}
+          />
+        </div>
       ) : null}
-      {card.completed_at ? (
-        <li>
-          <b className="font-semibold">Completed</b>
-          <span className="text-[var(--muted-foreground)]">
-            {" "}
-            · {formatDateTime(card.completed_at)}
-          </span>
-          {card.human_confirmed_at ? (
-            <div className="text-xs text-[var(--foreground-faint)]">
-              A person confirmed the human action · {formatDateTime(card.human_confirmed_at)}
-            </div>
-          ) : null}
-        </li>
-      ) : null}
-      {completions.map((comment) => (
-        <li
-          key={comment.id}
-          className="grid grid-cols-1 gap-1 rounded-lg border border-[var(--border)] p-3"
-        >
-          <span className="text-xs text-[var(--foreground-faint)]">
-            {comment.actor_name ?? "Unknown"} · {formatDateTime(comment.created_at)}
-          </span>
-          <div className="text-sm">
-            {renderMarkdown(comment.content, { ticketHref, headingLevel: level })}
-          </div>
-        </li>
-      ))}
-    </ul>
+      <ul aria-label="Work" className="m-0 grid list-none grid-cols-1 gap-3 p-0 text-sm">
+        {summary ? (
+          <li className="grid grid-cols-1 gap-1">
+            <span className="text-xs text-[var(--foreground-faint)]">
+              A coding session wrote the summary
+            </span>
+            <p className="m-0">{summary}</p>
+            {card.summary_stale ? (
+              <p className="m-0 text-xs text-[var(--warning)]">
+                The Ticket changed after this summary was written; it may be out of date.
+              </p>
+            ) : null}
+          </li>
+        ) : null}
+        {card.completed_at ? (
+          <li>
+            <b className="font-semibold">Completed</b>
+            <span className="text-[var(--muted-foreground)]">
+              {" "}
+              · {formatDateTime(card.completed_at)}
+            </span>
+            {card.human_confirmed_at ? (
+              <div className="text-xs text-[var(--foreground-faint)]">
+                A person confirmed the human action · {formatDateTime(card.human_confirmed_at)}
+              </div>
+            ) : null}
+          </li>
+        ) : null}
+        {completions.map((comment) => {
+          const shown =
+            viewMode === "ai" ? comment.content : (comment.human_content ?? comment.content);
+          return (
+            <li
+              key={comment.id}
+              className="grid grid-cols-1 gap-1 rounded-lg border border-[var(--border)] p-3"
+            >
+              <span className="text-xs text-[var(--foreground-faint)]">
+                {comment.actor_name ?? "Unknown"} · {formatDateTime(comment.created_at)}
+              </span>
+              <div className="text-sm">
+                {renderMarkdown(shown, { ticketHref, headingLevel: level })}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 

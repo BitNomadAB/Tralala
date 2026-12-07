@@ -15,8 +15,8 @@ _NOTE = (
 )
 _ADD = text(
     "INSERT INTO loop_notes (id, loop_id, author_actor_id, author_actor_type, author_name,"
-    " content, content_sha256, created_at) VALUES (:id, :loop_id, :author_actor_id,"
-    " :author_actor_type, :author_name, :content, :content_sha256, :created_at)"
+    " content, content_sha256, created_at, human_content) VALUES (:id, :loop_id, :author_actor_id,"
+    " :author_actor_type, :author_name, :content, :content_sha256, :created_at, :human_content)"
 )
 _LATEST = text(
     f"{_NOTE} WHERE loop_id = :id ORDER BY created_at DESC, rowid DESC LIMIT :limit"
@@ -50,6 +50,7 @@ class SqlLoopNoteRepository:
                 "content": row.content,
                 "content_sha256": row.content_sha256,
                 "created_at": row.created_at,
+                "human_content": row.human_content,
             },
         )
 

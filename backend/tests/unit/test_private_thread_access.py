@@ -107,6 +107,7 @@ def scene(settings: Settings) -> Scene:
         {
             "title": TITLE,
             "question": "Which of you changes the refund call?",
+            "human_goal": "Which of you changes the refund call?",
             "participants": [
                 {"kind": "key", "id": CODEX.actor_id},
                 {"kind": "person", "id": ADA.actor_id},
@@ -138,7 +139,10 @@ def ids(entries: list[dict[str, object]]) -> list[object]:
 
 def say(s: Scene, actor: ActorContext, discussion_id: str, content: str = "Billing.") -> None:
     s.discussions.add_message(
-        actor, GLOBAL, discussion_id, DiscussionMessageCreate(content=content)
+        actor,
+        GLOBAL,
+        discussion_id,
+        DiscussionMessageCreate(content=content, human_content=content),
     )
 
 
@@ -360,7 +364,9 @@ def test_a_key_that_takes_no_part_cannot_write_in_a_private_thread(settings: Set
     same_as_missing(lambda thread: say(s, SHOP_KEY, thread), s.private)
     same_as_missing(
         lambda thread: reply_discussion(
-            s.tools, SHOP_KEY, {"board_id": GLOBAL, "discussion_id": thread, "content": "Mine."}
+            s.tools,
+            SHOP_KEY,
+            {"board_id": GLOBAL, "discussion_id": thread, "for_ai": "Mine.", "for_you": "Mine."},
         ),
         s.private,
     )
@@ -368,7 +374,9 @@ def test_a_key_that_takes_no_part_cannot_write_in_a_private_thread(settings: Set
 
     say(s, CODEX, s.private, "Shop changes it.")
     replied = reply_discussion(
-        s.tools, CODEX, {"board_id": GLOBAL, "discussion_id": s.private, "content": "Done."}
+        s.tools,
+        CODEX,
+        {"board_id": GLOBAL, "discussion_id": s.private, "for_ai": "Done.", "for_you": "Done."},
     )
     say(s, BO, s.private, "Thanks.")
     authors = [m.author_actor_id for m in s.w.global_state().discussion_messages[before:]]
@@ -381,7 +389,12 @@ def test_every_other_write_answers_a_key_that_takes_no_part_as_for_no_thread(
 ) -> None:
     s = scene(settings)
     question = PrivateDiscussionCreate.model_validate(
-        {"title": "x", "question": "y", "participants": [{"kind": "person", "id": ADA.actor_id}]}
+        {
+            "title": "x",
+            "question": "y",
+            "human_goal": "Plain summary.",
+            "participants": [{"kind": "person", "id": ADA.actor_id}],
+        }
     )
 
     same_as_missing(lambda thread: s.discussions.close(SHOP_KEY, GLOBAL, thread), s.private)
@@ -418,7 +431,8 @@ def test_the_duplicate_check_of_ask_agents_reads_only_what_the_key_reads(
     arguments: dict[str, JsonValue] = {
         "board_id": GLOBAL,
         "title": TITLE,
-        "question": "Which of you changes the refund call?",
+        "for_ai": "Which of you changes the refund call?",
+        "for_you": "Which of you changes the refund call?",
         "agent_ids": [LEAD],
         "background": True,
     }

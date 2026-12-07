@@ -14,7 +14,7 @@ without a database or a wait.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from threading import Lock
@@ -36,6 +36,14 @@ class BoardWorker(TypedDict):
     actor_id: str
     name: str
     worked_at: str
+
+
+class ActiveKey(TypedDict):
+    """An enabled worker key active on a board within the window: safe for read_board."""
+
+    id: str
+    name: str
+    last_active_at: str
 
 
 class RouteKey(TypedDict):
@@ -132,6 +140,47 @@ class BoardWorkService:
             {"actor_id": row.actor_id, "name": actor.name, "worked_at": row.worked_at}
             for row in rows
             if (actor := actors.get(row.actor_id)) is not None and actor.disabled_at is None
+        ]
+
+    def active_keys(
+        self,
+        board_id: str,
+        *,
+        readable_board_ids: Collection[str] | None = None,
+        days: int | None = None,
+    ) -> list[ActiveKey]:
+        """The enabled worker keys active on ``board_id`` within ``days`` (the window when None),
+        newest activity first. For the global board, only keys that worked on a board in
+        ``readable_board_ids`` are returned (deduplicated by newest activity), never keys from
+        boards the caller may not read and never disabled keys or user accounts."""
+        since = self._since(days)
+        with self.store.reader() as repos:
+            board = repos.boards.get(board_id)
+            if board is None:
+                return []
+            if board.is_global == 1:
+                if not readable_board_ids:
+                    return []
+                rows = repos.board_work.on_boards(list(readable_board_ids), since=since)
+            else:
+                rows = repos.board_work.on_board(board_id, since=since)
+            actors = repos.actors.many({row.actor_id for row in rows})
+        latest: dict[str, tuple[str, str]] = {}
+        for row in rows:
+            actor = actors.get(row.actor_id)
+            if actor is None or actor.disabled_at is not None or actor.type != "agent":
+                continue
+            previous = latest.get(row.actor_id)
+            if previous is None or row.worked_at > previous[1]:
+                latest[row.actor_id] = (actor.name, row.worked_at)
+        ranked = sorted(
+            latest.items(),
+            key=lambda item: (-ord(item[1][1][0]) if item[1][1] else 0, item[1][0].casefold()),
+        )
+        ranked.sort(key=lambda item: item[1][1], reverse=True)
+        return [
+            {"id": actor_id, "name": name, "last_active_at": last_active_at}
+            for actor_id, (name, last_active_at) in ranked
         ]
 
     def reach(self, actor_id: str | None) -> BoardReach:

@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { useReadiness } from "@/lib/queries";
 import type { Board, Loop, LoopSummary } from "@/lib/types";
+import { formatDate } from "@/lib/utils";
 import {
   completionMenuItems,
   completionOffered,
@@ -114,6 +115,10 @@ export function LoopHeader({
             <span className="tabular-nums">
               {loop.progress.ticket_completed}/{loop.progress.ticket_total} Tickets done
               {loop.plan ? ` · ${loop.plan.phase_count} phases` : ""}
+            </span>
+            <span className="text-xs tabular-nums text-[var(--foreground-faint)]">
+              Created <time dateTime={loop.created_at}>{formatDate(loop.created_at)}</time> · Last
+              modified <time dateTime={loop.updated_at}>{formatDate(loop.updated_at)}</time>
             </span>
           </div>
         </div>

@@ -151,6 +151,7 @@ def comment(w: World, comment_id: str, content: str, *, actor_id: str = "actor-1
         content=content,
         created_at=NOW,
         updated_at=NOW,
+        human_content=None,
     )
     return comment_id
 
