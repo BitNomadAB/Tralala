@@ -193,7 +193,12 @@ def private_world(settings: Settings) -> Private:
 
 def asking(**extra: object) -> DiscussionCreate:
     return DiscussionCreate.model_validate(
-        {"title": "Who owns the payment API?", "goal": "Two projects call it.", **extra}
+        {
+            "title": "Who owns the payment API?",
+            "goal": "Two projects call it.",
+            "human_goal": "Two projects call it.",
+            **extra,
+        }
     )
 
 
@@ -202,6 +207,7 @@ def follow_up(*participants: tuple[str, str]) -> PrivateDiscussionCreate:
         {
             "title": "Shop and Billing, the details",
             "question": "Which of you changes the refund call?",
+            "human_goal": "Which of you changes the refund call?",
             "participants": [{"kind": kind, "id": member} for kind, member in participants],
         }
     )
@@ -245,7 +251,12 @@ def members(entry: DiscussionEntry) -> list[tuple[object, object, object]]:
 
 
 def say(w: Private, actor: ActorContext, thread_id: str, content: str = "Billing does.") -> None:
-    w.discussions.add_message(actor, GLOBAL, thread_id, DiscussionMessageCreate(content=content))
+    w.discussions.add_message(
+        actor,
+        GLOBAL,
+        thread_id,
+        DiscussionMessageCreate(content=content, human_content=content),
+    )
 
 
 def messages_of(w: Private, thread_id: str) -> list[DiscussionMessagesRow]:
@@ -493,7 +504,10 @@ def test_a_comment_after_the_silent_close_is_marked_and_the_thread_stays_closed(
     w.clock.now = "2026-12-20T09:00:00Z"
 
     w.discussions.add_message(
-        CODEX, GLOBAL, thread_id, DiscussionMessageCreate(content="One more thing.")
+        CODEX,
+        GLOBAL,
+        thread_id,
+        DiscussionMessageCreate(content="One more thing.", human_content="One more thing."),
     )
 
     late = messages_of(w, thread_id)[-1]

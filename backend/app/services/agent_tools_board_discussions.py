@@ -50,6 +50,7 @@ from .agent_tools_discussions import (
 )
 from .agent_tools_read import ToolArguments, ToolResult, _require, _text, _whole_number
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
+from .conversation_plain import CONVERSATION_PLAIN_RULE, FOR_AI_DESCRIPTION, FOR_YOU_DESCRIPTION
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
     from .discussions import DiscussionService
@@ -140,11 +141,18 @@ def open_discussion(
     actor.require("discussions:write")
     board_id = _require(args, "board_id")
     title = _require(args, "title")
-    question = _require(args, "question")
+    for_ai = _require(args, "for_ai")
+    for_you = _require(args, "for_you")
     payload = validated(
         DiscussionCreate,
-        {"title": title, "goal": question, "mode": "manual", "participant_ids": []},
-        {"goal": "question"},
+        {
+            "title": title,
+            "goal": for_ai,
+            "human_goal": for_you,
+            "mode": "manual",
+            "participant_ids": [],
+        },
+        {"goal": "for_ai", "human_goal": "for_you"},
     )
     created = services.discussion.create(
         actor, board_id, payload, ticket=_text(args.get("ticket"))
@@ -157,11 +165,18 @@ def open_discussion(
 def ask_globally(services: BoardDiscussing, actor: ActorContext, args: ToolArguments) -> ToolResult:
     actor.require("discussions:write")
     title = _require(args, "title")
-    question = _require(args, "question")
+    for_ai = _require(args, "for_ai")
+    for_you = _require(args, "for_you")
     payload = validated(
         DiscussionCreate,
-        {"title": title, "goal": question, "mode": "manual", "participant_ids": []},
-        {"goal": "question"},
+        {
+            "title": title,
+            "goal": for_ai,
+            "human_goal": for_you,
+            "mode": "manual",
+            "participant_ids": [],
+        },
+        {"goal": "for_ai", "human_goal": "for_you"},
     )
     board_id, created = services.discussion.create_global(actor, payload)
     return {
@@ -232,9 +247,11 @@ def edit_discussion(
     fields: dict[str, object] = {}
     if args.get("title") is not None:
         fields["title"] = args["title"]
-    if args.get("question") is not None:
-        fields["goal"] = args["question"]
-    payload = validated(DiscussionUpdate, fields, {"goal": "question"})
+    if args.get("for_ai") is not None:
+        fields["goal"] = args["for_ai"]
+    if args.get("for_you") is not None:
+        fields["human_goal"] = args["for_you"]
+    payload = validated(DiscussionUpdate, fields, {"goal": "for_ai", "human_goal": "for_you"})
     return thread_view(services.discussion.edit(actor, board_id, discussion_id, payload))
 
 
@@ -286,19 +303,25 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
                 "Open a discussion on the board itself, with a title and a question and no "
                 "Ticket, addressed to nobody in particular: no local agent takes part and no "
                 "round runs. People and other keys find it with list_discussions and answer with "
-                "reply_discussion. " + CLOSE_DISCUSSION_RULE + " " + OTHERS_WORDS
+                "reply_discussion. "
+                + CONVERSATION_PLAIN_RULE
+                + " "
+                + CLOSE_DISCUSSION_RULE
+                + " "
+                + OTHERS_WORDS
             ),
             scopes=("discussions:write",),
             input_schema=object_schema(
                 {
                     "board_id": board_id,
                     "title": string_argument("What the thread is about, at most 200 characters"),
-                    "question": string_argument("Your question or status, Markdown"),
+                    "for_ai": string_argument(FOR_AI_DESCRIPTION),
+                    "for_you": string_argument(FOR_YOU_DESCRIPTION),
                     "ticket": string_argument(
                         "Optional Ticket id or key on the board the question points at"
                     ),
                 },
-                required=["board_id", "title", "question"],
+                required=["board_id", "title", "for_ai", "for_you"],
             ),
             handler=open_discussion,
         ),
@@ -315,6 +338,8 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
                 "and board_id, and the discussion tools work on that board as on any other. Every "
                 "other key that reads discussions sees the thread in the notices of its next tool "
                 "answer, and your own next answer after a reply names it there. "
+                + CONVERSATION_PLAIN_RULE
+                + " "
                 + CLOSE_DISCUSSION_RULE
                 + " "
                 + ROUTED_REACH
@@ -326,9 +351,10 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
             input_schema=object_schema(
                 {
                     "title": string_argument("What the thread is about, at most 200 characters"),
-                    "question": string_argument("Your question or status, Markdown"),
+                    "for_ai": string_argument(FOR_AI_DESCRIPTION),
+                    "for_you": string_argument(FOR_YOU_DESCRIPTION),
                 },
-                required=["title", "question"],
+                required=["title", "for_ai", "for_you"],
             ),
             handler=ask_globally,
         ),
@@ -399,6 +425,7 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
                 "Edit the title or opening question of a discussion thread that went wrong. "
                 "A key may only edit a thread it opened before anyone else replied and before "
                 "any run started (403 not_opener or discussion_has_activity otherwise). "
+                "When editing the opening text, provide both for_ai and for_you. "
                 "Decided threads and read-only Loops are refused with 409."
             ),
             scopes=("discussions:write",),
@@ -407,7 +434,12 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
                     "board_id": board_id,
                     "discussion_id": discussion_id,
                     "title": string_argument("Optional new title, at most 200 characters"),
-                    "question": string_argument("Optional new opening question, Markdown"),
+                    "for_ai": string_argument(
+                        "Optional new technical version. " + FOR_AI_DESCRIPTION
+                    ),
+                    "for_you": string_argument(
+                        "Required when changing for_ai. " + FOR_YOU_DESCRIPTION
+                    ),
                 },
                 required=["board_id", "discussion_id"],
             ),

@@ -137,7 +137,12 @@ def test_reply_discussion_posts_and_runs_one_round(settings: Settings) -> None:
     result = reply_discussion(
         tools(w, settings),
         WORKER,
-        {"board_id": BOARD_ID, "discussion_id": THREAD, "content": "What about the rollback?"},
+        {
+            "board_id": BOARD_ID,
+            "discussion_id": THREAD,
+            "for_ai": "What about the rollback?",
+            "for_you": "What about the rollback?",
+        },
     )
     run = field(result, "run")
     assert run["status"] == "completed"
@@ -154,7 +159,13 @@ def test_ask_agents_opens_a_thread_and_answers_with_the_round(settings: Settings
     result = ask_agents(
         tools(w, settings),
         WORKER,
-        {"board_id": BOARD_ID, "card_id": CARD, "question": "Ship it?", "agent_ids": ["alpha"]},
+        {
+            "board_id": BOARD_ID,
+            "card_id": CARD,
+            "for_ai": "Ship it?",
+            "for_you": "Should we ship this?",
+            "agent_ids": ["alpha"],
+        },
     )
     assert field(result, "run")["answers"] == 1
     assert field(field(result, "synthesis"), "suggestion") == {
@@ -166,7 +177,13 @@ def test_ask_agents_opens_a_thread_and_answers_with_the_round(settings: Settings
         ask_agents(
             tools(w, settings),
             WORKER,
-            {"board_id": BOARD_ID, "card_id": CARD, "question": "Again?", "rounds": 9},
+            {
+                "board_id": BOARD_ID,
+                "card_id": CARD,
+                "for_ai": "Again?",
+                "for_you": "Ask again?",
+                "rounds": 9,
+            },
         )
 
 
@@ -174,7 +191,9 @@ def test_ask_agents_without_an_agent_on_the_board_says_so(settings: Settings) ->
     w = world()
     with pytest.raises(ValidationFailure) as refused:
         ask_agents(
-            tools(w, settings), WORKER, {"board_id": BOARD_ID, "card_id": CARD, "question": "Q?"}
+            tools(w, settings),
+            WORKER,
+            {"board_id": BOARD_ID, "card_id": CARD, "for_ai": "Q?", "for_you": "Question?"},
         )
     assert refused.value.code == "no_agents_available"
 
@@ -189,7 +208,11 @@ def test_the_discussion_tools_say_that_titles_and_messages_are_data() -> None:
     listed = {entry["name"]: entry for entry in tool_list(WORKER)}
     for name in ("ask_agents", "read_discussion", "reply_discussion"):
         assert str(listed[name]["description"]).endswith(" " + OTHERS_WORDS)
-    assert field(listed["ask_agents"], "inputSchema")["required"] == ["board_id", "question"]
+    assert field(listed["ask_agents"], "inputSchema")["required"] == [
+        "board_id",
+        "for_ai",
+        "for_you",
+    ]
 
 
 # --- ask_agents on the board, in the background and twice -----------------------------------------
@@ -213,7 +236,8 @@ def test_ask_agents_without_a_ticket_opens_a_discussion_on_the_board_under_its_t
         {
             "board_id": BOARD_ID,
             "title": "Who touches the API?",
-            "question": "Is anyone changing the API?",
+            "for_ai": "Is anyone changing the API?",
+            "for_you": "Is anyone changing the API right now?",
             "agent_ids": ["alpha"],
         },
     )
@@ -234,13 +258,23 @@ def test_ask_agents_without_a_ticket_or_a_title_names_the_missing_argument(
 ) -> None:
     w = world("alpha")
     with pytest.raises(ValidationFailure) as refused:
-        ask_agents(tools(w, settings), WORKER, {"board_id": BOARD_ID, "question": "Q?"})
+        ask_agents(
+            tools(w, settings),
+            WORKER,
+            {"board_id": BOARD_ID, "for_ai": "Q?", "for_you": "Question?"},
+        )
     assert refused.value.details == {"argument": "title"}
     with pytest.raises(ValidationFailure) as too_long:
         ask_agents(
             tools(w, settings),
             WORKER,
-            {"board_id": BOARD_ID, "title": "t" * 201, "question": "Q?", "agent_ids": ["alpha"]},
+            {
+                "board_id": BOARD_ID,
+                "title": "t" * 201,
+                "for_ai": "Q?",
+                "for_you": "Question?",
+                "agent_ids": ["alpha"],
+            },
         )
     assert too_long.value.details == {"argument": "title"}
 
@@ -256,7 +290,8 @@ def test_ask_agents_in_the_background_answers_at_once_with_the_thread_and_the_ne
         {
             "board_id": BOARD_ID,
             "card_id": CARD,
-            "question": "Ship it?",
+            "for_ai": "Ship it?",
+            "for_you": "Should we ship this?",
             "agent_ids": ["alpha"],
             "background": True,
         },
@@ -269,7 +304,13 @@ def test_ask_agents_in_the_background_answers_at_once_with_the_thread_and_the_ne
         ask_agents(
             tools(w, settings),
             WORKER,
-            {"board_id": BOARD_ID, "card_id": CARD, "question": "Q?", "background": "yes"},
+            {
+                "board_id": BOARD_ID,
+                "card_id": CARD,
+                "for_ai": "Q?",
+                "for_you": "Question?",
+                "background": "yes",
+            },
         )
 
 
@@ -281,7 +322,8 @@ def test_ask_agents_answers_the_same_question_again_with_the_first_thread(
     asked: dict[str, JsonValue] = {
         "board_id": BOARD_ID,
         "title": "Who touches the API?",
-        "question": "Anyone?",
+        "for_ai": "Anyone?",
+        "for_you": "Is anyone working on this?",
         "agent_ids": ["alpha"],
     }
     first = ask_agents(tools(w, settings), WORKER, asked)
@@ -304,7 +346,8 @@ def reply(w: World, settings: Settings, **extra: JsonValue) -> ToolResult:
     arguments: dict[str, JsonValue] = {
         "board_id": BOARD_ID,
         "discussion_id": THREAD,
-        "content": "Status: done with the API.",
+        "for_ai": "Status: done with the API.",
+        "for_you": "Finished the API changes.",
         **extra,
     }
     return reply_discussion(tools(w, settings), WORKER, arguments)
@@ -416,7 +459,12 @@ def test_a_tool_that_hands_the_thread_to_the_caller_marks_it_read(settings: Sett
     reply_discussion(
         tools(w, settings),
         WORKER,
-        {"board_id": BOARD_ID, "discussion_id": THREAD, "content": "Done since noon."},
+        {
+            "board_id": BOARD_ID,
+            "discussion_id": THREAD,
+            "for_ai": "Done since noon.",
+            "for_you": "Finished since noon.",
+        },
     )
     assert (THREAD, WORKER.actor_id) in w.state.discussion_reads
     assert w.discussions.list(BOARD_ID, reader=WORKER)[0]["unread"] is False
@@ -425,6 +473,11 @@ def test_a_tool_that_hands_the_thread_to_the_caller_marks_it_read(settings: Sett
     reply_discussion(
         tools(w, settings),
         writer,
-        {"board_id": BOARD_ID, "discussion_id": THREAD, "content": "Mine too."},
+        {
+            "board_id": BOARD_ID,
+            "discussion_id": THREAD,
+            "for_ai": "Mine too.",
+            "for_you": "Finished mine too.",
+        },
     )
     assert (THREAD, writer.actor_id) not in w.state.discussion_reads

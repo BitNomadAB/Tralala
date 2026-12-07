@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import ValidationFailure
 from app.schemas.discussions import (
@@ -219,3 +220,35 @@ def test_comment_and_loop_note_services_enforce_for_you_for_keys_only() -> None:
     # Human note requires only content and keeps human_content as None.
     human_note, _ = nw.loop_notes.add(HUMAN, BOARD_ID, LOOP, "Release looks ready.")
     assert human_note["human_content"] is None
+
+
+def test_all_eight_ai_writing_tools_require_for_ai_before_for_you(settings: Settings) -> None:
+    from app.api.llms_documents import tools_md, workflow_md
+    from app.api.mcp import INSTRUCTIONS
+    from app.services.agent_tools import CONVERSATION_PLAIN_RULE, tool_catalog
+
+    catalogue = tool_catalog()
+    write_tools = (
+        "open_discussion",
+        "ask_globally",
+        "ask_agents",
+        "open_private_thread",
+        "reply_discussion",
+        "comment_ticket",
+        "complete_ticket",
+        "write_note",
+    )
+    for name in write_tools:
+        tool = catalogue[name]
+        props = list(tool.input_schema["properties"].keys())
+        required = list(tool.input_schema["required"])
+        assert "for_ai" in props and "for_you" in props, name
+        assert props.index("for_ai") < props.index("for_you"), name
+        assert "for_ai" in required and "for_you" in required, name
+        assert required.index("for_ai") < required.index("for_you"), name
+
+    edit_props = list(catalogue["edit_discussion"].input_schema["properties"].keys())
+    assert edit_props.index("for_ai") < edit_props.index("for_you")
+    assert CONVERSATION_PLAIN_RULE in INSTRUCTIONS
+    assert CONVERSATION_PLAIN_RULE in tools_md(settings)
+    assert "`for_ai` -> `for_you`" in workflow_md(settings)

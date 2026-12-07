@@ -8,6 +8,7 @@ the real service on the typed fakes.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Protocol
 
 from ..core.context import ActorContext
@@ -28,13 +29,20 @@ class NoteKeeping(Protocol):
     def loop_notes(self) -> LoopNoteService: ...
 
 
+def _note_view(note: Mapping[str, object]) -> ToolResult:
+    return {**note, "for_ai": note["content"], "for_you": note["human_content"]}
+
+
 def write_note(services: NoteKeeping, actor: ActorContext, args: ToolArguments) -> ToolResult:
     actor.require("loops:write")
     board_id = _require(args, "board_id")
     loop_id = _require(args, "loop_id")
-    content = _require(args, "content")
-    note, deduplicated = services.loop_notes.add(actor, board_id, loop_id, content)
-    answer: ToolResult = {"note": note}
+    for_ai = _require(args, "for_ai")
+    for_you = _require(args, "for_you")
+    note, deduplicated = services.loop_notes.add(
+        actor, board_id, loop_id, for_ai, human_content=for_you
+    )
+    answer: ToolResult = {"note": _note_view(note)}
     if deduplicated:
         answer["deduplicated"] = True
     return answer
@@ -48,7 +56,7 @@ def read_notes(services: NoteKeeping, actor: ActorContext, args: ToolArguments) 
     page = services.loop_notes.list(
         actor, board_id, loop_id, limit=limit, before=_text(args.get("before"))
     )
-    notes = page["notes"]
+    notes = [_note_view(note) for note in page["notes"]]
     return {
         "notes": notes,
         "count": page["count"],

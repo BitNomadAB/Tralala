@@ -659,7 +659,14 @@ def _read_ticket(
             "needs_person": card["needs_person"],
             "human_instructions": card["human_instructions"],
             "checklists": services.checklist.list(board_id, card_id),
-            "comments": services.comment.list(board_id, card_id),
+            "comments": [
+                {
+                    **comment,
+                    "for_ai": comment["content"],
+                    "for_you": comment["human_content"],
+                }
+                for comment in services.comment.list(board_id, card_id)
+            ],
             "person_notes": person_notes(
                 services.card_note.list(actor, board_id, loop_id, card_id)
             ),

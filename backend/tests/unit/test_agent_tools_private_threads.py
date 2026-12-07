@@ -86,7 +86,8 @@ def arguments(w: Private, *named: tuple[str, str]) -> dict[str, JsonValue]:
         "board_id": GLOBAL,
         "discussion_id": w.question,
         "title": TITLE,
-        "question": "Which of you changes the refund call?",
+        "for_ai": "Which of you changes the refund call?",
+        "for_you": "Which team changes the refund call?",
         "participants": participants(*named),
     }
 
@@ -206,10 +207,18 @@ def test_only_the_participating_keys_get_the_notice_of_a_private_thread(settings
     read_discussion(Tools(w.discussions), CODEX, {"board_id": GLOBAL, "discussion_id": thread_id})
     assert all(thread != thread_id for thread, _ in notices_of(w, CODEX))
     w.discussions.add_message(
-        CODEX, GLOBAL, thread_id, DiscussionMessageCreate(content="Billing does.")
+        CODEX,
+        GLOBAL,
+        thread_id,
+        DiscussionMessageCreate(content="Billing does.", human_content="Billing handles it."),
     )
     w.discussions.add_message(
-        OPENER, GLOBAL, thread_id, DiscussionMessageCreate(content="Then Billing it is.")
+        OPENER,
+        GLOBAL,
+        thread_id,
+        DiscussionMessageCreate(
+            content="Then Billing it is.", human_content="Great, Billing will take it."
+        ),
     )
     assert (thread_id, "private_thread") in notices_of(w, CODEX)
     # Its opener keeps the reason it has in any thread.
@@ -291,6 +300,7 @@ def test_a_round_in_a_private_thread_on_the_global_board_routes_nothing(
         {
             "title": TITLE,
             "question": "Where does the refund call belong?",
+            "human_goal": "Where does the refund call belong?",
             "participants": [
                 {"kind": "agent", "id": "agent-arch"},
                 {"kind": "agent", "id": "agent-coord"},
@@ -355,7 +365,8 @@ def test_open_private_thread_works_standalone_without_a_parent_discussion(
     standalone_args: dict[str, JsonValue] = {
         "board_id": GLOBAL,
         "title": "Direct sync between two keys",
-        "question": "Can we align on the payload shape?",
+        "for_ai": "Can we align on the payload shape?",
+        "for_you": "Can we align on the data format we both expect?",
         "participants": participants(("key", "Codex")),
     }
     created = open_private_thread(Tools(w.discussions), OPENER, standalone_args)

@@ -26,6 +26,7 @@ from ..schemas.discussions import PrivateDiscussionNamed
 from .agent_tools_discussions import OTHERS_WORDS, thread_view, validated
 from .agent_tools_read import ToolArguments, ToolResult, _require, _text
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
+from .conversation_plain import CONVERSATION_PLAIN_RULE, FOR_AI_DESCRIPTION, FOR_YOU_DESCRIPTION
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
     from .discussions import DiscussionService
@@ -63,10 +64,11 @@ def open_private_thread(
         PrivateDiscussionNamed,
         {
             "title": _require(args, "title"),
-            "question": _require(args, "question"),
+            "question": _require(args, "for_ai"),
+            "human_goal": _require(args, "for_you"),
             "participants": args.get("participants"),
         },
-        {},
+        {"question": "for_ai", "human_goal": "for_you"},
     )
     created = services.discussion.create_private_named(actor, board_id, discussion_id, payload)
     view = thread_view(created)
@@ -118,7 +120,10 @@ def private_thread_tools(board_id: ArgumentSchema) -> list[AgentTool]:
                 "not_in_question, a thread on a Ticket with 409 parent_on_ticket and a private "
                 "thread with 409 parent_private. A name no enabled participant of its kind bears "
                 "is refused with 422 participant_unknown and one that several bear with 422 "
-                "participant_ambiguous: name that one by its id. " + OTHERS_WORDS
+                "participant_ambiguous: name that one by its id. "
+                + CONVERSATION_PLAIN_RULE
+                + " "
+                + OTHERS_WORDS
             ),
             scopes=("discussions:write",),
             input_schema=object_schema(
@@ -129,10 +134,11 @@ def private_thread_tools(board_id: ArgumentSchema) -> list[AgentTool]:
                         "open a standalone direct private thread on the board"
                     ),
                     "title": string_argument("What the thread is about, at most 200 characters"),
-                    "question": string_argument("Your question to the participants, Markdown"),
+                    "for_ai": string_argument(FOR_AI_DESCRIPTION),
+                    "for_you": string_argument(FOR_YOU_DESCRIPTION),
                     "participants": _participants_argument(),
                 },
-                required=["board_id", "title", "question", "participants"],
+                required=["board_id", "title", "for_ai", "for_you", "participants"],
             ),
             handler=open_private_thread,
         ),

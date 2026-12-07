@@ -19,7 +19,6 @@ from app.schemas.discussions import (
     DiscussionScope,
     DiscussionState,
 )
-from app.services.discussions import DiscussionService
 from app.services.events import STATUS_CHANGED, EventService
 from tests.unit.fakes.board import BOARD_ID, FakeBoardChecks, discussion_row, loop_row
 from tests.unit.test_discussion_services import (
@@ -371,5 +370,8 @@ def test_a_message_that_points_at_an_unknown_ticket_is_refused() -> None:
     assert w.state.discussion_messages == []
 
 
-def test_nothing_deletes_a_thread_or_a_message() -> None:
-    assert [name for name in dir(DiscussionService) if "delete" in name or "remove" in name] == []
+def test_deletion_is_soft_delete_only_and_preserves_rows() -> None:
+    """Deleting a thread or message stamps deleted_at rather than removing rows from SQLite."""
+    w = world()
+    w.discussions.delete(ADA, BOARD_ID, THREAD)
+    assert w.state.discussions[THREAD].deleted_at is not None

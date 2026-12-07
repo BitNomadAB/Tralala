@@ -146,12 +146,29 @@ def test_notes_page_oldest_first_from_the_newest_and_before_a_note() -> None:
 
 def test_write_note_and_read_notes_run_the_service() -> None:
     world = note_world()
-    deployed = {"board_id": BOARD_ID, "loop_id": LOOP, "content": "Deployed"}
+    deployed = {
+        "board_id": BOARD_ID,
+        "loop_id": LOOP,
+        "for_ai": "Deployed",
+        "for_you": "Deployed to production.",
+    }
     written = write_note(world, WORKER, deployed)
-    assert written == {"note": world.loop_notes.list(READER, BOARD_ID, LOOP)["notes"][0]}
+    stored = world.loop_notes.list(READER, BOARD_ID, LOOP)["notes"][0]
+    assert written == {
+        "note": {**stored, "for_ai": "Deployed", "for_you": "Deployed to production."}
+    }
     assert write_note(world, WORKER, deployed) == written | {"deduplicated": True}
     world.clock.now = at(1)
-    write_note(world, WORKER, {"board_id": BOARD_ID, "loop_id": LOOP, "content": "Open: docs"})
+    write_note(
+        world,
+        WORKER,
+        {
+            "board_id": BOARD_ID,
+            "loop_id": LOOP,
+            "for_ai": "Open: docs",
+            "for_you": "Documentation still needs an update.",
+        },
+    )
     page = read_notes(world, READER, {"board_id": BOARD_ID, "loop_id": LOOP, "limit": 1})
     assert (page["count"], page["older"]) == (2, "id-3")
     older = read_notes(world, READER, {"board_id": BOARD_ID, "loop_id": LOOP, "before": "id-3"})

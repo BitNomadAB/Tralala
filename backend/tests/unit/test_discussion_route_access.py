@@ -240,7 +240,8 @@ def test_every_write_path_of_a_key_outside_the_route_is_refused(settings: Settin
     arguments: dict[str, JsonValue] = {
         "board_id": GLOBAL,
         "discussion_id": thread_id,
-        "content": "Mine.",
+        "for_ai": "Mine.",
+        "for_you": "Mine.",
     }
     with pytest.raises(Forbidden) as by_tool:
         reply_discussion(Tools(w.discussions, w.runs), BILLING_KEY, arguments)

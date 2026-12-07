@@ -374,7 +374,9 @@ def test_a_ticket_with_an_open_wait_is_not_completed_until_a_person_clears_it(
     answer = None
     with pytest.raises(Conflict) as refused:
         answer = complete_ticket(
-            w, WORKER, {"board_id": BOARD_ID, "card_id": "t", "summary": "Done."}
+            w,
+            WORKER,
+            {"board_id": BOARD_ID, "card_id": "t", "for_ai": "Done.", "for_you": "Done."},
         )
     assert answer is None
     assert refused.value.code == "ticket_waiting"
@@ -392,7 +394,9 @@ def test_a_ticket_with_an_open_wait_is_not_completed_until_a_person_clears_it(
         )
     assert confirmation.value.code == "ticket_waiting"
     w.ticket_work.clear_wait(PERSON, BOARD_ID, LOOP, "t", TicketWaitClear(version=1))
-    done = complete_ticket(w, WORKER, {"board_id": BOARD_ID, "card_id": "t", "summary": "Done."})
+    done = complete_ticket(
+        w, WORKER, {"board_id": BOARD_ID, "card_id": "t", "for_ai": "Done.", "for_you": "Done."}
+    )
     assert w.state.cards["t"].completed_at == STAMP
     assert "ticket" in done
 

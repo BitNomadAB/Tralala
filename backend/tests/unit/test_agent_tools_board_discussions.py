@@ -64,7 +64,8 @@ def opened(w: World, actor: ActorContext = CLAUDE, **extra: JsonValue) -> ToolRe
     arguments: dict[str, JsonValue] = {
         "board_id": BOARD_ID,
         "title": "Who touches the API?",
-        "question": "I am changing the login routes. Anyone else there?",
+        "for_ai": "I am changing the login routes. Anyone else there?",
+        "for_you": "I am changing the login routes. Anyone else working there?",
         **extra,
     }
     return open_discussion(Tools(w.discussions), actor, arguments)
@@ -105,11 +106,13 @@ def test_open_discussion_points_its_question_at_a_ticket_by_key() -> None:
 def test_open_discussion_names_the_argument_it_misses() -> None:
     w = world()
     with pytest.raises(ValidationFailure) as refused:
-        open_discussion(Tools(w.discussions), CLAUDE, {"board_id": BOARD_ID, "question": "Q?"})
+        open_discussion(
+            Tools(w.discussions), CLAUDE, {"board_id": BOARD_ID, "for_ai": "Q?", "for_you": "Q?"}
+        )
     assert refused.value.details == {"argument": "title"}
     with pytest.raises(ValidationFailure) as long_question:
-        opened(w, question="x" * 20_001)
-    assert long_question.value.details == {"argument": "question"}
+        opened(w, for_ai="x" * 20_001)
+    assert long_question.value.details == {"argument": "for_ai"}
 
 
 def test_open_discussion_needs_the_write_scope() -> None:
@@ -263,10 +266,13 @@ def test_edit_discussion_and_delete_discussion_let_opener_fix_or_remove_a_mistak
             "board_id": BOARD_ID,
             "discussion_id": discussion_id,
             "title": "Corrected title",
-            "question": "Corrected question",
+            "for_ai": "Corrected technical question",
+            "for_you": "Corrected plain question",
         },
     )
     assert edited["title"] == "Corrected title"
+    assert edited["for_ai"] == "Corrected technical question"
+    assert edited["for_you"] == "Corrected plain question"
     deleted = delete_discussion(
         Tools(w.discussions),
         CLAUDE,

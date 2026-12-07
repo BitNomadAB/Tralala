@@ -30,6 +30,16 @@ CONVERSATION_PLAIN_RULE: Final = (
     "file paths, file names, UUIDs or raw code symbols)."
 )
 
+FOR_AI_DESCRIPTION: Final = (
+    "Full technical version for AI agents and developers (Markdown; may include file paths, "
+    "code symbols, diffs or evidence). Write this first."
+)
+
+FOR_YOU_DESCRIPTION: Final = (
+    "Plain human-readable summary for people (at most 1500 characters; no code fences, backticks, "
+    "file paths, file names, UUIDs or raw code symbols). Write this second by simplifying for_ai."
+)
+
 
 class PlainProblem(TypedDict):
     """One plain-language rule violation on ``for_you``."""
@@ -84,6 +94,8 @@ def require_for_you(
 
 __all__ = [
     "CONVERSATION_PLAIN_RULE",
+    "FOR_AI_DESCRIPTION",
+    "FOR_YOU_DESCRIPTION",
     "FOR_YOU_INVALID",
     "FOR_YOU_MAX_CHARS",
     "FOR_YOU_REQUIRED",
