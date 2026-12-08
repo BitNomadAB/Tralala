@@ -29,6 +29,7 @@ class ArgumentSchema(TypedDict, total=False):
 
     type: Required[str]
     description: str
+    enum: list[str]
     items: ArgumentSchema
     minimum: int
     maximum: int

@@ -32,6 +32,7 @@ from ..repositories.search import FullTextIndex
 from ..schemas.loops import LegacyImportRequest
 from .activity import activity_entry
 from .attachments import attachment_path
+from .decision_requests import with_asked_through
 from .loop_history_snapshot import (
     HISTORY_SCHEMA_VERSION,
     MAX_SEARCH_TEXT,
@@ -120,6 +121,8 @@ class LoopHistoryService:
         qa_approval_id: str | None,
         attestation: Mapping[str, object],
         board_id: str,
+        qa_status: str | None = None,
+        workflow_mode: str = "strict",
     ) -> HistoryEntry:
         """Atomically capture history and mark the Loop completed. Idempotent.
 
@@ -127,9 +130,21 @@ class LoopHistoryService:
         (``without_plan``) has no QA: a person's acceptance of its work closes it
         (``409 approval_required`` without one), and its record says ``qa_status`` ``not_run``.
 
-        Finalizing is a signed-in person's, never a key's: also a decision in the editor through a
-        key with the right is refused here (AGENTS.md rule 11a)."""
-        actor.require_human("Finalizing a Loop")
+        Finalizing is a signed-in person's act, with the single opt-in Fasttrack exception when
+        closing a Fasttrack board Loop (``qa_status == "fasttrack_verified"`` or ``without_plan``)
+        through ``fasttrack_key``; Strict boards, formal QA and ``editor_form`` keys are always
+        refused here."""
+        if (
+            actor.editor_decision is not None
+            and actor.editor_decision.channel == "fasttrack_key"
+            and workflow_mode == "fasttrack"
+            and (qa_status == "fasttrack_verified" or qa_approval_id is None)
+        ):
+            actor.require_person_or_fasttrack_decision(
+                "Finalizing a Loop", workflow_mode=workflow_mode
+            )
+        else:
+            actor.require_human("Finalizing a Loop")
         loop = repos.loops.get(loop_id)
         if loop is None:
             raise NotFound("Loop not found", code="loop_not_found")
@@ -148,8 +163,9 @@ class LoopHistoryService:
                 "QA must be accepted before the Loop can be completed", code="qa_incomplete"
             )
         now = self._clock()
+        stored_qa_status = "not_run" if no_plan else (qa_status or "accepted")
         envelope, search_text, manifest = snapshot(
-            repos, loop, board_id=board_id, completed_at=now
+            repos, loop, board_id=board_id, completed_at=now, qa_status=stored_qa_status
         )
         envelope["qa_attestation"] = dict(attestation) if attestation else {}
         blob = canonical(envelope)
@@ -162,7 +178,7 @@ class LoopHistoryService:
                 "loop_id": loop_id,
                 "loop_key": loop.key,
                 "loop_name": loop.name,
-                "qa_status": "not_run" if no_plan else "accepted",
+                "qa_status": stored_qa_status,
                 "envelope_json": blob,
                 "search_text": search_text,
                 "content_hash": _digest(blob),
@@ -177,7 +193,7 @@ class LoopHistoryService:
                 action="loop.completed",
                 entity_type="loop",
                 entity_id=loop_id,
-                changes={"history_id": history_id},
+                changes=with_asked_through({"history_id": history_id}, (), actor),
                 entry_id=self._new_id(),
                 timestamp=now,
             )

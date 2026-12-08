@@ -100,6 +100,8 @@ def first_migration(
                 schema_version=runner.revision_count("board"),
                 schema_revision=None,
                 is_global=0,
+                workflow_mode="strict",
+                default_execution_policy="analysis_gate",
             )
         )
     boards.create_database(BOARD_ID)

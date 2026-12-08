@@ -413,3 +413,30 @@ def test_every_record_says_whether_its_loop_ran_without_a_plan(tmp_path: Path) -
     summary = serialize(older, with_envelope=False)
     summary.pop("without_plan")
     assert HistorySummary.model_validate(summary).without_plan is False
+
+
+def test_fasttrack_verified_qa_status_is_stored_distinctly_in_history(tmp_path: Path) -> None:
+    service, state, store = make(tmp_path)
+    state.loops[LOOP] = state.loops[LOOP].__replace__(current_plan_id="plan-1", stage="in_progress")
+    with store.writer(BOARD_ID) as repos:
+        record = service.finalize(
+            repos,
+            LOOP,
+            actor=ADA,
+            qa_approval_id="qa-fast",
+            attestation={},
+            board_id=BOARD_ID,
+            qa_status="fasttrack_verified",
+        )
+    (stored,) = state.history.values()
+    assert (stored.qa_status, record["qa_status"], record["without_plan"]) == (
+        "fasttrack_verified",
+        "fasttrack_verified",
+        False,
+    )
+    envelope = json.loads(stored.envelope_json)
+    assert (envelope["loop"]["qa_status"], envelope["loop"]["fasttrack_verified"]) == (
+        "fasttrack_verified",
+        True,
+    )
+    assert stored.content_hash == hashlib.sha256(stored.envelope_json.encode()).hexdigest()

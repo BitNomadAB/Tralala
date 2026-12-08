@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from collections.abc import Callable, Collection, Generator, Iterable, Sequence
+from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
@@ -53,6 +53,7 @@ from app.db.generated.board import (
     LoopsRow,
     PocDecisionsRow,
 )
+from app.db.generated.registry import BoardsRow
 from app.repositories.activity import ActivityQuery, ActivityRepository
 from app.repositories.attachments import AttachmentRepository
 from app.repositories.board import BoardUnitOfWork
@@ -290,6 +291,7 @@ def loop_row(
     completed_at: str | None = None,
     archived_at: str | None = None,
     cancelled_at: str | None = None,
+    execution_policy: str = "gated",
 ) -> LoopsRow:
     return LoopsRow(
         id=loop_id,
@@ -317,6 +319,7 @@ def loop_row(
         completed_at=completed_at,
         stops_json=None,
         work_instruction_json=None,
+        execution_policy=execution_policy,
     )
 
 
@@ -742,6 +745,8 @@ class FakeLoopRepository:
         return max((loop.sequence for loop in self._state.loops.values()), default=0) + 1
 
     def add(self, row: LoopsRow) -> None:
+        if row.execution_policy not in {"gated", "analysis_gate", "autopilot"}:
+            raise ConstraintError(f"loops {row.id} breaks ck_loops_execution_policy")
         for loop in self._state.loops.values():
             if row.id == loop.id or row.sequence == loop.sequence or row.key == loop.key:
                 raise ConstraintError(f"loops {row.id} breaks the primary or a unique key")
@@ -2501,23 +2506,47 @@ class FakeBoardChecks:
     archived: frozenset[str] = frozenset()
     global_boards: frozenset[str] = frozenset()
     """The board ids BoardService would answer as the global board."""
+    workflow_modes: Mapping[str, str] = field(default_factory=dict[str, str])
+    default_execution_policies: Mapping[str, str] = field(default_factory=dict[str, str])
     calls: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
 
-    def require_row(self, board_id: str) -> object:
+    def _row(self, board_id: str) -> BoardsRow:
+        mode = self.workflow_modes.get(board_id, "strict")
+        policy = (
+            self.default_execution_policies.get(board_id, "analysis_gate")
+            if mode == "fasttrack"
+            else "analysis_gate"
+        )
+        return BoardsRow(
+            id=board_id,
+            name=f"Board {board_id}",
+            description="",
+            status="archived" if board_id in self.archived else "active",
+            created_at=CREATED,
+            updated_at=CREATED,
+            archived_at=CREATED if board_id in self.archived else None,
+            schema_version=1,
+            schema_revision=None,
+            is_global=1 if board_id in self.global_boards else 0,
+            workflow_mode=mode,
+            default_execution_policy=policy,
+        )
+
+    def require_row(self, board_id: str) -> BoardsRow:
         self.calls.append(("require_row", board_id))
         if board_id in self.unregistered:
             raise NotFound("Board not found")
-        return board_id
+        return self._row(board_id)
 
-    def ensure_active(self, board_id: str) -> object:
+    def ensure_active(self, board_id: str) -> BoardsRow:
         self.calls.append(("ensure_active", board_id))
         if board_id in self.unregistered:
             raise NotFound("Board not found")
         if board_id in self.archived:
             raise Conflict("Board is archived", code="board_archived")
-        return board_id
+        return self._row(board_id)
 
-    def require_project_board(self, board_id: str, action: str) -> object:
+    def require_project_board(self, board_id: str, action: str) -> BoardsRow:
         self.calls.append(("require_project_board", board_id))
         if board_id in self.unregistered:
             raise NotFound("Board not found")
@@ -2527,4 +2556,4 @@ class FakeBoardChecks:
                 code=GLOBAL_BOARD_RESERVED,
                 details={"board_id": board_id, "action": action},
             )
-        return board_id
+        return self._row(board_id)

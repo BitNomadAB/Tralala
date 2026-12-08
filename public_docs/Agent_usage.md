@@ -300,6 +300,7 @@ In the order the catalogue, `tools/list` and `/llms/tools.md` give them:
 | `write_roadmap` | `loops:generate` | hand in your own RoadMap, every Ticket with its face for people; short Phase and Ticket ids become stable UUIDs |
 | `write_brief` | `loops:generate` | write the brief for people of the current analysis or RoadMap |
 | `ask_person` | `loops:read`, `cards:read` | ask your person for a decision only a person takes (an analysis or RoadMap to approve, a wait to clear, a person's task to confirm, the implementation or QA to accept) and later learn what they decided; it asks and reports, and never takes the decision |
+| `fasttrack_decide` | `loops:decide`, `loops:read`, `cards:read` | on a Fasttrack board with `TRALALA_EDITOR_DECISIONS=true` and `loops:decide`, carry out the person's explicitly approved daily decision (`approve_analysis`, `approve_roadmap`, `confirm_ticket`, `confirm_all_tickets`, `clear_wait`, `approve_poc_decisions`, `close_loop`); always refused on Strict boards |
 | `ask_agents` | `discussions:write` | ask the board's agents about a Ticket, or under a title about the board, and run one round, inline or in the `background`; your person sees it on the Ticket or in the board's Discussions |
 | `read_discussion` | `discussions:read` | read a thread: whether it is open or closed, its synthesis and each agent's position, the reasoning with `include_prose`; reading marks it read for you |
 | `reply_discussion` | `discussions:write` | add to a thread, a closed one too; the agents answer in a new round by default only in a thread on a Ticket that can take one |
@@ -622,7 +623,7 @@ A small change needs no Info, analysis or RoadMap. Agree it with your person, th
 
 ```text
 create_loop(name, goal)         -> a Loop in draft for the change you and your person agreed
-create_ticket(loop_id, title)   -> the first Ticket starts the fast track: keyed <LoopKey>-UNP-001
+create_ticket(loop_id, title)   -> the first Ticket starts the unplanned path: keyed <LoopKey>-UNP-001
   ... the work, as in "Working the Tickets": move_ticket, comment_ticket, complete_ticket ...
 loop_summaries                  -> without_plan true; "Every Ticket is done: a person closes the
                                    Loop with one decision; no QA." once they are

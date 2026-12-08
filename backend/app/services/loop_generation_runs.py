@@ -26,6 +26,7 @@ from ..db.generated.board import LoopGenerationRunsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..schemas.briefs import HumanBrief, RoadmapBrief
 from ..schemas.loops import AnalysisPayload, PlanPayload, QaInstructions
+from .boards import board_workflow_mode
 from .idempotency import request_fingerprint
 from .loop_documents import LoopDocumentService
 from .loop_generation_prompts import (
@@ -46,7 +47,7 @@ from .loop_generation_trace import (
     unread_summary,
 )
 from .loop_links import LoopWorkflowLinks
-from .loops import ensure_writable, refresh_stage, require_loop
+from .loops import effective_execution_policy, ensure_writable, refresh_stage, require_loop
 from .repo_snapshot import FetchedRepository
 from .repository_problems import error_fields, unread_notice
 
@@ -358,6 +359,7 @@ def promote(
         ended = _promote_run(
             repos,
             row,
+            board_id,
             loop_id,
             captured,
             payload,
@@ -373,6 +375,7 @@ def promote(
 def _promote_run(
     repos: BoardRepositories,
     row: LoopGenerationRunsRow,
+    board_id: str,
     loop_id: str,
     captured: JsonObject,
     payload: JsonObject,
@@ -428,6 +431,8 @@ def _promote_run(
             provenance=provenance,
         )
     elif captured["purpose"] == "roadmap":
+        board_row = documents.boards.require_row(board_id)
+        policy = effective_execution_policy(board_workflow_mode(board_row), loop.execution_policy)
         outputs = documents.store_generated_roadmap(
             repos,
             loop,
@@ -435,6 +440,7 @@ def _promote_run(
             _system_actor(row),
             run_id=run_id,
             provenance=provenance,
+            execution_policy=policy,
         )
     else:
         outputs = links.apply_qa_instructions(

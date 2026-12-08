@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.core.config import Settings
-from app.core.context import DECIDE_SCOPE, ActorContext
+from app.core.context import DECIDE_SCOPE, ActorContext, EditorDecision
 from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailure, VersionConflict
 from app.db.generated.board import (
     BoardLoopDefaultsRow,
@@ -22,7 +22,14 @@ from app.db.generated.board import (
     IdempotencyRecordsRow,
     LoopsRow,
 )
-from app.schemas.loops import HumanConfirmation, LoopCancel, LoopCreate, LoopUpdate
+from app.schemas.loops import (
+    BulkHumanConfirmation,
+    BulkHumanConfirmationOut,
+    HumanConfirmation,
+    LoopCancel,
+    LoopCreate,
+    LoopUpdate,
+)
 from app.services.cards import CardService
 from app.services.decision_requests import open_questions
 from app.services.loops import (
@@ -33,6 +40,7 @@ from app.services.loops import (
     compute_stage,
     document_slots,
     document_state,
+    effective_execution_policy,
     ensure_execution_allowed,
     ensure_writable,
     latest_approvals,
@@ -1302,4 +1310,187 @@ def test_a_confirmation_nobody_asked_for_writes_no_comment(settings: Settings) -
     w.service.confirm_human_ticket(HUMAN, BOARD_ID, LOOP, "h", HumanConfirmation(version=1))
     assert changes(w.state.activity[-1]) == {"note": "", "ticket_key": None}
     assert w.state.comments == {}
+
+
+# --- Loop execution_policy (Strict vs Fasttrack) -------------------------------------------------
+
+
+def test_loop_execution_policy_defaults_and_strict_boundaries(settings: Settings) -> None:
+    w = world(settings)
+    # Strict board: defaults to gated, refuses analysis_gate / autopilot.
+    strict_loop, _ = w.service.create(HUMAN, BOARD_ID, LoopCreate(name="Strict flow"))
+    assert strict_loop["execution_policy"] == "gated"
+    with pytest.raises(ValidationFailure, match="Strict boards only allow"):
+        w.service.create(
+            HUMAN, BOARD_ID, LoopCreate(name="Bad", execution_policy="analysis_gate")
+        )
+    with pytest.raises(ValidationFailure, match="Strict boards only allow"):
+        w.service.create(HUMAN, BOARD_ID, LoopCreate(name="Bad 2", execution_policy="autopilot"))
+
+    # Fasttrack board with default analysis_gate, then autopilot.
+    w.checks.workflow_modes = {BOARD_ID: "fasttrack"}
+    w.checks.default_execution_policies = {BOARD_ID: "analysis_gate"}
+    fast_default, _ = w.service.create(AGENT, BOARD_ID, LoopCreate(name="Fast default"))
+    assert fast_default["execution_policy"] == "analysis_gate"
+    # Worker cannot override the board's default policy on create.
+    with pytest.raises(Forbidden) as create_refused:
+        w.service.create(
+            AGENT, BOARD_ID, LoopCreate(name="Agent override", execution_policy="autopilot")
+        )
+    assert create_refused.value.code == "human_action_required"
+
+    w.checks.default_execution_policies = {BOARD_ID: "autopilot"}
+    auto_default, _ = w.service.create(AGENT, BOARD_ID, LoopCreate(name="Auto default"))
+    assert auto_default["execution_policy"] == "autopilot"
+
+    # Human can update execution_policy on a Fasttrack board; agent cannot.
+    loop_id = str(fast_default["id"])
+    with pytest.raises(Forbidden) as update_refused:
+        w.service.update(
+            AGENT, BOARD_ID, loop_id, LoopUpdate(version=1, execution_policy="autopilot")
+        )
+    assert update_refused.value.code == "human_action_required"
+
+    updated = w.service.update(
+        HUMAN, BOARD_ID, loop_id, LoopUpdate(version=1, execution_policy="autopilot")
+    )
+    assert updated["execution_policy"] == "autopilot"
+    assert updated["version"] == 2
+
+    # Reverting board to Strict falls back effectively to gated and refuses non-gated updates.
+    w.checks.workflow_modes = {BOARD_ID: "strict"}
+    assert effective_execution_policy("strict", "autopilot") == "gated"
+    assert effective_execution_policy("fasttrack", "autopilot") == "autopilot"
+    with pytest.raises(ValidationFailure, match="Strict boards only allow"):
+        w.service.update(
+            HUMAN, BOARD_ID, loop_id, LoopUpdate(version=2, execution_policy="analysis_gate")
+        )
+    reverted = w.service.update(
+        HUMAN, BOARD_ID, loop_id, LoopUpdate(version=2, execution_policy="gated")
+    )
+    assert reverted["execution_policy"] == "gated"
+
+
+# --- bulk confirmation of ready human-only Tickets ----------------------------------------------
+
+
+def test_confirm_all_ready_human_tickets_confirms_ready_skips_blocked_and_qa(
+    settings: Settings,
+) -> None:
+    w = _human_ticket(settings)
+    w.state.cards["h"] = w.state.cards["h"].__replace__(ticket_key="L-1-P01-001")
+    w.state.cards["h2"] = card_row("h2", "list-a", LOOP).__replace__(
+        required_actor="human", ticket_key="L-1-P01-002"
+    )
+    w.state.cards["h-wait"] = card_row("h-wait", "list-a", LOOP).__replace__(
+        required_actor="human",
+        ticket_key="L-1-P01-003",
+        waiting_for="decision",
+        waiting_reason="Pick region",
+    )
+    w.state.cards["h-blocked"] = card_row("h-blocked", "list-a", LOOP).__replace__(
+        required_actor="human", ticket_key="L-1-P01-004"
+    )
+    # A QA Task also has required_actor="human", but must never be confirmed as a human Ticket.
+    w.state.cards["qa-1"] = card_row("qa-1", "list-a", LOOP).__replace__(
+        kind="qa", required_actor="human", ticket_key="L-1-QA02-001"
+    )
+    w.views.items = [
+        readiness_item("h", human=True),
+        readiness_item("h2", human=True),
+        readiness_item("h-wait", human=True),
+        readiness_item(
+            "h-blocked",
+            human=True,
+            ready=False,
+            blockers=({"type": "ticket", "id": "t-0", "reason": "Not done"},),
+        ),
+    ]
+    result = w.service.confirm_all_ready_human_tickets(
+        HUMAN, BOARD_ID, LOOP, BulkHumanConfirmation(note="All done")
+    )
+    parsed = BulkHumanConfirmationOut.model_validate(result)
+    assert parsed.confirmed_count == 2
+    assert [item.id for item in parsed.confirmed] == ["h", "h2"]
+    assert {item.id: item.reason for item in parsed.blocked} == {
+        "h-wait": "waiting_for_input",
+        "h-blocked": "ticket_blocked",
+    }
+    assert w.state.cards["h"].completed_at == STAMP
+    assert w.state.cards["h2"].completed_at == STAMP
+    assert w.state.cards["h-wait"].completed_at is None
+    assert w.state.cards["h-blocked"].completed_at is None
+    assert w.state.cards["qa-1"].completed_at is None
+    assert any(entry.action == "loop.human_tickets_bulk_confirmed" for entry in w.state.activity)
+    # Calling again is idempotent with 0 confirmations.
+    before_activity = len(w.state.activity)
+    again = w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, LOOP)
+    assert again["confirmed_count"] == 0
+    assert len(w.state.activity) == before_activity
+
+
+def test_confirm_all_ready_human_tickets_refuses_agents_archived_boards_and_read_only_loops(
+    settings: Settings,
+) -> None:
+    w = _human_ticket(settings)
+    w.views.items = [readiness_item("h", human=True)]
+    with pytest.raises(Forbidden) as refused:
+        w.service.confirm_all_ready_human_tickets(AGENT, BOARD_ID, LOOP)
+    assert refused.value.code == "human_action_required"
+    assert w.state.cards["h"].completed_at is None
+
+    w.checks.archived = frozenset({BOARD_ID})
+    with pytest.raises(Conflict) as archived:
+        w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, LOOP)
+    assert archived.value.code == "board_archived"
+
+    w.checks.archived = frozenset()
+    w.state.loops[LOOP] = w.state.loops[LOOP].__replace__(completed_at=STAMP)
+    with pytest.raises(Conflict) as read_only:
+        w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, LOOP)
+    assert read_only.value.code == "loop_read_only"
+
+
+def test_fasttrack_key_confirms_human_tickets_only_on_fasttrack_boards_and_never_cancels(
+    settings: Settings,
+) -> None:
+    fasttrack_actor = ActorContext(
+        actor_id="actor-1",
+        actor_type="user",
+        actor_name="Ada",
+        scopes=HUMAN.scopes | {DECIDE_SCOPE},
+        credential_id="key-ft",
+        editor_decision=EditorDecision(
+            credential_id="key-ft", key_name="Desktop", channel="fasttrack_key"
+        ),
+    )
+    w = _human_ticket(settings)
+    w.views.items = [readiness_item("h", human=True)]
+
+    # Strict board refuses fasttrack_key for both single and bulk confirmation.
+    with pytest.raises(Forbidden) as strict_single:
+        w.service.confirm_human_ticket(
+            fasttrack_actor, BOARD_ID, LOOP, "h", HumanConfirmation(version=1)
+        )
+    assert strict_single.value.code == "human_action_required"
+    with pytest.raises(Forbidden) as strict_bulk:
+        w.service.confirm_all_ready_human_tickets(fasttrack_actor, BOARD_ID, LOOP)
+    assert strict_bulk.value.code == "human_action_required"
+
+    # Fasttrack board allows bulk confirmation with honest taken_through + comment,
+    # while cancel and execution_policy updates stay strictly human-only.
+    w.checks.workflow_modes = {BOARD_ID: "fasttrack"}
+    with pytest.raises(Forbidden) as cancel_refused:
+        w.service.cancel(fasttrack_actor, BOARD_ID, LOOP, LoopCancel(version=1, reason="nope"))
+    assert cancel_refused.value.code == "human_action_required"
+
+    result = w.service.confirm_all_ready_human_tickets(fasttrack_actor, BOARD_ID, LOOP)
+    assert result["confirmed_count"] == 1
+    assert changes(w.state.activity[-1])["taken_through"] == {
+        "credential_id": "key-ft",
+        "key_name": "Desktop",
+        "via": "fasttrack_key",
+    }
+    (comment,) = w.state.comments.values()
+    assert "in Fasttrack through the key Desktop" in comment.content
 

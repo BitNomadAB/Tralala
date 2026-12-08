@@ -1,4 +1,4 @@
-import type { DocumentKind, LoopStage } from "./loop";
+import type { DocumentKind, ExecutionPolicy, LoopStage } from "./loop";
 import type { PocCounts } from "./poc";
 
 /** Who a Loop waits for now: a person's decision, an agent's document, anyone, or nobody. */
@@ -14,6 +14,7 @@ export interface LoopSummary {
   name: string;
   goal: string;
   stage: LoopStage;
+  execution_policy?: ExecutionPolicy | undefined;
   /** The Loop runs its Tickets without a plan (`Loop.without_plan`). */
   without_plan: boolean;
   /** One sentence for a worker; the UI words its own line from the fields below. */

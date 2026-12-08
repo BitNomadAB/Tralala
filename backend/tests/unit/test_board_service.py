@@ -95,6 +95,8 @@ KEYS = [
     "agent_ids",
     "repository_paths",
     "is_global",
+    "workflow_mode",
+    "default_execution_policy",
 ]
 ADMIN = ActorContext(
     actor_id="admin-1",
@@ -276,6 +278,8 @@ def test_an_entry_is_the_row_its_counters_and_its_selections_in_the_former_key_o
         "agent_ids": ["agent-a", "agent-b"],
         "repository_paths": {},
         "is_global": False,
+        "workflow_mode": "strict",
+        "default_execution_policy": "analysis_gate",
     }
     assert boards.counters.singles == [SOURCE]
 
@@ -404,6 +408,8 @@ def test_a_new_board_gets_its_database_columns_labels_and_links_and_then_turns_a
         "agent_ids": ["agent-a"],
         "repository_paths": {},
         "is_global": False,
+        "workflow_mode": "strict",
+        "default_execution_policy": "analysis_gate",
     }
     state = boards.databases.states[board_id]
     assert state.metadata is not None and state.metadata.description == "Sprint work"
@@ -427,6 +433,8 @@ def test_a_new_board_gets_its_database_columns_labels_and_links_and_then_turns_a
     assert json.loads(logged.changes_json) == {
         "name": "Fresh",
         "loop_columns": ["Todo", "Doing", "Done"],
+        "workflow_mode": "strict",
+        "default_execution_policy": "analysis_gate",
         "template_id": "scrum",
         "template_name": "Scrum",
     }
@@ -1433,4 +1441,59 @@ def test_the_global_board_takes_organisation_profiles_and_a_project_board_board_
     with pytest.raises(ValidationFailure) as created:
         boards.service.create(ADMIN, BoardCreate(name="New", agent_ids=["planner"]))
     assert created.value.code == "agent_scope_organisation"
+
+
+def test_board_workflow_mode_defaults_and_human_only_changes(boards: Boards) -> None:
+    created, _ = boards.service.create(ADMIN, BoardCreate(name="Strict default"))
+    assert created["workflow_mode"] == "strict"
+    assert created["default_execution_policy"] == "analysis_gate"
+
+    fast, _ = boards.service.create(
+        ADMIN,
+        BoardCreate(
+            name="Fast board",
+            workflow_mode="fasttrack",
+            default_execution_policy="autopilot",
+        ),
+    )
+    assert fast["workflow_mode"] == "fasttrack"
+    assert fast["default_execution_policy"] == "autopilot"
+    fast_id = str(fast["id"])
+
+    # Switching back to strict resets default_execution_policy to analysis_gate.
+    reverted = boards.service.update(ADMIN, fast_id, BoardUpdate(workflow_mode="strict"))
+    assert reverted["workflow_mode"] == "strict"
+    assert reverted["default_execution_policy"] == "analysis_gate"
+
+    # Strict boards reject autopilot default_execution_policy.
+    with pytest.raises(ValidationFailure):
+        boards.service.create(
+            ADMIN,
+            BoardCreate(
+                name="Bad strict",
+                workflow_mode="strict",
+                default_execution_policy="autopilot",
+            ),
+        )
+    with pytest.raises(ValidationFailure):
+        boards.service.update(
+            ADMIN,
+            SOURCE,
+            BoardUpdate(default_execution_policy="autopilot"),
+        )
+
+    # An agent key cannot create a Fasttrack board or change workflow_mode/default_execution_policy.
+    with pytest.raises(Forbidden) as create_refused:
+        boards.service.create(WRITER, BoardCreate(name="Agent fast", workflow_mode="fasttrack"))
+    assert create_refused.value.code == "human_action_required"
+    with pytest.raises(Forbidden) as update_refused:
+        boards.service.update(WRITER, SOURCE, BoardUpdate(workflow_mode="fasttrack"))
+    assert update_refused.value.code == "human_action_required"
+
+    # The global board always stays strict.
+    global_id = boards.service.ensure_global_board().id
+    with pytest.raises(Conflict) as global_refused:
+        boards.service.update(ADMIN, global_id, BoardUpdate(workflow_mode="fasttrack"))
+    assert global_refused.value.code == GLOBAL_BOARD_RESERVED
+
 

@@ -26,6 +26,7 @@ from .loop_documents_render import (
     render_roadmap,
     render_roadmap_technical,
 )
+from .loop_documents_review import expected_revisions, record_approval
 from .loop_documents_revisions import (
     current_id,
     invalidate_downstream,
@@ -36,9 +37,11 @@ from .loop_documents_views import GeneratedAnalysis, GeneratedRoadmap
 from .loop_plans import LoopPlanService, validate_plan
 from .loops import (
     analysis_approved,
+    analysis_ready_for_autopilot,
     document_slots,
     latest_approvals,
     refresh_stage,
+    require_loop,
     stale_reasons,
 )
 from .ticket_face import plan_face_findings, refuse_face
@@ -162,6 +165,109 @@ def store_analysis_candidate(
     )
 
 
+def _require_analysis_for_roadmap(
+    repos: BoardRepositories, loop_id: str, execution_policy: str, *, include_scope: bool = True
+) -> None:
+    documents = document_slots(repos.documents.current_or_approved(loop_id))
+    approvals = latest_approvals(repos.approvals.newest_first(loop_id))
+    stale = stale_reasons(documents, approvals)
+    details = {"scope": "analysis"} if include_scope else None
+    if execution_policy == "autopilot":
+        if analysis_approved(documents, approvals, stale) or analysis_ready_for_autopilot(
+            documents, stale
+        ):
+            return
+        raise Conflict(
+            "RoadMap generation requires a current analysis",
+            code="document_stale",
+            details=details,
+        )
+    if not analysis_approved(documents, approvals, stale):
+        raise Conflict(
+            "RoadMap generation requires a current approved analysis",
+            code="approval_required",
+            details=details,
+        )
+
+
+def _auto_publish_roadmap(
+    repos: BoardRepositories,
+    loop: LoopsRow,
+    *,
+    plan_id: str,
+    actor: ActorContext,
+    execution_policy: str,
+    plans: LoopPlanService,
+    clock: Callable[[], str],
+    new_id: Callable[[], str],
+) -> str:
+    """Auto-approve and publish a validated RoadMap on a Fasttrack board in the same transaction."""
+    provenance = "autopilot" if execution_policy == "autopilot" else "auto_published_from_analysis"
+    now = clock()
+    documents = document_slots(repos.documents.current_or_approved(loop.id))
+    approvals = latest_approvals(repos.approvals.newest_first(loop.id))
+    stale = stale_reasons(documents, approvals)
+    current_loop = require_loop(repos, loop.id)
+    if execution_policy == "autopilot" and not analysis_approved(documents, approvals, stale):
+        analysis_revs = expected_revisions(documents, "analysis")
+        analysis_approval_id = record_approval(
+            repos,
+            clock=clock,
+            new_id=new_id,
+            loop_id=loop.id,
+            scope="analysis",
+            decision="approved",
+            actor=actor,
+            revisions=analysis_revs,
+            documents=documents,
+            loop_version=current_loop.version,
+            feedback="Auto-approved in autopilot mode (Fasttrack)",
+            extra_hashes={"provenance": provenance},
+        )
+        for kind in ("analysis_ai", "analysis"):
+            repos.documents.approve(analysis_revs[kind])
+        repos.loops.set_approval(loop.id, "analysis_approval_id", analysis_approval_id, now=now)
+        current_loop = require_loop(repos, loop.id)
+        approvals = latest_approvals(repos.approvals.newest_first(loop.id))
+    roadmap_revs = expected_revisions(documents, "roadmap")
+    extra_hashes: dict[str, str] = {"provenance": provenance}
+    analysis_approval = approvals.get("analysis")
+    if provenance == "auto_published_from_analysis" and analysis_approval is not None:
+        extra_hashes["based_on_analysis_approval_id"] = analysis_approval.id
+    approval_id = record_approval(
+        repos,
+        clock=clock,
+        new_id=new_id,
+        loop_id=loop.id,
+        scope="roadmap",
+        decision="approved",
+        actor=actor,
+        revisions=roadmap_revs,
+        documents=documents,
+        loop_version=current_loop.version,
+        feedback=(
+            "Auto-published in autopilot mode (Fasttrack)"
+            if provenance == "autopilot"
+            else "Auto-published from approved analysis (Fasttrack)"
+        ),
+        extra_hashes=extra_hashes,
+    )
+    for kind in ("roadmap_ai", "roadmap"):
+        repos.documents.approve(roadmap_revs[kind])
+    repos.loops.set_approval(loop.id, "roadmap_approval_id", approval_id, now=now)
+    plans.publish(repos, current_loop, plan_id, actor, approval_id=approval_id)
+    log_loop_activity(
+        repos,
+        actor,
+        "loop.roadmap_auto_published",
+        loop.id,
+        {"plan_id": plan_id, "approval_id": approval_id, "provenance": provenance},
+        clock=clock,
+        new_id=new_id,
+    )
+    return approval_id
+
+
 def store_roadmap_candidate(
     repos: BoardRepositories,
     loop: LoopsRow,
@@ -172,16 +278,10 @@ def store_roadmap_candidate(
     plans: LoopPlanService,
     clock: Callable[[], str],
     new_id: Callable[[], str],
-) -> None:
+    execution_policy: str = "gated",
+) -> bool:
+    _require_analysis_for_roadmap(repos, loop.id, execution_policy)
     documents = document_slots(repos.documents.current_or_approved(loop.id))
-    approvals = latest_approvals(repos.approvals.newest_first(loop.id))
-    stale = stale_reasons(documents, approvals)
-    if not analysis_approved(documents, approvals, stale):
-        raise Conflict(
-            "RoadMap generation requires a current approved analysis",
-            code="approval_required",
-            details={"scope": "analysis"},
-        )
     check_roadmap_faces(payload)
     draft = plans.register_draft(repos, loop, payload, actor)
     canonical = draft["payload"]
@@ -229,6 +329,19 @@ def store_roadmap_candidate(
         clock=clock,
         new_id=new_id,
     )
+    if execution_policy in {"analysis_gate", "autopilot"}:
+        _auto_publish_roadmap(
+            repos,
+            loop,
+            plan_id=draft["plan_id"],
+            actor=actor,
+            execution_policy=execution_policy,
+            plans=plans,
+            clock=clock,
+            new_id=new_id,
+        )
+        return True
+    return False
 
 
 def _roadmap_view(
@@ -330,15 +443,10 @@ def store_run_roadmap(
     plans: LoopPlanService,
     clock: Callable[[], str],
     new_id: Callable[[], str],
+    execution_policy: str = "gated",
 ) -> GeneratedRoadmap:
+    _require_analysis_for_roadmap(repos, loop.id, execution_policy, include_scope=False)
     documents = document_slots(repos.documents.current_or_approved(loop.id))
-    approvals = latest_approvals(repos.approvals.newest_first(loop.id))
-    stale = stale_reasons(documents, approvals)
-    if not analysis_approved(documents, approvals, stale):
-        raise Conflict(
-            "RoadMap generation requires a current approved analysis",
-            code="approval_required",
-        )
     check_roadmap_faces(payload)
     draft = plans.register_draft(repos, loop, payload, actor, drop_unknown_labels=True)
     canonical = draft["payload"]
@@ -379,6 +487,17 @@ def store_run_roadmap(
         roadmap_revision_id=human,
     )
     invalidate_downstream(repos, loop.id, "roadmap_ai", clock=clock)
+    if execution_policy in {"analysis_gate", "autopilot"}:
+        _auto_publish_roadmap(
+            repos,
+            loop,
+            plan_id=draft["plan_id"],
+            actor=actor,
+            execution_policy=execution_policy,
+            plans=plans,
+            clock=clock,
+            new_id=new_id,
+        )
     refresh_stage(repos, loop.id, now=clock())
     return {"plan_id": draft["plan_id"], "roadmap_ai": technical.id, "roadmap": human}
 

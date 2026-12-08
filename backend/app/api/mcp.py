@@ -47,6 +47,7 @@ from ..services.agent_tools import (
     CONFIRMATION_RULE,
     CONVERSATION_PLAIN_RULE,
     DECISION_LINK_RULE,
+    FASTTRACK_DECIDE_RULE,
     NOTICES_RULE,
     OBSTACLE_RULE,
     PRIVATE_THREAD_RULE,
@@ -93,9 +94,10 @@ INSTRUCTIONS = (
     "narrowed by column, assignee (me), Phase, state (ready, needs_input, blocked), workplace "
     "or needs_person, never with their text. "
     "Work runs in a Loop whose plan a person approved, or in a Loop without a plan that has "
-    "Tickets, the fast track for a small change: create_ticket in a Loop with no plan, analysis "
-    "or RoadMap starts it, and every Ticket there is keyed <LoopKey>-UNP-<nnn>. An analysis "
-    "handed in puts the Loop on the planned path instead. Only a signed-in person closes a Loop. "
+    "Tickets, the unplanned path for a small change: create_ticket in a Loop with no plan, "
+    "analysis or RoadMap starts it, and every Ticket there is keyed <LoopKey>-UNP-<nnn>. An "
+    "analysis handed in puts the Loop on the planned path instead. Only a signed-in person closes "
+    "a Loop. "
     "Work for a coding session is workplace codebase, "
     "state ready and human_action_required false. Read the one you chose with read_ticket "
     "before you change anything; read_loop and read_document give a Loop's overview and its "
@@ -115,6 +117,8 @@ INSTRUCTIONS = (
     + DECISION_LINK_RULE
     + " "
     + ASK_PERSON_RULE
+    + " "
+    + FASTTRACK_DECIDE_RULE
     + " The Loop "
     "is the plan: what you plan or log goes into the Loop, never into a file of a repository. "
     + NOTICES_RULE
@@ -209,9 +213,13 @@ async def mcp_endpoint(request: Request) -> Response:
     # The one choice this route makes: which revision's rules answer the message.
     headers = request.headers.items()
     if selects_legacy(headers, message):
-        step = dispatch_legacy(headers, message, ctx.actor, SERVER)
+        step = dispatch_legacy(
+            headers, message, ctx.actor, SERVER, editor_decisions=settings.editor_decisions
+        )
     else:
-        step = dispatch(headers, message, ctx.actor, SERVER)
+        step = dispatch(
+            headers, message, ctx.actor, SERVER, editor_decisions=settings.editor_decisions
+        )
     if isinstance(step, Reply):
         return _answer(state, step)
     name, arguments = step.tool.name, step.arguments

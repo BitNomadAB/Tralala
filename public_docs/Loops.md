@@ -4,6 +4,33 @@ A Loop is one feature or coherent change initiative inside a Board. It owns its 
 columns, its Tickets and its planning documents. A Board is the container; the Board's SQLite
 database is the storage boundary.
 
+## Board governance modes: Strict and Fasttrack
+
+Every project board runs in one of two governance modes, chosen when the board is created or edited
+by a signed-in person:
+
+- **Strict** (default): every planning gate, POC decision review and formal QA step runs as
+  described below. Every Loop uses `execution_policy: gated`.
+- **Fasttrack** (opt-in): designed for solo builders and rapid local iteration with minimal context
+  switching while keeping full history and traceability:
+  - **Merged Analysis and RoadMap gate (`analysis_gate`, default on Fasttrack):** approving the
+    Analysis is the sole planning gate; once a validated RoadMap is submitted or generated from
+    that approved Analysis, it auto-publishes its planned Tickets to the Kanban without a second
+    manual approval click.
+  - **Optional `autopilot` policy (per board default or per Loop):** lets a Loop proceed from Info
+    through Analysis, RoadMap and Tickets automatically, pausing only when a Ticket hits a line on
+    the Loop's stop list.
+  - **One-click closing with opt-in QA:** a planned Loop on a Fasttrack board can close in one step
+    with `qa_status: fasttrack_verified` (no mandatory external attestation form and no forced QA
+    cycle), optionally approving all open POC decisions (`kind: decision`, never `missing`) in the
+    same transaction. Formal QA remains available as an opt-in choice whenever needed.
+  - **Bulk actions:** signed-in people (and authorized Fasttrack keys on Fasttrack boards) can
+    approve all open POC decisions at once (`POST .../poc-decisions/answer-all`) and confirm all
+    ready, unblocked human-only Tickets in one call (`POST .../confirm-all`).
+  - **Chat-driven decisions:** when `TRALALA_EDITOR_DECISIONS=true` and a key holds `loops:decide`,
+    `fasttrack_decide` carries out explicitly requested daily decisions on Fasttrack boards with
+    full `taken_through` (`via: fasttrack_key`) audit ([Security defaults](Security_defaults.md#fasttrack-boards-and-chat-driven-decisions)).
+
 ```text
 Board
   Loop: Email verification
@@ -200,13 +227,13 @@ RoadMap's confirmation says how many Tickets leave the Kanban.
 ## A Loop without a plan
 
 A small change needs no Info, analysis or RoadMap: add a Ticket to a new Loop and the Loop runs its
-Tickets without a plan. That is the fast track. Nothing is chosen when the Loop is created; the
-first piece of work decides the path.
+Tickets without a plan. Nothing is chosen when the Loop is created; the first piece of work decides
+the path.
 
 - **When it applies.** A Loop with no plan, no analysis and no RoadMap is under way as soon as it
   holds a Ticket that is not archived: its stage is `ready` from its first Ticket and `in_progress`
   once one of them is done (the stage chip reads **In progress** for both). Info does not count, so
-  a Loop whose Info is written takes the fast track too. An analysis or a RoadMap written for it,
+  a Loop whose Info is written runs without a plan too. An analysis or a RoadMap written for it,
   handed in or generated, puts it on the planned path instead, and archiving every Ticket it holds
   takes it back to `draft`.
 - **How it is marked.** **Without a plan** stands beside the stage in the Loop's header, in its row

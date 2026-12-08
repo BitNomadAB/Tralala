@@ -12,8 +12,9 @@ from pathlib import Path
 import pytest
 from pydantic import JsonValue, ValidationError
 
-from app.core.context import DECIDE_SCOPE, ActorContext
-from app.core.errors import Conflict, Forbidden, NotFound, VersionConflict
+from app.core.context import DECIDE_SCOPE, ActorContext, EditorDecision
+from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailure, VersionConflict
+from app.db.generated.board import PocDecisionsRow
 from app.schemas.loops import (
     GenerationRequest,
     ImplementationAcceptance,
@@ -90,7 +91,11 @@ class Generation:
 
 
 def make(
-    tmp_path: Path, *, open_ticket: bool = False, qa_phase: bool = False
+    tmp_path: Path,
+    *,
+    open_ticket: bool = False,
+    qa_phase: bool = False,
+    workflow_mode: str = "strict",
 ) -> tuple[LoopQaService, BoardState, Generation]:
     state = BoardState()
     state.loops[LOOP] = loop_row(LOOP, stage="in_progress").__replace__(current_plan_id="plan-1")
@@ -106,13 +111,14 @@ def make(
     )
     store = FakeBoardUnitOfWork(state)
     ids = Ids()
+    boards = FakeBoardChecks(workflow_modes={BOARD_ID: workflow_mode})
     history = LoopHistoryService(
-        FakeBoardChecks(), store, Files(tmp_path), Index(), clock=lambda: NOW, new_id=ids
+        boards, store, Files(tmp_path), Index(), clock=lambda: NOW, new_id=ids
     )
     links = LoopWorkflowLinks()
     generation = Generation()
     service = LoopQaService(
-        FakeBoardChecks(),
+        boards,
         store,
         history,
         links,
@@ -619,11 +625,15 @@ def store_of(service: LoopQaService) -> FakeBoardUnitOfWork:
 
 
 def make_without_plan(
-    tmp_path: Path, *, open_ticket: bool = False, stage: str = "in_progress"
+    tmp_path: Path,
+    *,
+    open_ticket: bool = False,
+    stage: str = "in_progress",
+    workflow_mode: str = "strict",
 ) -> tuple[LoopQaService, BoardState, Generation, FakeBoardUnitOfWork]:
     """A Loop that runs its Tickets without a plan: no plan and no Phase, and outside ``draft``
     its manual Tickets, one completed, one archived and, with ``open_ticket``, one open."""
-    service, state, generation = make(tmp_path)
+    service, state, generation = make(tmp_path, workflow_mode=workflow_mode)
     state.loops[LOOP] = loop_row(LOOP, stage=stage)
     state.plans.clear()
     state.phases.clear()
@@ -838,3 +848,208 @@ def test_a_qa_decision_nobody_asked_for_is_recorded_as_before(tmp_path: Path) ->
     )
     service.decide(ADA, BOARD_ID, LOOP, decision(cycle_id, "rejected"))
     assert _logged(state, "loop.qa_rejected") == {"cycle_id": cycle_id}
+
+
+# --- Fasttrack closing, opt-in QA and bulk POC approval on close --------------------------------
+
+
+def _poc_row(
+    decision_id: str,
+    sequence: int,
+    *,
+    kind: str = "decision",
+    status: str = "open",
+    card_id: str | None = "t-1",
+) -> PocDecisionsRow:
+    return PocDecisionsRow(
+        id=decision_id,
+        loop_id=LOOP,
+        card_id=card_id,
+        sequence=sequence,
+        key=f"L-1-POC-{sequence:03d}",
+        kind=kind,
+        title=f"Item {sequence}",
+        chosen="Chosen path.",
+        reason="Quickest safe option.",
+        alternative="Other option." if kind == "decision" else "",
+        change_path="Change later.",
+        missing="Need credential." if kind == "missing" else "",
+        builds_on="",
+        details="",
+        status=status,
+        feedback="",
+        feedback_card_id=None,
+        created_by_actor_id="bot",
+        created_by_type="agent",
+        created_by_name="Bot",
+        created_at=NOW,
+        answered_by_actor_id="actor-1" if status != "open" else None,
+        answered_by_name="Ada" if status != "open" else None,
+        answered_at=NOW if status != "open" else None,
+    )
+
+
+def test_fasttrack_verified_closes_a_planned_loop_in_one_step_without_attestation(
+    tmp_path: Path,
+) -> None:
+    service, state, generation = make(tmp_path, workflow_mode="fasttrack")
+    record = accept(service, qa_status="fasttrack_verified", note="Verified in dev")
+    loop = state.loops[LOOP]
+    implementation, qa = state.approvals
+    assert (implementation.scope, qa.scope) == ("implementation", "qa")
+    assert json.loads(qa.revisions_json) == {"attestation": {}, "fasttrack_verified": True}
+    assert (loop.stage, loop.completed_at) == ("completed", NOW)
+    assert (state.qa_cycles, generation.started) == ({}, [])
+    (stored,) = state.history.values()
+    assert (stored.qa_status, record["qa_status"]) == ("fasttrack_verified", "fasttrack_verified")
+    envelope = json.loads(stored.envelope_json)
+    assert (envelope["loop"]["qa_status"], envelope["loop"]["fasttrack_verified"]) == (
+        "fasttrack_verified",
+        True,
+    )
+    # Completed Loop stays strictly read-only (rule 11b).
+    with pytest.raises(Conflict) as refused:
+        service.accept_implementation(
+            ADA,
+            BOARD_ID,
+            LOOP,
+            ImplementationAcceptance(version=loop.version, qa_status="fasttrack_verified"),
+        )
+    assert refused.value.code == "loop_read_only"
+
+
+def test_fasttrack_verified_is_refused_on_strict_boards(tmp_path: Path) -> None:
+    service, state, generation = make(tmp_path, workflow_mode="strict")
+    with pytest.raises(ValidationFailure) as refused:
+        accept(service, qa_status="fasttrack_verified")
+    assert refused.value.details == {"workflow_mode": "strict", "qa_status": "fasttrack_verified"}
+    assert (state.approvals, state.history, state.qa_cycles, generation.started) == ([], {}, {}, [])
+
+
+def test_formal_qa_remains_available_as_opt_in_on_fasttrack_boards(tmp_path: Path) -> None:
+    service, state, generation = make(tmp_path, workflow_mode="fasttrack")
+    result = accept(service, qa_status="not_tested", note="Run formal QA")
+    assert result["finalized"] is False
+    assert len(state.qa_cycles) == 1
+    assert state.history == {}
+    assert generation.started == [("actor-1", BOARD_ID, LOOP, "qa")]
+
+
+def test_accept_open_poc_decisions_atomically_approves_decisions_and_keeps_missing_open(
+    tmp_path: Path,
+) -> None:
+    service, state, _ = make(tmp_path, workflow_mode="fasttrack")
+    state.poc_decisions.extend(
+        [
+            _poc_row("p-1", 1, kind="decision", status="open"),
+            _poc_row("p-2", 2, kind="decision", status="open"),
+            _poc_row("p-3", 3, kind="decision", status="ok"),
+            _poc_row("p-4", 4, kind="missing", status="open"),
+        ]
+    )
+    record = accept(
+        service,
+        qa_status="fasttrack_verified",
+        accept_open_poc_decisions=True,
+    )
+    by_id = {row.id: row for row in state.poc_decisions}
+    assert record["accepted_poc_decisions"] == ["L-1-POC-001", "L-1-POC-002"]
+    assert (by_id["p-1"].status, by_id["p-1"].answered_by_name) == ("ok", "Ada")
+    assert by_id["p-2"].status == "ok"
+    assert by_id["p-3"].status == "ok"
+    # Missing-from-person records are never silently marked OK during Loop close.
+    assert by_id["p-4"].status == "open"
+    assert _logged(state, "loop.poc_decisions_bulk_answered") == {
+        "count": 2,
+        "keys": ["L-1-POC-001", "L-1-POC-002"],
+        "source": "loop_close",
+    }
+    # The bulk approval is captured inside the immutable history snapshot.
+    (stored,) = state.history.values()
+    envelope = json.loads(stored.envelope_json)
+    assert any(
+        entry["action"] == "loop.poc_decisions_bulk_answered"
+        and entry["changes"]["keys"] == ["L-1-POC-001", "L-1-POC-002"]
+        for entry in envelope["activity"]
+    )
+    impl_approval = next(
+        item for item in envelope["human_decisions"] if item["scope"] == "implementation"
+    )
+    assert impl_approval["revisions"]["accepted_poc_decisions"] == ["L-1-POC-001", "L-1-POC-002"]
+
+
+def test_accept_open_poc_decisions_also_works_when_closing_without_plan(tmp_path: Path) -> None:
+    service, state, _, _ = make_without_plan(tmp_path, workflow_mode="fasttrack")
+    state.poc_decisions.append(_poc_row("p-1", 1, kind="decision", status="open", card_id="u-1"))
+    record = accept(service, accept_open_poc_decisions=True)
+    assert (record["qa_status"], record["without_plan"]) == ("not_run", True)
+    assert record["accepted_poc_decisions"] == ["L-1-POC-001"]
+    assert state.poc_decisions[0].status == "ok"
+    assert _logged(state, "loop.poc_decisions_bulk_answered") == {
+        "count": 1,
+        "keys": ["L-1-POC-001"],
+        "source": "loop_close",
+    }
+
+
+def _fasttrack_key_actor() -> ActorContext:
+    return ActorContext(
+        actor_id="actor-1",
+        actor_type="user",
+        actor_name="Ada",
+        scopes=SCOPES | {DECIDE_SCOPE},
+        credential_id="key-ft",
+        editor_decision=EditorDecision(
+            credential_id="key-ft", key_name="Desktop", channel="fasttrack_key"
+        ),
+    )
+
+
+def test_fasttrack_key_closes_fasttrack_loop_with_honest_taken_through_audit(
+    tmp_path: Path,
+) -> None:
+    service, state, _ = make(tmp_path, workflow_mode="fasttrack")
+    state.poc_decisions.append(_poc_row("p-1", 1, kind="decision", status="open"))
+    ft_actor = _fasttrack_key_actor()
+    record = service.accept_implementation(
+        ft_actor,
+        BOARD_ID,
+        LOOP,
+        ImplementationAcceptance(
+            version=1, qa_status="fasttrack_verified", accept_open_poc_decisions=True
+        ),
+    )
+    assert record["qa_status"] == "fasttrack_verified"
+    expected_taken = {"credential_id": "key-ft", "key_name": "Desktop", "via": "fasttrack_key"}
+    assert _logged(state, "loop.completed")["taken_through"] == expected_taken
+    assert _logged(state, "loop.poc_decisions_bulk_answered")["taken_through"] == expected_taken
+    (stored,) = state.history.values()
+    envelope = json.loads(stored.envelope_json)
+    for item in envelope["human_decisions"]:
+        assert item["revisions"]["taken_through"] == expected_taken
+
+
+def test_fasttrack_key_is_refused_on_strict_boards_and_for_formal_qa(tmp_path: Path) -> None:
+    ft_actor = _fasttrack_key_actor()
+    strict_service, strict_state, _ = make(tmp_path, workflow_mode="strict")
+    with pytest.raises(Forbidden) as strict_refused:
+        strict_service.accept_implementation(
+            ft_actor, BOARD_ID, LOOP, ImplementationAcceptance(version=1)
+        )
+    assert strict_refused.value.code == "human_action_required"
+    assert strict_state.history == {}
+
+    ft_service, ft_state, _ = make(tmp_path, workflow_mode="fasttrack")
+    with pytest.raises(Forbidden) as qa_refused:
+        ft_service.accept_implementation(
+            ft_actor,
+            BOARD_ID,
+            LOOP,
+            ImplementationAcceptance(
+                version=1,
+                qa_status="passed",
+                attestation={"scope": "all", "results": "ok"},
+            ),
+        )
+    assert qa_refused.value.code == "human_action_required"
+    assert ft_state.history == {}

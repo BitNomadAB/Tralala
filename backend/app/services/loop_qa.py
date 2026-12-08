@@ -30,6 +30,7 @@ from ..core.errors import (
 )
 from ..db.generated.board import LoopApprovalsRow, LoopQaCyclesRow, LoopQaResultsRow, LoopsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
+from ..repositories.poc_decisions import PocDecisionAnswer
 from ..schemas.loops import (
     GenerationRequest,
     ImplementationAcceptance,
@@ -38,6 +39,7 @@ from ..schemas.loops import (
     QaResultSubmission,
     QaScenario,
 )
+from .boards import board_workflow_mode
 from .decision_requests import AskedThrough, open_questions, with_asked_through
 from .idempotency import remember, request_fingerprint, stored_answer
 from .lists import BoardChecks
@@ -177,27 +179,64 @@ class LoopQaService:
         actor.require("loops:review")
         if not payload.accepted:
             raise ValidationFailure("Implementation was not accepted by the reviewer")
-        self.board_service.ensure_active(board_id)
+        board = self.board_service.ensure_active(board_id)
+        workflow_mode = board_workflow_mode(board)
+        actor.require_decision_board(
+            "Accepting implementation as complete", workflow_mode=workflow_mode
+        )
+        if payload.qa_status == "fasttrack_verified" and workflow_mode != "fasttrack":
+            raise ValidationFailure(
+                "fasttrack_verified closing is only allowed on Fasttrack boards",
+                details={"workflow_mode": workflow_mode, "qa_status": payload.qa_status},
+            )
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             ensure_writable(loop)
             _check_version(loop, payload.version)
             ensure_execution_allowed(loop)
-            if actor.credential_id is not None and (
-                without_plan(loop) or payload.qa_status == "passed" or payload.accept_unfinished
-            ):
-                raise Forbidden(
-                    "Closing a Loop, passing its QA or leaving Tickets unfinished is decided in "
-                    "Tralala",
-                    code="human_action_required",
-                    details={"action": "Finalizing a Loop", "actor_type": actor.actor_type},
+            if actor.credential_id is not None:
+                granted = actor.editor_decision
+                fasttrack_key = (
+                    granted is not None
+                    and granted.channel == "fasttrack_key"
+                    and workflow_mode == "fasttrack"
                 )
+                if fasttrack_key:
+                    if not (without_plan(loop) or payload.qa_status == "fasttrack_verified"):
+                        raise Forbidden(
+                            "Formal QA and external attestations are decided in Tralala",
+                            code="human_action_required",
+                            details={
+                                "action": "Accepting implementation as complete",
+                                "actor_type": actor.actor_type,
+                            },
+                        )
+                elif (
+                    without_plan(loop)
+                    or payload.qa_status in {"passed", "fasttrack_verified"}
+                    or payload.accept_unfinished
+                    or payload.accept_open_poc_decisions
+                ):
+                    raise Forbidden(
+                        "Closing a Loop, passing its QA or leaving Tickets unfinished is decided "
+                        "in Tralala",
+                        code="human_action_required",
+                        details={"action": "Finalizing a Loop", "actor_type": actor.actor_type},
+                    )
             # A coding session's open question about the implementation is answered here.
             through = open_questions(
                 repos, loop_id=loop_id, decision="implementation", card_id=None, now=self._now()
             )
             if without_plan(loop):
-                return self._close_without_plan(repos, loop, actor, board_id, payload, through)
+                return self._close_without_plan(
+                    repos,
+                    loop,
+                    actor,
+                    board_id,
+                    payload,
+                    through,
+                    workflow_mode=workflow_mode,
+                )
             unfinished = open_delivery(repos, loop)
             check_unfinished_seen(unfinished, payload)
             if unfinished and not payload.accept_unfinished:
@@ -206,6 +245,11 @@ class LoopQaService:
                     code="ticket_blocked",
                     details={"open": unfinished},
                 )
+            accepted_poc_keys = (
+                self._accept_open_poc_decisions(repos, loop_id, actor, self._now())
+                if payload.accept_open_poc_decisions
+                else []
+            )
             # Work outside the plan never blocks; the answer names what is still open of it.
             unplanned_open = [
                 ticket
@@ -220,6 +264,8 @@ class LoopQaService:
             if unfinished_keys:
                 # The decision names what it left unfinished, so the history snapshot holds it.
                 extra["unfinished"] = unfinished_keys
+            if accepted_poc_keys:
+                extra["accepted_poc_decisions"] = accepted_poc_keys
             extra = with_asked_through(extra, through, actor)
             approval_id = self._record_decision(
                 repos,
@@ -239,8 +285,24 @@ class LoopQaService:
                     {"tickets": unfinished_keys},
                     self._now(),
                 )
-            if payload.qa_status == "passed":
-                self._validate_attestation(payload.attestation)
+            if payload.qa_status in {"passed", "fasttrack_verified"}:
+                if payload.qa_status == "passed":
+                    self._validate_attestation(payload.attestation)
+                    qa_extra: dict[str, object] = {
+                        "attestation": payload.attestation,
+                        "external": True,
+                    }
+                    history_qa_status = "accepted"
+                else:
+                    qa_extra = with_asked_through(
+                        {
+                            "attestation": payload.attestation,
+                            "fasttrack_verified": True,
+                        },
+                        (),
+                        actor,
+                    )
+                    history_qa_status = "fasttrack_verified"
                 qa_approval_id = self._record_decision(
                     repos,
                     loop,
@@ -248,7 +310,7 @@ class LoopQaService:
                     scope="qa",
                     decision="approved",
                     feedback=payload.note,
-                    extra={"attestation": payload.attestation, "external": True},
+                    extra=qa_extra,
                 )
                 repos.loops.accept_delivery(
                     loop_id,
@@ -263,9 +325,13 @@ class LoopQaService:
                     actor=actor,
                     qa_approval_id=qa_approval_id,
                     attestation=payload.attestation,
+                    qa_status=history_qa_status,
+                    workflow_mode=workflow_mode,
                 )
                 finalized["unplanned_open"] = unplanned_open
                 finalized["unfinished"] = unfinished
+                if payload.accept_open_poc_decisions:
+                    finalized["accepted_poc_decisions"] = accepted_poc_keys
                 return finalized
             cycle = self.ensure_cycle(repos, loop, actor)
             now = self._now()
@@ -291,7 +357,50 @@ class LoopQaService:
             result["stage"] = loop.stage
             result["unplanned_open"] = unplanned_open
             result["unfinished"] = unfinished
+            if payload.accept_open_poc_decisions:
+                result["accepted_poc_decisions"] = accepted_poc_keys
         return result
+
+    def _accept_open_poc_decisions(
+        self,
+        repos: BoardRepositories,
+        loop_id: str,
+        actor: ActorContext,
+        now: str,
+    ) -> list[str]:
+        """Mark every open POC decision (``kind == "decision"``) on the Loop as ``ok`` inside
+        the caller's writer transaction. Missing-from-person records (``kind == "missing"``) stay
+        open so items that require human input are never dismissed silently."""
+        open_decisions = [
+            row
+            for row in repos.poc_decisions.for_loop(loop_id)
+            if row.status == "open" and row.kind == "decision"
+        ]
+        if not open_decisions:
+            return []
+        answer = PocDecisionAnswer(
+            status="ok",
+            feedback="",
+            feedback_card_id=None,
+            answered_by_actor_id=actor.actor_id,
+            answered_by_name=actor.actor_name or actor.actor_id,
+            answered_at=now,
+        )
+        keys: list[str] = []
+        for row in open_decisions:
+            repos.poc_decisions.answer(row.id, answer)
+            keys.append(row.key)
+        self._log(
+            repos,
+            actor,
+            "loop.poc_decisions_bulk_answered",
+            loop_id,
+            with_asked_through(
+                {"count": len(keys), "keys": keys, "source": "loop_close"}, (), actor
+            ),
+            now,
+        )
+        return keys
 
     def _close_without_plan(
         self,
@@ -301,6 +410,8 @@ class LoopQaService:
         board_id: str,
         payload: ImplementationAcceptance,
         through: list[AskedThrough],
+        *,
+        workflow_mode: str = "strict",
     ) -> Entry:
         """A person closes a Loop without a plan in one decision, inside the caller's writer: no
         QA cycle, no QA Task and no QA decision. Its Tickets that are neither completed nor
@@ -316,11 +427,18 @@ class LoopQaService:
                 code="ticket_blocked",
                 details={"open": unfinished},
             )
+        accepted_poc_keys = (
+            self._accept_open_poc_decisions(repos, loop.id, actor, self._now())
+            if payload.accept_open_poc_decisions
+            else []
+        )
         unfinished_keys = [ticket["ticket_key"] or ticket["id"] for ticket in unfinished]
         extra: dict[str, object] = {"without_plan": True}
         if unfinished_keys:
             extra["unfinished"] = unfinished_keys
-        extra = with_asked_through(extra, through)
+        if accepted_poc_keys:
+            extra["accepted_poc_decisions"] = accepted_poc_keys
+        extra = with_asked_through(extra, through, actor)
         approval_id = self._record_decision(
             repos,
             loop,
@@ -351,10 +469,13 @@ class LoopQaService:
             actor=actor,
             qa_approval_id=None,
             attestation={},
+            workflow_mode=workflow_mode,
         )
         # Every Ticket of such a Loop is its work, so none is named again as work outside a plan.
         finalized["unplanned_open"] = []
         finalized["unfinished"] = unfinished
+        if payload.accept_open_poc_decisions:
+            finalized["accepted_poc_decisions"] = accepted_poc_keys
         return finalized
 
     def _request_instructions(self, actor: ActorContext, board_id: str, loop_id: str) -> None:

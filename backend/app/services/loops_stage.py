@@ -168,6 +168,18 @@ def analysis_approved(documents: DocumentSlots, approvals: Approvals, stale: Sta
     return all(documents[kind].current is not None for kind in ANALYSIS_KINDS)
 
 
+def analysis_ready_for_autopilot(documents: DocumentSlots, stale: StaleReasons) -> bool:
+    """Whether a Fasttrack autopilot Loop has a current, non-empty, non-stale analysis ready for
+    RoadMap planning without waiting for a manual analysis approval."""
+    for kind in ANALYSIS_KINDS:
+        current = documents[kind].current
+        if current is None or (kind != "info" and not (current.content or "").strip()):
+            return False
+        if any(reason != "approval_superseded" for reason in stale.get(kind) or ()):
+            return False
+    return True
+
+
 def roadmap_approved(documents: DocumentSlots, approvals: Approvals, stale: StaleReasons) -> bool:
     approval = approvals.get("roadmap")
     if approval is None or approval.decision != "approved":

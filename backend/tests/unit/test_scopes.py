@@ -25,6 +25,7 @@ from app.core.context import (
 from app.core.errors import Forbidden
 from app.schemas.auth import Scope
 from app.services.agent_tools import tool_catalog
+from app.services.agent_tools_fasttrack import FASTTRACK_DECIDE
 from app.services.auth import _token_scopes
 from app.services.auth_tokens import grant_vocabulary
 
@@ -94,8 +95,13 @@ def test_the_right_to_decide_in_the_editor_is_a_scope_a_person_gives_their_own_k
 
 
 def test_the_right_to_decide_in_the_editor_opens_no_tool() -> None:
-    """On its own the right changes nothing a key may call."""
-    assert not [tool.name for tool in tool_catalog().values() if DECIDE_SCOPE in tool.scopes]
+    """Only fasttrack_decide declares loops:decide, and holding loops:decide alone opens no tool."""
+    assert [
+        tool.name for tool in tool_catalog().values() if DECIDE_SCOPE in tool.scopes
+    ] == [FASTTRACK_DECIDE]
+    assert not [
+        tool.name for tool in tool_catalog().values() if set(tool.scopes) <= {DECIDE_SCOPE}
+    ]
 
 
 def test_meta_publishes_the_scopes_as_before_and_whether_editor_decisions_are_on(

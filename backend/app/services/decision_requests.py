@@ -65,6 +65,7 @@ CLOSED: Final = "decision.request_closed"
 OPEN_FOR: Final = 2 * REQUEST_STATE_TTL
 VIA_LINK: Final = "link"
 VIA_FORM: Final = "form"
+VIA_FASTTRACK: Final = "fasttrack_key"
 # The newest rows of one kind on one Loop or Ticket that are read; far more than one decision's
 # questions in a window of thirty minutes.
 _PAGE: Final = 200
@@ -87,11 +88,13 @@ class TakenThrough(TypedDict):
 
 
 def taken_through(actor: ActorContext) -> TakenThrough | None:
-    """The key ``actor`` decided through in the editor, or None for a person in Tralala."""
+    """The key ``actor`` decided through (editor form or Fasttrack key), or None for a person in
+    Tralala."""
     granted = actor.editor_decision
     if granted is None:
         return None
-    return {"credential_id": granted.credential_id, "key_name": granted.key_name, "via": VIA_FORM}
+    via = VIA_FASTTRACK if granted.channel == "fasttrack_key" else VIA_FORM
+    return {"credential_id": granted.credential_id, "key_name": granted.key_name, "via": via}
 
 
 def target_of(decision: AskedDecision, loop_id: str, card_id: str | None) -> tuple[str, str]:
@@ -289,11 +292,12 @@ def answer_comment(
     where when it was in the editor, and that a coding session asked through which keys. Plain
     text, without ``@``."""
     what = _ANSWERS.get(decision, "decided")
-    where = (
-        ""
-        if taken is None
-        else f" in a coding session through the key {_plain(taken['key_name'])}"
-    )
+    if taken is None:
+        where = ""
+    elif taken["via"] == VIA_FASTTRACK:
+        where = f" in Fasttrack through the key {_plain(taken['key_name'])}"
+    else:
+        where = f" in a coding session through the key {_plain(taken['key_name'])}"
     sentence = f"{_plain(person)} {what}{where}."
     if not through:
         return sentence
@@ -454,6 +458,7 @@ __all__ = [
     "CLOSED",
     "OPEN_FOR",
     "REQUESTED",
+    "VIA_FASTTRACK",
     "VIA_FORM",
     "VIA_LINK",
     "AskedThrough",

@@ -43,6 +43,7 @@ export const LOOP: Loop = {
   key_prefix: "SES",
   sequence: 1,
   stage: "draft",
+  execution_policy: "gated",
   version: 1,
   created_at: NOW,
   updated_at: NOW,
@@ -101,6 +102,8 @@ export function planningDialogHandlers(runs: GenerationRun[] = []) {
       ok({
         id: BOARD_ID,
         name: "Platform",
+        workflow_mode: "strict",
+        default_execution_policy: "analysis_gate",
         agent_ids: [],
         repository_ids: [],
         repository_paths: {},

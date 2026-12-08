@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Body, Depends, Query, Request
 from pydantic import JsonValue
 
 from ...schemas.briefs import BriefWrite
@@ -12,6 +12,8 @@ from ...schemas.envelope import Envelope, OpenObject
 from ...schemas.loops import (
     ApprovalOut,
     ApprovalRequest,
+    BulkHumanConfirmation,
+    BulkHumanConfirmationOut,
     CandidateSubmission,
     DocumentListOut,
     GenerationRequest,
@@ -514,6 +516,24 @@ def decide_qa(
         ctx.services.loop_qa.decide(
             ctx.actor, board_id, loop_id, payload, idempotency_key=key
         ),
+    )
+
+
+@router.post(
+    "/boards/{board_id}/loops/{loop_id}/confirm-all",
+    response_model=Envelope[BulkHumanConfirmationOut],
+)
+def confirm_all_human_tickets(
+    board_id: str,
+    loop_id: str,
+    ctx: Annotated[RequestContext, Depends(get_context)],
+    request: Request,
+    payload: Annotated[BulkHumanConfirmation | None, Body()] = None,
+) -> dict[str, object]:
+    """Atomically confirm every ready, unblocked human-only Ticket in the Loop."""
+    return ok(
+        request,
+        ctx.services.loop.confirm_all_ready_human_tickets(ctx.actor, board_id, loop_id, payload),
     )
 
 

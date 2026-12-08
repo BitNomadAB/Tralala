@@ -10,6 +10,7 @@ import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { keys, useLoopDocuments, useQaCycle } from "@/lib/queries";
 import { ClosingShape } from "./ClosingShape";
+import { FasttrackCloseSection } from "./FasttrackCloseSection";
 import { LoopCloseDialog, type CompletionDialogProps } from "./LoopCloseDialog";
 import { OpenDelivery } from "./OpenDelivery";
 import { PocUnanswered } from "./PocUnanswered";
@@ -38,6 +39,7 @@ export function LoopCompletionDialog(props: CompletionDialogProps) {
 function PlannedCompletionDialog({
   boardId,
   loop,
+  workflowMode = "strict",
   open,
   isHuman,
   onClose,
@@ -49,6 +51,7 @@ function PlannedCompletionDialog({
   const [scope, setScope] = useState("");
   const [results, setResults] = useState("");
   const [note, setNote] = useState("");
+  const [acceptOpenPoc, setAcceptOpenPoc] = useState(true);
   // Delivery Tickets that are not done hold the acceptance up until the person accepts without the
   // ones shown; the choice lapses when the list changes.
   const facts = useClosingFacts(boardId, loop.id);
@@ -62,29 +65,40 @@ function PlannedCompletionDialog({
   const choice = useUnfinishedChoice(unfinished);
   const heldByUnfinished = isHuman && unfinished.length > 0 && !choice.accepted;
   const unfinishedId = useId();
+  const isFasttrackQuickClose = workflowMode === "fasttrack" && loop.qa === null;
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: keys.qa(boardId, loop.id) });
     void queryClient.invalidateQueries({ queryKey: keys.loop(boardId, loop.id) });
     void queryClient.invalidateQueries({ queryKey: keys.readiness(boardId, loop.id) });
+    void queryClient.invalidateQueries({ queryKey: keys.pocDecisions(boardId, loop.id) });
+    void queryClient.invalidateQueries({ queryKey: keys.loopSummaries(boardId) });
     void queryClient.invalidateQueries({ queryKey: keys.history(boardId, {}) });
     onChanged();
   };
 
   const accept = useMutation({
-    mutationFn: () =>
-      api.acceptImplementation(boardId, loop.id, {
+    mutationFn: (override?: "fasttrack_verified" | "not_tested") => {
+      const effectiveStatus = override ?? qaStatus;
+      return api.acceptImplementation(boardId, loop.id, {
         version: loop.version,
         accepted: true,
-        qa_status: qaStatus,
+        qa_status: effectiveStatus,
         attestation:
-          qaStatus === "passed" ? { scope, results, environment: "", evidence: note } : {},
+          effectiveStatus === "passed" ? { scope, results, environment: "", evidence: note } : {},
         note,
+        ...(effectiveStatus === "fasttrack_verified" && acceptOpenPoc && facts.openPocDecisions > 0
+          ? { accept_open_poc_decisions: true }
+          : {}),
         ...choice.fields,
-      }),
-    onSuccess: () => {
+      });
+    },
+    onSuccess: (_data, override) => {
       invalidate();
-      toast.push({ title: "Implementation accepted", variant: "success" });
+      toast.push({
+        title: override === "fasttrack_verified" ? "Loop closed" : "Implementation accepted",
+        variant: "success",
+      });
     },
     onError: (error) => {
       // A refusal for Tickets this dialog did not know were open, or for a list that changed since
@@ -103,8 +117,18 @@ function PlannedCompletionDialog({
   return (
     <Dialog open={open} onOpenChange={(value) => (!value ? onClose() : undefined)}>
       <DialogContent
-        title={completed ? `${loop.key} is completed` : `${loop.key} completion and QA`}
-        description="Accepting implementation and accepting QA are separate human decisions."
+        title={
+          completed
+            ? `${loop.key} is completed`
+            : isFasttrackQuickClose
+              ? `Close ${loop.key}`
+              : `${loop.key} completion and QA`
+        }
+        description={
+          isFasttrackQuickClose
+            ? "Close this Fasttrack Loop directly or opt into formal QA."
+            : "Accepting implementation and accepting QA are separate human decisions."
+        }
         className="w-[min(880px,96vw)]"
       >
         {completed ? (
@@ -142,67 +166,86 @@ function PlannedCompletionDialog({
                     disabled={!isHuman}
                   />
                   <UnplannedWarning tickets={facts.unplanned} />
-                  <fieldset className="flex flex-col gap-2">
-                    <legend className="text-xs text-[var(--muted-foreground)]">
-                      Was QA performed?
-                    </legend>
-                    <Select
-                      aria-label="QA status"
-                      value={qaStatus}
-                      onChange={(event) => setQaStatus(event.target.value as QaStatus)}
-                      disabled={!isHuman}
-                    >
-                      <option value="not_tested">Not tested yet</option>
-                      <option value="tested_with_issues">Tested with failures or gaps</option>
-                      <option value="passed">Tested and passed outside Tralala</option>
-                    </Select>
-                  </fieldset>
-                  {qaStatus === "passed" ? (
-                    <>
-                      <Field label="What was tested" htmlFor="qa-scope">
-                        <Input
-                          id="qa-scope"
-                          value={scope}
-                          onChange={(event) => setScope(event.target.value)}
-                          disabled={!isHuman}
-                        />
-                      </Field>
-                      <Field label="Results" htmlFor="qa-attestation-results">
-                        <Textarea
-                          id="qa-attestation-results"
-                          rows={2}
-                          value={results}
-                          onChange={(event) => setResults(event.target.value)}
-                          disabled={!isHuman}
-                        />
-                      </Field>
-                    </>
-                  ) : null}
-                  <Field label="Note (optional)" htmlFor="qa-note">
-                    <Input
-                      id="qa-note"
-                      value={note}
-                      onChange={(event) => setNote(event.target.value)}
-                      disabled={!isHuman}
+                  {isFasttrackQuickClose ? (
+                    <FasttrackCloseSection
+                      note={note}
+                      onNoteChange={setNote}
+                      openPocDecisions={facts.openPocDecisions}
+                      missingOpen={facts.missingOpen}
+                      acceptOpenPoc={acceptOpenPoc}
+                      onAcceptOpenPocChange={setAcceptOpenPoc}
+                      isHuman={isHuman}
+                      pending={accept.isPending}
+                      heldByUnfinished={heldByUnfinished}
+                      unfinishedId={unfinishedId}
+                      onQuickClose={() => accept.mutate("fasttrack_verified")}
+                      onStartFormalQa={() => accept.mutate("not_tested")}
                     />
-                  </Field>
-                  <div className="flex justify-end">
-                    <HeldButton
-                      held={accept.isPending || heldByUnfinished}
-                      reasonId={heldByUnfinished ? unfinishedId : undefined}
-                      disabled={!isHuman}
-                      onClick={() => accept.mutate()}
-                    >
-                      {qaStatus === "passed"
-                        ? "Accept and complete the Loop"
-                        : "Accept implementation"}
-                    </HeldButton>
-                  </div>
-                  {!isHuman ? (
-                    <p className="text-xs text-[var(--warning)]">
-                      Only a signed-in person can accept implementation or QA.
-                    </p>
-                  ) : null}
+                  ) : (
+                    <>
+                      <fieldset className="flex flex-col gap-2">
+                        <legend className="text-xs text-[var(--muted-foreground)]">
+                          Was QA performed?
+                        </legend>
+                        <Select
+                          aria-label="QA status"
+                          value={qaStatus}
+                          onChange={(event) => setQaStatus(event.target.value as QaStatus)}
+                          disabled={!isHuman}
+                        >
+                          <option value="not_tested">Not tested yet</option>
+                          <option value="tested_with_issues">Tested with failures or gaps</option>
+                          <option value="passed">Tested and passed outside Tralala</option>
+                        </Select>
+                      </fieldset>
+                      {qaStatus === "passed" ? (
+                        <>
+                          <Field label="What was tested" htmlFor="qa-scope">
+                            <Input
+                              id="qa-scope"
+                              value={scope}
+                              onChange={(event) => setScope(event.target.value)}
+                              disabled={!isHuman}
+                            />
+                          </Field>
+                          <Field label="Results" htmlFor="qa-attestation-results">
+                            <Textarea
+                              id="qa-attestation-results"
+                              rows={2}
+                              value={results}
+                              onChange={(event) => setResults(event.target.value)}
+                              disabled={!isHuman}
+                            />
+                          </Field>
+                        </>
+                      ) : null}
+                      <Field label="Note (optional)" htmlFor="qa-note">
+                        <Input
+                          id="qa-note"
+                          value={note}
+                          onChange={(event) => setNote(event.target.value)}
+                          disabled={!isHuman}
+                        />
+                      </Field>
+                      <div className="flex justify-end">
+                        <HeldButton
+                          held={accept.isPending || heldByUnfinished}
+                          reasonId={heldByUnfinished ? unfinishedId : undefined}
+                          disabled={!isHuman}
+                          onClick={() => accept.mutate(undefined)}
+                        >
+                          {qaStatus === "passed"
+                            ? "Accept and complete the Loop"
+                            : "Accept implementation"}
+                        </HeldButton>
+                      </div>
+                      {!isHuman ? (
+                        <p className="text-xs text-[var(--warning)]">
+                          Only a signed-in person can accept implementation or QA.
+                        </p>
+                      ) : null}
+                    </>
+                  )}
                 </section>
 
                 {loop.qa ? (

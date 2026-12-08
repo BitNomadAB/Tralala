@@ -1,9 +1,12 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Expander } from "@/components/ui/expander";
 import { Placeholder, SkeletonLine, SkeletonRows } from "@/components/ui/placeholder";
 import { Section } from "@/components/ui/section";
+import { useToast } from "@/components/ui/useToast";
+import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { keys, usePocDecisions } from "@/lib/queries";
 import type { PocDecision, PocDecisionList } from "@/lib/types";
@@ -34,8 +37,30 @@ export function PocDecisionsPanel({
   onChanged: () => void;
 }) {
   const queryClient = useQueryClient();
+  const toast = useToast();
   const decisions = usePocDecisions(boardId, loopId);
   const [kept, setKept] = useState<ReadonlyMap<string, PocGroupId>>(new Map());
+
+  const approveAll = useMutation({
+    mutationFn: () => api.answerAllPocDecisions(boardId, loopId, { include_missing: false }),
+    onSuccess: (result) => {
+      setKept(new Map());
+      void queryClient.invalidateQueries({ queryKey: keys.pocDecisions(boardId, loopId) });
+      void queryClient.invalidateQueries({ queryKey: keys.loopSummaries(boardId) });
+      onChanged();
+      toast.push({
+        title: `Approved ${result.answered_count} POC ${result.answered_count === 1 ? "decision" : "decisions"}`,
+        variant: "success",
+      });
+    },
+    onError: (error) => {
+      toast.push({
+        title: "Could not approve POC decisions",
+        description: describeError(error),
+        variant: "error",
+      });
+    },
+  });
 
   const onAnswered = useCallback<PocAnswered>(
     (before, after) => {
@@ -60,6 +85,10 @@ export function PocDecisionsPanel({
 
   const items = decisions.data?.items;
   const groups = useMemo(() => pocGroups(items ?? [], kept), [items, kept]);
+  const openDecisionCount = useMemo(
+    () => (items ?? []).filter((item) => item.status === "open" && item.kind === "decision").length,
+    [items],
+  );
 
   return (
     <Section title="POC decisions" level={2} className="max-w-4xl">
@@ -76,9 +105,22 @@ export function PocDecisionsPanel({
         <EmptyState message={POC_EMPTY} className="card-surface px-4 py-3.5" />
       ) : (
         <div className="grid gap-5">
-          <p className="m-0 text-sm text-[var(--foreground)]">
-            {waitingLine(decisions.data.counts.open)}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="m-0 text-sm text-[var(--foreground)]">
+              {waitingLine(decisions.data.counts.open)}
+            </p>
+            {canAnswer && openDecisionCount > 0 ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={approveAll.isPending}
+                onClick={() => approveAll.mutate()}
+              >
+                {approveAll.isPending ? "Approving…" : `Approve all open (${openDecisionCount})`}
+              </Button>
+            ) : null}
+          </div>
           {groups.map((group) => {
             const list = (
               <ol aria-label={group.title} className="m-0 grid list-none gap-3 p-0">

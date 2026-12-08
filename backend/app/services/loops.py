@@ -35,6 +35,8 @@ from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.loops import LoopChanges
 from ..schemas.loops import (
     DOCUMENT_KINDS,
+    EXECUTION_POLICIES,
+    BulkHumanConfirmation,
     HumanConfirmation,
     LoopCancel,
     LoopCreate,
@@ -42,6 +44,7 @@ from ..schemas.loops import (
 )
 from . import idempotency
 from .activity import activity_entry
+from .boards import board_default_execution_policy, board_workflow_mode
 from .decision_requests import add_answer_comment, open_questions, with_asked_through
 from .lists import BoardChecks
 from .loop_identifiers import format_loop_key, loop_prefix
@@ -70,6 +73,7 @@ from .loops_stage import (
     DocumentState,
     StaleReasons,
     analysis_approved,
+    analysis_ready_for_autopilot,
     compute_stage,
     document_entry,
     document_slots,
@@ -151,6 +155,34 @@ def _column_names(raw: str) -> list[JsonValue]:
     raise TypeError(f"'{type(value).__name__}' object is not iterable")
 
 
+def effective_execution_policy(workflow_mode: str, execution_policy: str) -> str:
+    """The Loop's policy in force right now: a Strict board always enforces ``gated``, even for a
+    Loop created while the board was in Fasttrack mode."""
+    if workflow_mode != "fasttrack":
+        return "gated"
+    return execution_policy if execution_policy in EXECUTION_POLICIES else "gated"
+
+
+def _resolve_execution_policy(
+    workflow_mode: str, default_execution_policy: str, requested: str | None
+) -> tuple[str, bool]:
+    """Policy for a new Loop and whether it differs from the board's default."""
+    default_for_board = "gated" if workflow_mode != "fasttrack" else default_execution_policy
+    if requested is None:
+        return default_for_board, False
+    if requested not in EXECUTION_POLICIES:
+        raise ValidationFailure(
+            "execution_policy must be one of " + ", ".join(EXECUTION_POLICIES),
+            details={"execution_policy": requested, "allowed": list(EXECUTION_POLICIES)},
+        )
+    if workflow_mode != "fasttrack" and requested != "gated":
+        raise ValidationFailure(
+            "Strict boards only allow execution_policy 'gated'",
+            details={"workflow_mode": workflow_mode, "execution_policy": requested},
+        )
+    return requested, requested != default_for_board
+
+
 class LoopService:
     def __init__(
         self,
@@ -198,6 +230,11 @@ class LoopService:
             facts = board_loop_facts(repos)
         return [loop_entry(board_id, loop, facts.get(loop.id, LoopFacts())) for loop in loops]
 
+    def board_policy(self, board_id: str) -> tuple[str, str]:
+        """The board's governance mode and default Loop execution policy."""
+        row = self.boards.require_row(board_id)
+        return board_workflow_mode(row), board_default_execution_policy(row)
+
     def get(self, board_id: str, loop_id: str) -> LoopEntry:
         self.boards.require_row(board_id)
         with self.store.reader(board_id) as repos:
@@ -243,6 +280,12 @@ class LoopService:
         actor.require("loops:write")
         self.boards.ensure_active(board_id)
         self.boards.require_project_board(board_id, "new_loop")
+        workflow_mode, default_policy = self.board_policy(board_id)
+        execution_policy, non_default = _resolve_execution_policy(
+            workflow_mode, default_policy, payload.execution_policy
+        )
+        if non_default:
+            actor.require_human("Setting a Loop's execution policy")
         fingerprint = idempotency.request_fingerprint(
             {"op": "loop.create", "board_id": board_id, "payload": payload.model_dump()}
         )
@@ -259,7 +302,15 @@ class LoopService:
                 )
                 if stored is not None:
                     return stored, True
-            loop = self._create(repos, actor, board_id, loop_id, payload, now)
+            loop = self._create(
+                repos,
+                actor,
+                board_id,
+                loop_id,
+                payload,
+                now,
+                execution_policy=execution_policy,
+            )
             if idempotency_key:
                 idempotency.remember(
                     repos.idempotency,
@@ -280,6 +331,8 @@ class LoopService:
         loop_id: str,
         payload: LoopCreate,
         now: str,
+        *,
+        execution_policy: str,
     ) -> LoopEntry:
         sequence = repos.loops.next_sequence()
         prefix = loop_prefix(payload.name)
@@ -311,6 +364,7 @@ class LoopService:
                 completed_at=None,
                 stops_json=None,
                 work_instruction_json=None,
+                execution_policy=execution_policy,
             )
         )
         names = payload.column_names or self._default_columns(repos)
@@ -362,6 +416,25 @@ class LoopService:
             if payload.goal is not None and payload.goal != existing.goal:
                 changes["goal"] = payload.goal
                 logged["goal"] = {"changed": True}
+            if (
+                payload.execution_policy is not None
+                and payload.execution_policy != existing.execution_policy
+            ):
+                actor.require_human("Changing a Loop's execution policy")
+                workflow_mode, _ = self.board_policy(board_id)
+                if workflow_mode != "fasttrack" and payload.execution_policy != "gated":
+                    raise ValidationFailure(
+                        "Strict boards only allow execution_policy 'gated'",
+                        details={
+                            "workflow_mode": workflow_mode,
+                            "execution_policy": payload.execution_policy,
+                        },
+                    )
+                changes["execution_policy"] = payload.execution_policy
+                logged["execution_policy"] = {
+                    "before": existing.execution_policy,
+                    "after": payload.execution_policy,
+                }
             if changes:
                 changes["version"] = existing.version + 1
                 changes["updated_at"] = self._now()
@@ -406,7 +479,10 @@ class LoopService:
         through a key with the right (AGENTS.md rule 11a)."""
         actor.require_person_or_editor_decision("Confirming a human-only Ticket")
         actor.require("cards:write")
-        self.boards.ensure_active(board_id)
+        board = self.boards.ensure_active(board_id)
+        actor.require_decision_board(
+            "Confirming a human-only Ticket", workflow_mode=board_workflow_mode(board)
+        )
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             ensure_writable(loop)
@@ -459,6 +535,119 @@ class LoopService:
             )
             refresh_stage(repos, loop_id, now=self._now())
         return self.tickets.get(board_id, loop_id, card_id)
+
+    def confirm_all_ready_human_tickets(
+        self,
+        actor: ActorContext,
+        board_id: str,
+        loop_id: str,
+        payload: BulkHumanConfirmation | None = None,
+    ) -> dict[str, object]:
+        """Atomically confirm every ready, unblocked, non-waiting human-only Ticket in the Loop.
+        QA tasks (``kind == "qa"``) are excluded. Idempotent when none are ready."""
+        actor.require_person_or_fasttrack_decision("Confirming human-only Tickets")
+        actor.require("cards:write")
+        board = self.boards.ensure_active(board_id)
+        actor.require_person_or_fasttrack_decision(
+            "Confirming human-only Tickets", workflow_mode=board_workflow_mode(board)
+        )
+        body = payload or BulkHumanConfirmation()
+        confirmed: list[dict[str, object]] = []
+        blocked: list[dict[str, object]] = []
+        with self.store.writer(board_id) as repos:
+            loop = require_loop(repos, loop_id)
+            ensure_writable(loop)
+            ensure_execution_allowed(loop)
+            candidates = [
+                card
+                for card in repos.archive.tickets(loop_id)
+                if card.required_actor == "human"
+                and card.kind != "qa"
+                and card.completed_at is None
+                and card.archived_at is None
+            ]
+            readiness = self.plans.readiness(repos, loop)
+            now = self._now()
+            for card in candidates:
+                if card.waiting_for != "nothing":
+                    blocked.append(
+                        {
+                            "id": card.id,
+                            "ticket_key": card.ticket_key,
+                            "title": card.title,
+                            "reason": "waiting_for_input",
+                            "blockers": [
+                                {
+                                    "type": "wait",
+                                    "id": card.id,
+                                    "reason": card.waiting_reason or card.waiting_for,
+                                }
+                            ],
+                        }
+                    )
+                    continue
+                item = readiness_item(readiness, card.id)
+                if item is not None and plan_blocks(item):
+                    blocked.append(
+                        {
+                            "id": card.id,
+                            "ticket_key": card.ticket_key,
+                            "title": card.title,
+                            "reason": "ticket_blocked",
+                            "blockers": [dict(blocker) for blocker in item["blockers"]],
+                        }
+                    )
+                    continue
+                through = open_questions(
+                    repos, loop_id=loop_id, decision="confirmation", card_id=card.id, now=now
+                )
+                repos.cards.confirm_human(card.id, actor.actor_id, now=now)
+                self._log(
+                    repos,
+                    actor,
+                    "card.human_confirmed",
+                    "card",
+                    card.id,
+                    with_asked_through(
+                        {"note": body.note, "ticket_key": card.ticket_key, "bulk": True},
+                        through,
+                        actor,
+                    ),
+                )
+                add_answer_comment(
+                    repos, actor, card.id, "confirmation", through, new_id=self._new_id, now=now
+                )
+                confirmed.append(
+                    {
+                        "id": card.id,
+                        "ticket_key": card.ticket_key,
+                        "title": card.title,
+                    }
+                )
+            if confirmed:
+                self._log(
+                    repos,
+                    actor,
+                    "loop.human_tickets_bulk_confirmed",
+                    "loop",
+                    loop_id,
+                    with_asked_through(
+                        {
+                            "count": len(confirmed),
+                            "ticket_keys": [
+                                str(entry["ticket_key"] or entry["id"]) for entry in confirmed
+                            ],
+                        },
+                        (),
+                        actor,
+                    ),
+                )
+                refresh_stage(repos, loop_id, now=now)
+        return {
+            "confirmed_count": len(confirmed),
+            "confirmed": confirmed,
+            "blocked": blocked,
+        }
 
     def _log(
         self,
@@ -513,11 +702,13 @@ __all__ = [
     "TicketReader",
     "after_completion",
     "analysis_approved",
+    "analysis_ready_for_autopilot",
     "board_loop_facts",
     "compute_stage",
     "document_entry",
     "document_slots",
     "document_state",
+    "effective_execution_policy",
     "ensure_execution_allowed",
     "ensure_ticket_commentable",
     "ensure_ticket_writable",

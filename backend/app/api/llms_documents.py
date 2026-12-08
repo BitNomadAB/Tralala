@@ -14,6 +14,7 @@ from ..core.config import Settings
 from ..schemas.loops import CRITERION_MAX_CHARS
 from ..services.agent_tools import tool_catalog
 from ..services.agent_tools_decide import NEVER_ANSWER
+from ..services.agent_tools_fasttrack import FASTTRACK_DECIDE_RULE
 from ..services.loop_documents_revisions import MAX_DOCUMENT_PAYLOAD
 from ..services.loop_notes import NOTE_MAX_CHARACTERS
 from .mcp_protocol import LEGACY_VERSION, PROTOCOL_VERSION
@@ -100,16 +101,17 @@ def workflow_md(_settings: Settings) -> str:
         "### A small change without a plan",
         "",
         "A small change needs no Info, analysis or RoadMap. `create_ticket` in a Loop that has no",
-        "plan, analysis or RoadMap (a new Loop, with or without its Info) starts the fast track;",
-        "nothing is chosen when the Loop is created. The Loop is `ready` from its first Ticket and",
-        "`in_progress` once one is done, and `loop_summaries` says `without_plan: true`. Every",
-        "Ticket in it is keyed `<LoopKey>-UNP-<nnn>` and is the Loop's own work (`read_loop` lists",
-        "them under `unplanned_tickets`). An analysis handed in (`write_analysis`) or generated",
-        "(`run_analysis`) puts the Loop on the planned path instead. From its first Ticket on, the",
-        "Info is a person's: `write_info` answers `403 human_action_required`. When the work is",
-        "done, a signed-in person closes the Loop in one decision, with no QA; a Ticket still open",
-        "holds that up until the person closes the Loop without it, and it then reads `not_done`.",
-        "No token can close a Loop. Its history record says `qa_status: not_run`.",
+        "plan, analysis or RoadMap (a new Loop, with or without its Info) starts the unplanned",
+        "path; nothing is chosen when the Loop is created. The Loop is `ready` from its first",
+        "Ticket and `in_progress` once one is done, and `loop_summaries` says",
+        "`without_plan: true`. Every Ticket in it is keyed `<LoopKey>-UNP-<nnn>` and is the Loop's",
+        "own work (`read_loop` lists them under `unplanned_tickets`). An analysis handed in",
+        "(`write_analysis`) or generated (`run_analysis`) puts the Loop on the planned path",
+        "instead. From its first Ticket on, the Info is a person's: `write_info` answers",
+        "`403 human_action_required`. When the work is done, a signed-in person closes the Loop in",
+        "one decision, with no QA; a Ticket still open holds that up until the person closes the",
+        "Loop without it, and it then reads `not_done`. No token can close a Loop. Its history",
+        "record says `qa_status: not_run`.",
         "",
         "### Working a Ticket",
         "",
@@ -351,6 +353,15 @@ def tools_md(_settings: Settings) -> str:
         "force, or content that is not the form's, is asked again; a setting turned off, a right",
         "taken away or a disabled owner answers `human_action_required`.",
         "",
+        "On a Fasttrack board (`workflow_mode: fasttrack`), the same installation setting",
+        "`editor_decisions` and `loops:decide` right also open `fasttrack_decide` for permitted",
+        "daily decisions in the conversation (`approve_analysis`, `approve_roadmap`,",
+        "`confirm_ticket`, `confirm_all_tickets`, `clear_wait`, `approve_poc_decisions`,",
+        "`close_loop`), with every decision recorded under `taken_through` (`via: fasttrack_key`).",
+        FASTTRACK_DECIDE_RULE,
+        "Strict boards and sensitive actions (reset, cancel, stop list, work instruction, board",
+        "mode changes, formal QA) are always refused with `403 human_action_required`.",
+        "",
         "## The tools",
         "",
     ]
@@ -425,7 +436,10 @@ def rest_md(settings: Settings) -> str:
         "  RoadMap; plan ids must be UUIDs there)",
         "- `POST /api/v1/boards/{board_id}/loops/{loop_id}/briefs` (the brief for people of the",
         "  current analysis or RoadMap)",
-        "- `GET`, `POST /api/v1/boards/{board_id}/loops/{loop_id}/poc-decisions` (list, record)",
+        "- `GET`, `POST /api/v1/boards/{board_id}/loops/{loop_id}/poc-decisions` (list, record);",
+        "  `POST .../poc-decisions/answer-all` (bulk OK for open POC decisions)",
+        "- `POST /api/v1/boards/{board_id}/loops/{loop_id}/confirm-all` (bulk confirm ready",
+        "  human-only Tickets)",
         "- `GET /api/v1/boards/{board_id}/loops/{loop_id}/stops` (the Loop's stop list)",
         "- `GET /api/v1/boards/{board_id}/loops/{loop_id}/work-instruction` (how far work goes",
         "  in the repository)",

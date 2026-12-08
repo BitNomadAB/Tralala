@@ -8,11 +8,13 @@ import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { useAnnounce } from "@/components/ui/useAnnounce";
 import { useToast } from "@/components/ui/useToast";
 import { AgentPicker } from "@/features/boards/AgentPicker";
+import { BoardWorkflowModeField } from "@/features/boards/BoardWorkflowModeField";
 import { pathsPayload, type RepositoryPathsDrafts } from "@/features/boards/repositoryPaths";
 import { RepositoryPicker } from "@/features/boards/RepositoryPicker";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { useTemplates } from "@/lib/queries";
+import type { DefaultExecutionPolicy, WorkflowMode } from "@/lib/types";
 import { WithBoardChoices, type BoardFormPart } from "./BoardChoices";
 import { useTemplateDescription } from "./useTemplateDescription";
 
@@ -44,6 +46,9 @@ export function NewBoardDialog({
   const descriptionField = useTemplateDescription();
   const { description } = descriptionField;
   const [templateId, setTemplateId] = useState("");
+  const [workflowMode, setWorkflowMode] = useState<WorkflowMode>("strict");
+  const [defaultExecutionPolicy, setDefaultExecutionPolicy] =
+    useState<DefaultExecutionPolicy>("analysis_gate");
   const [repositoryIds, setRepositoryIds] = useState<string[]>([]);
   const [repositoryPaths, setRepositoryPaths] = useState<RepositoryPathsDrafts>({});
   const [agentIds, setAgentIds] = useState<string[]>([]);
@@ -57,6 +62,9 @@ export function NewBoardDialog({
         name: name.trim(),
         description: description.trim(),
         template_id: templateId || null,
+        workflow_mode: workflowMode,
+        default_execution_policy:
+          workflowMode === "fasttrack" ? defaultExecutionPolicy : "analysis_gate",
         repository_ids: repositoryIds,
         repository_paths: pathsPayload(repositoryPaths, repositoryIds),
         agent_ids: agentIds,
@@ -67,6 +75,8 @@ export function NewBoardDialog({
       setName("");
       descriptionField.clear();
       setTemplateId("");
+      setWorkflowMode("strict");
+      setDefaultExecutionPolicy("analysis_gate");
       setRepositoryIds([]);
       setRepositoryPaths({});
       setAgentIds([]);
@@ -89,6 +99,8 @@ export function NewBoardDialog({
         onOpenChange(next);
         if (!next) {
           setTemplateId("");
+          setWorkflowMode("strict");
+          setDefaultExecutionPolicy("analysis_gate");
           descriptionField.dropOffer();
           setRepositoryIds([]);
           setRepositoryPaths({});
@@ -180,6 +192,16 @@ export function NewBoardDialog({
                   ) : null}
                 </div>
               ) : null}
+              <BoardWorkflowModeField
+                workflowMode={workflowMode}
+                defaultExecutionPolicy={defaultExecutionPolicy}
+                onChange={(next) => {
+                  setWorkflowMode(next.workflowMode);
+                  setDefaultExecutionPolicy(next.defaultExecutionPolicy);
+                }}
+                disabled={createMutation.isPending}
+                idPrefix="board-new"
+              />
               <RepositoryPicker
                 choices={choices.repositories}
                 selected={repositoryIds}

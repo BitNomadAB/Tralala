@@ -91,7 +91,7 @@ class RunContext:
     links: LoopWorkflowLinks
     snapshots: RepositorySnapshots | None
     call_completion: CompletionCall
-    system_prompt: Callable[[str, AgentsRow], str]
+    system_prompt: Callable[[str, AgentsRow, str], str]
     timestamp: Callable[[], str]
     limits: ReadingLimits
 
@@ -261,7 +261,8 @@ class _Run:
         agent: AgentsRow,
         workspace: RepositoryWorkspace | None,
     ) -> tuple[JsonObject, Outcome]:
-        prompt = self.context.system_prompt(purpose, agent)
+        workflow_mode = str(captured.get("workflow_mode") or "strict")
+        prompt = self.context.system_prompt(purpose, agent, workflow_mode)
         if purpose in FOR_PEOPLE:
             result = write_for_people(
                 captured,

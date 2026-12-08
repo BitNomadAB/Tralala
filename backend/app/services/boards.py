@@ -56,6 +56,20 @@ from .templates import TemplateEntry, default_labels
 logger = logging.getLogger("tralala")
 
 ALLOWED_STATUSES = {"active", "archived", "maintenance", "error", "migration_failed"}
+WORKFLOW_MODES: tuple[str, ...] = ("strict", "fasttrack")
+DEFAULT_EXECUTION_POLICIES: tuple[str, ...] = ("analysis_gate", "autopilot")
+
+
+def board_workflow_mode(row: object) -> str:
+    """The board's governance mode from its registry row, defaulting to ``strict``."""
+    return row.workflow_mode if isinstance(row, BoardsRow) else "strict"
+
+
+def board_default_execution_policy(row: object) -> str:
+    """The board's default Loop execution policy for Fasttrack boards."""
+    if isinstance(row, BoardsRow) and row.workflow_mode == "fasttrack":
+        return row.default_execution_policy
+    return "analysis_gate"
 
 GLOBAL_BOARD_NAME = "Global threads"
 GLOBAL_BOARD_DESCRIPTION = "Threads that belong to no project."
@@ -210,6 +224,8 @@ class BoardService:
             "agent_ids": agent_ids,
             "repository_paths": paths_by_repository(links),
             "is_global": row.is_global == 1,
+            "workflow_mode": row.workflow_mode,
+            "default_execution_policy": row.default_execution_policy,
         }
 
     def _repository_links(self, board_id: str) -> list[BoardRepositoriesRow]:
@@ -217,7 +233,14 @@ class BoardService:
             return repos.repository_links.links(board_id)
 
     def _add_row(
-        self, board_id: str, name: str, description: str, *, is_global: bool = False
+        self,
+        board_id: str,
+        name: str,
+        description: str,
+        *,
+        is_global: bool = False,
+        workflow_mode: str = "strict",
+        default_execution_policy: str = "analysis_gate",
     ) -> None:
         """A new board's registry row, in maintenance until its database is ready."""
         boards_registry.add_row(
@@ -228,6 +251,8 @@ class BoardService:
             description,
             now=self._now,
             is_global=is_global,
+            workflow_mode=workflow_mode,
+            default_execution_policy=default_execution_policy,
         )
 
     def _update_row(self, board_id: str, changes: BoardChanges) -> None:
@@ -368,6 +393,16 @@ class BoardService:
     ) -> tuple[BoardEntry | JsonObject, bool]:
         """The new board and False, or the answer stored for a replayed key and True."""
         actor.require("boards:write")
+        if payload.workflow_mode != "strict" or payload.default_execution_policy != "analysis_gate":
+            actor.require_human("Setting board workflow mode")
+        if payload.workflow_mode == "strict" and payload.default_execution_policy == "autopilot":
+            raise ValidationFailure(
+                "Autopilot default execution policy requires Fasttrack workflow mode",
+                details={
+                    "field": "default_execution_policy",
+                    "workflow_mode": payload.workflow_mode,
+                },
+            )
         template = self._resolve_template(payload.template_id)
         if payload.repository_ids or payload.repository_paths:
             self.repositories.validate_ids(list(payload.repository_ids), payload.repository_paths)
@@ -386,7 +421,13 @@ class BoardService:
             or self.settings.list_names
         )
         labels = list(template["labels"]) if template else default_labels(self.settings)
-        self._add_row(board_id, payload.name, description)
+        self._add_row(
+            board_id,
+            payload.name,
+            description,
+            workflow_mode=payload.workflow_mode,
+            default_execution_policy=payload.default_execution_policy,
+        )
         try:
             self.files.create_database(board_id, description)
             with self.boards.writer(board_id) as board:
@@ -399,7 +440,12 @@ class BoardService:
                     board.labels.add(
                         LabelsRow(id=self._new_id(), name=label["name"], color=label["color"])
                     )
-                changes: dict[str, object] = {"name": payload.name, "loop_columns": names}
+                changes: dict[str, object] = {
+                    "name": payload.name,
+                    "loop_columns": names,
+                    "workflow_mode": payload.workflow_mode,
+                    "default_execution_policy": payload.default_execution_policy,
+                }
                 if template is not None:
                     changes["template_id"] = template["id"]
                     changes["template_name"] = template["name"]
@@ -452,6 +498,9 @@ class BoardService:
         row = self.require_row(board_id)
         if payload.name is not None and payload.name != row.name:
             refuse_global(row, "rename")
+        if payload.workflow_mode is not None or payload.default_execution_policy is not None:
+            actor.require_human("Changing board workflow mode")
+            refuse_global(row, "change workflow mode")
         changes: BoardChanges = {}
         before: dict[str, str] = {}
         if payload.name is not None:
@@ -460,6 +509,27 @@ class BoardService:
         if payload.description is not None:
             changes["description"] = payload.description
             before["description"] = row.description
+        target_mode = (
+            payload.workflow_mode if payload.workflow_mode is not None else row.workflow_mode
+        )
+        if target_mode == "strict" and payload.default_execution_policy == "autopilot":
+            raise ValidationFailure(
+                "Autopilot default execution policy requires Fasttrack workflow mode",
+                details={"field": "default_execution_policy", "workflow_mode": target_mode},
+            )
+        if payload.workflow_mode is not None and payload.workflow_mode != row.workflow_mode:
+            changes["workflow_mode"] = payload.workflow_mode
+            before["workflow_mode"] = row.workflow_mode
+        if target_mode == "strict":
+            if row.default_execution_policy != "analysis_gate":
+                changes["default_execution_policy"] = "analysis_gate"
+                before["default_execution_policy"] = row.default_execution_policy
+        elif (
+            payload.default_execution_policy is not None
+            and payload.default_execution_policy != row.default_execution_policy
+        ):
+            changes["default_execution_policy"] = payload.default_execution_policy
+            before["default_execution_policy"] = row.default_execution_policy
         repository_ids = payload.repository_ids
         paths = payload.repository_paths
         if repository_ids is None and paths is not None:
@@ -532,7 +602,16 @@ class BoardService:
         if not self.boards.exists(board_id):
             raise NotFound("Board database not found")
         new_id = self._new_id()
-        self._add_row(new_id, name or f"{source.name} (copy)", source.description)
+        human = actor.is_user and actor.credential_id is None
+        self._add_row(
+            new_id,
+            name or f"{source.name} (copy)",
+            source.description,
+            workflow_mode=source.workflow_mode if human else "strict",
+            default_execution_policy=(
+                source.default_execution_policy if human else "analysis_gate"
+            ),
+        )
         try:
             self.files.snapshot(board_id, self.files.path(new_id))
             self._copy_attachments(board_id, new_id)
@@ -657,6 +736,7 @@ def refuse_global(row: BoardsRow, action: str) -> None:
 
 __all__ = [
     "ALLOWED_STATUSES",
+    "DEFAULT_EXECUTION_POLICIES",
     "EXPORT_FORMAT_VERSION",
     "GLOBAL_BOARD_CREATOR",
     "GLOBAL_BOARD_DESCRIPTION",
@@ -666,6 +746,7 @@ __all__ = [
     "IMPORT_REFUSALS",
     "MANIFEST_MAX_BYTES",
     "MAX_ARCHIVE_ATTACHMENTS",
+    "WORKFLOW_MODES",
     "AgentSelection",
     "BoardCounters",
     "BoardEntry",
@@ -676,6 +757,8 @@ __all__ = [
     "JsonObject",
     "RepositorySelection",
     "TemplateResolver",
+    "board_default_execution_policy",
+    "board_workflow_mode",
     "project_boards",
     "refuse_global",
 ]

@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Body, Depends, Query, Request
 
 from ...schemas.envelope import Envelope
 from ...schemas.poc_decisions import (
     PocDecisionAnswerCreate,
+    PocDecisionBulkAnswerOut,
+    PocDecisionBulkAnswerRequest,
     PocDecisionCreate,
     PocDecisionListOut,
     PocDecisionOut,
@@ -53,6 +55,23 @@ def record_poc_decision(
     record again answers the first one with deduplicated true."""
     recorded = ctx.services.poc_decisions.record(ctx.actor, board_id, loop_id, payload)
     return ok(request, recorded)
+
+
+@router.post(f"{DECISIONS}/answer-all", response_model=Envelope[PocDecisionBulkAnswerOut])
+def answer_all_poc_decisions(
+    board_id: str,
+    loop_id: str,
+    ctx: Annotated[RequestContext, Depends(get_context)],
+    request: Request,
+    payload: Annotated[PocDecisionBulkAnswerRequest | None, Body()] = None,
+) -> dict[str, object]:
+    """Mark every open POC decision in the Loop as OK atomically (403 human_action_required for
+    an unauthorized key)."""
+    body = payload or PocDecisionBulkAnswerRequest()
+    result = ctx.services.poc_decisions.answer_all_open(
+        ctx.actor, board_id, loop_id, include_missing=body.include_missing
+    )
+    return ok(request, result)
 
 
 @router.post(f"{DECISIONS}/{{decision_id}}/answer", response_model=Envelope[PocDecisionOut])

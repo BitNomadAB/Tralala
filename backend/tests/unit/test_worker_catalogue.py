@@ -73,6 +73,7 @@ CATALOGUE_FILES = tuple(
         "agent_tools_board_discussions.py",
         "agent_tools_decisions.py",
         "agent_tools_documents.py",
+        "agent_tools_fasttrack.py",
         "agent_tools_identity.py",
         "agent_tools_listing.py",
         "agent_tools_loops.py",
@@ -92,7 +93,9 @@ CATALOGUE_MODULE = agent_tools.__name__
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 EDITOR_CHECK = "require_person_or_editor_decision"
-CHECKS = frozenset({"require", "require_human", EDITOR_CHECK})
+FASTTRACK_CHECK = "require_person_or_fasttrack_decision"
+BOARD_GATE_CHECKS = frozenset({"require_decision_board", FASTTRACK_CHECK})
+CHECKS = frozenset({"require", "require_human", EDITOR_CHECK, FASTTRACK_CHECK})
 HUMAN_CODE = "human_action_required"
 
 
@@ -121,7 +124,9 @@ HUMAN_DECISIONS: tuple[HumanDecision, ...] = (
     # listed here.
     HumanDecision("editing Info", ("edit_info", "update_info", "replace_info", "set_info"), ()),
     HumanDecision(
-        "confirming a human-only Ticket", ("confirm",), ("LoopService.confirm_human_ticket",)
+        "confirming a human-only Ticket",
+        ("confirm",),
+        ("LoopService.confirm_human_ticket", "LoopService.confirm_all_ready_human_tickets"),
     ),
     # A token sets a wait on a Ticket that waits for nothing (set_ticket_wait); replacing one
     # clears the old, which TicketWorkService.set_wait refuses to a token itself (unit-tested in
@@ -139,7 +144,9 @@ HUMAN_DECISIONS: tuple[HumanDecision, ...] = (
     # A key records a POC decision or something missing (record_poc_decision, report_missing) and
     # reads the answers (list_poc_decisions); answering one is a signed-in person's.
     HumanDecision(
-        "answering a POC decision", ("answer_poc", "poc_answer"), ("PocDecisionService.answer",)
+        "answering a POC decision",
+        ("answer_poc", "poc_answer"),
+        ("PocDecisionService.answer", "PocDecisionService.answer_all_open"),
     ),
     # read_loop reads the stop list; writing it is a person's at every stage of the Loop.
     HumanDecision(
@@ -187,6 +194,25 @@ EDITOR_DECISIONS: Mapping[str, frozenset[str]] = MappingProxyType(
                 "LoopDocumentService.review",
                 "TicketWorkService.clear_wait",
                 "LoopService.confirm_human_ticket",
+                "LoopQaService.accept_implementation",
+            }
+        )
+    }
+)
+
+# The second named exception (AGENTS.md rules 11a and 13): chat-driven Fasttrack decisions on
+# Fasttrack boards only. Only ``fasttrack_decide`` may reach these seven methods, and every one
+# must open with EDITOR_CHECK or FASTTRACK_CHECK and enforce the Fasttrack board gate.
+FASTTRACK_DECISIONS: Mapping[str, frozenset[str]] = MappingProxyType(
+    {
+        "fasttrack_decide": frozenset(
+            {
+                "LoopDocumentService.review",
+                "TicketWorkService.clear_wait",
+                "LoopService.confirm_human_ticket",
+                "LoopService.confirm_all_ready_human_tickets",
+                "PocDecisionService.answer",
+                "PocDecisionService.answer_all_open",
                 "LoopQaService.accept_implementation",
             }
         )
@@ -623,21 +649,55 @@ def _opens_with_editor_check(function: Function) -> bool:
     return any(check == EDITOR_CHECK for _, check, _ in opening_checks(function))
 
 
+def _opens_with_fasttrack_check(function: Function) -> bool:
+    return any(check in {EDITOR_CHECK, FASTTRACK_CHECK} for _, check, _ in opening_checks(function))
+
+
+def _enforces_fasttrack_board_gate(code: Code, method: str) -> bool:
+    """The method, or a helper of its class it calls on ``self``, calls
+    ``require_decision_board`` or ``require_person_or_fasttrack_decision``."""
+    owner = method.split(".", 1)[0]
+    pending = [method]
+    seen: set[str] = set()
+    while pending:
+        key = pending.pop()
+        function = code.methods.get(key)
+        if key in seen or function is None:
+            continue
+        seen.add(key)
+        for call in _calls(function):
+            if isinstance(call.func, ast.Attribute) and call.func.attr in BOARD_GATE_CHECKS:
+                return True
+            if (
+                isinstance(call.func, ast.Attribute)
+                and isinstance(call.func.value, ast.Name)
+                and call.func.value.id == "self"
+            ):
+                pending.append(f"{owner}.{call.func.attr}")
+    return False
+
+
 def human_problems(
     catalogue: Sequence[Entry],
     code: Code,
     decisions: Sequence[HumanDecision] = HUMAN_DECISIONS,
     gated: Mapping[str, str] = GATED,
     editor: Mapping[str, frozenset[str]] = EDITOR_DECISIONS,
+    fasttrack: Mapping[str, frozenset[str]] = FASTTRACK_DECISIONS,
 ) -> list[str]:
     reserved: dict[str, str] = {}
     for decision in decisions:
         for method in decision.methods:
             reserved.setdefault(method, decision.action)
-    excepted = [method for methods in editor.values() for method in sorted(methods)]
+    excepted = [
+        method
+        for mapping in (editor, fasttrack)
+        for methods in mapping.values()
+        for method in sorted(methods)
+    ]
     problems = [
         f"the rule-11a list names {method}, which the services no longer define"
-        for method in [*reserved, *gated, *excepted]
+        for method in dict.fromkeys([*reserved, *gated, *excepted])
         if method not in code.methods
     ]
     for entry in catalogue:
@@ -649,13 +709,25 @@ def human_problems(
         ]
         if not _readable(entry, code):
             continue
-        allowed = editor.get(entry.name, frozenset[str]())
+        allowed_editor = editor.get(entry.name, frozenset[str]())
+        allowed_fasttrack = fasttrack.get(entry.name, frozenset[str]())
         for method in sorted(reach(code, entry.handler).methods):
-            if method in allowed:
+            if method in allowed_editor:
                 if not _opens_with_editor_check(code.methods[method]):
                     problems.append(
                         f"{entry.name} reaches {method}, which no longer opens with "
                         f"{EDITOR_CHECK} (the exception for deciding in the editor)"
+                    )
+            elif method in allowed_fasttrack:
+                if not _opens_with_fasttrack_check(code.methods[method]):
+                    problems.append(
+                        f"{entry.name} reaches {method}, which no longer opens with "
+                        f"{EDITOR_CHECK} or {FASTTRACK_CHECK} (the Fasttrack exception)"
+                    )
+                elif not _enforces_fasttrack_board_gate(code, method):
+                    problems.append(
+                        f"{entry.name} reaches {method}, which no longer enforces the Fasttrack "
+                        "board gate"
                     )
             elif method in gated:
                 if not refuses_a_token(code, method):
@@ -986,7 +1058,7 @@ def _entry(name: str, handler: str, *scopes: str) -> Entry:
 
 def _human(*catalogue: Entry, code: Code | None = None) -> list[str]:
     return human_problems(
-        catalogue, code or _fixture_code(), FIXTURE_DECISIONS, GATED, FIXTURE_EDITOR
+        catalogue, code or _fixture_code(), FIXTURE_DECISIONS, GATED, FIXTURE_EDITOR, {}
     )
 
 
@@ -1159,7 +1231,7 @@ def test_a_stale_rule_11a_list_fails() -> None:
     renamed = (HumanDecision("resetting a scope", ("reset",), ("LoopDocumentService.clear",)),)
     editor = {"ask_person": frozenset({"LoopQaService.close"})}
     assert human_problems(
-        [], _fixture_code(), renamed, {"CardService.finish": "x"}, editor
+        [], _fixture_code(), renamed, {"CardService.finish": "x"}, editor, {}
     ) == [
         "the rule-11a list names LoopDocumentService.clear, which the services no longer define",
         "the rule-11a list names CardService.finish, which the services no longer define",
@@ -1251,3 +1323,49 @@ def test_the_exception_lists_exactly_the_four_methods_of_the_five_decisions(code
     for method in ("LoopDocumentService.reset", "LoopQaService.decide", "LoopService.cancel"):
         assert _opens_with_require_human(code.methods[method])
     assert not _opens_with_editor_check(code.methods["LoopDocumentService.reset"])
+
+
+def test_fasttrack_exception_lists_exact_methods_and_blocks_sensitive_ones(code: Code) -> None:
+    assert dict(FASTTRACK_DECISIONS) == {
+        "fasttrack_decide": {
+            "LoopDocumentService.review",
+            "TicketWorkService.clear_wait",
+            "LoopService.confirm_human_ticket",
+            "LoopService.confirm_all_ready_human_tickets",
+            "PocDecisionService.answer",
+            "PocDecisionService.answer_all_open",
+            "LoopQaService.accept_implementation",
+        }
+    }
+    reached = reach(code, "fasttrack_decide").methods
+    assert reached >= FASTTRACK_DECISIONS["fasttrack_decide"]
+    for method in FASTTRACK_DECISIONS["fasttrack_decide"]:
+        assert _opens_with_fasttrack_check(code.methods[method]), method
+        assert _enforces_fasttrack_board_gate(code, method), method
+    for forbidden in (
+        "LoopDocumentService.reset",
+        "LoopService.cancel",
+        "LoopStopService.write",
+        "LoopWorkInstructionService.write",
+        "BoardService.update",
+        "LoopQaService.decide",
+        "LoopHistoryService.finalize",
+    ):
+        assert forbidden not in reached
+    # Negative fixture: if fasttrack_decide reached reset, cancel or QA decide, the guard fails.
+    fixture = _fixture_code(documents=EDITOR_REVIEW)
+    problems = human_problems(
+        [_entry("fasttrack_decide", "_ask_too_much", "loops:decide")],
+        fixture,
+        decisions=FIXTURE_DECISIONS,
+        gated=GATED,
+        editor={},
+        fasttrack={"fasttrack_decide": frozenset({"LoopDocumentService.review"})},
+    )
+    assert problems == [
+        "fasttrack_decide reaches LoopHistoryService.finalize: finalizing a Loop is a person's "
+        "decision (AGENTS.md rule 11a)",
+        "fasttrack_decide reaches LoopQaService.decide: accepting implementation or QA is a "
+        "person's decision (AGENTS.md rule 11a)",
+        "fasttrack_decide reaches LoopService.cancel, which opens with require_human",
+    ]

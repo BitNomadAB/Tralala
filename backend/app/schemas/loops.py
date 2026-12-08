@@ -35,6 +35,8 @@ ApprovalScope = Literal["analysis", "roadmap", "implementation", "qa"]
 APPROVAL_SCOPES: tuple[str, ...] = get_args(ApprovalScope)
 RequiredActor = Literal["any", "human"]
 ExecutionMode = Literal["normal", "pre_phase_gate"]
+ExecutionPolicy = Literal["gated", "analysis_gate", "autopilot"]
+EXECUTION_POLICIES: tuple[str, ...] = get_args(ExecutionPolicy)
 
 ShortText = Annotated[str, Field(max_length=500)]
 BodyText = Annotated[str, Field(max_length=40_000)]
@@ -54,12 +56,20 @@ class LoopCreate(StrictModel):
         max_length=30,
         description="Optional column names; defaults to the board's Loop defaults",
     )
+    execution_policy: ExecutionPolicy | None = Field(
+        default=None,
+        description=(
+            "Optional execution policy; defaults to 'gated' on Strict boards and the board's "
+            "default_execution_policy on Fasttrack boards"
+        ),
+    )
 
 
 class LoopUpdate(StrictModel):
     version: int = Field(ge=1)
     name: Name | None = None
     goal: LongText | None = None
+    execution_policy: ExecutionPolicy | None = None
 
 
 class LoopCancel(StrictModel):
@@ -76,6 +86,7 @@ class LoopOut(OutModel):
     key_prefix: str
     sequence: int
     stage: LoopStage
+    execution_policy: ExecutionPolicy = "gated"
     version: int
     created_at: str
     updated_at: str
@@ -430,6 +441,33 @@ class HumanConfirmation(StrictModel):
     evidence: BodyText = ""
 
 
+class BulkHumanConfirmation(StrictModel):
+    note: ShortText = ""
+    evidence: BodyText = ""
+
+
+class BulkHumanConfirmationItem(OutModel):
+    id: str
+    ticket_key: str | None = None
+    title: str
+
+
+class BulkHumanBlockedItem(OutModel):
+    id: str
+    ticket_key: str | None = None
+    title: str
+    reason: str
+    blockers: list[dict[str, object]] = Field(default_factory=list[dict[str, object]])
+
+
+class BulkHumanConfirmationOut(OutModel):
+    confirmed_count: int
+    confirmed: list[BulkHumanConfirmationItem] = Field(
+        default_factory=list[BulkHumanConfirmationItem]
+    )
+    blocked: list[BulkHumanBlockedItem] = Field(default_factory=list[BulkHumanBlockedItem])
+
+
 # --- Generation -------------------------------------------------------------------
 
 class GenerationRequest(StrictModel):
@@ -493,9 +531,18 @@ class LoopContextOut(OutModel):
 class ImplementationAcceptance(StrictModel):
     version: int = Field(ge=1)
     accepted: bool = True
-    qa_status: Literal["not_tested", "tested_with_issues", "passed"] = "not_tested"
+    qa_status: Literal["not_tested", "tested_with_issues", "passed", "fasttrack_verified"] = (
+        "not_tested"
+    )
     attestation: dict[str, object] = Field(default_factory=dict)
     note: LongText = ""
+    accept_open_poc_decisions: bool = Field(
+        default=False,
+        description=(
+            "Approve all open POC decisions (kind 'decision') on the Loop as 'ok' in the same "
+            "transaction before closing; missing-from-person records stay open"
+        ),
+    )
     accept_unfinished: bool = Field(
         default=False,
         description=(

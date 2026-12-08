@@ -7,6 +7,8 @@ export interface LoopAgentPreferences {
   qa_agent_id: string | null;
 }
 
+export type ExecutionPolicy = "gated" | "analysis_gate" | "autopilot";
+
 export type LoopStage =
   | "draft"
   | "analysis_review"
@@ -239,6 +241,7 @@ export interface Loop {
   key_prefix: string;
   sequence: number;
   stage: LoopStage;
+  execution_policy?: ExecutionPolicy | undefined;
   version: number;
   created_at: string;
   updated_at: string;

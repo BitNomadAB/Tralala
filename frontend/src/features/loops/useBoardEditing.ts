@@ -16,6 +16,8 @@ export function useBoardEditing(boardId: string) {
   const [draft, setDraft] = useState<BoardEditDraft>({
     name: "",
     description: "",
+    workflowMode: "strict",
+    defaultExecutionPolicy: "analysis_gate",
     repositoryIds: [],
     repositoryPaths: {},
     agentIds: [],
@@ -26,6 +28,9 @@ export function useBoardEditing(boardId: string) {
       api.updateBoard(boardId, {
         name: draft.name.trim(),
         description: draft.description,
+        workflow_mode: draft.workflowMode,
+        default_execution_policy:
+          draft.workflowMode === "fasttrack" ? draft.defaultExecutionPolicy : "analysis_gate",
         repository_ids: draft.repositoryIds,
         repository_paths: pathsPayload(draft.repositoryPaths, draft.repositoryIds),
         agent_ids: draft.agentIds,
@@ -52,6 +57,8 @@ export function useBoardEditing(boardId: string) {
       setDraft({
         name: board.name,
         description: board.description,
+        workflowMode: board.workflow_mode,
+        defaultExecutionPolicy: board.default_execution_policy,
         repositoryIds: board.repository_ids,
         repositoryPaths: pathsDrafts(board.repository_paths),
         agentIds: board.agent_ids,

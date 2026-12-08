@@ -65,6 +65,7 @@ from ..services.agent_tools import (
     missing_scopes,
     tool_catalog,
 )
+from ..services.agent_tools_fasttrack import FASTTRACK_DECIDE
 
 PROTOCOL_VERSION = "2026-07-28"
 # The older revision, spoken after ``initialize``; its rules live in ``mcp_legacy``.
@@ -429,8 +430,9 @@ def input_context(params: Mapping[str, JsonValue], meta: RequestMeta) -> InputCo
     return "params.requestState must be a string"
 
 
-def tool_list(actor: ActorContext) -> list[dict[str, object]]:
-    """The ``tools/list`` payload: each catalogue entry the actor holds the scopes for, in order."""
+def tool_list(actor: ActorContext, *, editor_decisions: bool = True) -> list[dict[str, object]]:
+    """The ``tools/list`` payload: each catalogue entry the actor holds the scopes for, in order.
+    When ``editor_decisions`` is false, ``fasttrack_decide`` is hidden."""
     return [
         {
             "name": tool.name,
@@ -439,6 +441,7 @@ def tool_list(actor: ActorContext) -> list[dict[str, object]]:
         }
         for tool in tool_catalog().values()
         if not missing_scopes(tool, actor)
+        and (editor_decisions or tool.name != FASTTRACK_DECIDE)
     ]
 
 
@@ -504,6 +507,8 @@ def dispatch(
     message: JsonValue,
     actor: ActorContext,
     server: ServerIdentity,
+    *,
+    editor_decisions: bool = True,
 ) -> Reply | ToolInvocation:
     """One POSTed message, checked in the module's order: the answer, or the tool to run.
 
@@ -537,7 +542,11 @@ def dispatch(
         return _complete(
             message_id,
             server,
-            {"tools": tool_list(actor), "ttlMs": TOOLS_LIST_TTL_MS, "cacheScope": "private"},
+            {
+                "tools": tool_list(actor, editor_decisions=editor_decisions),
+                "ttlMs": TOOLS_LIST_TTL_MS,
+                "cacheScope": "private",
+            },
         )
     return _tool_call(found, message_id, params, meta, actor)
 

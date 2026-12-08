@@ -33,6 +33,7 @@ from ..db.generated.board import CardsRow, LoopsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.cards import CardChanges
 from ..schemas.cards import TicketWaitClear, TicketWaitSet, TicketWorkplaceUpdate
+from .boards import board_workflow_mode
 from .cards import CardEntry, CardService
 from .cards_writes import check_version, log_card, require_writable, ticket_in_loop
 from .decision_outcomes import AskedDecision
@@ -180,7 +181,11 @@ class TicketWorkService:
         about it: its history row carries ``asked_through`` and the Ticket gets one comment by the
         person, in the same writer (``decision_requests``)."""
         board_id, loop_id, card_id = address
-        self.boards.ensure_active(board_id)
+        board = self.boards.ensure_active(board_id)
+        if answers is not None:
+            actor.require_decision_board(
+                "Clearing a Ticket's wait", workflow_mode=board_workflow_mode(board)
+            )
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             require_writable(loop)

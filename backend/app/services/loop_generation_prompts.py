@@ -359,15 +359,30 @@ def strip_fences(text: str) -> str:
 type JsonObject = dict[str, JsonValue]
 
 
-def compose_system_prompt(purpose: str, role: str) -> str:
+# Fasttrack board guidance added only to the RoadMap prompt when board.workflow_mode == 'fasttrack'.
+# Kept domain-agnostic so it fits software and non-software boards alike.
+FASTTRACK_ROADMAP_RULE = (
+    "Fasttrack board rule: keep work flowing with minimal human interruptions. Set "
+    "required_actor='human' ONLY for genuine external blockers that only a person can perform — "
+    "such as supplying secrets, credentials, accounts, external access, spending money, legal or "
+    "contract approval, or publishing to an external/production environment. Never create a "
+    "human-only Ticket for routine inspection, reviewing completed work, or confirming normal "
+    "progress."
+)
+
+
+def compose_system_prompt(purpose: str, role: str, *, workflow_mode: str = "strict") -> str:
     """The agent's role first, then the purpose, then the machine contract (the schema); a purpose
-    without a schema has none."""
+    without a schema has none. Fasttrack boards add ``FASTTRACK_ROADMAP_RULE`` on RoadMaps."""
     persona = f"{role}\n\n" if role else ""
+    body = PURPOSE_PROMPTS[purpose]
+    if purpose == "roadmap" and workflow_mode == "fasttrack":
+        body = f"{body} {FASTTRACK_ROADMAP_RULE}"
     model = SCHEMAS.get(purpose)
     if model is None:
-        return f"{persona}{PURPOSE_PROMPTS[purpose]}"
+        return f"{persona}{body}"
     schema = json.dumps(model.model_json_schema(), ensure_ascii=False)
-    return f"{persona}{PURPOSE_PROMPTS[purpose]}\n\nJSON schema:\n{schema}"
+    return f"{persona}{body}\n\nJSON schema:\n{schema}"
 
 
 def _document(context: Mapping[str, JsonValue], kind: str) -> Mapping[str, JsonValue]:

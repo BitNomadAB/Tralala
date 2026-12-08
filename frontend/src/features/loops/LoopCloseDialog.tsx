@@ -8,7 +8,7 @@ import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
-import type { Loop } from "@/lib/types";
+import type { Loop, WorkflowMode } from "@/lib/types";
 import { ClosingShape } from "./ClosingShape";
 import { OpenDelivery } from "./OpenDelivery";
 import { PocUnanswered } from "./PocUnanswered";
@@ -19,6 +19,7 @@ import { useUnfinishedChoice } from "./useUnfinishedChoice";
 export interface CompletionDialogProps {
   boardId: string;
   loop: Loop;
+  workflowMode?: WorkflowMode | undefined;
   open: boolean;
   isHuman: boolean;
   onClose: () => void;
@@ -46,11 +47,13 @@ export function LoopCloseDialog({
   const queryClient = useQueryClient();
   const toast = useToast();
   const [note, setNote] = useState("");
+  const [acceptOpenPoc, setAcceptOpenPoc] = useState(true);
   const facts = useClosingFacts(boardId, loop.id);
   const { unfinished } = facts;
   const choice = useUnfinishedChoice(unfinished);
   const heldByUnfinished = isHuman && unfinished.length > 0 && !choice.accepted;
   const unfinishedId = useId();
+  const pocCheckboxId = useId();
 
   const close = useMutation({
     mutationFn: () =>
@@ -58,11 +61,14 @@ export function LoopCloseDialog({
         version: loop.version,
         accepted: true,
         note,
+        ...(acceptOpenPoc && facts.openPocDecisions > 0 ? { accept_open_poc_decisions: true } : {}),
         ...choice.fields,
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: keys.loop(boardId, loop.id) });
       void queryClient.invalidateQueries({ queryKey: keys.readiness(boardId, loop.id) });
+      void queryClient.invalidateQueries({ queryKey: keys.pocDecisions(boardId, loop.id) });
+      void queryClient.invalidateQueries({ queryKey: keys.loopSummaries(boardId) });
       void queryClient.invalidateQueries({ queryKey: keys.history(boardId, {}) });
       onChanged();
       toast.push({ title: "Loop closed", variant: "success" });
@@ -114,6 +120,22 @@ export function LoopCloseDialog({
                   reasonId={unfinishedId}
                   disabled={!isHuman}
                 />
+                {facts.openPocDecisions > 0 ? (
+                  <label
+                    htmlFor={pocCheckboxId}
+                    className="flex items-start gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-3 text-sm text-[var(--foreground)]"
+                  >
+                    <input
+                      id={pocCheckboxId}
+                      type="checkbox"
+                      className="mt-0.5 h-4 w-4 accent-[var(--primary)]"
+                      checked={acceptOpenPoc}
+                      onChange={(event) => setAcceptOpenPoc(event.target.checked)}
+                      disabled={!isHuman || close.isPending}
+                    />
+                    <span>Approve open POC decisions ({facts.openPocDecisions})</span>
+                  </label>
+                ) : null}
                 <Field label="Note (optional)" htmlFor="close-note">
                   <Input
                     id="close-note"

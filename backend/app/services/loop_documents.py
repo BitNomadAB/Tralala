@@ -39,6 +39,7 @@ from ..schemas.loops import (
     QaInstructions,
     ScopeResetRequest,
 )
+from .boards import board_workflow_mode
 from .decision_requests import approval_marks
 from .lists import BoardChecks
 from .loop_documents_generated import (
@@ -84,6 +85,7 @@ from .loops import (
     DOCUMENT_KINDS,
     analysis_approved,
     document_slots,
+    effective_execution_policy,
     ensure_writable,
     latest_approvals,
     refresh_stage,
@@ -337,6 +339,8 @@ class LoopDocumentService:
     ) -> DocumentsView:
         actor.require("loops:generate")
         self.boards.ensure_active(board_id)
+        workflow_mode = board_workflow_mode(self.boards.require_row(board_id))
+        auto_published = False
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             ensure_writable(loop)
@@ -364,7 +368,8 @@ class LoopDocumentService:
                         "A RoadMap candidate needs a plan payload and takes a roadmap_brief, "
                         "never an analysis_brief"
                     )
-                store_roadmap_candidate(
+                policy = effective_execution_policy(workflow_mode, loop.execution_policy)
+                auto_published = store_roadmap_candidate(
                     repos,
                     loop,
                     payload.plan,
@@ -373,14 +378,15 @@ class LoopDocumentService:
                     plans=self.plans,
                     clock=self._now,
                     new_id=self._new_id,
+                    execution_policy=policy,
                 )
             refresh_stage(repos, loop_id, now=self._now())
         brief = payload.analysis_brief or payload.roadmap_brief
         # After the commit: the run reads the technical revision just stored. A candidate that
-        # brought its brief needs no board agent to write one.
+        # brought its brief, or a Fasttrack RoadMap already auto-published, needs no brief run.
         started = (
             None
-            if brief is not None
+            if brief is not None or auto_published
             else self.after_technical(actor, board_id, loop_id, payload.kind)
         )
         view = self.documents(board_id, loop_id)
@@ -476,7 +482,11 @@ class LoopDocumentService:
             raise ValidationFailure(
                 "Unknown review scope", details={"allowed": ["analysis", "roadmap"]}
             )
-        self.boards.ensure_active(board_id)
+        board = self.boards.ensure_active(board_id)
+        actor.require_decision_board(
+            "Approving an analysis" if scope == "analysis" else "Approving a RoadMap",
+            workflow_mode=board_workflow_mode(board),
+        )
         with self.store.writer(board_id) as repos:
             return record_review(
                 repos,
@@ -579,6 +589,7 @@ class LoopDocumentService:
         *,
         run_id: str,
         provenance: Mapping[str, object],
+        execution_policy: str = "gated",
     ) -> GeneratedRoadmap:
         return store_run_roadmap(
             repos,
@@ -590,6 +601,7 @@ class LoopDocumentService:
             plans=self.plans,
             clock=self._now,
             new_id=self._new_id,
+            execution_policy=execution_policy,
         )
 
     def _log(

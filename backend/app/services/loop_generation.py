@@ -35,6 +35,7 @@ from ..repositories.errors import ConstraintViolationError
 from ..repositories.registry import RegistryUnitOfWork
 from ..schemas.loops import GenerationRequest
 from . import runtime
+from .boards import board_workflow_mode
 from .idempotency import remember, request_fingerprint, stored_answer
 from .loop_documents import LoopDocumentService
 from .loop_documents_views import HumanViewStart
@@ -82,7 +83,9 @@ from .loops import (
     DocumentSlots,
     StaleReasons,
     analysis_approved,
+    analysis_ready_for_autopilot,
     document_slots,
+    effective_execution_policy,
     ensure_writable,
     latest_approvals,
     require_loop,
@@ -240,6 +243,8 @@ class LoopGenerationService:
         documents: DocumentSlots,
         approvals: Approvals,
         stale: StaleReasons,
+        *,
+        execution_policy: str = "gated",
     ) -> None:
         if purpose == "analysis":
             if documents["info"].current is None:
@@ -281,6 +286,17 @@ class LoopGenerationService:
                 )
             return
         if purpose == "roadmap":
+            if execution_policy == "autopilot":
+                if not (
+                    analysis_approved(documents, approvals, stale)
+                    or analysis_ready_for_autopilot(documents, stale)
+                ):
+                    raise Conflict(
+                        "RoadMap generation requires a current analysis",
+                        code="document_stale",
+                        details={"scope": "analysis"},
+                    )
+                return
             if not analysis_approved(documents, approvals, stale):
                 raise Conflict(
                     "RoadMap generation requires a current approved analysis",
@@ -354,6 +370,7 @@ class LoopGenerationService:
                 details={"argument": "purpose", "allowed": list(INSTRUCTION_PURPOSES)},
             )
         self.board_service.ensure_active(board_id)
+        workflow_mode = board_workflow_mode(self.board_service.require_row(board_id))
         with self.store.reader(board_id) as repos:
             require_loop(repos, loop_id)
             examples = (
@@ -369,14 +386,20 @@ class LoopGenerationService:
         who: InstructionAgent | None = None
         role_source: str | None = None
         if agent is None:
-            text = self._compose_system_prompt(purpose, "")
-            brief_text = self._compose_system_prompt(brief, "") if brief else None
+            text = self._compose_system_prompt(purpose, "", workflow_mode=workflow_mode)
+            brief_text = (
+                self._compose_system_prompt(brief, "", workflow_mode=workflow_mode)
+                if brief
+                else None
+            )
         else:
             who = {"id": agent.id, "name": agent.name}
             role_source = self._role_prompt(agent)["role_source"]
-            text = self._system_prompt(purpose, agent)
+            text = self._system_prompt(purpose, agent, workflow_mode)
             # The brief comes from the agent of its document (AGENT_PURPOSE), so the same one.
-            brief_text = self._system_prompt(brief, agent) if brief else None
+            brief_text = (
+                self._system_prompt(brief, agent, workflow_mode) if brief else None
+            )
         # A document reads the board's repositories; a brief reads the document.
         repositories = None
         if brief:
@@ -434,7 +457,12 @@ class LoopGenerationService:
             documents = document_slots(repos.documents.current_or_approved(loop_id))
             approvals = latest_approvals(repos.approvals.newest_first(loop_id))
             stale = stale_reasons(documents, approvals)
-            self._precondition(loop, request.purpose, documents, approvals, stale)
+            board_row = self.board_service.require_row(board_id)
+            workflow_mode = board_workflow_mode(board_row)
+            policy = effective_execution_policy(workflow_mode, loop.execution_policy)
+            self._precondition(
+                loop, request.purpose, documents, approvals, stale, execution_policy=policy
+            )
             context = self.documents.collect_context(repos, loop)
             context_hash = request_fingerprint(context)
             source_revisions: JsonObject = {
@@ -444,7 +472,8 @@ class LoopGenerationService:
             captured: dict[str, object] = {
                 "purpose": request.purpose,
                 "instructions": request.instructions,
-                "board_name": self.board_service.require_row(board_id).name,
+                "board_name": board_row.name,
+                "workflow_mode": workflow_mode,
                 "context": context,
                 "context_hash": context_hash,
                 "source_revisions": source_revisions,
@@ -455,7 +484,7 @@ class LoopGenerationService:
                 approved = repos.plan_items.approved_faces(MAX_FACE_EXAMPLES)
                 captured["face_examples"] = face_examples(approved)
             role = self._role_prompt(agent)
-            prompt = self._system_prompt(request.purpose, agent)
+            prompt = self._system_prompt(request.purpose, agent, workflow_mode)
             if idempotency_key:
                 stored = stored_answer(
                     repos.idempotency,
@@ -565,8 +594,12 @@ class LoopGenerationService:
         """Resolve the agent's role the same way a discussion does, without joining it later."""
         return role_prompt(agent, agents=self.agents)
 
-    def _system_prompt(self, purpose: str, agent: AgentsRow) -> str:
-        return self._compose_system_prompt(purpose, self._role_prompt(agent)["system_prompt"])
+    def _system_prompt(
+        self, purpose: str, agent: AgentsRow, workflow_mode: str = "strict"
+    ) -> str:
+        return self._compose_system_prompt(
+            purpose, self._role_prompt(agent)["system_prompt"], workflow_mode=workflow_mode
+        )
 
     # The prompt and its contract are pure (loop_generation_prompts); they stay reachable here.
     _compose_system_prompt = staticmethod(compose_system_prompt)

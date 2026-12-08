@@ -1,5 +1,9 @@
 export type BoardStatus = "active" | "archived" | "maintenance" | "error" | "migration_failed";
 
+export type WorkflowMode = "strict" | "fasttrack";
+
+export type DefaultExecutionPolicy = "analysis_gate" | "autopilot";
+
 export type Priority = "none" | "low" | "medium" | "high" | "urgent";
 
 export interface Board {
@@ -7,6 +11,8 @@ export interface Board {
   name: string;
   description: string;
   status: BoardStatus;
+  workflow_mode: WorkflowMode;
+  default_execution_policy: DefaultExecutionPolicy;
   created_at: string;
   updated_at: string;
   archived_at: string | null;

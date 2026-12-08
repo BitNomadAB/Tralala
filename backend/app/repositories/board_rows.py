@@ -23,6 +23,8 @@ BOARD_EDITABLE = (
     "archived_at",
     "schema_version",
     "schema_revision",
+    "workflow_mode",
+    "default_execution_policy",
 )
 
 
@@ -35,6 +37,8 @@ class BoardChanges(TypedDict, total=False):
     archived_at: str | None
     schema_version: int
     schema_revision: str | None
+    workflow_mode: str
+    default_execution_policy: str
 
 
 class BoardRowRepository(Protocol):

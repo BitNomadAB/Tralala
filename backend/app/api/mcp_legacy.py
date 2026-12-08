@@ -170,6 +170,8 @@ def dispatch(
     message: JsonValue,
     actor: ActorContext,
     server: ServerIdentity,
+    *,
+    editor_decisions: bool = True,
 ) -> Reply | LegacyToolCall:
     """One POSTed 2025-06-18 message, checked in the module's order: the answer, or the tool to
     run. ``actor`` is the key the request authenticated with; nothing in the body says who calls.
@@ -188,7 +190,7 @@ def dispatch(
     if method == "ping":
         return _result(message_id, {})
     if method == "tools/list":
-        return _result(message_id, {"tools": tool_list(actor)})
+        return _result(message_id, {"tools": tool_list(actor, editor_decisions=editor_decisions)})
     if method == "tools/call":
         return _tool_call(message_id, params, actor)
     return _error(message_id, METHOD_NOT_FOUND, f"Method not found: {method}")

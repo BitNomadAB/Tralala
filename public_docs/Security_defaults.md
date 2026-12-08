@@ -150,6 +150,38 @@ you doubt it. A decision taken through a key can be undone the usual way, by res
 or answering the wait again, and resetting, QA, closing a Loop and issuing keys still need a
 signed-in person. The form asks for no secret and carries no address.
 
+### Fasttrack boards and chat-driven decisions
+
+A project board chooses its governance mode (`Strict` by default, or `Fasttrack` as an explicit
+opt-in set only by a signed-in person). Strict boards keep every human gate unchanged.
+
+On a Fasttrack board, when all three server-side switches are on at the time of the call:
+
+1. `TRALALA_EDITOR_DECISIONS=true` on the installation,
+2. the target board has `workflow_mode: fasttrack`, and
+3. the calling key holds `loops:decide`, is not revoked, and belongs to an enabled owner account,
+
+the narrow MCP tool `fasttrack_decide` lets a coding session carry out the person's explicitly
+requested daily decisions in the conversation: approving an analysis or RoadMap, confirming one or
+all ready human-only Tickets, clearing a Ticket's wait, answering OK on open POC decisions, and
+closing a Loop (`fasttrack_verified` or `without_plan`, optionally approving open POC decisions
+atomically). When `TRALALA_EDITOR_DECISIONS` is off or the key lacks `loops:decide`, `fasttrack_decide`
+is hidden from `tools/list`.
+
+The server always enforces the three-way gate on every call and refuses any Strict board with
+`403 human_action_required` (`reason: board_not_fasttrack`). Sensitive actions always require a
+signed-in browser session even on Fasttrack boards: changing a board's governance mode or default
+policy, resetting a scope, cancelling a Loop, editing a stop list or work instruction, answering a
+POC decision with feedback, formal QA decisions, archiving or deleting boards, and issuing or
+rotating keys.
+
+Every decision executed via `fasttrack_decide` runs as the key's owner and is honestly marked in
+`loop_approvals`, `activity_log`, Ticket comments and `loop_history` with `taken_through` naming
+both the key and `via: fasttrack_key`. Tralala cannot verify that a human typed approval in the
+client chat before the model called `fasttrack_decide` — that trust boundary is identical to
+deciding in the editor above, and is why Fasttrack mode and `loops:decide` are opt-in and
+board-scoped.
+
 ## What a worker key can do
 
 A key a person issues for their coding agent works the boards through the tools of the worker

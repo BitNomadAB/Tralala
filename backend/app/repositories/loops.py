@@ -7,7 +7,7 @@ from typing import Final, Literal, Protocol, TypedDict
 
 from ..db.generated.board import LoopsRow
 
-LOOP_EDITABLE: Final = ("name", "goal", "version", "updated_at")
+LOOP_EDITABLE: Final = ("name", "goal", "execution_policy", "version", "updated_at")
 """The columns ``LoopRepository.update`` may set: the keys of ``LoopChanges``."""
 
 type ApprovalColumn = Literal[
@@ -29,6 +29,7 @@ class LoopChanges(TypedDict, total=False):
 
     name: str
     goal: str
+    execution_policy: str
     version: int
     updated_at: str
 

@@ -40,3 +40,8 @@ export function useAuth(): AuthContextValue {
   if (!context) throw new Error("useAuth must be used within AuthProvider");
   return context;
 }
+
+/** Reads auth context when mounted inside `AuthProvider`, or `null` in isolated views/tests. */
+export function useOptionalAuth(): AuthContextValue | null {
+  return useContext(AuthContext);
+}
