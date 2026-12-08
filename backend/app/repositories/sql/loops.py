@@ -30,12 +30,12 @@ _ADD = text(
     " current_plan_id, analysis_approval_id, roadmap_approval_id, implementation_approval_id,"
     " qa_approval_id, active_qa_cycle_id, history_id, created_by_actor_id, created_by_actor_type,"
     " created_by_name, created_at, updated_at, archived_at, cancelled_at, completed_at,"
-    " stops_json, work_instruction_json)"
+    " stops_json, work_instruction_json, execution_policy)"
     " VALUES (:id, :name, :goal, :sequence, :key_prefix, :key, :stage, :version,"
     " :current_plan_id, :analysis_approval_id, :roadmap_approval_id, :implementation_approval_id,"
     " :qa_approval_id, :active_qa_cycle_id, :history_id, :created_by_actor_id,"
     " :created_by_actor_type, :created_by_name, :created_at, :updated_at, :archived_at,"
-    " :cancelled_at, :completed_at, :stops_json, :work_instruction_json)"
+    " :cancelled_at, :completed_at, :stops_json, :work_instruction_json, :execution_policy)"
 )
 _COMPLETE = text(
     "UPDATE loops SET stage = 'completed', completed_at = :now, history_id = :history,"
@@ -139,6 +139,7 @@ class SqlLoopRepository:
                 "completed_at": row.completed_at,
                 "stops_json": row.stops_json,
                 "work_instruction_json": row.work_instruction_json,
+                "execution_policy": row.execution_policy,
             },
         )
 

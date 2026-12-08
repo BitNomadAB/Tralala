@@ -35,6 +35,8 @@ ApprovalScope = Literal["analysis", "roadmap", "implementation", "qa"]
 APPROVAL_SCOPES: tuple[str, ...] = get_args(ApprovalScope)
 RequiredActor = Literal["any", "human"]
 ExecutionMode = Literal["normal", "pre_phase_gate"]
+ExecutionPolicy = Literal["gated", "analysis_gate", "autopilot"]
+EXECUTION_POLICIES: tuple[str, ...] = get_args(ExecutionPolicy)
 
 ShortText = Annotated[str, Field(max_length=500)]
 BodyText = Annotated[str, Field(max_length=40_000)]
@@ -54,12 +56,20 @@ class LoopCreate(StrictModel):
         max_length=30,
         description="Optional column names; defaults to the board's Loop defaults",
     )
+    execution_policy: ExecutionPolicy | None = Field(
+        default=None,
+        description=(
+            "Optional execution policy; defaults to 'gated' on Strict boards and the board's "
+            "default_execution_policy on Fasttrack boards"
+        ),
+    )
 
 
 class LoopUpdate(StrictModel):
     version: int = Field(ge=1)
     name: Name | None = None
     goal: LongText | None = None
+    execution_policy: ExecutionPolicy | None = None
 
 
 class LoopCancel(StrictModel):
@@ -76,6 +86,7 @@ class LoopOut(OutModel):
     key_prefix: str
     sequence: int
     stage: LoopStage
+    execution_policy: ExecutionPolicy = "gated"
     version: int
     created_at: str
     updated_at: str

@@ -353,6 +353,7 @@ def loop_row(
         "name": entry["name"],
         "goal": _goal(entry["goal"]),
         "stage": entry["stage"],
+        "execution_policy": entry["execution_policy"],
         "without_plan": entry["without_plan"],
         "next": sentence,
         "waiting_on": waiting_on,

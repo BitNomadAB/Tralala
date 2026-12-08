@@ -78,6 +78,7 @@ class LoopEntry(TypedDict):
     key_prefix: str
     key: str
     stage: str
+    execution_policy: str
     version: int
     current_plan_id: str | None
     analysis_approval_id: str | None
@@ -207,6 +208,7 @@ def loop_entry(board_id: str, loop: LoopsRow, facts: LoopFacts) -> LoopEntry:
         "key_prefix": loop.key_prefix,
         "key": loop.key,
         "stage": loop.stage,
+        "execution_policy": loop.execution_policy,
         "version": loop.version,
         "current_plan_id": loop.current_plan_id,
         "analysis_approval_id": loop.analysis_approval_id,

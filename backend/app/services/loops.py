@@ -35,6 +35,7 @@ from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.loops import LoopChanges
 from ..schemas.loops import (
     DOCUMENT_KINDS,
+    EXECUTION_POLICIES,
     HumanConfirmation,
     LoopCancel,
     LoopCreate,
@@ -152,6 +153,34 @@ def _column_names(raw: str) -> list[JsonValue]:
     raise TypeError(f"'{type(value).__name__}' object is not iterable")
 
 
+def effective_execution_policy(workflow_mode: str, execution_policy: str) -> str:
+    """The Loop's policy in force right now: a Strict board always enforces ``gated``, even for a
+    Loop created while the board was in Fasttrack mode."""
+    if workflow_mode != "fasttrack":
+        return "gated"
+    return execution_policy if execution_policy in EXECUTION_POLICIES else "gated"
+
+
+def _resolve_execution_policy(
+    workflow_mode: str, default_execution_policy: str, requested: str | None
+) -> tuple[str, bool]:
+    """Policy for a new Loop and whether it differs from the board's default."""
+    default_for_board = "gated" if workflow_mode != "fasttrack" else default_execution_policy
+    if requested is None:
+        return default_for_board, False
+    if requested not in EXECUTION_POLICIES:
+        raise ValidationFailure(
+            "execution_policy must be one of " + ", ".join(EXECUTION_POLICIES),
+            details={"execution_policy": requested, "allowed": list(EXECUTION_POLICIES)},
+        )
+    if workflow_mode != "fasttrack" and requested != "gated":
+        raise ValidationFailure(
+            "Strict boards only allow execution_policy 'gated'",
+            details={"workflow_mode": workflow_mode, "execution_policy": requested},
+        )
+    return requested, requested != default_for_board
+
+
 class LoopService:
     def __init__(
         self,
@@ -249,6 +278,12 @@ class LoopService:
         actor.require("loops:write")
         self.boards.ensure_active(board_id)
         self.boards.require_project_board(board_id, "new_loop")
+        workflow_mode, default_policy = self.board_policy(board_id)
+        execution_policy, non_default = _resolve_execution_policy(
+            workflow_mode, default_policy, payload.execution_policy
+        )
+        if non_default:
+            actor.require_human("Setting a Loop's execution policy")
         fingerprint = idempotency.request_fingerprint(
             {"op": "loop.create", "board_id": board_id, "payload": payload.model_dump()}
         )
@@ -265,7 +300,15 @@ class LoopService:
                 )
                 if stored is not None:
                     return stored, True
-            loop = self._create(repos, actor, board_id, loop_id, payload, now)
+            loop = self._create(
+                repos,
+                actor,
+                board_id,
+                loop_id,
+                payload,
+                now,
+                execution_policy=execution_policy,
+            )
             if idempotency_key:
                 idempotency.remember(
                     repos.idempotency,
@@ -286,6 +329,8 @@ class LoopService:
         loop_id: str,
         payload: LoopCreate,
         now: str,
+        *,
+        execution_policy: str,
     ) -> LoopEntry:
         sequence = repos.loops.next_sequence()
         prefix = loop_prefix(payload.name)
@@ -317,6 +362,7 @@ class LoopService:
                 completed_at=None,
                 stops_json=None,
                 work_instruction_json=None,
+                execution_policy=execution_policy,
             )
         )
         names = payload.column_names or self._default_columns(repos)
@@ -368,6 +414,25 @@ class LoopService:
             if payload.goal is not None and payload.goal != existing.goal:
                 changes["goal"] = payload.goal
                 logged["goal"] = {"changed": True}
+            if (
+                payload.execution_policy is not None
+                and payload.execution_policy != existing.execution_policy
+            ):
+                actor.require_human("Changing a Loop's execution policy")
+                workflow_mode, _ = self.board_policy(board_id)
+                if workflow_mode != "fasttrack" and payload.execution_policy != "gated":
+                    raise ValidationFailure(
+                        "Strict boards only allow execution_policy 'gated'",
+                        details={
+                            "workflow_mode": workflow_mode,
+                            "execution_policy": payload.execution_policy,
+                        },
+                    )
+                changes["execution_policy"] = payload.execution_policy
+                logged["execution_policy"] = {
+                    "before": existing.execution_policy,
+                    "after": payload.execution_policy,
+                }
             if changes:
                 changes["version"] = existing.version + 1
                 changes["updated_at"] = self._now()
@@ -524,6 +589,7 @@ __all__ = [
     "document_entry",
     "document_slots",
     "document_state",
+    "effective_execution_policy",
     "ensure_execution_allowed",
     "ensure_ticket_commentable",
     "ensure_ticket_writable",

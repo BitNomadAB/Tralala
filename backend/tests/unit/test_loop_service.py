@@ -33,6 +33,7 @@ from app.services.loops import (
     compute_stage,
     document_slots,
     document_state,
+    effective_execution_policy,
     ensure_execution_allowed,
     ensure_writable,
     latest_approvals,
@@ -1302,4 +1303,63 @@ def test_a_confirmation_nobody_asked_for_writes_no_comment(settings: Settings) -
     w.service.confirm_human_ticket(HUMAN, BOARD_ID, LOOP, "h", HumanConfirmation(version=1))
     assert changes(w.state.activity[-1]) == {"note": "", "ticket_key": None}
     assert w.state.comments == {}
+
+
+# --- Loop execution_policy (Strict vs Fasttrack) -------------------------------------------------
+
+
+def test_loop_execution_policy_defaults_and_strict_boundaries(settings: Settings) -> None:
+    w = world(settings)
+    # Strict board: defaults to gated, refuses analysis_gate / autopilot.
+    strict_loop, _ = w.service.create(HUMAN, BOARD_ID, LoopCreate(name="Strict flow"))
+    assert strict_loop["execution_policy"] == "gated"
+    with pytest.raises(ValidationFailure, match="Strict boards only allow"):
+        w.service.create(
+            HUMAN, BOARD_ID, LoopCreate(name="Bad", execution_policy="analysis_gate")
+        )
+    with pytest.raises(ValidationFailure, match="Strict boards only allow"):
+        w.service.create(HUMAN, BOARD_ID, LoopCreate(name="Bad 2", execution_policy="autopilot"))
+
+    # Fasttrack board with default analysis_gate, then autopilot.
+    w.checks.workflow_modes = {BOARD_ID: "fasttrack"}
+    w.checks.default_execution_policies = {BOARD_ID: "analysis_gate"}
+    fast_default, _ = w.service.create(AGENT, BOARD_ID, LoopCreate(name="Fast default"))
+    assert fast_default["execution_policy"] == "analysis_gate"
+    # Worker cannot override the board's default policy on create.
+    with pytest.raises(Forbidden) as create_refused:
+        w.service.create(
+            AGENT, BOARD_ID, LoopCreate(name="Agent override", execution_policy="autopilot")
+        )
+    assert create_refused.value.code == "human_action_required"
+
+    w.checks.default_execution_policies = {BOARD_ID: "autopilot"}
+    auto_default, _ = w.service.create(AGENT, BOARD_ID, LoopCreate(name="Auto default"))
+    assert auto_default["execution_policy"] == "autopilot"
+
+    # Human can update execution_policy on a Fasttrack board; agent cannot.
+    loop_id = str(fast_default["id"])
+    with pytest.raises(Forbidden) as update_refused:
+        w.service.update(
+            AGENT, BOARD_ID, loop_id, LoopUpdate(version=1, execution_policy="autopilot")
+        )
+    assert update_refused.value.code == "human_action_required"
+
+    updated = w.service.update(
+        HUMAN, BOARD_ID, loop_id, LoopUpdate(version=1, execution_policy="autopilot")
+    )
+    assert updated["execution_policy"] == "autopilot"
+    assert updated["version"] == 2
+
+    # Reverting board to Strict falls back effectively to gated and refuses non-gated updates.
+    w.checks.workflow_modes = {BOARD_ID: "strict"}
+    assert effective_execution_policy("strict", "autopilot") == "gated"
+    assert effective_execution_policy("fasttrack", "autopilot") == "autopilot"
+    with pytest.raises(ValidationFailure, match="Strict boards only allow"):
+        w.service.update(
+            HUMAN, BOARD_ID, loop_id, LoopUpdate(version=2, execution_policy="analysis_gate")
+        )
+    reverted = w.service.update(
+        HUMAN, BOARD_ID, loop_id, LoopUpdate(version=2, execution_policy="gated")
+    )
+    assert reverted["execution_policy"] == "gated"
 

@@ -50,6 +50,7 @@ export function summary(
     name,
     goal: "",
     stage: "draft",
+    execution_policy: "gated",
     without_plan: false,
     next: "Write the Loop's Info: what should change and why.",
     waiting_on: "person",

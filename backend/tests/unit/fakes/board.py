@@ -291,6 +291,7 @@ def loop_row(
     completed_at: str | None = None,
     archived_at: str | None = None,
     cancelled_at: str | None = None,
+    execution_policy: str = "gated",
 ) -> LoopsRow:
     return LoopsRow(
         id=loop_id,
@@ -318,6 +319,7 @@ def loop_row(
         completed_at=completed_at,
         stops_json=None,
         work_instruction_json=None,
+        execution_policy=execution_policy,
     )
 
 
@@ -743,6 +745,8 @@ class FakeLoopRepository:
         return max((loop.sequence for loop in self._state.loops.values()), default=0) + 1
 
     def add(self, row: LoopsRow) -> None:
+        if row.execution_policy not in {"gated", "analysis_gate", "autopilot"}:
+            raise ConstraintError(f"loops {row.id} breaks ck_loops_execution_policy")
         for loop in self._state.loops.values():
             if row.id == loop.id or row.sequence == loop.sequence or row.key == loop.key:
                 raise ConstraintError(f"loops {row.id} breaks the primary or a unique key")

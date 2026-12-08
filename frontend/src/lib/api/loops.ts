@@ -1,4 +1,4 @@
-import type { Loop, LoopNote, LoopNotePage, LoopSummaries } from "../types";
+import type { ExecutionPolicy, Loop, LoopNote, LoopNotePage, LoopSummaries } from "../types";
 import { json, request, type QueryValue } from "./client";
 
 /** Loops and their lifecycle. */
@@ -22,7 +22,12 @@ export const loopsApi = {
 
   async createLoop(
     boardId: string,
-    payload: { name: string; goal?: string; column_names?: string[] },
+    payload: {
+      name: string;
+      goal?: string;
+      column_names?: string[];
+      execution_policy?: ExecutionPolicy | undefined;
+    },
   ): Promise<Loop> {
     return json(await request<Loop>(`/boards/${boardId}/loops`, { method: "POST", body: payload }));
   },
@@ -34,7 +39,12 @@ export const loopsApi = {
   async updateLoop(
     boardId: string,
     loopId: string,
-    payload: { version: number; name?: string; goal?: string },
+    payload: {
+      version: number;
+      name?: string;
+      goal?: string;
+      execution_policy?: ExecutionPolicy | undefined;
+    },
   ): Promise<Loop> {
     return json(
       await request<Loop>(`/boards/${boardId}/loops/${loopId}`, {

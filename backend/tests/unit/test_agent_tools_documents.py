@@ -205,6 +205,7 @@ def test_read_loop_is_an_overview_without_document_text(settings: Settings) -> N
         "name": f"Loop {LOOP}",
         "goal": "",
         "stage": "analysis_review",
+        "execution_policy": "gated",
     }
     documents = section(answer, "documents")
     assert list(documents) == ["info", "analysis_ai", "analysis", "roadmap_ai", "roadmap"]
@@ -499,12 +500,17 @@ def test_read_loop_and_loop_summaries_expose_board_workflow_mode_and_policy(
     world = document_world(
         settings, workflow_mode="fasttrack", default_execution_policy="autopilot"
     )
+    world.state.loops[LOOP] = world.state.loops[LOOP].__replace__(execution_policy="autopilot")
     loop_answer = read_loop(world, READER, ask())
     assert section(loop_answer, "board") == {
         "id": BOARD_ID,
         "workflow_mode": "fasttrack",
         "default_execution_policy": "autopilot",
     }
+    assert section(loop_answer, "loop")["execution_policy"] == "autopilot"
     summaries = loop_summaries(world, READER, {"board_id": BOARD_ID})
     assert summaries["workflow_mode"] == "fasttrack"
     assert summaries["default_execution_policy"] == "autopilot"
+    loops_list = summaries["loops"]
+    assert _is_rows(loops_list) and len(loops_list) == 1
+    assert loops_list[0]["execution_policy"] == "autopilot"

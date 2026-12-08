@@ -151,6 +151,7 @@ def read_loop(services: LoopReading, actor: ActorContext, args: ToolArguments) -
             "name": context["loop_name"],
             "goal": context["goal"],
             "stage": context["stage"],
+            "execution_policy": entry["execution_policy"],
         },
         "execution_allowed": readiness["execution_allowed"],
         "blocked_reason": readiness["blocked_reason"],
