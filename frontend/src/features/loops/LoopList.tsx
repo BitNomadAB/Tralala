@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { QuietPlaceholder, SkeletonLine } from "@/components/ui/placeholder";
-import { useAuth } from "@/features/auth/useAuth";
+import { useOptionalAuth } from "@/features/auth/useAuth";
 import type { Loop, LoopSummary, WorkflowMode } from "@/lib/types";
 import { cn, formatDate } from "@/lib/utils";
 import { BulkCloseLoopsDialog } from "./BulkCloseLoopsDialog";
@@ -146,10 +146,13 @@ export function LoopList({
   framed?: boolean | undefined;
   label: string;
 }) {
-  const { actor } = useAuth();
+  const auth = useOptionalAuth();
+  const actor = auth?.actor ?? null;
   const canBulkClose = !readOnly && actor?.type === "user";
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkTargets, setBulkTargets] = useState<
+    readonly ReturnType<typeof toCloseableTarget>[] | null
+  >(null);
 
   const closeableById = useMemo(() => {
     const map = new Map<string, ReturnType<typeof toCloseableTarget>>();
@@ -190,7 +193,7 @@ export function LoopList({
           <span>
             {selectedTargets.length} {selectedTargets.length === 1 ? "Loop" : "Loops"} selected
           </span>
-          <Button type="button" size="sm" onClick={() => setBulkOpen(true)}>
+          <Button type="button" size="sm" onClick={() => setBulkTargets(selectedTargets)}>
             Close selected ({selectedTargets.length})
           </Button>
         </div>
@@ -216,11 +219,11 @@ export function LoopList({
           />
         ))}
       </ul>
-      {bulkOpen ? (
+      {bulkTargets !== null ? (
         <BulkCloseLoopsDialog
           open
-          targets={selectedTargets}
-          onClose={() => setBulkOpen(false)}
+          targets={bulkTargets}
+          onClose={() => setBulkTargets(null)}
           onCompleted={() => setSelected(new Set())}
         />
       ) : null}

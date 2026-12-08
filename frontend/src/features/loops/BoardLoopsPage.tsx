@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/placeholder";
 import { ReasonButton } from "@/components/ui/reason-button";
 import { Section } from "@/components/ui/section";
-import { useAuth } from "@/features/auth/useAuth";
+import { useOptionalAuth } from "@/features/auth/useAuth";
 import { DeleteBoardDialog } from "@/features/boards/DeleteBoardDialog";
 import { useBoardLifecycle } from "@/features/boards/useBoardLifecycle";
 import { BoardDiscussions } from "@/features/discussions/BoardDiscussions";
@@ -42,7 +42,8 @@ import { useBoardEditing } from "./useBoardEditing";
 export function BoardLoopsPage() {
   const { boardId = "" } = useParams();
   const navigate = useNavigate();
-  const { actor } = useAuth();
+  const auth = useOptionalAuth();
+  const actor = auth?.actor ?? null;
   const boardQuery = useBoard(boardId);
   usePageTitle({ page: "board", board: boardQuery.data?.name });
   const loopsQuery = useLoops(boardId, true);
@@ -110,9 +111,9 @@ export function BoardLoopsPage() {
 
       <BoardStatusNotice board={board} />
 
-      {!board.is_global && readyTargets.length > 0 ? (
+      {board.is_global ? null : (
         <ReadyToVerifyList targets={readyTargets} isHuman={actor?.type === "user"} />
-      ) : null}
+      )}
 
       {/* Under the board's h1, so an h2: a heading level is never skipped. */}
       {board.is_global ? null : (

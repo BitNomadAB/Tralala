@@ -75,7 +75,12 @@ test.describe("agent access", () => {
     // A comment by the same key is its report: the card no longer says No report.
     const commented = await agent.post(
       `/api/v1/boards/${boardId}/loops/${loopId}/cards/${card.id}/comments`,
-      { data: { content: "Moved it to Done; nothing else was needed." } },
+      {
+        data: {
+          content: "Moved it to Done; nothing else was needed.",
+          human_content: "Moved it to Done; nothing else was needed.",
+        },
+      },
     );
     expect(commented.status()).toBe(201);
     await page.reload();

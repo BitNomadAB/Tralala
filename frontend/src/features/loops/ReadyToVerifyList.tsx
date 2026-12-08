@@ -39,7 +39,7 @@ export function ReadyToVerifyList({
   const queryClient = useQueryClient();
   const toast = useToast();
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkTargets, setBulkTargets] = useState<readonly CloseableLoopTarget[] | null>(null);
   const [fixingKey, setFixingKey] = useState<string | null>(null);
   const [fixTitle, setFixTitle] = useState("");
   const [closingKey, setClosingKey] = useState<string | null>(null);
@@ -111,7 +111,7 @@ export function ReadyToVerifyList({
     },
   });
 
-  if (targets.length === 0) return null;
+  if (targets.length === 0 && bulkTargets === null) return null;
 
   const selectedTargets = targets.filter((target) => selected.has(targetKey(target)));
   const toggleSelected = (key: string) => {
@@ -124,135 +124,143 @@ export function ReadyToVerifyList({
   };
 
   return (
-    <Section title="Ready to verify" count={targets.length} level={level}>
-      {isHuman && selectedTargets.length > 0 ? (
-        <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 text-sm">
-          <span>
-            {selectedTargets.length} {selectedTargets.length === 1 ? "Loop" : "Loops"} selected
-          </span>
-          <Button type="button" size="sm" onClick={() => setBulkOpen(true)}>
-            Close selected ({selectedTargets.length})
-          </Button>
-        </div>
-      ) : null}
+    <>
+      {targets.length > 0 ? (
+        <Section title="Ready to verify" count={targets.length} level={level}>
+          {isHuman && selectedTargets.length > 0 ? (
+            <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 text-sm">
+              <span>
+                {selectedTargets.length} {selectedTargets.length === 1 ? "Loop" : "Loops"} selected
+              </span>
+              <Button type="button" size="sm" onClick={() => setBulkTargets(selectedTargets)}>
+                Close selected ({selectedTargets.length})
+              </Button>
+            </div>
+          ) : null}
 
-      <ul
-        aria-label="Ready to verify"
-        className="card-surface divide-y divide-[var(--border-soft)] overflow-hidden"
-      >
-        {targets.map((target) => {
-          const key = targetKey(target);
-          const isFixing = fixingKey === key;
-          const isClosing = closingKey === key && quickClose.isPending;
-          return (
-            <li key={key} className="flex flex-col gap-2 px-4 py-3">
-              <div className="flex flex-wrap items-start gap-3">
-                {isHuman ? (
-                  <input
-                    type="checkbox"
-                    aria-label={`Select ${target.loopName} for bulk close`}
-                    className="mt-1 h-4 w-4 accent-[var(--primary)]"
-                    checked={selected.has(key)}
-                    onChange={() => toggleSelected(key)}
-                  />
-                ) : null}
-                <div className="min-w-0 flex-1">
-                  {showBoard && target.boardName ? (
-                    <p className="m-0 text-xs text-[var(--foreground-faint)]">{target.boardName}</p>
-                  ) : null}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link
-                      to={loopHref(target.boardId, target.loopId)}
-                      className="text-[15px] font-semibold text-[var(--foreground)] hover:underline"
-                    >
-                      {target.loopName}
-                    </Link>
-                    <span className="font-mono text-xs text-[var(--foreground-faint)]">
-                      {target.loopKey}
-                    </span>
-                    <span className="text-xs tabular-nums text-[var(--muted-foreground)]">
-                      {target.ticketsCompleted}/{target.ticketsTotal} Tickets done
-                    </span>
-                    {target.missingOpen > 0 ? (
-                      <Badge tone="warning">{missingNotice(target.missingOpen)}</Badge>
+          <ul
+            aria-label="Ready to verify"
+            className="card-surface divide-y divide-[var(--border-soft)] overflow-hidden"
+          >
+            {targets.map((target) => {
+              const key = targetKey(target);
+              const isFixing = fixingKey === key;
+              const isClosing = closingKey === key && quickClose.isPending;
+              return (
+                <li key={key} className="flex flex-col gap-2 px-4 py-3">
+                  <div className="flex flex-wrap items-start gap-3">
+                    {isHuman ? (
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${target.loopName} for bulk close`}
+                        className="mt-1 h-4 w-4 accent-[var(--primary)]"
+                        checked={selected.has(key)}
+                        onChange={() => toggleSelected(key)}
+                      />
+                    ) : null}
+                    <div className="min-w-0 flex-1">
+                      {showBoard && target.boardName ? (
+                        <p className="m-0 text-xs text-[var(--foreground-faint)]">
+                          {target.boardName}
+                        </p>
+                      ) : null}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          to={loopHref(target.boardId, target.loopId)}
+                          className="text-[15px] font-semibold text-[var(--foreground)] hover:underline"
+                        >
+                          {target.loopName}
+                        </Link>
+                        <span className="font-mono text-xs text-[var(--foreground-faint)]">
+                          {target.loopKey}
+                        </span>
+                        <span className="text-xs tabular-nums text-[var(--muted-foreground)]">
+                          {target.ticketsCompleted}/{target.ticketsTotal} Tickets done
+                        </span>
+                        {target.missingOpen > 0 ? (
+                          <Badge tone="warning">{missingNotice(target.missingOpen)}</Badge>
+                        ) : null}
+                      </div>
+                      {target.goal ? (
+                        <p className="m-0 mt-1 text-sm text-[var(--muted-foreground)]">
+                          {target.goal}
+                        </p>
+                      ) : null}
+                      {target.openPocDecisions > 0 ? (
+                        <p className="m-0 mt-0.5 text-xs text-[var(--foreground-faint)]">
+                          {target.openPocDecisions} open POC{" "}
+                          {target.openPocDecisions === 1 ? "decision" : "decisions"} will be marked
+                          OK on close.
+                        </p>
+                      ) : null}
+                    </div>
+                    {isHuman ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={isClosing || createFix.isPending}
+                          onClick={() => {
+                            setFixingKey(isFixing ? null : key);
+                            setFixTitle("");
+                          }}
+                        >
+                          Create fix Ticket
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={isClosing || createFix.isPending}
+                          onClick={() => quickClose.mutate(target)}
+                        >
+                          {isClosing ? "Closing…" : "Looks good -> Close"}
+                        </Button>
+                      </div>
                     ) : null}
                   </div>
-                  {target.goal ? (
-                    <p className="m-0 mt-1 text-sm text-[var(--muted-foreground)]">{target.goal}</p>
-                  ) : null}
-                  {target.openPocDecisions > 0 ? (
-                    <p className="m-0 mt-0.5 text-xs text-[var(--foreground-faint)]">
-                      {target.openPocDecisions} open POC{" "}
-                      {target.openPocDecisions === 1 ? "decision" : "decisions"} will be marked OK
-                      on close.
-                    </p>
-                  ) : null}
-                </div>
-                {isHuman ? (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={isClosing || createFix.isPending}
-                      onClick={() => {
-                        setFixingKey(isFixing ? null : key);
-                        setFixTitle("");
+
+                  {isFixing ? (
+                    <form
+                      className="flex flex-wrap items-center gap-2 pl-7"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        const trimmed = fixTitle.trim();
+                        if (trimmed) createFix.mutate({ target, title: trimmed });
                       }}
                     >
-                      Create fix Ticket
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={isClosing || createFix.isPending}
-                      onClick={() => quickClose.mutate(target)}
-                    >
-                      {isClosing ? "Closing…" : "Looks good -> Close"}
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
+                      <Input
+                        aria-label={`Fix Ticket title for ${target.loopKey}`}
+                        placeholder="What needs to be fixed?"
+                        value={fixTitle}
+                        onChange={(event) => setFixTitle(event.target.value)}
+                        className="min-w-[220px] flex-1"
+                        autoFocus
+                      />
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={createFix.isPending || fixTitle.trim() === ""}
+                      >
+                        {createFix.isPending ? "Adding…" : "Add fix Ticket"}
+                      </Button>
+                    </form>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </Section>
+      ) : null}
 
-              {isFixing ? (
-                <form
-                  className="flex flex-wrap items-center gap-2 pl-7"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    const trimmed = fixTitle.trim();
-                    if (trimmed) createFix.mutate({ target, title: trimmed });
-                  }}
-                >
-                  <Input
-                    aria-label={`Fix Ticket title for ${target.loopKey}`}
-                    placeholder="What needs to be fixed?"
-                    value={fixTitle}
-                    onChange={(event) => setFixTitle(event.target.value)}
-                    className="min-w-[220px] flex-1"
-                    autoFocus
-                  />
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={createFix.isPending || fixTitle.trim() === ""}
-                  >
-                    {createFix.isPending ? "Adding…" : "Add fix Ticket"}
-                  </Button>
-                </form>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
-
-      {bulkOpen ? (
+      {bulkTargets !== null ? (
         <BulkCloseLoopsDialog
           open
-          targets={selectedTargets}
-          onClose={() => setBulkOpen(false)}
+          targets={bulkTargets}
+          onClose={() => setBulkTargets(null)}
           onCompleted={() => setSelected(new Set())}
         />
       ) : null}
-    </Section>
+    </>
   );
 }

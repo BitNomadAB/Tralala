@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { HeldButton } from "@/components/ui/held-button";
 import { Section } from "@/components/ui/section";
-import { useAuth } from "@/features/auth/useAuth";
+import { useOptionalAuth } from "@/features/auth/useAuth";
 import { BulkCloseLoopsDialog } from "@/features/loops/BulkCloseLoopsDialog";
 import { isReadyToQuickClose, toCloseableTarget } from "@/features/loops/fasttrackReady";
 import { ReadyToVerifyList } from "@/features/loops/ReadyToVerifyList";
@@ -56,10 +56,12 @@ export function WaitsForYou({
 }) {
   const bodyId = useId();
   const [collapsed, toggle] = useWaitsCollapsed();
-  const { actor } = useAuth();
-  const isHuman = actor?.type === "user";
+  const auth = useOptionalAuth();
+  const isHuman = auth?.actor?.type === "user";
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkTargets, setBulkTargets] = useState<
+    readonly ReturnType<typeof toCloseableTarget>[] | null
+  >(null);
 
   const readyByKey = useMemo(() => {
     const map = new Map<string, ReturnType<typeof toCloseableTarget>>();
@@ -123,7 +125,7 @@ export function WaitsForYou({
                   {selectedTargets.length} {selectedTargets.length === 1 ? "Loop" : "Loops"}{" "}
                   selected
                 </span>
-                <Button type="button" size="sm" onClick={() => setBulkOpen(true)}>
+                <Button type="button" size="sm" onClick={() => setBulkTargets(selectedTargets)}>
                   Close selected ({selectedTargets.length})
                 </Button>
               </div>
@@ -135,17 +137,17 @@ export function WaitsForYou({
               selected={selected}
               onToggleSelect={toggleSelect}
             />
-            {readyTargets.length > 0 ? (
-              <ReadyToVerifyList
-                targets={readyTargets}
-                isHuman={isHuman}
-                showBoard
-                level={3}
-                onChanged={() => setSelected(new Set())}
-              />
-            ) : null}
           </div>
         )}
+        <div className={count > 0 ? "mt-4" : ""}>
+          <ReadyToVerifyList
+            targets={readyTargets}
+            isHuman={isHuman}
+            showBoard
+            level={3}
+            onChanged={() => setSelected(new Set())}
+          />
+        </div>
         {!pending && failed > 0 ? (
           <p className="mt-2 text-xs text-[var(--foreground-faint)]">
             {failed === 1 ? "1 board" : `${failed} boards`} could not be read; their Loops are not
@@ -153,11 +155,11 @@ export function WaitsForYou({
           </p>
         ) : null}
       </div>
-      {bulkOpen ? (
+      {bulkTargets !== null ? (
         <BulkCloseLoopsDialog
           open
-          targets={selectedTargets}
-          onClose={() => setBulkOpen(false)}
+          targets={bulkTargets}
+          onClose={() => setBulkTargets(null)}
           onCompleted={() => setSelected(new Set())}
         />
       ) : null}
