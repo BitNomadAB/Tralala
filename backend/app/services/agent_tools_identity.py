@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from ..core.context import DECIDE_SCOPE, MEMBER_TOKEN_SCOPES, ActorContext
 from .agent_tools_decide import FORM_RULE
+from .agent_tools_fasttrack import FASTTRACK_DECIDE, FASTTRACK_DECIDE_RULE
 from .agent_tools_read import DECISION_LINK_RULE, ToolArguments, ToolResult
 from .agent_tools_schema import AgentTool, missing_scopes, object_schema
 
@@ -58,8 +59,13 @@ _HUMAN_NOTE = (
 _EDITOR_DECISIONS_NOTE = (
     "Deciding in the editor needs both switches: the installation's setting, which its operator "
     "turns on, and the right on this key, which only the signed-in person who owns the key can "
-    "give, and only to a new key. " + FORM_RULE + " With either one missing, every decision in "
-    "human_only is refused with human_action_required."
+    "give, and only to a new key. "
+    + FORM_RULE
+    + " On a Fasttrack board, the same two switches also open fasttrack_decide for permitted "
+    "daily decisions in the conversation. "
+    + FASTTRACK_DECIDE_RULE
+    + " With either switch missing (or on any Strict board for fasttrack_decide), every decision "
+    "in human_only is refused with human_action_required."
 )
 
 
@@ -75,20 +81,29 @@ def _first_sentence(text: str) -> str:
     return head.rstrip(".") + "."
 
 
-def tools_and_gaps(actor: ActorContext, tools: list[AgentTool]) -> tuple[ToolResult, ToolResult]:
+def tools_and_gaps(
+    actor: ActorContext, tools: list[AgentTool], *, editor_decisions: bool = False
+) -> tuple[ToolResult, ToolResult]:
     """The tools the actor may call, and for every member scope it lacks, the tools that scope
     would open (a tool that also needs another missing scope is not counted)."""
-    offered = [tool for tool in tools if not missing_scopes(tool, actor)]
+    offered = [
+        tool
+        for tool in tools
+        if not missing_scopes(tool, actor)
+        and (editor_decisions or tool.name != FASTTRACK_DECIDE)
+    ]
     available: ToolResult = {tool.name: _first_sentence(tool.description) for tool in offered}
     gaps: ToolResult = {}
     for scope in MEMBER_TOKEN_SCOPES:
-        # The right to decide in the editor opens no tool; whoami reports it on its own.
+        # The right to decide in the editor is reported on its own under editor_decisions.
         if actor.has_scope(scope) or scope == DECIDE_SCOPE:
             continue
         opened = [
             tool.name
             for tool in tools
-            if tool not in offered and set(missing_scopes(tool, actor)) == {scope}
+            if tool not in offered
+            and (editor_decisions or tool.name != FASTTRACK_DECIDE)
+            and set(missing_scopes(tool, actor)) == {scope}
         ]
         gaps[scope] = opened
     return available, gaps
@@ -100,7 +115,12 @@ def whoami(services: IdentityReading, actor: ActorContext, args: ToolArguments) 
     # Imported here: agent_tools builds its catalogue from this module's entry.
     from .agent_tools import tool_catalog
 
-    available, gaps = tools_and_gaps(actor, list(tool_catalog().values()))
+    decisions = services.auth.editor_decisions(actor)
+    available, gaps = tools_and_gaps(
+        actor,
+        list(tool_catalog().values()),
+        editor_decisions=decisions["installation_allows"],
+    )
     return {
         "actor": {"id": actor.actor_id, "name": actor.actor_name, "type": actor.actor_type},
         "key": services.auth.current_key(actor),
@@ -109,7 +129,7 @@ def whoami(services: IdentityReading, actor: ActorContext, args: ToolArguments) 
         "missing_scopes": gaps,
         "human_only": {"decisions": list(HUMAN_DECISIONS), "note": _HUMAN_NOTE},
         "editor_decisions": {
-            **services.auth.editor_decisions(actor),
+            **decisions,
             "note": _EDITOR_DECISIONS_NOTE,
         },
         "next_step": (

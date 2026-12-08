@@ -49,6 +49,7 @@ from .agent_tools_board_discussions import (
 from .agent_tools_decisions import ask_person, ask_person_with_input, decision_tools
 from .agent_tools_discussions import OTHERS_WORDS, ask_agents, read_discussion, reply_discussion
 from .agent_tools_documents import document_tools, read_document, read_loop
+from .agent_tools_fasttrack import FASTTRACK_DECIDE_RULE, fasttrack_decide, fasttrack_tools
 from .agent_tools_identity import identity_tools, whoami
 from .agent_tools_listing import list_tickets, listing_tools, write_ticket_summaries
 from .agent_tools_loops import loop_summaries, loop_tools
@@ -528,6 +529,7 @@ def tool_catalog() -> dict[str, AgentTool]:
         write_roadmap_tool,
         write_brief_tool,
         *decision_tools(_BOARD_ID),
+        *fasttrack_tools(_BOARD_ID),
         AgentTool(
             name="ask_agents",
             description=(
@@ -777,6 +779,7 @@ __all__ = [
     "CONVERSATION_PLAIN_RULE",
     "DECISION_LINK_RULE",
     "EVERY_BOARD_TOOLS",
+    "FASTTRACK_DECIDE_RULE",
     "FOR_AI_DESCRIPTION",
     "FOR_YOU_DESCRIPTION",
     "NOTICES_RULE",
@@ -814,6 +817,7 @@ __all__ = [
     "delete_discussion",
     "describe_scope",
     "edit_discussion",
+    "fasttrack_decide",
     "list_attachments",
     "list_boards",
     "list_discussions",

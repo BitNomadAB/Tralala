@@ -87,6 +87,18 @@ message broker.
     refusing every context that came through a key, so a reset, QA, closing or cancelling a Loop,
     replacing a wait, editing Info and issuing keys never take it. Tralala cannot tell that a
     person gave the answer; `public_docs/Security_defaults.md` states that risk.
+    On a Fasttrack board (`workflow_mode = "fasttrack"`), a second opt-in exception opens
+    chat-driven daily decisions through `fasttrack_decide` when all three server-side gates hold:
+    `Settings.editor_decisions` (`TRALALA_EDITOR_DECISIONS`) is on, the target board is
+    `fasttrack`, and the calling key holds `loops:decide` from an active owner
+    (`AuthService.fasttrack_decision_actor`). Only the seven daily actions
+    (`LoopDocumentService.review`, `TicketWorkService.clear_wait`,
+    `LoopService.confirm_human_ticket`, `LoopService.confirm_all_ready_human_tickets`,
+    `PocDecisionService.answer` with `ok`, `PocDecisionService.answer_all_open`, and
+    `LoopQaService.accept_implementation` for `fasttrack_verified` or `without_plan` close) accept
+    a `fasttrack_key` context, and every decision logs `taken_through` with `via: "fasttrack_key"`.
+    Strict boards and every `require_human` operation (resets, cancels, stop lists, work
+    instructions, board mode changes, formal QA, key management) always refuse it.
 11b. **Completed Loops are read-only.** Finalization writes an immutable, hashed snapshot to
     `loop_history` in the same transaction and blocks every mutation path afterwards, with one
     exception: comments on its Tickets (written, edited, deleted) while the board is not archived,
@@ -121,17 +133,22 @@ message broker.
     POC decision, reporting what is missing from a person, listing both with their answers), the
     Loop's notes, discussions on a
     Ticket or on the board (asking the local agents, opening, listing, replying, closing and
-    reopening), and asking the key's person for a decision (`ask_person`: in the link mode it
+    reopening), asking the key's person for a decision (`ask_person`: in the link mode it
     points at the decision and reports what the person decided in Tralala; in rule 11a's form mode
-    it takes the person's own answer as their decision and nothing else), with
+    it takes the person's own answer as their decision and nothing else), and carrying out
+    permitted daily decisions on a Fasttrack board (`fasttrack_decide`, gated by rule 11a's
+    three-way switch), with
     the `notices` every answer carries while a discussion waits for the key
     (`services/discussion_notices.py`); the handlers live in `services/agent_tools_*.py`.
     `tests/unit/test_worker_catalogue.py` holds every entry to this: a handler it can read, a
     section in `/llms/tools.md` and an entry in the MCP tool list, declared scopes that the opening
     `actor.require` checks of the handler (or of what it hands the actor to) cover and do not
-    exceed, no rule-11a decision but the one named exception (`EDITOR_DECISIONS`: only
-    `ask_person`, only the four methods of rule 11a's form mode, each opening with the explicit
-    check), and a unit test that names the tool. The local role agents stay
+    exceed, no rule-11a decision outside the two named exceptions (`EDITOR_DECISIONS`: only
+    `ask_person`, only the four methods of rule 11a's form mode, each opening with
+    `require_person_or_editor_decision`; and `FASTTRACK_DECISIONS`: only `fasttrack_decide`, only
+    the seven daily Fasttrack methods, each opening with `require_person_or_editor_decision` or
+    `require_person_or_fasttrack_decision` and enforcing the Fasttrack board gate), and a unit
+    test that names the tool. The local role agents stay
     readers: a run invokes them, they never authenticate, and they never change a Ticket.
 
 ## Repository layout

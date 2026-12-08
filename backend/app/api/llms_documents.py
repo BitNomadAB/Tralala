@@ -14,6 +14,7 @@ from ..core.config import Settings
 from ..schemas.loops import CRITERION_MAX_CHARS
 from ..services.agent_tools import tool_catalog
 from ..services.agent_tools_decide import NEVER_ANSWER
+from ..services.agent_tools_fasttrack import FASTTRACK_DECIDE_RULE
 from ..services.loop_documents_revisions import MAX_DOCUMENT_PAYLOAD
 from ..services.loop_notes import NOTE_MAX_CHARACTERS
 from .mcp_protocol import LEGACY_VERSION, PROTOCOL_VERSION
@@ -352,6 +353,15 @@ def tools_md(_settings: Settings) -> str:
         "force, or content that is not the form's, is asked again; a setting turned off, a right",
         "taken away or a disabled owner answers `human_action_required`.",
         "",
+        "On a Fasttrack board (`workflow_mode: fasttrack`), the same installation setting",
+        "`editor_decisions` and `loops:decide` right also open `fasttrack_decide` for permitted",
+        "daily decisions in the conversation (`approve_analysis`, `approve_roadmap`,",
+        "`confirm_ticket`, `confirm_all_tickets`, `clear_wait`, `approve_poc_decisions`,",
+        "`close_loop`), with every decision recorded under `taken_through` (`via: fasttrack_key`).",
+        FASTTRACK_DECIDE_RULE,
+        "Strict boards and sensitive actions (reset, cancel, stop list, work instruction, board",
+        "mode changes, formal QA) are always refused with `403 human_action_required`.",
+        "",
         "## The tools",
         "",
     ]
@@ -426,7 +436,10 @@ def rest_md(settings: Settings) -> str:
         "  RoadMap; plan ids must be UUIDs there)",
         "- `POST /api/v1/boards/{board_id}/loops/{loop_id}/briefs` (the brief for people of the",
         "  current analysis or RoadMap)",
-        "- `GET`, `POST /api/v1/boards/{board_id}/loops/{loop_id}/poc-decisions` (list, record)",
+        "- `GET`, `POST /api/v1/boards/{board_id}/loops/{loop_id}/poc-decisions` (list, record);",
+        "  `POST .../poc-decisions/answer-all` (bulk OK for open POC decisions)",
+        "- `POST /api/v1/boards/{board_id}/loops/{loop_id}/confirm-all` (bulk confirm ready",
+        "  human-only Tickets)",
         "- `GET /api/v1/boards/{board_id}/loops/{loop_id}/stops` (the Loop's stop list)",
         "- `GET /api/v1/boards/{board_id}/loops/{loop_id}/work-instruction` (how far work goes",
         "  in the repository)",

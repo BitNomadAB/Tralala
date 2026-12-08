@@ -47,6 +47,7 @@ from ..services.agent_tools import (
     CONFIRMATION_RULE,
     CONVERSATION_PLAIN_RULE,
     DECISION_LINK_RULE,
+    FASTTRACK_DECIDE_RULE,
     NOTICES_RULE,
     OBSTACLE_RULE,
     PRIVATE_THREAD_RULE,
@@ -116,6 +117,8 @@ INSTRUCTIONS = (
     + DECISION_LINK_RULE
     + " "
     + ASK_PERSON_RULE
+    + " "
+    + FASTTRACK_DECIDE_RULE
     + " The Loop "
     "is the plan: what you plan or log goes into the Loop, never into a file of a repository. "
     + NOTICES_RULE
@@ -210,9 +213,13 @@ async def mcp_endpoint(request: Request) -> Response:
     # The one choice this route makes: which revision's rules answer the message.
     headers = request.headers.items()
     if selects_legacy(headers, message):
-        step = dispatch_legacy(headers, message, ctx.actor, SERVER)
+        step = dispatch_legacy(
+            headers, message, ctx.actor, SERVER, editor_decisions=settings.editor_decisions
+        )
     else:
-        step = dispatch(headers, message, ctx.actor, SERVER)
+        step = dispatch(
+            headers, message, ctx.actor, SERVER, editor_decisions=settings.editor_decisions
+        )
     if isinstance(step, Reply):
         return _answer(state, step)
     name, arguments = step.tool.name, step.arguments

@@ -191,9 +191,16 @@ def test_whoami_says_whether_the_installation_and_the_key_allow_deciding_in_the_
     assert (editor["installation_allows"], editor["key_has_right"]) == (allows, has_right)
     assert editor["scope"] == DECIDE_SCOPE
     assert "human_action_required" in str(editor["note"])
-    # The right opens no tool, so it is neither among the tools nor a gap that would open one.
+    # The right is reported on its own (never under missing_scopes) and opens fasttrack_decide
+    # only when both switches (installation setting + key right) are on.
     assert DECIDE_SCOPE not in section(answer, "missing_scopes")
-    assert section(answer, "tools") == section(whoami(world, key_of("laptop"), {}), "tools")
+    baseline_tools = section(whoami(world, key_of("laptop"), {}), "tools")
+    if allows and has_right:
+        assert "fasttrack_decide" in section(answer, "tools")
+        assert set(section(answer, "tools")) == set(baseline_tools) | {"fasttrack_decide"}
+    else:
+        assert "fasttrack_decide" not in section(answer, "tools")
+        assert section(answer, "tools") == baseline_tools
     # The decisions only a person makes are the same with or without the right.
     assert section(answer, "human_only")["decisions"] == list(HUMAN_DECISIONS)
 
