@@ -161,7 +161,13 @@ export function BoardLoopsPage() {
       <EditBoardDialog {...editing.dialog} />
       <DeleteBoardDialog {...lifecycle.deleteDialog} />
       {board.is_global ? null : (
-        <NewLoopDialog boardId={boardId} open={creating} onOpenChange={setCreating} />
+        <NewLoopDialog
+          boardId={boardId}
+          open={creating}
+          onOpenChange={setCreating}
+          workflowMode={board.workflow_mode}
+          defaultExecutionPolicy={board.default_execution_policy}
+        />
       )}
     </section>
   );

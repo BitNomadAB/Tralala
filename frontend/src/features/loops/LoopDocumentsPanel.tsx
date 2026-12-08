@@ -169,6 +169,7 @@ export function LoopDocumentsPanel({
             scope={scope}
             ready={scopeReady}
             technical={tab === "analysis" && technical}
+            workflowMode={boardQuery.data?.workflow_mode ?? "strict"}
             loop={loop}
             isHuman={isHuman}
             readOnly={readOnly}

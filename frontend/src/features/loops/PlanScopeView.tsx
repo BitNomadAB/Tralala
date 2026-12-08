@@ -1,6 +1,6 @@
 import { Placeholder, SkeletonCard, SkeletonLine } from "@/components/ui/placeholder";
 import { describeError } from "@/lib/describeError";
-import type { Loop, LoopDocuments } from "@/lib/types";
+import type { Loop, LoopDocuments, WorkflowMode } from "@/lib/types";
 import { showsAnalysisBrief } from "./briefApproval";
 import { LastRunStatus } from "./GenerationRunPanel";
 import { KeptCandidate } from "./KeptCandidate";
@@ -23,6 +23,7 @@ interface ScopeViewProps {
   ready: boolean;
   /** The analysis is shown in its version for AI. */
   technical: boolean;
+  workflowMode?: WorkflowMode | undefined;
   loop: Loop;
   isHuman: boolean;
   readOnly: boolean;
@@ -102,6 +103,7 @@ export function PlanScopeView(props: ScopeViewProps) {
 function ScopeDocuments({
   scope,
   technical,
+  workflowMode = "strict",
   loop,
   isHuman,
   readOnly,
@@ -134,6 +136,20 @@ function ScopeDocuments({
     scope === "analysis" && !technical && showsAnalysisBrief(documents.analysis);
   const roadmapTickets = ticketCount(reviewPlan(documents.roadmap_ai.current_payload));
   const kind = technical ? "analysis_ai" : "analysis";
+  const fasttrackPolicy =
+    workflowMode === "fasttrack" ? (loop.execution_policy ?? "analysis_gate") : "gated";
+  const analysisFasttrackNote =
+    scope !== "analysis"
+      ? undefined
+      : fasttrackPolicy === "analysis_gate"
+        ? "Fasttrack: approving this analysis publishes the next valid RoadMap automatically."
+        : fasttrackPolicy === "autopilot"
+          ? "Autopilot: a valid RoadMap publishes automatically from this analysis; stop rules still pause work."
+          : undefined;
+  const autopilotAnalysisReady =
+    fasttrackPolicy === "autopilot" &&
+    documents.analysis.state !== "empty" &&
+    !documents.analysis.stale;
   return (
     <div className="mt-3 flex flex-col gap-4">
       {scope === "roadmap" ? (
@@ -152,6 +168,7 @@ function ScopeDocuments({
                   approved: state.approved,
                   disabled: readOnly || !canApprove,
                   pending: planReview.review.isPending,
+                  fasttrackNote: analysisFasttrackNote,
                   onApprove: () => {
                     planReview.review.mutate({ scope, decision: "approved" });
                   },
@@ -182,6 +199,9 @@ function ScopeDocuments({
         approved={state.approved}
         reviewPending={planReview.review.isPending}
         onDecision={(decision) => planReview.review.mutate({ scope, decision })}
+        {...(scope === "analysis" && analysisFasttrackNote && !briefApproves
+          ? { approveNote: analysisFasttrackNote }
+          : {})}
         {...(scope === "roadmap"
           ? {
               approveLabel: approveRoadmapLabel(roadmapTickets),
@@ -192,7 +212,8 @@ function ScopeDocuments({
                   { purpose: "roadmap", instructions: planReview.feedback.trim() },
                   { onSuccess: () => planReview.setFeedback("") },
                 ),
-              regenerateDisabled: readOnly || documents.analysis.state !== "approved",
+              regenerateDisabled:
+                readOnly || (documents.analysis.state !== "approved" && !autopilotAnalysisReady),
               regenerateBusy: generateBusy,
             }
           : {})}

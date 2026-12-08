@@ -35,6 +35,7 @@ from ..repositories.errors import ConstraintViolationError
 from ..repositories.registry import RegistryUnitOfWork
 from ..schemas.loops import GenerationRequest
 from . import runtime
+from .boards import board_workflow_mode
 from .idempotency import remember, request_fingerprint, stored_answer
 from .loop_documents import LoopDocumentService
 from .loop_documents_views import HumanViewStart
@@ -82,7 +83,9 @@ from .loops import (
     DocumentSlots,
     StaleReasons,
     analysis_approved,
+    analysis_ready_for_autopilot,
     document_slots,
+    effective_execution_policy,
     ensure_writable,
     latest_approvals,
     require_loop,
@@ -240,6 +243,8 @@ class LoopGenerationService:
         documents: DocumentSlots,
         approvals: Approvals,
         stale: StaleReasons,
+        *,
+        execution_policy: str = "gated",
     ) -> None:
         if purpose == "analysis":
             if documents["info"].current is None:
@@ -281,6 +286,17 @@ class LoopGenerationService:
                 )
             return
         if purpose == "roadmap":
+            if execution_policy == "autopilot":
+                if not (
+                    analysis_approved(documents, approvals, stale)
+                    or analysis_ready_for_autopilot(documents, stale)
+                ):
+                    raise Conflict(
+                        "RoadMap generation requires a current analysis",
+                        code="document_stale",
+                        details={"scope": "analysis"},
+                    )
+                return
             if not analysis_approved(documents, approvals, stale):
                 raise Conflict(
                     "RoadMap generation requires a current approved analysis",
@@ -434,7 +450,13 @@ class LoopGenerationService:
             documents = document_slots(repos.documents.current_or_approved(loop_id))
             approvals = latest_approvals(repos.approvals.newest_first(loop_id))
             stale = stale_reasons(documents, approvals)
-            self._precondition(loop, request.purpose, documents, approvals, stale)
+            board_row = self.board_service.require_row(board_id)
+            policy = effective_execution_policy(
+                board_workflow_mode(board_row), loop.execution_policy
+            )
+            self._precondition(
+                loop, request.purpose, documents, approvals, stale, execution_policy=policy
+            )
             context = self.documents.collect_context(repos, loop)
             context_hash = request_fingerprint(context)
             source_revisions: JsonObject = {
@@ -444,7 +466,7 @@ class LoopGenerationService:
             captured: dict[str, object] = {
                 "purpose": request.purpose,
                 "instructions": request.instructions,
-                "board_name": self.board_service.require_row(board_id).name,
+                "board_name": board_row.name,
                 "context": context,
                 "context_hash": context_hash,
                 "source_revisions": source_revisions,

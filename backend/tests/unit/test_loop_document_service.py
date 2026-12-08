@@ -1501,3 +1501,135 @@ def test_a_second_review_after_the_answer_names_no_key() -> None:
     analysis(w)
     review(w, "analysis")
     assert "asked_through" not in changes(w.state.activity[-1])
+
+
+# --- Fasttrack auto-publish & autopilot ----------------------------------------------------------
+
+
+def test_fasttrack_analysis_gate_auto_publishes_validated_roadmap_after_approved_analysis() -> None:
+    w = world()
+    w.checks.workflow_modes = {BOARD_ID: "fasttrack"}
+    w.state.loops[LOOP] = w.state.loops[LOOP].__replace__(execution_policy="analysis_gate")
+    info(w)
+    analysis(w)
+    # Still requires approved analysis before RoadMap.
+    with pytest.raises(Conflict) as before:
+        roadmap(w)
+    assert before.value.code == "approval_required"
+
+    review(w, "analysis")
+    analysis_approval_id = w.state.loops[LOOP].analysis_approval_id
+    assert analysis_approval_id is not None
+
+    view = w.service.submit_candidate(
+        AGENT, BOARD_ID, LOOP, CandidateSubmission(kind="roadmap", plan=PLAN)
+    )
+    assert view["documents"]["roadmap"]["state"] == "approved"
+    assert "human_view" not in view
+    loop = w.state.loops[LOOP]
+    assert loop.stage == "ready"
+    assert loop.roadmap_approval_id is not None
+    assert loop.current_plan_id is not None
+    assert len(w.state.cards) == 2
+
+    roadmap_approval = next(a for a in w.state.approvals if a.id == loop.roadmap_approval_id)
+    hashes = json.loads(roadmap_approval.source_hashes_json)
+    assert hashes["provenance"] == "auto_published_from_analysis"
+    assert hashes["based_on_analysis_approval_id"] == analysis_approval_id
+    auto_events = [row for row in w.state.activity if row.action == "loop.roadmap_auto_published"]
+    assert len(auto_events) == 1
+    assert changes(auto_events[0])["provenance"] == "auto_published_from_analysis"
+
+
+def test_fasttrack_autopilot_publishes_roadmap_without_manual_analysis_approval() -> None:
+    w = world()
+    w.checks.workflow_modes = {BOARD_ID: "fasttrack"}
+    w.state.loops[LOOP] = w.state.loops[LOOP].__replace__(execution_policy="autopilot")
+    info(w)
+    # No analysis yet -> refused with document_stale.
+    with pytest.raises(Conflict) as missing:
+        roadmap(w)
+    assert missing.value.code == "document_stale"
+
+    analysis(w)
+    # No manual analysis approval; autopilot submits & auto-publishes directly.
+    w.service.submit_candidate(
+        AGENT, BOARD_ID, LOOP, CandidateSubmission(kind="roadmap", plan=PLAN)
+    )
+    loop = w.state.loops[LOOP]
+    assert loop.stage == "ready"
+    assert loop.analysis_approval_id is not None
+    assert loop.roadmap_approval_id is not None
+    assert len(w.state.cards) == 2
+    analysis_approval = next(a for a in w.state.approvals if a.id == loop.analysis_approval_id)
+    roadmap_approval = next(a for a in w.state.approvals if a.id == loop.roadmap_approval_id)
+    assert json.loads(analysis_approval.source_hashes_json)["provenance"] == "autopilot"
+    assert json.loads(roadmap_approval.source_hashes_json)["provenance"] == "autopilot"
+
+
+def test_fasttrack_never_publishes_an_invalid_roadmap() -> None:
+    w = world()
+    w.checks.workflow_modes = {BOARD_ID: "fasttrack"}
+    w.state.loops[LOOP] = w.state.loops[LOOP].__replace__(execution_policy="autopilot")
+    info(w)
+    analysis(w)
+    bad_face = PlanPayload.model_validate(
+        {
+            "summary": "Broken face",
+            "phases": [
+                {
+                    "id": P1,
+                    "number": 1,
+                    "name": "Phase 1",
+                    "tickets": [{"id": T1, "title": "No face", "acceptance_criteria": ["ok"]}],
+                }
+            ],
+        }
+    )
+    with pytest.raises(ValidationFailure) as exc:
+        w.service.submit_candidate(
+            AGENT, BOARD_ID, LOOP, CandidateSubmission(kind="roadmap", plan=bad_face)
+        )
+    assert exc.value.code == "face_invalid"
+    assert w.state.cards == {}
+    assert w.state.loops[LOOP].roadmap_approval_id is None
+
+
+def test_strict_board_never_auto_publishes_even_if_loop_stored_autopilot() -> None:
+    w = world()
+    w.checks.workflow_modes = {BOARD_ID: "strict"}
+    w.state.loops[LOOP] = w.state.loops[LOOP].__replace__(execution_policy="autopilot")
+    info(w)
+    analysis(w)
+    with pytest.raises(Conflict) as needs_approval:
+        roadmap(w)
+    assert needs_approval.value.code == "approval_required"
+    review(w, "analysis")
+    roadmap(w)
+    loop = w.state.loops[LOOP]
+    assert loop.stage == "planning"
+    assert loop.roadmap_approval_id is None
+    assert w.state.cards == {}
+
+
+def test_store_generated_roadmap_auto_publishes_on_fasttrack() -> None:
+    w = world()
+    w.checks.workflow_modes = {BOARD_ID: "fasttrack"}
+    w.state.loops[LOOP] = w.state.loops[LOOP].__replace__(execution_policy="analysis_gate")
+    info(w)
+    analysis(w)
+    review(w, "analysis")
+    with w.store.writer(BOARD_ID) as repos:
+        loop = repos.loops.get(LOOP)
+        assert loop is not None
+        w.service.store_generated_roadmap(
+            repos,
+            loop,
+            PLAN,
+            AGENT,
+            run_id="run-1",
+            provenance={"agent_name": "Planner"},
+            execution_policy="analysis_gate",
+        )
+    assert w.state.loops[LOOP].stage == "ready"
+    assert len(w.state.cards) == 2

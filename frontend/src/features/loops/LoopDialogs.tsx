@@ -31,7 +31,13 @@ export function LoopDialogs({
       return null;
     case "edit":
       return (
-        <LoopEditDialog boardId={board.id} loop={loop} onClose={onClose} onChanged={onChanged} />
+        <LoopEditDialog
+          boardId={board.id}
+          loop={loop}
+          workflowMode={board.workflow_mode}
+          onClose={onClose}
+          onChanged={onChanged}
+        />
       );
     case "agents":
       return <LoopAgentsDialog boardId={board.id} loop={loop} open onClose={onClose} />;

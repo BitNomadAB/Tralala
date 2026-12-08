@@ -492,7 +492,8 @@ def write_roadmap(services: PlanWriting, actor: ActorContext, args: ToolArgument
             loop_id=loop_id,
             public_url=services.settings.public_url,
         ) from None
-    return {
+    auto_published = view["documents"]["roadmap"]["state"] == "approved"
+    result: ToolResult = {
         **_documents(view, ("roadmap_ai", "roadmap")),
         "plan": {
             "plan_id": _plan_id(view),
@@ -502,17 +503,29 @@ def write_roadmap(services: PlanWriting, actor: ActorContext, args: ToolArgument
         "id_map": id_map,
         "brief": _brief_answer(view, "roadmap"),
         "next_step": (
-            "A person reviews the RoadMap in the Loop's RoadMap tab; the approval publishes the "
-            "Tickets with their keys, which read_loop then lists."
+            "The RoadMap was auto-published on this Fasttrack board. List the Tickets with "
+            "list_tickets and start working."
+            if auto_published
+            else (
+                "A person reviews the RoadMap in the Loop's RoadMap tab; the approval publishes "
+                "the Tickets with their keys, which read_loop then lists."
+            )
         ),
-        "decision_link": _review_link(
-            view,
-            "roadmap",
-            board_id=board_id,
-            loop_id=loop_id,
-            public_url=services.settings.public_url,
+        "decision_link": (
+            None
+            if auto_published
+            else _review_link(
+                view,
+                "roadmap",
+                board_id=board_id,
+                loop_id=loop_id,
+                public_url=services.settings.public_url,
+            )
         ),
     }
+    if auto_published:
+        result["auto_published"] = True
+    return result
 
 
 def write_brief(services: PlanWriting, actor: ActorContext, args: ToolArguments) -> ToolResult:

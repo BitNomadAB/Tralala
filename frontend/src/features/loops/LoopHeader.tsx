@@ -113,6 +113,9 @@ export function LoopHeader({
             <Chip mono>{loop.key}</Chip>
             <Chip>{STAGE_WORDS[loop.stage]}</Chip>
             {board.workflow_mode === "fasttrack" ? <FasttrackChip /> : null}
+            {board.workflow_mode === "fasttrack" && loop.execution_policy === "autopilot" ? (
+              <Chip>Autopilot</Chip>
+            ) : null}
             {loop.without_plan ? <WithoutPlanChip /> : null}
             <span className="tabular-nums">
               {loop.progress.ticket_completed}/{loop.progress.ticket_total} Tickets done

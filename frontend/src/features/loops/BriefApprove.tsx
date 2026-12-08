@@ -18,6 +18,9 @@ export function BriefApprove({ approval }: { approval: BriefApproval }) {
       <p className="m-0 text-[12.5px] tabular-nums text-[var(--muted-foreground)]">
         {approvalLine(approval)}
       </p>
+      {approval.fasttrackNote ? (
+        <p className="m-0 text-[12.5px] text-[var(--primary)]">{approval.fasttrackNote}</p>
+      ) : null}
     </div>
   );
 }

@@ -9,7 +9,7 @@ inside its unit of work, with its clock and id source.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from pydantic import JsonValue
 
@@ -303,11 +303,16 @@ def record_approval(
     documents: DocumentSlots,
     loop_version: int,
     feedback: str,
+    extra_hashes: Mapping[str, str] | None = None,
 ) -> str:
     """The decision, bound to the exact revisions and their hashes; it supersedes the scope's
     earlier decisions."""
     approval_id = new_id()
-    hashes = {kind: _content_hash(documents[kind].current) for kind in revisions}
+    hashes: dict[str, str | None] = {
+        kind: _content_hash(documents[kind].current) for kind in revisions
+    }
+    if extra_hashes:
+        hashes.update(extra_hashes)
     repos.approvals.add(
         LoopApprovalsRow(
             id=approval_id,

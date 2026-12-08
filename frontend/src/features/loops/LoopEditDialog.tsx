@@ -7,27 +7,38 @@ import { Field, Input, Textarea } from "@/components/ui/input";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
-import type { Loop } from "@/lib/types";
+import type { ExecutionPolicy, Loop, WorkflowMode } from "@/lib/types";
+import { LoopExecutionPolicyField } from "./LoopExecutionPolicyField";
 
-/** "Edit Loop": its name and broad goal, saved against the version the page has. */
+/** "Edit Loop": its name, broad goal and (on Fasttrack boards) execution policy. */
 export function LoopEditDialog({
   boardId,
   loop,
+  workflowMode = "strict",
   onClose,
   onChanged,
 }: {
   boardId: string;
   loop: Loop;
+  workflowMode?: WorkflowMode | undefined;
   onClose: () => void;
   onChanged: () => void;
 }) {
   const toast = useToast();
   const [name, setName] = useState(loop.name);
   const [goal, setGoal] = useState(loop.goal);
+  const isFasttrack = workflowMode === "fasttrack";
+  const initialPolicy: ExecutionPolicy = loop.execution_policy ?? "gated";
+  const [policy, setPolicy] = useState<ExecutionPolicy>(initialPolicy);
 
   const save = useMutation({
     mutationFn: () =>
-      api.updateLoop(boardId, loop.id, { version: loop.version, name: name.trim(), goal }),
+      api.updateLoop(boardId, loop.id, {
+        version: loop.version,
+        name: name.trim(),
+        goal,
+        ...(isFasttrack && policy !== initialPolicy ? { execution_policy: policy } : {}),
+      }),
     onSuccess: () => {
       onChanged();
       onClose();
@@ -71,6 +82,14 @@ export function LoopEditDialog({
               maxLength={20000}
             />
           </Field>
+          {isFasttrack ? (
+            <LoopExecutionPolicyField
+              id="edit-loop-execution-policy"
+              value={policy}
+              onChange={setPolicy}
+              disabled={save.isPending}
+            />
+          ) : null}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" type="button" onClick={onClose}>
               Cancel

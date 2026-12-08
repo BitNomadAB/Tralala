@@ -9,6 +9,8 @@ import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
+import type { DefaultExecutionPolicy, ExecutionPolicy, WorkflowMode } from "@/lib/types";
+import { LoopExecutionPolicyField } from "./LoopExecutionPolicyField";
 
 /**
  * "New Loop": a name on one line, nothing else; creating it opens the new Loop's page, where the
@@ -19,21 +21,33 @@ export function NewLoopDialog({
   boardId,
   open,
   onOpenChange,
+  workflowMode = "strict",
+  defaultExecutionPolicy = "analysis_gate",
 }: {
   boardId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  workflowMode?: WorkflowMode | undefined;
+  defaultExecutionPolicy?: DefaultExecutionPolicy | undefined;
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
   const [name, setName] = useState("");
+  const isFasttrack = workflowMode === "fasttrack";
+  const [policyChoice, setPolicyChoice] = useState<ExecutionPolicy | null>(null);
+  const policy: ExecutionPolicy = policyChoice ?? defaultExecutionPolicy;
 
   const createLoop = useMutation({
-    mutationFn: () => api.createLoop(boardId, { name: name.trim() }),
+    mutationFn: () =>
+      api.createLoop(
+        boardId,
+        isFasttrack ? { name: name.trim(), execution_policy: policy } : { name: name.trim() },
+      ),
     onSuccess: (loop) => {
       onOpenChange(false);
       setName("");
+      setPolicyChoice(null);
       void queryClient.invalidateQueries({ queryKey: ["loops", boardId] });
       void queryClient.invalidateQueries({ queryKey: keys.board(boardId) });
       toast.push({ title: "Loop created", variant: "success" });
@@ -71,6 +85,14 @@ export function NewLoopDialog({
               maxLength={200}
             />
           </Field>
+          {isFasttrack ? (
+            <LoopExecutionPolicyField
+              id="new-loop-execution-policy"
+              value={policy}
+              onChange={setPolicyChoice}
+              disabled={createLoop.isPending}
+            />
+          ) : null}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" type="button" onClick={() => onOpenChange(false)}>
               Cancel

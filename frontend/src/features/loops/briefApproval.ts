@@ -13,6 +13,8 @@ export interface BriefApproval {
   disabled: boolean;
   /** The decision is being recorded; the button keeps the focus meanwhile. */
   pending?: boolean | undefined;
+  /** Optional Fasttrack note explaining what happens after approving the analysis. */
+  fasttrackNote?: string | undefined;
   onApprove: () => void;
 }
 
