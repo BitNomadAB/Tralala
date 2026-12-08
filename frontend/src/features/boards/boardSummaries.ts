@@ -85,7 +85,9 @@ export function waitingRows(
     for (const loop of summaries.get(board.id)?.loops ?? []) {
       const action = loopNextAction(loop);
       if (action.decision) rows.push({ board, loop, action, kind: "next" });
-      const poc = isFinished(loop.stage) ? null : pocAction(loop);
+      const poc = isFinished(loop.stage)
+        ? null
+        : pocAction(loop, { quietDecisions: board.workflow_mode === "fasttrack" });
       if (poc) rows.push({ board, loop, action: poc, kind: "poc" });
     }
   }

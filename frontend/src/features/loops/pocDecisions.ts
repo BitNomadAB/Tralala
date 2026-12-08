@@ -121,20 +121,30 @@ export function phaseText(item: Pick<PocDecision, "phase_number" | "phase_comple
     : `Phase ${item.phase_number}`;
 }
 
+export interface PocActionOptions {
+  /** On Fasttrack boards, suppress routine open POC decision rows while keeping missing items visible. */
+  quietDecisions?: boolean | undefined;
+}
+
 /** Whether a Loop's counts call a person to its Decisions tab: some are due or missing. */
-export function pocCalls(counts: PocCounts | undefined): boolean {
-  return counts !== undefined && (counts.due > 0 || counts.missing_open > 0);
+export function pocCalls(counts: PocCounts | undefined, options: PocActionOptions = {}): boolean {
+  if (counts === undefined) return false;
+  if (options.quietDecisions) return counts.missing_open > 0;
+  return counts.due > 0 || counts.missing_open > 0;
 }
 
 /**
  * The dashboard's row for a Loop whose POC decisions wait for a review or that misses something
  * from a person, leading to its Decisions tab; null when neither.
  */
-export function pocAction(summary: LoopSummary): LoopNextAction | null {
+export function pocAction(
+  summary: LoopSummary,
+  options: PocActionOptions = {},
+): LoopNextAction | null {
   const counts = summary.poc_decisions;
-  if (!pocCalls(counts)) return null;
+  if (!pocCalls(counts, options)) return null;
   const parts = [
-    counts.due > 0 ? dueNotice(counts.due, null) : null,
+    !options.quietDecisions && counts.due > 0 ? dueNotice(counts.due, null) : null,
     counts.missing_open > 0 ? missingNotice(counts.missing_open) : null,
   ].filter((part): part is string => part !== null);
   return { waiting: parts.join(" "), label: "Review decisions", decision: true, tab: "decisions" };

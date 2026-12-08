@@ -12,9 +12,28 @@ import type { WaitingRow } from "./boardSummaries";
  * A Loop's row: the board, the Loop (marked "Without a plan" when it runs without one), what it
  * waits for and the link to the Loop page where the decision is made.
  */
-export function WaitingLoopItem({ row: { board, loop, action } }: { row: WaitingRow }) {
+export function WaitingLoopItem({
+  row: { board, loop, action },
+  selectable = false,
+  selected = false,
+  onToggleSelect,
+}: {
+  row: WaitingRow;
+  selectable?: boolean | undefined;
+  selected?: boolean | undefined;
+  onToggleSelect?: (() => void) | undefined;
+}) {
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+      {selectable ? (
+        <input
+          type="checkbox"
+          aria-label={`Select ${loop.name} for bulk close`}
+          className="h-4 w-4 accent-[var(--primary)]"
+          checked={selected}
+          onChange={onToggleSelect}
+        />
+      ) : null}
       <div className="min-w-0 flex-1">
         <p className="m-0 text-xs text-[var(--foreground-faint)]">{board.name}</p>
         <p className="m-0 flex flex-wrap items-baseline gap-x-2 text-[15px]">

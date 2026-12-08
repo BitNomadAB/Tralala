@@ -1,8 +1,13 @@
 import { ChevronRight } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { HeldButton } from "@/components/ui/held-button";
 import { Section } from "@/components/ui/section";
+import { useAuth } from "@/features/auth/useAuth";
+import { BulkCloseLoopsDialog } from "@/features/loops/BulkCloseLoopsDialog";
+import { isReadyToQuickClose, toCloseableTarget } from "@/features/loops/fasttrackReady";
+import { ReadyToVerifyList } from "@/features/loops/ReadyToVerifyList";
 import type { DiscussionInboxRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import type { WaitingRow } from "./boardSummaries";
@@ -51,6 +56,34 @@ export function WaitsForYou({
 }) {
   const bodyId = useId();
   const [collapsed, toggle] = useWaitsCollapsed();
+  const { actor } = useAuth();
+  const isHuman = actor?.type === "user";
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
+
+  const readyByKey = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof toCloseableTarget>>();
+    for (const row of rows) {
+      if (row.kind === "next" && isReadyToQuickClose(row.loop, row.board.workflow_mode)) {
+        map.set(`${row.board.id}/${row.loop.id}`, toCloseableTarget(row.board, row.loop));
+      }
+    }
+    return map;
+  }, [rows]);
+  const readyTargets = [...readyByKey.values()];
+  const selectedTargets = [...selected]
+    .map((key) => readyByKey.get(key))
+    .filter((item): item is NonNullable<typeof item> => item !== undefined);
+
+  const toggleSelect = (key: string) => {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
   const items: WaitsItem[] = [
     ...rows.map((row) => ({ kind: "loop" as const, row })),
     ...discussions.map((row) => ({ kind: "discussion" as const, row })),
@@ -83,7 +116,35 @@ export function WaitsForYou({
         ) : count === 0 ? (
           <EmptyState message="Nothing waits for you." className="card-surface px-4 py-3.5" />
         ) : (
-          <PagedList items={items} />
+          <div className="flex flex-col gap-4">
+            {isHuman && selectedTargets.length > 0 ? (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 text-sm">
+                <span>
+                  {selectedTargets.length} {selectedTargets.length === 1 ? "Loop" : "Loops"}{" "}
+                  selected
+                </span>
+                <Button type="button" size="sm" onClick={() => setBulkOpen(true)}>
+                  Close selected ({selectedTargets.length})
+                </Button>
+              </div>
+            ) : null}
+            <PagedList
+              items={items}
+              isHuman={isHuman}
+              readyKeys={readyByKey}
+              selected={selected}
+              onToggleSelect={toggleSelect}
+            />
+            {readyTargets.length > 0 ? (
+              <ReadyToVerifyList
+                targets={readyTargets}
+                isHuman={isHuman}
+                showBoard
+                level={3}
+                onChanged={() => setSelected(new Set())}
+              />
+            ) : null}
+          </div>
         )}
         {!pending && failed > 0 ? (
           <p className="mt-2 text-xs text-[var(--foreground-faint)]">
@@ -92,6 +153,14 @@ export function WaitsForYou({
           </p>
         ) : null}
       </div>
+      {bulkOpen ? (
+        <BulkCloseLoopsDialog
+          open
+          targets={selectedTargets}
+          onClose={() => setBulkOpen(false)}
+          onCompleted={() => setSelected(new Set())}
+        />
+      ) : null}
     </Section>
   );
 }
@@ -102,7 +171,19 @@ export function WaitsForYou({
  * own to be scrolled by a keyboard: every row holds a link, and the browser scrolls the row whose
  * link takes the focus into view.
  */
-function PagedList({ items }: { items: readonly WaitsItem[] }) {
+function PagedList({
+  items,
+  isHuman,
+  readyKeys,
+  selected,
+  onToggleSelect,
+}: {
+  items: readonly WaitsItem[];
+  isHuman: boolean;
+  readyKeys: ReadonlyMap<string, unknown>;
+  selected: ReadonlySet<string>;
+  onToggleSelect: (key: string) => void;
+}) {
   const [page, setPage] = useState(0);
   const shown = pageWindow(page, items.length);
   // The list shrank below the page shown: the last page stands in for it from now on.
@@ -125,16 +206,27 @@ function PagedList({ items }: { items: readonly WaitsItem[] }) {
           paged ? FULL_HEIGHT : CAPPED_HEIGHT,
         )}
       >
-        {pageItems(items, shown).map((item) =>
-          item.kind === "loop" ? (
-            <WaitingLoopItem key={`${item.row.loop.id}/${item.row.kind}`} row={item.row} />
-          ) : (
-            <WaitingDiscussionItem
-              key={`${item.row.board_id}/${item.row.discussion_id}`}
-              discussion={item.row}
+        {pageItems(items, shown).map((item) => {
+          if (item.kind === "discussion") {
+            return (
+              <WaitingDiscussionItem
+                key={`${item.row.board_id}/${item.row.discussion_id}`}
+                discussion={item.row}
+              />
+            );
+          }
+          const key = `${item.row.board.id}/${item.row.loop.id}`;
+          const selectable = isHuman && item.row.kind === "next" && readyKeys.has(key);
+          return (
+            <WaitingLoopItem
+              key={`${item.row.loop.id}/${item.row.kind}`}
+              row={item.row}
+              selectable={selectable}
+              selected={selected.has(key)}
+              onToggleSelect={() => onToggleSelect(key)}
             />
-          ),
-        )}
+          );
+        })}
       </ul>
       {paged ? <Pager shown={shown} range={range} onPage={setPage} /> : null}
     </>

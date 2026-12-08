@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/placeholder";
 import { ReasonButton } from "@/components/ui/reason-button";
 import { Section } from "@/components/ui/section";
+import { useAuth } from "@/features/auth/useAuth";
 import { DeleteBoardDialog } from "@/features/boards/DeleteBoardDialog";
 import { useBoardLifecycle } from "@/features/boards/useBoardLifecycle";
 import { BoardDiscussions } from "@/features/discussions/BoardDiscussions";
@@ -25,9 +26,11 @@ import { BoardContext } from "./BoardContext";
 import { BoardHeader, READ_ONLY_BOARD } from "./BoardHeader";
 import { BoardStatusNotice } from "./BoardStatusNotice";
 import { EditBoardDialog } from "./EditBoardDialog";
+import { isReadyToQuickClose, toCloseableTarget } from "./fasttrackReady";
 import { LoopList } from "./LoopList";
 import { isFinished } from "./loopNextAction";
 import { NewLoopDialog } from "./NewLoopDialog";
+import { ReadyToVerifyList } from "./ReadyToVerifyList";
 import { useBoardEditing } from "./useBoardEditing";
 
 /**
@@ -39,6 +42,7 @@ import { useBoardEditing } from "./useBoardEditing";
 export function BoardLoopsPage() {
   const { boardId = "" } = useParams();
   const navigate = useNavigate();
+  const { actor } = useAuth();
   const boardQuery = useBoard(boardId);
   usePageTitle({ page: "board", board: boardQuery.data?.name });
   const loopsQuery = useLoops(boardId, true);
@@ -84,6 +88,14 @@ export function BoardLoopsPage() {
   const active = loops.filter((loop) => !isFinished(loop.stage));
   const finished = loops.filter((loop) => isFinished(loop.stage));
   const empty = loopsQuery.isSuccess && loops.length === 0;
+  const readyTargets = readOnly
+    ? []
+    : active.flatMap((loop) => {
+        const summary = summaries.get(loop.id);
+        return summary && isReadyToQuickClose(summary, board.workflow_mode)
+          ? [toCloseableTarget(board, summary, loop.version)]
+          : [];
+      });
 
   return (
     <section className="flex flex-col gap-6">
@@ -97,6 +109,10 @@ export function BoardLoopsPage() {
       />
 
       <BoardStatusNotice board={board} />
+
+      {!board.is_global && readyTargets.length > 0 ? (
+        <ReadyToVerifyList targets={readyTargets} isHuman={actor?.type === "user"} />
+      ) : null}
 
       {/* Under the board's h1, so an h2: a heading level is never skipped. */}
       {board.is_global ? null : (
@@ -128,6 +144,8 @@ export function BoardLoopsPage() {
               summaries={summaries}
               summariesPending={summariesPending}
               boardId={boardId}
+              boardName={board.name}
+              workflowMode={board.workflow_mode}
               readOnly={readOnly}
             />
           )}

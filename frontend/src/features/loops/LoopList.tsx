@@ -1,9 +1,13 @@
+import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { QuietPlaceholder, SkeletonLine } from "@/components/ui/placeholder";
-import type { Loop, LoopSummary } from "@/lib/types";
+import { useAuth } from "@/features/auth/useAuth";
+import type { Loop, LoopSummary, WorkflowMode } from "@/lib/types";
 import { cn, formatDate } from "@/lib/utils";
+import { BulkCloseLoopsDialog } from "./BulkCloseLoopsDialog";
+import { isReadyToQuickClose, toCloseableTarget } from "./fasttrackReady";
 import { STAGE_WORDS, loopHref, loopNextAction, tickets } from "./loopNextAction";
 import { WithoutPlanChip } from "./WithoutPlanChip";
 
@@ -30,6 +34,9 @@ function LoopRow({
   summaryPending,
   boardId,
   readOnly,
+  selectable,
+  selected,
+  onToggleSelect,
 }: {
   loop: Loop;
   summary: LoopSummary | undefined;
@@ -37,6 +44,9 @@ function LoopRow({
   summaryPending: boolean;
   boardId: string;
   readOnly: boolean;
+  selectable: boolean;
+  selected: boolean;
+  onToggleSelect: () => void;
 }) {
   const navigate = useNavigate();
   const action = summary ? loopNextAction(summary) : null;
@@ -48,6 +58,15 @@ function LoopRow({
   const shown = facts(loop);
   return (
     <li className="relative flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 transition-colors hover:bg-[var(--surface-raised)]">
+      {selectable ? (
+        <input
+          type="checkbox"
+          aria-label={`Select ${loop.name} for bulk close`}
+          className="relative z-10 h-4 w-4 accent-[var(--primary)]"
+          checked={selected}
+          onChange={onToggleSelect}
+        />
+      ) : null}
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           {/* The name is the row's link; its ::after covers the row, so the whole row opens it. */}
@@ -102,15 +121,16 @@ function LoopRow({
 /**
  * A board's Loops as rows: the name (the row opens the Loop page), the key, the stage (and
  * "Without a plan" for a Loop that runs without one), what the Loop waits for and the person's next
- * action as a button, from the board's Loop summaries. While the summaries have not answered
- * (`summariesPending`) a quiet line and a button's shape stand where they go, so the rows keep
- * their height; a read-only board shows no action.
+ * action as a button, from the board's Loop summaries. Ready Fasttrack/unplanned Loops can be
+ * selected and closed in one sweep via `BulkCloseLoopsDialog`.
  */
 export function LoopList({
   loops,
   summaries,
   summariesPending = false,
   boardId,
+  boardName,
+  workflowMode = "strict",
   readOnly = false,
   framed = true,
   label,
@@ -119,29 +139,91 @@ export function LoopList({
   summaries: ReadonlyMap<string, LoopSummary>;
   summariesPending?: boolean | undefined;
   boardId: string;
+  boardName?: string | undefined;
+  workflowMode?: WorkflowMode | undefined;
   readOnly?: boolean | undefined;
   /** False inside a box of its own (an Expander), so the rows are not boxed twice. */
   framed?: boolean | undefined;
   label: string;
 }) {
+  const { actor } = useAuth();
+  const canBulkClose = !readOnly && actor?.type === "user";
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
+
+  const closeableById = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof toCloseableTarget>>();
+    if (!canBulkClose) return map;
+    for (const loop of loops) {
+      const summary = summaries.get(loop.id);
+      if (summary && isReadyToQuickClose(summary, workflowMode)) {
+        map.set(
+          loop.id,
+          toCloseableTarget(
+            { id: boardId, name: boardName, workflow_mode: workflowMode },
+            summary,
+            loop.version,
+          ),
+        );
+      }
+    }
+    return map;
+  }, [canBulkClose, loops, summaries, boardId, boardName, workflowMode]);
+
+  const selectedTargets = [...selected]
+    .map((id) => closeableById.get(id))
+    .filter((item): item is NonNullable<typeof item> => item !== undefined);
+
+  const toggle = (loopId: string) => {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(loopId)) next.delete(loopId);
+      else next.add(loopId);
+      return next;
+    });
+  };
+
   return (
-    <ul
-      aria-label={label}
-      className={cn(
-        "divide-y divide-[var(--border-soft)] overflow-hidden",
-        framed ? "card-surface" : "-mx-3.5 -my-3.5",
-      )}
-    >
-      {loops.map((loop) => (
-        <LoopRow
-          key={loop.id}
-          loop={loop}
-          summary={summaries.get(loop.id)}
-          summaryPending={summariesPending}
-          boardId={boardId}
-          readOnly={readOnly}
+    <>
+      {selectedTargets.length > 0 ? (
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 text-sm">
+          <span>
+            {selectedTargets.length} {selectedTargets.length === 1 ? "Loop" : "Loops"} selected
+          </span>
+          <Button type="button" size="sm" onClick={() => setBulkOpen(true)}>
+            Close selected ({selectedTargets.length})
+          </Button>
+        </div>
+      ) : null}
+      <ul
+        aria-label={label}
+        className={cn(
+          "divide-y divide-[var(--border-soft)] overflow-hidden",
+          framed ? "card-surface" : "-mx-3.5 -my-3.5",
+        )}
+      >
+        {loops.map((loop) => (
+          <LoopRow
+            key={loop.id}
+            loop={loop}
+            summary={summaries.get(loop.id)}
+            summaryPending={summariesPending}
+            boardId={boardId}
+            readOnly={readOnly}
+            selectable={closeableById.has(loop.id)}
+            selected={selected.has(loop.id)}
+            onToggleSelect={() => toggle(loop.id)}
+          />
+        ))}
+      </ul>
+      {bulkOpen ? (
+        <BulkCloseLoopsDialog
+          open
+          targets={selectedTargets}
+          onClose={() => setBulkOpen(false)}
+          onCompleted={() => setSelected(new Set())}
         />
-      ))}
-    </ul>
+      ) : null}
+    </>
   );
 }
