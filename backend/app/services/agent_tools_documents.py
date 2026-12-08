@@ -138,7 +138,13 @@ def read_loop(services: LoopReading, actor: ActorContext, args: ToolArguments) -
     stops = services.loop_stops.read(actor, board_id, loop_id)
     work_instruction = services.loop_work_instruction.read(actor, board_id, loop_id)
     marks = services.poc_decisions.board_marks(actor, board_id).get(loop_id, [])
+    workflow_mode, default_execution_policy = services.loop.board_policy(board_id)
     return {
+        "board": {
+            "id": board_id,
+            "workflow_mode": workflow_mode,
+            "default_execution_policy": default_execution_policy,
+        },
         "loop": {
             "id": context["loop_id"],
             "key": context["loop_key"],

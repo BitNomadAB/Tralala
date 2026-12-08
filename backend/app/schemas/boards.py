@@ -8,6 +8,8 @@ from pydantic import AfterValidator, Field, StringConstraints
 from .common import Id, LongText, Name, OutModel, StrictModel
 
 BoardStatus = Literal["active", "archived", "maintenance", "error", "migration_failed"]
+WorkflowMode = Literal["strict", "fasttrack"]
+DefaultExecutionPolicy = Literal["analysis_gate", "autopilot"]
 
 MAX_GLOBS = 20
 """The most globs one list of a repository link may hold."""
@@ -76,6 +78,16 @@ class BoardCreate(StrictModel):
         max_length=50,
         description="Agents that work on this board; chosen from the agent list",
     )
+    workflow_mode: WorkflowMode = Field(
+        default="strict",
+        description="Board governance mode: strict (default) or fasttrack",
+    )
+    default_execution_policy: DefaultExecutionPolicy = Field(
+        default="analysis_gate",
+        description=(
+            "Default Loop execution policy on a Fasttrack board: analysis_gate or autopilot"
+        ),
+    )
 
 
 class BoardUpdate(StrictModel):
@@ -98,6 +110,16 @@ class BoardUpdate(StrictModel):
         default=None,
         max_length=50,
         description="Replace the board's agent selection; omit to keep it",
+    )
+    workflow_mode: WorkflowMode | None = Field(
+        default=None,
+        description="Change board governance mode: strict or fasttrack (signed-in person only)",
+    )
+    default_execution_policy: DefaultExecutionPolicy | None = Field(
+        default=None,
+        description=(
+            "Change default Loop execution policy for Fasttrack boards (signed-in person only)"
+        ),
     )
 
 
@@ -128,6 +150,14 @@ class BoardOut(OutModel):
     is_global: bool = Field(
         default=False,
         description="The installation's board for global threads, which is not a project board",
+    )
+    workflow_mode: WorkflowMode = Field(
+        default="strict",
+        description="Board governance mode: strict or fasttrack",
+    )
+    default_execution_policy: DefaultExecutionPolicy = Field(
+        default="analysis_gate",
+        description="Default Loop execution policy for Fasttrack boards",
     )
 
 

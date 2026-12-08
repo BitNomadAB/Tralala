@@ -746,6 +746,8 @@ def test_loop_summaries_names_the_tickets_the_key_took_and_has_not_reported_on(
     answer = loop_summaries(world, KEY, ask())
     assert answer == {
         "board_id": BOARD_ID,
+        "workflow_mode": "strict",
+        "default_execution_policy": "analysis_gate",
         "loops": [
             {
                 "id": "run",

@@ -299,6 +299,7 @@ def list_boards(services: BoardListing, actor: ActorContext, args: ToolArguments
             "name": entry["name"],
             "description": entry["description"],
             "status": entry["status"],
+            "workflow_mode": entry["workflow_mode"],
             "loop_count": entry["loop_count"],
             "updated_at": entry["updated_at"],
         }
@@ -542,6 +543,8 @@ def _read_board(
             "id": board["id"],
             "name": board["name"],
             "status": board["status"],
+            "workflow_mode": board["workflow_mode"],
+            "default_execution_policy": board["default_execution_policy"],
         },
         "loops": summaries,
         "people": services.agent.assignable_people(),

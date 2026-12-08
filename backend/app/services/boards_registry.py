@@ -49,6 +49,10 @@ class BoardEntry(TypedDict):
     """The focus and exclude globs of each linked repository that has any."""
     is_global: bool
     """The installation's board for global threads, which is not a project (``project_boards``)."""
+    workflow_mode: str
+    """Board governance mode: ``strict`` (default) or ``fasttrack``."""
+    default_execution_policy: str
+    """Default Loop execution policy on Fasttrack boards: ``analysis_gate`` or ``autopilot``."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -109,10 +113,16 @@ def add_row(
     *,
     now: Callable[[], str],
     is_global: bool = False,
+    workflow_mode: str = "strict",
+    default_execution_policy: str = "analysis_gate",
 ) -> None:
     """A new board's registry row, in maintenance until its database is ready; only the start of
     the application adds the global one (``BoardService.ensure_global_board``)."""
     stamp = now()
+    effective_mode = "strict" if is_global else workflow_mode
+    effective_policy = "analysis_gate" if is_global or effective_mode != "fasttrack" else (
+        default_execution_policy
+    )
     with store.writer() as repos:
         repos.boards.add(
             BoardsRow(
@@ -126,6 +136,8 @@ def add_row(
                 schema_version=schema.version,
                 schema_revision=None,
                 is_global=int(is_global),
+                workflow_mode=effective_mode,
+                default_execution_policy=effective_policy,
             )
         )
 

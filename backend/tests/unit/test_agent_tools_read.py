@@ -178,6 +178,7 @@ def test_list_boards_answers_the_boards_by_name_without_the_archived_ones(
         "name": "Alpha",
         "description": "First by name",
         "status": "active",
+        "workflow_mode": "strict",
         "loop_count": 2,
         "updated_at": "2026-11-02T12:00:00Z",
     }

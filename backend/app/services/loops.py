@@ -42,6 +42,7 @@ from ..schemas.loops import (
 )
 from . import idempotency
 from .activity import activity_entry
+from .boards import board_default_execution_policy, board_workflow_mode
 from .decision_requests import add_answer_comment, open_questions, with_asked_through
 from .lists import BoardChecks
 from .loop_identifiers import format_loop_key, loop_prefix
@@ -197,6 +198,11 @@ class LoopService:
                 return []
             facts = board_loop_facts(repos)
         return [loop_entry(board_id, loop, facts.get(loop.id, LoopFacts())) for loop in loops]
+
+    def board_policy(self, board_id: str) -> tuple[str, str]:
+        """The board's governance mode and default Loop execution policy."""
+        row = self.boards.require_row(board_id)
+        return board_workflow_mode(row), board_default_execution_policy(row)
 
     def get(self, board_id: str, loop_id: str) -> LoopEntry:
         self.boards.require_row(board_id)

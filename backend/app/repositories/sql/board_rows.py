@@ -35,9 +35,10 @@ _WITH_STATUS = text(f"{_SELECT_BOARDS} WHERE status = :status")
 _ADD_BOARD = text(
     "INSERT INTO boards"
     " (id, name, description, status, created_at, updated_at, archived_at, schema_version,"
-    "  schema_revision, is_global)"
+    "  schema_revision, is_global, workflow_mode, default_execution_policy)"
     " VALUES (:id, :name, :description, :status, :created_at, :updated_at, :archived_at,"
-    "         :schema_version, :schema_revision, :is_global)"
+    "         :schema_version, :schema_revision, :is_global, :workflow_mode,"
+    "         :default_execution_policy)"
 )
 _DELETE_BOARD = text("DELETE FROM boards WHERE id = :id")
 
@@ -132,6 +133,8 @@ class SqlBoardRowRepository:
                 "schema_version": row.schema_version,
                 "schema_revision": row.schema_revision,
                 "is_global": row.is_global,
+                "workflow_mode": row.workflow_mode,
+                "default_execution_policy": row.default_execution_policy,
             },
         )
 

@@ -95,7 +95,13 @@ class DocumentWorld:
     state: BoardState
 
 
-def document_world(settings: Settings, *, public_url: str | None = None) -> DocumentWorld:
+def document_world(
+    settings: Settings,
+    *,
+    public_url: str | None = None,
+    workflow_mode: str = "strict",
+    default_execution_policy: str = "analysis_gate",
+) -> DocumentWorld:
     """Loop L-1 with a three-line Info, a structured analysis_ai and roadmap_ai, a long human
     analysis, two Tickets in two columns and six notes, the oldest one long; ``public_url`` is
     the installation's public address, unset unless given."""
@@ -136,7 +142,10 @@ def document_world(settings: Settings, *, public_url: str | None = None) -> Docu
         )
         for index in range(1, 7)
     ]
-    checks = FakeBoardChecks()
+    checks = FakeBoardChecks(
+        workflow_modes={BOARD_ID: workflow_mode},
+        default_execution_policies={BOARD_ID: default_execution_policy},
+    )
     store = FakeBoardUnitOfWork(state)
     views = plan_views(FakePlanViews(items=[]))
     cards = CardService(
@@ -482,3 +491,20 @@ def test_read_document_refuses_what_it_cannot_answer_and_says_when_a_document_is
     with pytest.raises(NotFound) as unknown:
         read_document(world, READER, ask(kind="info", loop_id="L-7"))
     assert unknown.value.details == {"loop_id": "L-7", "loop_keys": ["L-1"]}
+
+
+def test_read_loop_and_loop_summaries_expose_board_workflow_mode_and_policy(
+    settings: Settings,
+) -> None:
+    world = document_world(
+        settings, workflow_mode="fasttrack", default_execution_policy="autopilot"
+    )
+    loop_answer = read_loop(world, READER, ask())
+    assert section(loop_answer, "board") == {
+        "id": BOARD_ID,
+        "workflow_mode": "fasttrack",
+        "default_execution_policy": "autopilot",
+    }
+    summaries = loop_summaries(world, READER, {"board_id": BOARD_ID})
+    assert summaries["workflow_mode"] == "fasttrack"
+    assert summaries["default_execution_policy"] == "autopilot"

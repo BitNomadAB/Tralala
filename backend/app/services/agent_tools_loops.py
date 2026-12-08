@@ -400,8 +400,11 @@ def loop_summaries(
         for entry in loops
     ]
     unreported = unreported_rows(services.card.unreported(board_id, actor))
+    workflow_mode, default_execution_policy = services.loop.board_policy(board_id)
     return {
         "board_id": board_id,
+        "workflow_mode": workflow_mode,
+        "default_execution_policy": default_execution_policy,
         "loops": rows,
         "count": len(rows),
         "unreported": unreported,

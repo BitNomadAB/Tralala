@@ -311,7 +311,13 @@ def invite_row(
 
 
 def board_row(
-    board_id: str, *, name: str = "", status: str = "active", is_global: bool = False
+    board_id: str,
+    *,
+    name: str = "",
+    status: str = "active",
+    is_global: bool = False,
+    workflow_mode: str = "strict",
+    default_execution_policy: str = "analysis_gate",
 ) -> BoardsRow:
     return BoardsRow(
         id=board_id,
@@ -324,6 +330,8 @@ def board_row(
         schema_version=1,
         schema_revision=None,
         is_global=int(is_global),
+        workflow_mode=workflow_mode,
+        default_execution_policy=default_execution_policy,
     )
 
 
@@ -820,6 +828,10 @@ class FakeBoardRowRepository:
         if row.is_global == 1 and self.get_global() is not None:
             # ux_boards_global: at most one board is the global one.
             raise ConstraintError("boards.is_global: a global board exists")
+        if row.workflow_mode not in ("strict", "fasttrack"):
+            raise ConstraintError("ck_boards_workflow_mode")
+        if row.default_execution_policy not in ("analysis_gate", "autopilot"):
+            raise ConstraintError("ck_boards_default_execution_policy")
         self._state.boards[row.id] = row
 
     def update(self, board_id: str, changes: BoardChanges, *, now: str) -> None:
