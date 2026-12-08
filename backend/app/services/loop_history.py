@@ -120,6 +120,7 @@ class LoopHistoryService:
         qa_approval_id: str | None,
         attestation: Mapping[str, object],
         board_id: str,
+        qa_status: str | None = None,
     ) -> HistoryEntry:
         """Atomically capture history and mark the Loop completed. Idempotent.
 
@@ -148,8 +149,9 @@ class LoopHistoryService:
                 "QA must be accepted before the Loop can be completed", code="qa_incomplete"
             )
         now = self._clock()
+        stored_qa_status = "not_run" if no_plan else (qa_status or "accepted")
         envelope, search_text, manifest = snapshot(
-            repos, loop, board_id=board_id, completed_at=now
+            repos, loop, board_id=board_id, completed_at=now, qa_status=stored_qa_status
         )
         envelope["qa_attestation"] = dict(attestation) if attestation else {}
         blob = canonical(envelope)
@@ -162,7 +164,7 @@ class LoopHistoryService:
                 "loop_id": loop_id,
                 "loop_key": loop.key,
                 "loop_name": loop.name,
-                "qa_status": "not_run" if no_plan else "accepted",
+                "qa_status": stored_qa_status,
                 "envelope_json": blob,
                 "search_text": search_text,
                 "content_hash": _digest(blob),

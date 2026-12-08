@@ -63,15 +63,21 @@ def canonical(payload: object) -> str:
 
 
 def snapshot(
-    repos: BoardRepositories, loop: LoopsRow, *, board_id: str | None, completed_at: str
+    repos: BoardRepositories,
+    loop: LoopsRow,
+    *,
+    board_id: str | None,
+    completed_at: str,
+    qa_status: str | None = None,
 ) -> tuple[Envelope, str, list[dict[str, object]]]:
     """A completed Loop as its history records it, the text its search reads, and the asset
     manifest inside it (finalization marks which files it embedded).
 
     A Loop without a plan (``without_plan``) is marked so: ``loop.without_plan`` is ``true``,
     ``loop.stage`` is the stage it was closed in, and a Ticket it closed without, neither
-    completed nor archived, is ``not_done`` rather than ``open``. For a Loop with a plan neither
-    key nor value changes."""
+    completed nor archived, is ``not_done`` rather than ``open``. A Fasttrack-verified Loop
+    carries ``loop.qa_status = "fasttrack_verified"`` and ``loop.fasttrack_verified = true``.
+    For a standard planned Loop neither key nor value changes."""
     loop_id = loop.id
     no_plan = without_plan(loop)
     left_open = "not_done" if no_plan else "open"
@@ -162,6 +168,10 @@ def snapshot(
     if no_plan:
         # Written only for such a Loop, so the envelope of a planned one keeps its bytes.
         loop_entry["without_plan"] = True
+    if qa_status == "fasttrack_verified":
+        # Written only for Fasttrack-verified closes, keeping formal planned snapshots unchanged.
+        loop_entry["qa_status"] = "fasttrack_verified"
+        loop_entry["fasttrack_verified"] = True
     envelope: Envelope = {
         "history_schema_version": HISTORY_SCHEMA_VERSION,
         "source_kind": "native",

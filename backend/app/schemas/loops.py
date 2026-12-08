@@ -504,9 +504,18 @@ class LoopContextOut(OutModel):
 class ImplementationAcceptance(StrictModel):
     version: int = Field(ge=1)
     accepted: bool = True
-    qa_status: Literal["not_tested", "tested_with_issues", "passed"] = "not_tested"
+    qa_status: Literal["not_tested", "tested_with_issues", "passed", "fasttrack_verified"] = (
+        "not_tested"
+    )
     attestation: dict[str, object] = Field(default_factory=dict)
     note: LongText = ""
+    accept_open_poc_decisions: bool = Field(
+        default=False,
+        description=(
+            "Approve all open POC decisions (kind 'decision') on the Loop as 'ok' in the same "
+            "transaction before closing; missing-from-person records stay open"
+        ),
+    )
     accept_unfinished: bool = Field(
         default=False,
         description=(
