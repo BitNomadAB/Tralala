@@ -507,6 +507,13 @@ class AuthService:
         """The owner's context a decision in the editor is taken in, checked again now."""
         return auth_tokens.editor_decision_actor(self.store, self.settings, key)
 
+    def fasttrack_decision_actor(self, key: ActorContext, *, workflow_mode: str) -> ActorContext:
+        """The owner's context a chat-driven Fasttrack decision is taken in, checked against all
+        three gates (installation setting, Fasttrack board, key right and active owner)."""
+        return auth_tokens.fasttrack_decision_actor(
+            self.store, self.settings, key, workflow_mode=workflow_mode
+        )
+
     def grant_vocabulary(self) -> auth_tokens.GrantVocabulary:
         """The scope lists and the editor-decisions setting, as ``/meta`` publishes them."""
         return auth_tokens.grant_vocabulary(self.settings)

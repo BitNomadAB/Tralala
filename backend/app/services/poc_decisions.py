@@ -43,8 +43,10 @@ from ..repositories.poc_decisions import PocDecisionAnswer, PocDecisionMark
 from ..schemas.cards import CardCreate
 from ..schemas.poc_decisions import PocDecisionAnswerCreate, PocDecisionCreate
 from .activity import activity_entry
+from .boards import board_workflow_mode
 from .cards import CardService
 from .cards_writes import ticket_in_loop
+from .decision_requests import with_asked_through
 from .lists import BoardChecks
 from .loops_rules import ensure_writable, require_loop
 from .plan_views import PlanViews, unplanned_tickets
@@ -330,10 +332,16 @@ class PocDecisionService:
         payload: PocDecisionAnswerCreate,
     ) -> PocDecisionEntry:
         """A person's OK, or their feedback, which becomes a Ticket in the Loop's first
-        column."""
-        actor.require_human("Answering a POC decision")
+        column. On a Fasttrack board a ``fasttrack_key`` context may answer ``ok``; answering
+        with feedback is always a signed-in person's act."""
+        actor.require_person_or_fasttrack_decision("Answering a POC decision")
         actor.require("cards:write")
-        self.boards.ensure_active(board_id)
+        board = self.boards.ensure_active(board_id)
+        actor.require_person_or_fasttrack_decision(
+            "Answering a POC decision", workflow_mode=board_workflow_mode(board)
+        )
+        if payload.answer != "ok":
+            actor.require_human("Answering a POC decision with feedback")
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             ensure_writable(loop)
@@ -365,7 +373,14 @@ class PocDecisionService:
             changes: dict[str, object] = {"answer": payload.answer, "before": row.status}
             if feedback_card_id is not None:
                 changes["feedback_card_id"] = feedback_card_id
-            self._log(repos, actor, "loop.poc_decision_answered", row, changes, now)
+            self._log(
+                repos,
+                actor,
+                "loop.poc_decision_answered",
+                row,
+                with_asked_through(changes, (), actor),
+                now,
+            )
             answered = repos.poc_decisions.get(row.id) or row
             cards, progress = self._context(repos, loop)
             return decision_entry(answered, cards, progress)
@@ -381,9 +396,12 @@ class PocDecisionService:
         """Atomically mark every open POC decision in the Loop as ``ok``. Missing-from-person
         records (``kind == "missing"``) stay open unless ``include_missing`` is true. Idempotent
         when nothing matches."""
-        actor.require_human("Answering POC decisions")
+        actor.require_person_or_fasttrack_decision("Answering POC decisions")
         actor.require("cards:write")
-        self.boards.ensure_active(board_id)
+        board = self.boards.ensure_active(board_id)
+        actor.require_person_or_fasttrack_decision(
+            "Answering POC decisions", workflow_mode=board_workflow_mode(board)
+        )
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             ensure_writable(loop)
@@ -413,11 +431,15 @@ class PocDecisionService:
                         action="loop.poc_decisions_bulk_answered",
                         entity_type="loop",
                         entity_id=loop_id,
-                        changes={
-                            "count": len(keys),
-                            "keys": keys,
-                            "include_missing": include_missing,
-                        },
+                        changes=with_asked_through(
+                            {
+                                "count": len(keys),
+                                "keys": keys,
+                                "include_missing": include_missing,
+                            },
+                            (),
+                            actor,
+                        ),
                         entry_id=self._new_id(),
                         timestamp=now,
                     )

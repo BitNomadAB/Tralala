@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Literal
 
 from .errors import Forbidden
 
@@ -76,16 +77,24 @@ MEMBER_TOKEN_SCOPES: tuple[str, ...] = (
 )
 
 
+DecisionChannel = Literal["editor_form", "fasttrack_key"]
+"""How a key carried a person's decision: an interactive MCP form (``editor_form``) or a
+chat-driven Fasttrack decision on a Fasttrack board (``fasttrack_key``)."""
+
+
 @dataclass(frozen=True, slots=True)
 class EditorDecision:
-    """The key a person's decision in the editor came through: its id and its name.
+    """The key a person's delegated decision came through: its id, its name and its channel.
 
-    Only ``AuthService.editor_decision_actor`` builds one, on the call that carries the person's
-    answer, and only while the installation's setting ``editor_decisions`` is on, the key holds
-    ``DECIDE_SCOPE`` and its owner's account is enabled."""
+    Only ``AuthService.editor_decision_actor`` (``editor_form``) or
+    ``AuthService.fasttrack_decision_actor`` (``fasttrack_key``) builds one, and only while the
+    installation's setting ``editor_decisions`` is on, the key holds ``DECIDE_SCOPE`` and its
+    owner's account is enabled (plus ``board.workflow_mode == "fasttrack"`` for ``fasttrack_key``).
+    """
 
     credential_id: str
     key_name: str
+    channel: DecisionChannel = "editor_form"
 
 
 @dataclass(slots=True)
@@ -131,9 +140,36 @@ class ActorContext:
     def require_person_or_editor_decision(self, action: str) -> None:
         """The five decisions a person may take in the editor (approving the analysis or the
         RoadMap, clearing a wait, confirming a person's task, accepting the implementation): a
-        signed-in person, or the owner's context ``AuthService.editor_decision_actor`` built for
-        the key that carried the person's answer. Everything else refuses as ``require_human``."""
+        signed-in person, or the owner's context built for the key that carried the person's
+        answer. Everything else refuses as ``require_human``."""
         granted = self.editor_decision
         if granted is not None and self.is_user and granted.credential_id == self.credential_id:
+            return
+        self.require_human(action)
+
+    def require_decision_board(self, action: str, *, workflow_mode: str) -> None:
+        """Refuse a ``fasttrack_key`` context whenever the target board is not Fasttrack."""
+        granted = self.editor_decision
+        if (
+            granted is not None
+            and granted.channel == "fasttrack_key"
+            and workflow_mode != "fasttrack"
+        ):
+            self.require_human(action)
+
+    def require_person_or_fasttrack_decision(
+        self, action: str, *, workflow_mode: str | None = None
+    ) -> None:
+        """Daily actions a person may delegate through a Fasttrack key on a Fasttrack board (or
+        take directly as a signed-in person). An ``editor_form`` key or a non-Fasttrack board is
+        refused as ``require_human``."""
+        granted = self.editor_decision
+        if (
+            granted is not None
+            and granted.channel == "fasttrack_key"
+            and self.is_user
+            and granted.credential_id == self.credential_id
+            and (workflow_mode is None or workflow_mode == "fasttrack")
+        ):
             return
         self.require_human(action)

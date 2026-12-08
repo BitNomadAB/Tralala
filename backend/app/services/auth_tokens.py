@@ -178,7 +178,9 @@ def editor_decisions(settings: Settings, actor: ActorContext) -> EditorDecisions
     }
 
 
-EditorDecisionRefusal = Literal["editor_decisions_off", "no_right", "owner_disabled"]
+EditorDecisionRefusal = Literal[
+    "editor_decisions_off", "board_not_fasttrack", "no_right", "owner_disabled"
+]
 
 
 def editor_decision_actor(
@@ -208,7 +210,52 @@ def editor_decision_actor(
         request_id=key.request_id,
         role=owner.credentials.role,
         credential_id=key.credential_id,
-        editor_decision=EditorDecision(credential_id=key.credential_id or "", key_name=key_name),
+        editor_decision=EditorDecision(
+            credential_id=key.credential_id or "", key_name=key_name, channel="editor_form"
+        ),
+    )
+
+
+def fasttrack_decision_actor(
+    store: RegistryUnitOfWork, settings: Settings, key: ActorContext, *, workflow_mode: str
+) -> ActorContext:
+    """The owner's context for a chat-driven Fasttrack decision, checked against all three gates
+    on every call: (1) ``Settings.editor_decisions`` is True, (2) ``workflow_mode == 'fasttrack'``,
+    and (3) the key holds ``DECIDE_SCOPE``, is not revoked, and its owner's account is enabled.
+    Any missing gate refuses with ``403 human_action_required`` and a specific ``reason``."""
+    if not settings.editor_decisions:
+        raise Forbidden(
+            "Fasttrack decisions are switched off in this installation; the person decides in "
+            "Tralala",
+            code="human_action_required",
+            details={"action": "Fasttrack decision", "reason": "editor_decisions_off"},
+        )
+    if workflow_mode != "fasttrack":
+        raise Forbidden(
+            "Fasttrack decisions are only allowed on Fasttrack boards; the person decides in "
+            "Tralala",
+            code="human_action_required",
+            details={"action": "Fasttrack decision", "reason": "board_not_fasttrack"},
+        )
+    reason = _editor_decision_refusal(store, settings, key)
+    if isinstance(reason, str):
+        raise Forbidden(
+            "Fasttrack decisions are not open to this key now; the person decides in Tralala",
+            code="human_action_required",
+            details={"action": "Fasttrack decision", "reason": reason},
+        )
+    owner, key_name = reason
+    return ActorContext(
+        actor_id=owner.actor.id,
+        actor_type="user",
+        actor_name=owner.actor.name,
+        scopes=scopes_for_role(owner.credentials.role),
+        request_id=key.request_id,
+        role=owner.credentials.role,
+        credential_id=key.credential_id,
+        editor_decision=EditorDecision(
+            credential_id=key.credential_id or "", key_name=key_name, channel="fasttrack_key"
+        ),
     )
 
 

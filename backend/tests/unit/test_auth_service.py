@@ -1503,3 +1503,72 @@ def test_a_decision_in_the_editor_is_refused_when_a_switch_is_off(
 def test_a_session_has_no_key_to_decide_through(deciding: Registry) -> None:
     with pytest.raises(Forbidden):
         deciding.service.editor_decision_actor(MEMBER)
+
+
+# --- the owner's context of a Fasttrack decision (three-way gate) --------------------------------
+
+
+def test_fasttrack_decision_actor_requires_all_three_gates_and_sets_channel(
+    deciding: Registry,
+) -> None:
+    owner = deciding.service.fasttrack_decision_actor(
+        _deciding_key(deciding), workflow_mode="fasttrack"
+    )
+    assert (owner.actor_id, owner.actor_type, owner.actor_name, owner.role) == (
+        MEMBER_ID,
+        "user",
+        "Bob",
+        "member",
+    )
+    assert owner.editor_decision == EditorDecision(
+        credential_id="t-1", key_name="Laptop", channel="fasttrack_key"
+    )
+    owner.require_person_or_fasttrack_decision("Answering POC decisions", workflow_mode="fasttrack")
+    owner.require_decision_board("Approving an analysis", workflow_mode="fasttrack")
+    # Strict boards and every human-only decision stay strictly refused.
+    with pytest.raises(Forbidden) as strict_refused:
+        owner.require_person_or_fasttrack_decision(
+            "Answering POC decisions", workflow_mode="strict"
+        )
+    assert strict_refused.value.code == "human_action_required"
+    with pytest.raises(Forbidden) as board_refused:
+        owner.require_decision_board("Approving an analysis", workflow_mode="strict")
+    assert board_refused.value.code == "human_action_required"
+    with pytest.raises(Forbidden) as human_refused:
+        owner.require_human("Resetting the analysis")
+    assert human_refused.value.code == "human_action_required"
+
+
+@pytest.mark.parametrize(
+    ("change", "expected_reason"),
+    [
+        ("setting-off", "editor_decisions_off"),
+        ("strict-board", "board_not_fasttrack"),
+        ("no-scope", "no_right"),
+        ("stored-right-gone", "no_right"),
+        ("revoked", "no_right"),
+        ("owner-disabled", "owner_disabled"),
+    ],
+)
+def test_fasttrack_decision_actor_refuses_when_any_gate_is_closed(
+    settings: Settings, change: str, expected_reason: str
+) -> None:
+    registry = make_registry(
+        settings.model_copy(update={"editor_decisions": change != "setting-off"})
+    )
+    key = _deciding_key(registry)
+    row = registry.state.credentials["t-1"]
+    if change == "no-scope":
+        key = key.__replace__(scopes=frozenset({"cards:read"}))
+    elif change == "stored-right-gone":
+        registry.state.credentials["t-1"] = row.__replace__(scopes='["cards:read"]')
+    elif change == "revoked":
+        registry.state.credentials["t-1"] = row.__replace__(revoked_at=EARLIER)
+    elif change == "owner-disabled":
+        bob = registry.state.actors[MEMBER_ID]
+        registry.state.actors[MEMBER_ID] = bob.__replace__(disabled_at=EARLIER)
+    mode = "strict" if change == "strict-board" else "fasttrack"
+    with pytest.raises(Forbidden) as refused:
+        registry.service.fasttrack_decision_actor(key, workflow_mode=mode)
+    assert refused.value.code == "human_action_required"
+    assert refused.value.details == {"action": "Fasttrack decision", "reason": expected_reason}

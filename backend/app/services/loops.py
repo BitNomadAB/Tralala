@@ -479,7 +479,10 @@ class LoopService:
         through a key with the right (AGENTS.md rule 11a)."""
         actor.require_person_or_editor_decision("Confirming a human-only Ticket")
         actor.require("cards:write")
-        self.boards.ensure_active(board_id)
+        board = self.boards.ensure_active(board_id)
+        actor.require_decision_board(
+            "Confirming a human-only Ticket", workflow_mode=board_workflow_mode(board)
+        )
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             ensure_writable(loop)
@@ -542,9 +545,12 @@ class LoopService:
     ) -> dict[str, object]:
         """Atomically confirm every ready, unblocked, non-waiting human-only Ticket in the Loop.
         QA tasks (``kind == "qa"``) are excluded. Idempotent when none are ready."""
-        actor.require_human("Confirming human-only Tickets")
+        actor.require_person_or_fasttrack_decision("Confirming human-only Tickets")
         actor.require("cards:write")
-        self.boards.ensure_active(board_id)
+        board = self.boards.ensure_active(board_id)
+        actor.require_person_or_fasttrack_decision(
+            "Confirming human-only Tickets", workflow_mode=board_workflow_mode(board)
+        )
         body = payload or BulkHumanConfirmation()
         confirmed: list[dict[str, object]] = []
         blocked: list[dict[str, object]] = []
@@ -625,12 +631,16 @@ class LoopService:
                     "loop.human_tickets_bulk_confirmed",
                     "loop",
                     loop_id,
-                    {
-                        "count": len(confirmed),
-                        "ticket_keys": [
-                            str(entry["ticket_key"] or entry["id"]) for entry in confirmed
-                        ],
-                    },
+                    with_asked_through(
+                        {
+                            "count": len(confirmed),
+                            "ticket_keys": [
+                                str(entry["ticket_key"] or entry["id"]) for entry in confirmed
+                            ],
+                        },
+                        (),
+                        actor,
+                    ),
                 )
                 refresh_stage(repos, loop_id, now=now)
         return {

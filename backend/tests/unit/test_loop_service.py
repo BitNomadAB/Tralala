@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.core.config import Settings
-from app.core.context import DECIDE_SCOPE, ActorContext
+from app.core.context import DECIDE_SCOPE, ActorContext, EditorDecision
 from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailure, VersionConflict
 from app.db.generated.board import (
     BoardLoopDefaultsRow,
@@ -1449,4 +1449,48 @@ def test_confirm_all_ready_human_tickets_refuses_agents_archived_boards_and_read
     with pytest.raises(Conflict) as read_only:
         w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, LOOP)
     assert read_only.value.code == "loop_read_only"
+
+
+def test_fasttrack_key_confirms_human_tickets_only_on_fasttrack_boards_and_never_cancels(
+    settings: Settings,
+) -> None:
+    fasttrack_actor = ActorContext(
+        actor_id="actor-1",
+        actor_type="user",
+        actor_name="Ada",
+        scopes=HUMAN.scopes | {DECIDE_SCOPE},
+        credential_id="key-ft",
+        editor_decision=EditorDecision(
+            credential_id="key-ft", key_name="Desktop", channel="fasttrack_key"
+        ),
+    )
+    w = _human_ticket(settings)
+    w.views.items = [readiness_item("h", human=True)]
+
+    # Strict board refuses fasttrack_key for both single and bulk confirmation.
+    with pytest.raises(Forbidden) as strict_single:
+        w.service.confirm_human_ticket(
+            fasttrack_actor, BOARD_ID, LOOP, "h", HumanConfirmation(version=1)
+        )
+    assert strict_single.value.code == "human_action_required"
+    with pytest.raises(Forbidden) as strict_bulk:
+        w.service.confirm_all_ready_human_tickets(fasttrack_actor, BOARD_ID, LOOP)
+    assert strict_bulk.value.code == "human_action_required"
+
+    # Fasttrack board allows bulk confirmation with honest taken_through + comment,
+    # while cancel and execution_policy updates stay strictly human-only.
+    w.checks.workflow_modes = {BOARD_ID: "fasttrack"}
+    with pytest.raises(Forbidden) as cancel_refused:
+        w.service.cancel(fasttrack_actor, BOARD_ID, LOOP, LoopCancel(version=1, reason="nope"))
+    assert cancel_refused.value.code == "human_action_required"
+
+    result = w.service.confirm_all_ready_human_tickets(fasttrack_actor, BOARD_ID, LOOP)
+    assert result["confirmed_count"] == 1
+    assert changes(w.state.activity[-1])["taken_through"] == {
+        "credential_id": "key-ft",
+        "key_name": "Desktop",
+        "via": "fasttrack_key",
+    }
+    (comment,) = w.state.comments.values()
+    assert "in Fasttrack through the key Desktop" in comment.content
 

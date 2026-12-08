@@ -482,7 +482,11 @@ class LoopDocumentService:
             raise ValidationFailure(
                 "Unknown review scope", details={"allowed": ["analysis", "roadmap"]}
             )
-        self.boards.ensure_active(board_id)
+        board = self.boards.ensure_active(board_id)
+        actor.require_decision_board(
+            "Approving an analysis" if scope == "analysis" else "Approving a RoadMap",
+            workflow_mode=board_workflow_mode(board),
+        )
         with self.store.writer(board_id) as repos:
             return record_review(
                 repos,

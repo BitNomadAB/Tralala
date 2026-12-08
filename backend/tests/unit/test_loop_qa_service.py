@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from pydantic import JsonValue, ValidationError
 
-from app.core.context import DECIDE_SCOPE, ActorContext
+from app.core.context import DECIDE_SCOPE, ActorContext, EditorDecision
 from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailure, VersionConflict
 from app.db.generated.board import PocDecisionsRow
 from app.schemas.loops import (
@@ -990,3 +990,66 @@ def test_accept_open_poc_decisions_also_works_when_closing_without_plan(tmp_path
         "keys": ["L-1-POC-001"],
         "source": "loop_close",
     }
+
+
+def _fasttrack_key_actor() -> ActorContext:
+    return ActorContext(
+        actor_id="actor-1",
+        actor_type="user",
+        actor_name="Ada",
+        scopes=SCOPES | {DECIDE_SCOPE},
+        credential_id="key-ft",
+        editor_decision=EditorDecision(
+            credential_id="key-ft", key_name="Desktop", channel="fasttrack_key"
+        ),
+    )
+
+
+def test_fasttrack_key_closes_fasttrack_loop_with_honest_taken_through_audit(
+    tmp_path: Path,
+) -> None:
+    service, state, _ = make(tmp_path, workflow_mode="fasttrack")
+    state.poc_decisions.append(_poc_row("p-1", 1, kind="decision", status="open"))
+    ft_actor = _fasttrack_key_actor()
+    record = service.accept_implementation(
+        ft_actor,
+        BOARD_ID,
+        LOOP,
+        ImplementationAcceptance(
+            version=1, qa_status="fasttrack_verified", accept_open_poc_decisions=True
+        ),
+    )
+    assert record["qa_status"] == "fasttrack_verified"
+    expected_taken = {"credential_id": "key-ft", "key_name": "Desktop", "via": "fasttrack_key"}
+    assert _logged(state, "loop.completed")["taken_through"] == expected_taken
+    assert _logged(state, "loop.poc_decisions_bulk_answered")["taken_through"] == expected_taken
+    (stored,) = state.history.values()
+    envelope = json.loads(stored.envelope_json)
+    for item in envelope["human_decisions"]:
+        assert item["revisions"]["taken_through"] == expected_taken
+
+
+def test_fasttrack_key_is_refused_on_strict_boards_and_for_formal_qa(tmp_path: Path) -> None:
+    ft_actor = _fasttrack_key_actor()
+    strict_service, strict_state, _ = make(tmp_path, workflow_mode="strict")
+    with pytest.raises(Forbidden) as strict_refused:
+        strict_service.accept_implementation(
+            ft_actor, BOARD_ID, LOOP, ImplementationAcceptance(version=1)
+        )
+    assert strict_refused.value.code == "human_action_required"
+    assert strict_state.history == {}
+
+    ft_service, ft_state, _ = make(tmp_path, workflow_mode="fasttrack")
+    with pytest.raises(Forbidden) as qa_refused:
+        ft_service.accept_implementation(
+            ft_actor,
+            BOARD_ID,
+            LOOP,
+            ImplementationAcceptance(
+                version=1,
+                qa_status="passed",
+                attestation={"scope": "all", "results": "ok"},
+            ),
+        )
+    assert qa_refused.value.code == "human_action_required"
+    assert ft_state.history == {}

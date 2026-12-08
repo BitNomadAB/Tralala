@@ -664,3 +664,66 @@ def test_answer_all_open_refuses_keys_archived_boards_and_read_only_loops(
     with pytest.raises(Conflict) as read_only:
         world.service.answer_all_open(ADA, BOARD_ID, LOOP)
     assert read_only.value.code == "loop_read_only"
+
+
+def test_fasttrack_key_can_answer_ok_on_fasttrack_board_but_never_on_strict_or_with_feedback(
+    settings: Settings,
+) -> None:
+    fasttrack_actor = ActorContext(
+        actor_id="user-ada",
+        actor_type="user",
+        actor_name="Ada",
+        scopes=WRITE | {DECIDE_SCOPE},
+        credential_id="key-ft",
+        editor_decision=EditorDecision(
+            credential_id="key-ft", key_name="Desktop", channel="fasttrack_key"
+        ),
+    )
+    world = poc_world(settings)
+    d1 = world.service.record(KEY, BOARD_ID, LOOP, decision(title="First"))
+    d2 = world.service.record(KEY, BOARD_ID, LOOP, decision(title="Second"))
+
+    # Refused on Strict boards for both single and bulk answers.
+    with pytest.raises(Forbidden) as strict_single:
+        world.service.answer(
+            fasttrack_actor, BOARD_ID, LOOP, d1["id"], PocDecisionAnswerCreate(answer="ok")
+        )
+    assert strict_single.value.code == "human_action_required"
+    with pytest.raises(Forbidden) as strict_bulk:
+        world.service.answer_all_open(fasttrack_actor, BOARD_ID, LOOP)
+    assert strict_bulk.value.code == "human_action_required"
+
+    # Switch to Fasttrack: editor_form key is still refused; fasttrack_key may answer OK only.
+    world.checks.workflow_modes = {BOARD_ID: "fasttrack"}
+    with pytest.raises(Forbidden) as form_refused:
+        world.service.answer_all_open(EDITOR, BOARD_ID, LOOP)
+    assert form_refused.value.code == "human_action_required"
+    with pytest.raises(Forbidden) as feedback_refused:
+        world.service.answer(
+            fasttrack_actor,
+            BOARD_ID,
+            LOOP,
+            d1["id"],
+            PocDecisionAnswerCreate(answer="feedback", feedback="Change it."),
+        )
+    assert feedback_refused.value.code == "human_action_required"
+
+    answered = world.service.answer(
+        fasttrack_actor, BOARD_ID, LOOP, d1["id"], PocDecisionAnswerCreate(answer="ok")
+    )
+    assert answered["status"] == "ok"
+    single_changes = json.loads(world.state.activity[-1].changes_json)
+    assert single_changes["taken_through"] == {
+        "credential_id": "key-ft",
+        "key_name": "Desktop",
+        "via": "fasttrack_key",
+    }
+
+    bulk = world.service.answer_all_open(fasttrack_actor, BOARD_ID, LOOP)
+    assert bulk["answered_keys"] == [d2["key"]]
+    bulk_changes = json.loads(world.state.activity[-1].changes_json)
+    assert bulk_changes["taken_through"] == {
+        "credential_id": "key-ft",
+        "key_name": "Desktop",
+        "via": "fasttrack_key",
+    }
