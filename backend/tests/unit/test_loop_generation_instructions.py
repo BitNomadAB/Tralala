@@ -34,7 +34,11 @@ from app.services.loop_generation_instructions import (
     INSTRUCTIONS_REQUIRED,
     instructions_id,
 )
-from app.services.loop_generation_prompts import FACE_EXAMPLES_HEADING, compose_system_prompt
+from app.services.loop_generation_prompts import (
+    FACE_EXAMPLES_HEADING,
+    FASTTRACK_ROADMAP_RULE,
+    compose_system_prompt,
+)
 from app.services.repositories import RepositoryEntry
 from tests.unit.fakes.board import BOARD_ID
 from tests.unit.test_loop_generation_face import board_with_approvals
@@ -320,3 +324,17 @@ def test_the_write_tools_and_the_bootstrap_point_at_the_instructions(settings: S
         section = bootstrap.split(f"### {name} (", 1)[1].split("\n### ", 1)[0]
         assert "- `brief` (required): " in section
         assert "- `instructions_id` (required): " in section
+
+
+def test_read_instructions_adds_fasttrack_rule_on_fasttrack_board_roadmaps_only() -> None:
+    strict_world = make()
+    strict_rm = read_instructions(Composition(strict_world.service), ADA, args("roadmap"))
+    assert FASTTRACK_ROADMAP_RULE not in str(strict_rm["instructions"])
+
+    fast_world = make(workflow_mode="fasttrack")
+    fast_rm = read_instructions(Composition(fast_world.service), ADA, args("roadmap"))
+    assert FASTTRACK_ROADMAP_RULE in str(fast_rm["instructions"])
+    assert fast_rm["instructions_id"] != strict_rm["instructions_id"]
+
+    fast_analysis = read_instructions(Composition(fast_world.service), ADA, args("analysis"))
+    assert FASTTRACK_ROADMAP_RULE not in str(fast_analysis["instructions"])

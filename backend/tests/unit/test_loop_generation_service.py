@@ -275,11 +275,14 @@ class Provider:
 class Boards:
     """BoardService as generation reads it: the board takes writes, and it has a name."""
 
+    def __init__(self, workflow_mode: str = "strict") -> None:
+        self.workflow_mode = workflow_mode
+
     def ensure_active(self, board_id: str) -> object:
         return board_id
 
     def require_row(self, board_id: str) -> BoardsRow:
-        return board_row(board_id, name="Delivery")
+        return board_row(board_id, name="Delivery", workflow_mode=self.workflow_mode)
 
 
 class Roles:
@@ -437,6 +440,7 @@ def make(
     clock: Callable[[], datetime] = lambda: MOMENT,
     context_chars: int = DEFAULT_CONTEXT_CHARS,
     linked: LinkedRepositories | None = None,
+    workflow_mode: str = "strict",
 ) -> World:
     state = BoardState()
     state.loops = {
@@ -448,7 +452,7 @@ def make(
         state.documents = [document_row("info-1", LOOP, "info", content="Users must confirm.")]
     state.generation_runs = {row.id: row for row in runs}
     registry = RegistryState()
-    registry.boards[BOARD_ID] = board_row(BOARD_ID, name="Delivery")
+    registry.boards[BOARD_ID] = board_row(BOARD_ID, name="Delivery", workflow_mode=workflow_mode)
     registry.role_templates["role-org"] = role_template_row("role-org", scope="organisation")
     registry.agents = {agent_id: AGENTS[agent_id] for agent_id in agents}
     registry.agent_links = {
@@ -460,12 +464,16 @@ def make(
     snapshots = Snapshots(state, list(repositories or ()))
     plans = LoopPlanService(clock=lambda: MOMENT, new_id=ids)
     documents = LoopDocumentService(
-        FakeBoardChecks(), store, plans, clock=lambda: MOMENT, new_id=ids
+        FakeBoardChecks(workflow_modes={BOARD_ID: workflow_mode}),
+        store,
+        plans,
+        clock=lambda: MOMENT,
+        new_id=ids,
     )
     links = LoopWorkflowLinks()
     service = LoopGenerationService(
         SETTINGS,
-        Boards(),
+        Boards(workflow_mode=workflow_mode),
         store,
         registry_unit_of_work(registry),
         documents,

@@ -22,7 +22,12 @@ from app.services.loop_generation import (
     LoopGenerationService,
     _strip_fences,
 )
-from app.services.loop_generation_prompts import REPOSITORY_RULES, SNAPSHOT_MANIFEST
+from app.services.loop_generation_prompts import (
+    FASTTRACK_ROADMAP_RULE,
+    REPOSITORY_RULES,
+    SNAPSHOT_MANIFEST,
+    compose_system_prompt,
+)
 from app.services.loop_history import generation_provenance
 
 
@@ -348,3 +353,15 @@ def test_extra_instructions_and_captured_revisions_are_named() -> None:
     assert "Additional instructions: Focus on sign-in." in message
     empty = LoopGenerationService._user_message(_captured([]))
     assert LoopGenerationService._user_message(_captured([])) == empty
+
+
+def test_fasttrack_roadmap_prompt_adds_fasttrack_rule_and_leaves_strict_unchanged() -> None:
+    strict_prompt = compose_system_prompt("roadmap", "Role", workflow_mode="strict")
+    fast_prompt = compose_system_prompt("roadmap", "Role", workflow_mode="fasttrack")
+    assert FASTTRACK_ROADMAP_RULE not in strict_prompt
+    assert FASTTRACK_ROADMAP_RULE in fast_prompt
+    assert "genuine external blockers" in fast_prompt
+    # Other purposes stay identical regardless of board workflow_mode.
+    assert compose_system_prompt("analysis", "Role", workflow_mode="fasttrack") == (
+        compose_system_prompt("analysis", "Role", workflow_mode="strict")
+    )
