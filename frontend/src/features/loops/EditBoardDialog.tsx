@@ -4,13 +4,17 @@ import { HeldButton } from "@/components/ui/held-button";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { AgentPicker } from "@/features/boards/AgentPicker";
 import { WithBoardChoices, type BoardFormPart } from "@/features/boards/BoardChoices";
+import { BoardWorkflowModeField } from "@/features/boards/BoardWorkflowModeField";
 import type { RepositoryPathsDrafts } from "@/features/boards/repositoryPaths";
 import { RepositoryPicker } from "@/features/boards/RepositoryPicker";
+import type { DefaultExecutionPolicy, WorkflowMode } from "@/lib/types";
 
 /** The board's editable settings while the edit dialog is open. */
 export interface BoardEditDraft {
   name: string;
   description: string;
+  workflowMode: WorkflowMode;
+  defaultExecutionPolicy: DefaultExecutionPolicy;
   repositoryIds: string[];
   /** The focus and exclude globs typed for each repository, by repository id. */
   repositoryPaths: RepositoryPathsDrafts;
@@ -72,6 +76,19 @@ export function EditBoardDialog({
                   maxLength={20000}
                 />
               </Field>
+              <BoardWorkflowModeField
+                workflowMode={draft.workflowMode}
+                defaultExecutionPolicy={draft.defaultExecutionPolicy}
+                onChange={(next) =>
+                  onDraftChange({
+                    ...draft,
+                    workflowMode: next.workflowMode,
+                    defaultExecutionPolicy: next.defaultExecutionPolicy,
+                  })
+                }
+                disabled={saving}
+                idPrefix="board-edit"
+              />
               <RepositoryPicker
                 choices={choices.repositories}
                 selected={draft.repositoryIds}

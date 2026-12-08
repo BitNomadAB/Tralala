@@ -101,6 +101,8 @@ export function planningDialogHandlers(runs: GenerationRun[] = []) {
       ok({
         id: BOARD_ID,
         name: "Platform",
+        workflow_mode: "strict",
+        default_execution_policy: "analysis_gate",
         agent_ids: [],
         repository_ids: [],
         repository_paths: {},

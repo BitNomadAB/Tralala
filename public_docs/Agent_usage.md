@@ -622,7 +622,7 @@ A small change needs no Info, analysis or RoadMap. Agree it with your person, th
 
 ```text
 create_loop(name, goal)         -> a Loop in draft for the change you and your person agreed
-create_ticket(loop_id, title)   -> the first Ticket starts the fast track: keyed <LoopKey>-UNP-001
+create_ticket(loop_id, title)   -> the first Ticket starts the unplanned path: keyed <LoopKey>-UNP-001
   ... the work, as in "Working the Tickets": move_ticket, comment_ticket, complete_ticket ...
 loop_summaries                  -> without_plan true; "Every Ticket is done: a person closes the
                                    Loop with one decision; no QA." once they are

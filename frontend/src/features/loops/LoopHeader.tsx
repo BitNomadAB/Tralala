@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Menu, type MenuItem } from "@/components/ui/menu";
 import { useAuth } from "@/features/auth/useAuth";
+import { FasttrackChip } from "@/features/boards/FasttrackChip";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { useReadiness } from "@/lib/queries";
@@ -111,6 +112,7 @@ export function LoopHeader({
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-[var(--muted-foreground)]">
             <Chip mono>{loop.key}</Chip>
             <Chip>{STAGE_WORDS[loop.stage]}</Chip>
+            {board.workflow_mode === "fasttrack" ? <FasttrackChip /> : null}
             {loop.without_plan ? <WithoutPlanChip /> : null}
             <span className="tabular-nums">
               {loop.progress.ticket_completed}/{loop.progress.ticket_total} Tickets done

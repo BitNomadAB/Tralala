@@ -12,6 +12,7 @@ import { Chip } from "@/components/ui/chip";
 import { Menu, type MenuItem } from "@/components/ui/menu";
 import { ReasonButton } from "@/components/ui/reason-button";
 import type { BoardLifecycleAction } from "@/features/boards/BoardTile";
+import { FasttrackChip } from "@/features/boards/FasttrackChip";
 import type { Board } from "@/lib/types";
 
 /** Why New Loop is held on a board that is not in use (archived, in maintenance). */
@@ -92,6 +93,7 @@ export function BoardHeader({
           <h1 className="min-w-0 break-words text-2xl font-semibold tracking-tight">
             {board.name}
           </h1>
+          {board.workflow_mode === "fasttrack" ? <FasttrackChip /> : null}
           {archived ? <Chip>Archived</Chip> : null}
         </div>
         {board.description ? (

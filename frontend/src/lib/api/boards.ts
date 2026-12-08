@@ -3,6 +3,7 @@ import type {
   AskableAgent,
   Board,
   BoardPerson,
+  DefaultExecutionPolicy,
   HistoryDetail,
   HistorySummary,
   Label,
@@ -11,6 +12,7 @@ import type {
   RepositoryCheck,
   RepositoryProvider,
   PageMeta,
+  WorkflowMode,
 } from "../types";
 import { json, request, type QueryValue } from "./client";
 
@@ -55,6 +57,8 @@ export const boardsApi = {
     name: string;
     description?: string;
     template_id?: string | null;
+    workflow_mode?: WorkflowMode | undefined;
+    default_execution_policy?: DefaultExecutionPolicy | undefined;
     repository_ids?: string[];
     repository_paths?: Record<string, RepositoryPaths>;
     agent_ids?: string[];
@@ -67,6 +71,8 @@ export const boardsApi = {
     payload: {
       name?: string;
       description?: string;
+      workflow_mode?: WorkflowMode | undefined;
+      default_execution_policy?: DefaultExecutionPolicy | undefined;
       repository_ids?: string[];
       repository_paths?: Record<string, RepositoryPaths>;
       agent_ids?: string[];

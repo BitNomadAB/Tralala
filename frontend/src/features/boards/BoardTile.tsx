@@ -8,6 +8,7 @@ import type { Board } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import { BOARD_STATUS_WORDS } from "./boardStatusWords";
 import { tileCounts, type BoardSummaries } from "./boardSummaries";
+import { FasttrackChip } from "./FasttrackChip";
 
 export type BoardLifecycleAction = "archive" | "restore" | "duplicate";
 
@@ -94,6 +95,7 @@ export function BoardTile({
             >
               {board.name}
             </Link>
+            {board.workflow_mode === "fasttrack" ? <FasttrackChip /> : null}
             {board.status === "active" ? null : <Chip>{BOARD_STATUS_WORDS[board.status]}</Chip>}
           </div>
           {/* Three lines at most; the board page the name links to shows all of it. */}

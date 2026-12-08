@@ -10,6 +10,8 @@ export function board(id: string, name: string, extra: Partial<Board> = {}): Boa
     name,
     description: "",
     status: "active",
+    workflow_mode: "strict",
+    default_execution_policy: "analysis_gate",
     created_at: NOW,
     updated_at: NOW,
     archived_at: null,

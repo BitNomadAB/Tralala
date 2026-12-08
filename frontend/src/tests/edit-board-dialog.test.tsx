@@ -11,6 +11,8 @@ import { server } from "./msw/server";
 const DRAFT: BoardEditDraft = {
   name: "Platform",
   description: "",
+  workflowMode: "strict",
+  defaultExecutionPolicy: "analysis_gate",
   repositoryIds: [],
   repositoryPaths: {},
   agentIds: [],

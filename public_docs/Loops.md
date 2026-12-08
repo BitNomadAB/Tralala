@@ -200,13 +200,13 @@ RoadMap's confirmation says how many Tickets leave the Kanban.
 ## A Loop without a plan
 
 A small change needs no Info, analysis or RoadMap: add a Ticket to a new Loop and the Loop runs its
-Tickets without a plan. That is the fast track. Nothing is chosen when the Loop is created; the
-first piece of work decides the path.
+Tickets without a plan. Nothing is chosen when the Loop is created; the first piece of work decides
+the path.
 
 - **When it applies.** A Loop with no plan, no analysis and no RoadMap is under way as soon as it
   holds a Ticket that is not archived: its stage is `ready` from its first Ticket and `in_progress`
   once one of them is done (the stage chip reads **In progress** for both). Info does not count, so
-  a Loop whose Info is written takes the fast track too. An analysis or a RoadMap written for it,
+  a Loop whose Info is written runs without a plan too. An analysis or a RoadMap written for it,
   handed in or generated, puts it on the planned path instead, and archiving every Ticket it holds
   takes it back to `draft`.
 - **How it is marked.** **Without a plan** stands beside the stage in the Loop's header, in its row
