@@ -120,6 +120,14 @@ class PocDecisionList(TypedDict):
     counts: PocCounts
 
 
+class PocDecisionBulkResult(TypedDict):
+    """The result of marking every open record in a Loop as OK."""
+
+    answered_count: int
+    answered_keys: list[str]
+    counts: PocCounts
+
+
 def decision_entry(
     row: PocDecisionsRow, cards: Mapping[str, CardsRow], progress: LoopProgress
 ) -> PocDecisionEntry:
@@ -362,6 +370,66 @@ class PocDecisionService:
             cards, progress = self._context(repos, loop)
             return decision_entry(answered, cards, progress)
 
+    def answer_all_open(
+        self,
+        actor: ActorContext,
+        board_id: str,
+        loop_id: str,
+        *,
+        include_missing: bool = False,
+    ) -> PocDecisionBulkResult:
+        """Atomically mark every open POC decision in the Loop as ``ok``. Missing-from-person
+        records (``kind == "missing"``) stay open unless ``include_missing`` is true. Idempotent
+        when nothing matches."""
+        actor.require_human("Answering POC decisions")
+        actor.require("cards:write")
+        self.boards.ensure_active(board_id)
+        with self.store.writer(board_id) as repos:
+            loop = require_loop(repos, loop_id)
+            ensure_writable(loop)
+            rows = repos.poc_decisions.for_loop(loop_id)
+            targets = [
+                row
+                for row in rows
+                if row.status == "open" and (include_missing or row.kind == "decision")
+            ]
+            keys: list[str] = []
+            if targets:
+                now = iso_utc(self._clock())
+                answer = PocDecisionAnswer(
+                    status="ok",
+                    feedback="",
+                    feedback_card_id=None,
+                    answered_by_actor_id=actor.actor_id,
+                    answered_by_name=actor.actor_name or actor.actor_id,
+                    answered_at=now,
+                )
+                for row in targets:
+                    repos.poc_decisions.answer(row.id, answer)
+                    keys.append(row.key)
+                repos.activity.add(
+                    activity_entry(
+                        actor,
+                        action="loop.poc_decisions_bulk_answered",
+                        entity_type="loop",
+                        entity_id=loop_id,
+                        changes={
+                            "count": len(keys),
+                            "keys": keys,
+                            "include_missing": include_missing,
+                        },
+                        entry_id=self._new_id(),
+                        timestamp=now,
+                    )
+                )
+            updated_rows = repos.poc_decisions.for_loop(loop_id)
+            _, progress = self._context(repos, loop)
+            return {
+                "answered_count": len(keys),
+                "answered_keys": keys,
+                "counts": poc_counts((mark_of(row) for row in updated_rows), progress),
+            }
+
     def _feedback_ticket(
         self, repos: BoardRepositories, actor: ActorContext, row: PocDecisionsRow, feedback: str
     ) -> CardsRow:
@@ -409,6 +477,7 @@ class PocDecisionService:
 
 __all__ = [
     "PocActor",
+    "PocDecisionBulkResult",
     "PocDecisionEntry",
     "PocDecisionList",
     "PocDecisionRecorded",

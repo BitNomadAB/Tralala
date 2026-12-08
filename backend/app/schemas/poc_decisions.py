@@ -80,6 +80,13 @@ class PocDecisionAnswerCreate(StrictModel):
         return self
 
 
+class PocDecisionBulkAnswerRequest(StrictModel):
+    """Mark every open POC decision in the Loop as OK; missing-from-person records stay open
+    unless ``include_missing`` is true."""
+
+    include_missing: bool = False
+
+
 class StopListUpdate(StrictModel):
     """The Loop's whole stop list: 0 to 12 lines; an empty list means nothing stops."""
 
@@ -151,6 +158,12 @@ class PocDecisionListOut(OutModel):
     counts: PocCountsOut
 
 
+class PocDecisionBulkAnswerOut(OutModel):
+    answered_count: int
+    answered_keys: list[str]
+    counts: PocCountsOut
+
+
 class StopListOut(OutModel):
     stops: list[str]
     is_default: bool
@@ -166,6 +179,8 @@ __all__ = [
     "PocAnswerKind",
     "PocCountsOut",
     "PocDecisionAnswerCreate",
+    "PocDecisionBulkAnswerOut",
+    "PocDecisionBulkAnswerRequest",
     "PocDecisionCreate",
     "PocDecisionListOut",
     "PocDecisionOut",

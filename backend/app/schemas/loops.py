@@ -441,6 +441,33 @@ class HumanConfirmation(StrictModel):
     evidence: BodyText = ""
 
 
+class BulkHumanConfirmation(StrictModel):
+    note: ShortText = ""
+    evidence: BodyText = ""
+
+
+class BulkHumanConfirmationItem(OutModel):
+    id: str
+    ticket_key: str | None = None
+    title: str
+
+
+class BulkHumanBlockedItem(OutModel):
+    id: str
+    ticket_key: str | None = None
+    title: str
+    reason: str
+    blockers: list[dict[str, object]] = Field(default_factory=list[dict[str, object]])
+
+
+class BulkHumanConfirmationOut(OutModel):
+    confirmed_count: int
+    confirmed: list[BulkHumanConfirmationItem] = Field(
+        default_factory=list[BulkHumanConfirmationItem]
+    )
+    blocked: list[BulkHumanBlockedItem] = Field(default_factory=list[BulkHumanBlockedItem])
+
+
 # --- Generation -------------------------------------------------------------------
 
 class GenerationRequest(StrictModel):

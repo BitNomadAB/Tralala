@@ -22,7 +22,14 @@ from app.db.generated.board import (
     IdempotencyRecordsRow,
     LoopsRow,
 )
-from app.schemas.loops import HumanConfirmation, LoopCancel, LoopCreate, LoopUpdate
+from app.schemas.loops import (
+    BulkHumanConfirmation,
+    BulkHumanConfirmationOut,
+    HumanConfirmation,
+    LoopCancel,
+    LoopCreate,
+    LoopUpdate,
+)
 from app.services.cards import CardService
 from app.services.decision_requests import open_questions
 from app.services.loops import (
@@ -1362,4 +1369,84 @@ def test_loop_execution_policy_defaults_and_strict_boundaries(settings: Settings
         HUMAN, BOARD_ID, loop_id, LoopUpdate(version=2, execution_policy="gated")
     )
     assert reverted["execution_policy"] == "gated"
+
+
+# --- bulk confirmation of ready human-only Tickets ----------------------------------------------
+
+
+def test_confirm_all_ready_human_tickets_confirms_ready_skips_blocked_and_qa(
+    settings: Settings,
+) -> None:
+    w = _human_ticket(settings)
+    w.state.cards["h"] = w.state.cards["h"].__replace__(ticket_key="L-1-P01-001")
+    w.state.cards["h2"] = card_row("h2", "list-a", LOOP).__replace__(
+        required_actor="human", ticket_key="L-1-P01-002"
+    )
+    w.state.cards["h-wait"] = card_row("h-wait", "list-a", LOOP).__replace__(
+        required_actor="human",
+        ticket_key="L-1-P01-003",
+        waiting_for="decision",
+        waiting_reason="Pick region",
+    )
+    w.state.cards["h-blocked"] = card_row("h-blocked", "list-a", LOOP).__replace__(
+        required_actor="human", ticket_key="L-1-P01-004"
+    )
+    # A QA Task also has required_actor="human", but must never be confirmed as a human Ticket.
+    w.state.cards["qa-1"] = card_row("qa-1", "list-a", LOOP).__replace__(
+        kind="qa", required_actor="human", ticket_key="L-1-QA02-001"
+    )
+    w.views.items = [
+        readiness_item("h", human=True),
+        readiness_item("h2", human=True),
+        readiness_item("h-wait", human=True),
+        readiness_item(
+            "h-blocked",
+            human=True,
+            ready=False,
+            blockers=({"type": "ticket", "id": "t-0", "reason": "Not done"},),
+        ),
+    ]
+    result = w.service.confirm_all_ready_human_tickets(
+        HUMAN, BOARD_ID, LOOP, BulkHumanConfirmation(note="All done")
+    )
+    parsed = BulkHumanConfirmationOut.model_validate(result)
+    assert parsed.confirmed_count == 2
+    assert [item.id for item in parsed.confirmed] == ["h", "h2"]
+    assert {item.id: item.reason for item in parsed.blocked} == {
+        "h-wait": "waiting_for_input",
+        "h-blocked": "ticket_blocked",
+    }
+    assert w.state.cards["h"].completed_at == STAMP
+    assert w.state.cards["h2"].completed_at == STAMP
+    assert w.state.cards["h-wait"].completed_at is None
+    assert w.state.cards["h-blocked"].completed_at is None
+    assert w.state.cards["qa-1"].completed_at is None
+    assert any(entry.action == "loop.human_tickets_bulk_confirmed" for entry in w.state.activity)
+    # Calling again is idempotent with 0 confirmations.
+    before_activity = len(w.state.activity)
+    again = w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, LOOP)
+    assert again["confirmed_count"] == 0
+    assert len(w.state.activity) == before_activity
+
+
+def test_confirm_all_ready_human_tickets_refuses_agents_archived_boards_and_read_only_loops(
+    settings: Settings,
+) -> None:
+    w = _human_ticket(settings)
+    w.views.items = [readiness_item("h", human=True)]
+    with pytest.raises(Forbidden) as refused:
+        w.service.confirm_all_ready_human_tickets(AGENT, BOARD_ID, LOOP)
+    assert refused.value.code == "human_action_required"
+    assert w.state.cards["h"].completed_at is None
+
+    w.checks.archived = frozenset({BOARD_ID})
+    with pytest.raises(Conflict) as archived:
+        w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, LOOP)
+    assert archived.value.code == "board_archived"
+
+    w.checks.archived = frozenset()
+    w.state.loops[LOOP] = w.state.loops[LOOP].__replace__(completed_at=STAMP)
+    with pytest.raises(Conflict) as read_only:
+        w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, LOOP)
+    assert read_only.value.code == "loop_read_only"
 

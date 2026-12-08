@@ -36,6 +36,7 @@ from ..repositories.loops import LoopChanges
 from ..schemas.loops import (
     DOCUMENT_KINDS,
     EXECUTION_POLICIES,
+    BulkHumanConfirmation,
     HumanConfirmation,
     LoopCancel,
     LoopCreate,
@@ -531,6 +532,112 @@ class LoopService:
             )
             refresh_stage(repos, loop_id, now=self._now())
         return self.tickets.get(board_id, loop_id, card_id)
+
+    def confirm_all_ready_human_tickets(
+        self,
+        actor: ActorContext,
+        board_id: str,
+        loop_id: str,
+        payload: BulkHumanConfirmation | None = None,
+    ) -> dict[str, object]:
+        """Atomically confirm every ready, unblocked, non-waiting human-only Ticket in the Loop.
+        QA tasks (``kind == "qa"``) are excluded. Idempotent when none are ready."""
+        actor.require_human("Confirming human-only Tickets")
+        actor.require("cards:write")
+        self.boards.ensure_active(board_id)
+        body = payload or BulkHumanConfirmation()
+        confirmed: list[dict[str, object]] = []
+        blocked: list[dict[str, object]] = []
+        with self.store.writer(board_id) as repos:
+            loop = require_loop(repos, loop_id)
+            ensure_writable(loop)
+            ensure_execution_allowed(loop)
+            candidates = [
+                card
+                for card in repos.archive.tickets(loop_id)
+                if card.required_actor == "human"
+                and card.kind != "qa"
+                and card.completed_at is None
+                and card.archived_at is None
+            ]
+            readiness = self.plans.readiness(repos, loop)
+            now = self._now()
+            for card in candidates:
+                if card.waiting_for != "nothing":
+                    blocked.append(
+                        {
+                            "id": card.id,
+                            "ticket_key": card.ticket_key,
+                            "title": card.title,
+                            "reason": "waiting_for_input",
+                            "blockers": [
+                                {
+                                    "type": "wait",
+                                    "id": card.id,
+                                    "reason": card.waiting_reason or card.waiting_for,
+                                }
+                            ],
+                        }
+                    )
+                    continue
+                item = readiness_item(readiness, card.id)
+                if item is not None and plan_blocks(item):
+                    blocked.append(
+                        {
+                            "id": card.id,
+                            "ticket_key": card.ticket_key,
+                            "title": card.title,
+                            "reason": "ticket_blocked",
+                            "blockers": [dict(blocker) for blocker in item["blockers"]],
+                        }
+                    )
+                    continue
+                through = open_questions(
+                    repos, loop_id=loop_id, decision="confirmation", card_id=card.id, now=now
+                )
+                repos.cards.confirm_human(card.id, actor.actor_id, now=now)
+                self._log(
+                    repos,
+                    actor,
+                    "card.human_confirmed",
+                    "card",
+                    card.id,
+                    with_asked_through(
+                        {"note": body.note, "ticket_key": card.ticket_key, "bulk": True},
+                        through,
+                        actor,
+                    ),
+                )
+                add_answer_comment(
+                    repos, actor, card.id, "confirmation", through, new_id=self._new_id, now=now
+                )
+                confirmed.append(
+                    {
+                        "id": card.id,
+                        "ticket_key": card.ticket_key,
+                        "title": card.title,
+                    }
+                )
+            if confirmed:
+                self._log(
+                    repos,
+                    actor,
+                    "loop.human_tickets_bulk_confirmed",
+                    "loop",
+                    loop_id,
+                    {
+                        "count": len(confirmed),
+                        "ticket_keys": [
+                            str(entry["ticket_key"] or entry["id"]) for entry in confirmed
+                        ],
+                    },
+                )
+                refresh_stage(repos, loop_id, now=now)
+        return {
+            "confirmed_count": len(confirmed),
+            "confirmed": confirmed,
+            "blocked": blocked,
+        }
 
     def _log(
         self,

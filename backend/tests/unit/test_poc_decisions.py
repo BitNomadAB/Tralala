@@ -17,7 +17,12 @@ from app.core.errors import Conflict, Forbidden, NotFound
 from app.db.generated.board import LoopsRow
 from app.repositories.board import BoardRepositories
 from app.schemas.loops import LOOP_STAGES
-from app.schemas.poc_decisions import PocDecisionAnswerCreate, PocDecisionCreate
+from app.schemas.poc_decisions import (
+    PocDecisionAnswerCreate,
+    PocDecisionBulkAnswerOut,
+    PocDecisionBulkAnswerRequest,
+    PocDecisionCreate,
+)
 from app.services.cards import CardService
 from app.services.plan_views import PhaseView, PlanView, Readiness, ReadinessItem
 from app.services.poc_decision_rules import PocDecisionRefusal
@@ -123,6 +128,7 @@ class PhasedPlanViews:
 class PocWorld:
     service: PocDecisionService
     state: BoardState
+    checks: FakeBoardChecks
 
 
 def poc_world(
@@ -166,7 +172,7 @@ def poc_world(
     service = PocDecisionService(
         checks, store, cards, plans=views, clock=lambda: NOW, new_id=ids
     )
-    return PocWorld(service, state)
+    return PocWorld(service, state, checks)
 
 
 def actions(world: PocWorld) -> list[str]:
@@ -598,3 +604,63 @@ def test_the_record_schema_takes_a_kind_and_refuses_unknown_fields() -> None:
     with pytest.raises(ValidationError):
         PocDecisionCreate.model_validate({"kind": "decision", "status": "ok"})
     assert decision(title="  Padded  ").title == "Padded"
+
+
+# --- bulk OK for open POC decisions --------------------------------------------------------------
+
+
+def test_answer_all_open_marks_only_open_decisions_by_default_and_is_idempotent(
+    settings: Settings,
+) -> None:
+    world = poc_world(settings)
+    d1 = world.service.record(KEY, BOARD_ID, LOOP, decision(title="First choice"))
+    d2 = world.service.record(KEY, BOARD_ID, LOOP, decision(title="Second choice"))
+    m1 = world.service.record(KEY, BOARD_ID, LOOP, missing(title="Missing key"))
+    result = world.service.answer_all_open(ADA, BOARD_ID, LOOP)
+    validated = PocDecisionBulkAnswerOut.model_validate(result)
+    assert validated.answered_count == 2
+    assert validated.answered_keys == [d1["key"], d2["key"]]
+    assert validated.counts.open == 1
+    assert validated.counts.missing_open == 1
+    assert validated.counts.answered == 2
+    by_id = {row.id: row for row in world.state.poc_decisions}
+    assert (by_id[d1["id"]].status, by_id[d2["id"]].status, by_id[m1["id"]].status) == (
+        "ok",
+        "ok",
+        "open",
+    )
+    assert actions(world)[-1] == "loop.poc_decisions_bulk_answered"
+    # Second call with no open decisions left is idempotent with 0 changes and no extra log row.
+    before_activity = len(world.state.activity)
+    again = world.service.answer_all_open(ADA, BOARD_ID, LOOP)
+    assert (again["answered_count"], again["answered_keys"]) == (0, [])
+    assert len(world.state.activity) == before_activity
+    # Opting into include_missing marks the missing record as OK as well.
+    with_missing = world.service.answer_all_open(ADA, BOARD_ID, LOOP, include_missing=True)
+    assert with_missing["answered_count"] == 1
+    assert with_missing["answered_keys"] == [m1["key"]]
+    assert with_missing["counts"]["open"] == 0
+    assert PocDecisionBulkAnswerRequest().include_missing is False
+
+
+def test_answer_all_open_refuses_keys_archived_boards_and_read_only_loops(
+    settings: Settings,
+) -> None:
+    world = poc_world(settings)
+    world.service.record(KEY, BOARD_ID, LOOP, decision())
+    for actor in (KEY, EDITOR):
+        with pytest.raises(Forbidden) as refused:
+            world.service.answer_all_open(actor, BOARD_ID, LOOP)
+        assert refused.value.code == "human_action_required"
+    assert world.state.poc_decisions[0].status == "open"
+
+    world.checks.archived = frozenset({BOARD_ID})
+    with pytest.raises(Conflict) as archived:
+        world.service.answer_all_open(ADA, BOARD_ID, LOOP)
+    assert archived.value.code == "board_archived"
+
+    world.checks.archived = frozenset()
+    world.state.loops[LOOP] = world.state.loops[LOOP].__replace__(completed_at=STAMP)
+    with pytest.raises(Conflict) as read_only:
+        world.service.answer_all_open(ADA, BOARD_ID, LOOP)
+    assert read_only.value.code == "loop_read_only"
