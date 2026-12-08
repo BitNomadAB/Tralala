@@ -11,6 +11,7 @@ import { describeError } from "@/lib/describeError";
 import { useReadiness } from "@/lib/queries";
 import type { Board, Loop, LoopSummary } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
+import { HumanActionsBanner } from "./HumanActionsBanner";
 import {
   completionMenuItems,
   completionOffered,
@@ -22,14 +23,6 @@ import { loopNextAction, STAGE_WORDS } from "./loopNextAction";
 import { useLoopDialog } from "./useLoopDialog";
 import type { LoopView } from "./useLoopView";
 import { WithoutPlanChip } from "./WithoutPlanChip";
-
-/**
- * What a person's task not confirmed yet means for the Phases after it: their work goes on, and a
- * Ticket done there stays awaiting confirmation until the person confirms the task.
- */
-function dependentPhasesText(phases: readonly number[]): string {
-  return `Phases ${phases.join(", ")} depend on it: their work need not wait for it, and stays awaiting confirmation until a person confirms this.`;
-}
 
 /**
  * The Loop's header: its name as the page title, the key and the stage under it (with "Without a
@@ -165,21 +158,13 @@ export function LoopHeader({
         </ul>
       ) : null}
 
-      {humanActions.length > 0 ? (
-        <ul className="flex flex-col gap-1 text-xs text-[var(--warning)]">
-          {humanActions.map((item) => (
-            <li key={item.id} className="inline-flex items-center gap-1">
-              <AlertTriangle size={12} aria-hidden="true" />
-              <span>
-                <strong>{item.key}</strong> {item.title} — human action required.
-                {item.downstream_phase_numbers.length > 0
-                  ? ` ${dependentPhasesText(item.downstream_phase_numbers)}`
-                  : ""}
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <HumanActionsBanner
+        boardId={board.id}
+        loopId={loop.id}
+        items={humanActions}
+        canConfirm={actor?.type === "user" && !readOnly}
+        onChanged={onChanged}
+      />
 
       <LoopDialogs
         open={dialog}

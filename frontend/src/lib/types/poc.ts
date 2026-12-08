@@ -85,6 +85,26 @@ export interface PocDecisionPayload {
 /** A person's answer: OK, or feedback of 1 to 2,000 characters. */
 export type PocAnswer = { answer: "ok" } | { answer: "feedback"; feedback: string };
 
+/** Result of marking all open POC decisions in a Loop as OK atomically. */
+export interface PocDecisionBulkAnswer {
+  answered_count: number;
+  answered_keys: string[];
+  counts: PocCounts;
+}
+
+/** Result of confirming all ready, unblocked human-only Tickets in a Loop atomically. */
+export interface BulkHumanConfirmationResult {
+  confirmed_count: number;
+  confirmed: { id: string; ticket_key: string | null; title: string }[];
+  blocked: {
+    id: string;
+    ticket_key: string | null;
+    title: string;
+    reason: string;
+    blockers: Record<string, unknown>[];
+  }[];
+}
+
 /**
  * A Loop's stop list: the only things an agent stops and waits for a person for. `is_default`
  * while no person has written one for the Loop.

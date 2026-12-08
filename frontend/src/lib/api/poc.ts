@@ -1,6 +1,7 @@
 import type {
   PocAnswer,
   PocDecision,
+  PocDecisionBulkAnswer,
   PocDecisionList,
   PocDecisionPayload,
   PocStatus,
@@ -56,6 +57,19 @@ export const pocApi = {
       await request<PocDecision>(
         `${loopPath(boardId, loopId)}/poc-decisions/${encodeURIComponent(decisionId)}/answer`,
         { method: "POST", body: answer },
+      ),
+    );
+  },
+
+  async answerAllPocDecisions(
+    boardId: string,
+    loopId: string,
+    payload: { include_missing?: boolean } = {},
+  ): Promise<PocDecisionBulkAnswer> {
+    return json(
+      await request<PocDecisionBulkAnswer>(
+        `${loopPath(boardId, loopId)}/poc-decisions/answer-all`,
+        { method: "POST", body: payload },
       ),
     );
   },

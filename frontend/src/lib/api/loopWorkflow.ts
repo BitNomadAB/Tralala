@@ -193,9 +193,11 @@ export const loopWorkflowApi = {
       version: number;
       accepted: boolean;
       /** Not read for a Loop without a plan, which has no QA; the server's default is not_tested. */
-      qa_status?: "not_tested" | "tested_with_issues" | "passed";
+      qa_status?: "not_tested" | "tested_with_issues" | "passed" | "fasttrack_verified";
       attestation?: Record<string, string>;
       note?: string;
+      /** Atomically approve all open POC decisions (kind 'decision') on the Loop before closing. */
+      accept_open_poc_decisions?: boolean;
       /** Accept although delivery Tickets are not completed; each then reads `not_done`. */
       accept_unfinished?: boolean;
       /**

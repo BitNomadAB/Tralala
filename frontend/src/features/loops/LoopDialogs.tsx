@@ -46,6 +46,7 @@ export function LoopDialogs({
         <LoopCompletionDialog
           boardId={board.id}
           loop={loop}
+          workflowMode={board.workflow_mode}
           open
           isHuman={isHuman}
           onClose={onClose}

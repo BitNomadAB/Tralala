@@ -13,15 +13,21 @@ export function useClosingFacts(boardId: string, loopId: string) {
   const readiness = useReadiness(boardId, loopId);
   const summaries = useLoopSummaries(boardId);
   const queries: readonly Answerable[] = [readiness, summaries];
+  const poc = summaries.data?.loops.find((entry) => entry.id === loopId)?.poc_decisions;
+  const openDecisions = poc?.open ?? 0;
+  const missingOpen = poc?.missing_open ?? 0;
   return {
     queries,
     /** Delivery Tickets not done; empty once known to be none, or when the readiness failed. */
     unfinished: readiness.data?.open_delivery ?? [],
     /** Tickets outside the plan; as `unfinished`. */
     unplanned: readiness.data?.unplanned ?? [],
-    /** The Loop's POC decisions not answered; 0 when the summaries could not say. */
-    openDecisions:
-      summaries.data?.loops.find((entry) => entry.id === loopId)?.poc_decisions.open ?? 0,
+    /** All open POC + missing records on the Loop; 0 when the summaries could not say. */
+    openDecisions,
+    /** Open POC decisions (`kind === "decision"`), excluding missing-from-person records. */
+    openPocDecisions: Math.max(0, openDecisions - missingOpen),
+    /** Open missing-from-person records (`kind === "missing"`). */
+    missingOpen,
     /** Why the readiness could not be read, once it failed: the server still checks it on accept. */
     unread:
       readiness.data === undefined && readiness.error
