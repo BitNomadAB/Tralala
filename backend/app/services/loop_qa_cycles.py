@@ -19,6 +19,7 @@ from .activity import activity_entry
 from .loop_identifiers import format_ticket_key
 from .loops import QA_OPEN_STATUSES
 from .plan_views import delivery_tickets
+from .ticket_completion import placement
 
 QA_PHASE_NAME = "Verification"
 # The instruction and attestation columns are answered parsed, under names without ``_json``.
@@ -113,6 +114,7 @@ def ensure_qa_cycle(
     columns = repos.lists.for_loop(loop.id, include_archived=False)
     if not columns:
         raise Conflict("The Loop has no column for its QA Task", code="loop_required")
+    column = next((c for c in columns if c.name.strip().casefold() == "review"), columns[0])
     cycle_id = new_id()
     card_id = new_id()
     key = format_ticket_key(loop.key, "QA", phase.number, number)
@@ -120,13 +122,13 @@ def ensure_qa_cycle(
     repos.cards.add(
         CardsRow(
             id=card_id,
-            list_id=columns[0].id,
+            list_id=column.id,
             title=f"QA — {loop.name}",
             description=(
                 "QA is outstanding. Instructions are generated from the approved plan and "
                 "the recorded delivery results."
             ),
-            position=repos.cards.highest_position(columns[0].id) + 1024,
+            position=repos.cards.highest_position(column.id) + 1024,
             priority="none",
             due_at=None,
             completed_at=None,
@@ -193,6 +195,16 @@ def ensure_qa_cycle(
         new_id=new_id,
     )
     return cycle
+
+
+def finish_qa_task(repos: BoardRepositories, cycle: LoopQaCyclesRow, now: str) -> None:
+    """The decision resolves the task. Its outcome belongs to the cycle."""
+    card = repos.cards.get(cycle.card_id) if cycle.card_id else None
+    if card is None or card.kind != "qa" or card.loop_id != cycle.loop_id:
+        return
+    changes = placement(repos, card, done=True)
+    changes.update(completed_at=card.completed_at or now, updated_at=now, version=card.version + 1)
+    repos.cards.update(card.id, changes)
 
 
 def delivery_baseline(repos: BoardRepositories, loop_id: str) -> str:

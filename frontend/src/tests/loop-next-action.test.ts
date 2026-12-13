@@ -71,8 +71,8 @@ describe("a Loop's next action for a person", () => {
       "Ask for RoadMap",
     );
     expect(shown(summary("a", "A", { stage: "awaiting_qa" }))).toEqual([
-      "Waits for you to accept QA",
-      "Finalize Loop",
+      "Review QA before closing the Loop",
+      "Review QA",
       true,
       "kanban",
     ]);

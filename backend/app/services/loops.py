@@ -106,6 +106,7 @@ from .plan_views import (
     plan_blocks,
     unplanned_tickets,
 )
+from .ticket_completion import confirm_delivery
 from .ticket_state import ensure_not_waiting
 
 if TYPE_CHECKING:
@@ -519,7 +520,7 @@ class LoopService:
             through = open_questions(
                 repos, loop_id=loop_id, decision="confirmation", card_id=card_id, now=now
             )
-            repos.cards.confirm_human(card_id, actor.actor_id, now=now)
+            confirm_delivery(repos, card, actor.actor_id, now)
             self._log(
                 repos,
                 actor,
@@ -601,7 +602,7 @@ class LoopService:
                 through = open_questions(
                     repos, loop_id=loop_id, decision="confirmation", card_id=card.id, now=now
                 )
-                repos.cards.confirm_human(card.id, actor.actor_id, now=now)
+                confirm_delivery(repos, card, actor.actor_id, now)
                 self._log(
                     repos,
                     actor,

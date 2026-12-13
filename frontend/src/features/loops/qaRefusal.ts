@@ -6,7 +6,7 @@ import { describeError } from "@/lib/describeError";
  * without them: the acceptance under 1 takes a person's own word that it was tested.
  */
 export const NO_SCENARIOS =
-  "This Loop's QA has no scenarios, so there is nothing to accept here. To close the Loop on your own word, choose “Tested and passed outside Tralala” under 1.";
+  "No scenarios are available yet. Wait for instructions or provide them through the API. If testing passed elsewhere, record verification above.";
 
 /** What each of the server's reasons means for the scenario it names. */
 const REASONS: Readonly<Record<string, string>> = {

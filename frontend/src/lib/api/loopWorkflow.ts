@@ -235,7 +235,7 @@ export const loopWorkflowApi = {
   async submitQaResults(
     boardId: string,
     loopId: string,
-    payload: { results: Record<string, string>[] },
+    payload: { cycle_id: string; results: Record<string, string>[] },
   ): Promise<QaCycle> {
     return json(
       await request<QaCycle>(`/boards/${boardId}/loops/${loopId}/qa/results`, {

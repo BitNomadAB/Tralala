@@ -52,6 +52,7 @@ from .loop_qa_cycles import (
     cycle_by_id,
     delivery_baseline,
     ensure_qa_cycle,
+    finish_qa_task,
     log_loop_activity,
     serialize_cycle,
 )
@@ -318,6 +319,12 @@ class LoopQaService:
                     qa_approval_id=qa_approval_id,
                     now=self._now(),
                 )
+                # External verification replaces an open cycle without inventing scenario results.
+                pending = active_cycle(repos.qa.cycles(loop_id))
+                if pending is not None:
+                    now = self._now()
+                    repos.qa.supersede_open(loop_id, now=now)
+                    finish_qa_task(repos, pending, now)
                 finalized = self.history.finalize(
                     repos,
                     loop_id,
@@ -688,6 +695,8 @@ class LoopQaService:
                 raise NotFound("QA cycle not found", code="qa_incomplete")
             if cycle.status == "accepted":
                 return self.history.existing(board_id, loop_id)
+            if cycle.status not in QA_OPEN_STATUSES:
+                raise Conflict("This QA cycle is closed", code="qa_incomplete")
             now = self._now()
             # A coding session's open question about QA is answered by this decision, either way.
             through = open_questions(repos, loop_id=loop_id, decision="qa", card_id=None, now=now)
@@ -695,6 +704,7 @@ class LoopQaService:
                 repos.qa.decide(
                     cycle.id, status="rejected", actor_id=actor.actor_id, note=payload.note, now=now
                 )
+                finish_qa_task(repos, cycle, now)
                 rejected_changes = with_asked_through({"cycle_id": cycle.id}, through)
                 self._log(repos, actor, "loop.qa_rejected", loop_id, rejected_changes, now)
                 refresh_stage(repos, loop_id, now=now)
@@ -727,6 +737,7 @@ class LoopQaService:
             repos.qa.decide(
                 cycle.id, status="accepted", actor_id=actor.actor_id, note=payload.note, now=now
             )
+            finish_qa_task(repos, cycle, now)
             repos.loops.set_approval(loop_id, "qa_approval_id", approval_id, now=now)
             self._log(
                 repos,

@@ -44,7 +44,7 @@ Error codes: `unauthorized`, `invalid_credentials`, `invalid_session`, `invalid_
 `human_action_required`, `invalid_dependency_graph`, `ticket_blocked`, `ticket_waiting`,
 `ticket_completed`, `report_required`, `plan_change_required`, `instructions_required`,
 `instructions_changed`, `generation_input_changed`, `generation_unavailable`,
-`generation_in_progress`, `qa_incomplete`, `unfinished_changed`, and the log's codes `admin_required`,
+`generation_in_progress`, `qa_incomplete`, `qa_decision_required`, `unfinished_changed`, and the log's codes `admin_required`,
 `session_required` and `web_errors_limited`.
 
 Human-only decisions (analysis approval, RoadMap approval, confirming a human-only Ticket,
@@ -489,6 +489,13 @@ their role: `{id, name, text, created_at, updated_at}`, listed by name. A name i
 case-insensitive (`409 work_instruction_name_taken`), the 21st is `409 work_instruction_limit` with
 `details.limit` and `details.count`, another person's id is `404 work_instruction_not_found`, and a
 token is refused (`403 human_action_required`). `DELETE` answers `{id, deleted: true}`.
+
+#### Ticket completion and QA
+
+A Loop's `progress` counts delivery Tickets separately from QA. Completing a Ticket or confirming
+a person's task also places it at the end of the unique active `Done` column when present.
+Changing a QA card's completion or confirming it as a human Ticket returns
+`409 qa_decision_required`. Use the Loop's QA decision instead.
 
 #### A Loop without a plan
 

@@ -3,7 +3,7 @@ import { QuietPlaceholder, SkeletonLine } from "@/components/ui/placeholder";
 import { inboxPath, WAITS_ON_DISCUSSION } from "@/features/discussions/inboxRules";
 import { PrivateMark } from "@/features/discussions/PrivateMark";
 import { isPrivate } from "@/features/discussions/privateThreadRules";
-import { loopHref } from "@/features/loops/loopNextAction";
+import { actionHref } from "@/features/loops/loopNextAction";
 import { WithoutPlanChip } from "@/features/loops/WithoutPlanChip";
 import type { DiscussionInboxRow } from "@/lib/types";
 import type { WaitingRow } from "./boardSummaries";
@@ -44,7 +44,7 @@ export function WaitingLoopItem({
         <p className="m-0 text-sm text-[var(--muted-foreground)]">{action.waiting}</p>
       </div>
       <ButtonLink
-        to={loopHref(board.id, loop.id, action.tab)}
+        to={actionHref(board.id, loop.id, action)}
         size="sm"
         variant="secondary"
         aria-label={`${action.label ?? "Open Loop"}: ${loop.name}`}

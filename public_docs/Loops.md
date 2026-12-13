@@ -879,6 +879,20 @@ works without a deadlock. Moving a Ticket into a column called `Done` completes 
 
 ## QA handover
 
+A completed Ticket moves to the Loop's active **Done** column when exactly one has that name.
+Reopening it there moves it to **In Progress**, or the first other active column if there is no
+**In Progress**. Moving a Ticket by hand never changes whether the work is complete.
+
+The board lists Loops waiting for QA under **Awaiting QA**. Choose **Review QA** to open the
+decision directly. The delivery count excludes QA cards. A QA card starts in **Review** when that
+column exists and holds the instructions. Only a decision on the Loop resolves it. A resolved
+card in **Done** can represent a rejection as well as an acceptance. The cycle records the result.
+
+Choose **Record results** to save changes before accepting QA. For external verification enter
+both **What was tested** and **Results**. On a Fasttrack board, **Close Loop (verified)** remains
+available if a formal cycle is open, including after switching from Strict. It replaces that
+cycle without recording any untested scenario as passed.
+
 A Loop without a plan has no QA handover: one decision closes it, and its open Tickets are listed
 the same way ([A Loop without a plan](#a-loop-without-a-plan)). What follows is the Loop with a
 plan.

@@ -715,6 +715,37 @@ def test_the_approved_work_definition_is_not_edited_through_a_card(settings: Set
     assert w.card("t").priority == "low"
 
 
+def test_completion_places_the_ticket_once_and_reopening_returns_it(settings: Settings) -> None:
+    w = world(settings)
+    w.state.lists["done"] = list_row("done", LOOP, 4096, name="Done")
+    w.state.lists["doing"] = list_row("doing", LOOP, 2048, name="In Progress")
+    put(w, card_row("c", "todo", LOOP))
+    put(w, card_row("first", "done", LOOP).__replace__(position=23))
+    w.service.update(AGENT, BOARD_ID, LOOP, "c", CardUpdate(version=1, completed=True))
+    assert (w.card("c").list_id, w.card("c").position, w.card("c").version) == ("done", 1047, 2)
+    assert w.card("first").completed_at is None
+    w.service.update(HUMAN, BOARD_ID, LOOP, "c", CardUpdate(version=2, completed=False))
+    assert (w.card("c").list_id, w.card("c").completed_at) == ("doing", None)
+
+
+def test_done_in_another_loop_or_archived_does_not_move_work(settings: Settings) -> None:
+    w = world(settings)
+    for key in ("elsewhere", "shelf"):
+        w.state.lists[key] = w.state.lists[key].__replace__(name="Done")
+    put(w, card_row("c", "todo", LOOP))
+    w.service.update(HUMAN, BOARD_ID, LOOP, "c", CardUpdate(version=1, completed=True))
+    assert w.card("c").list_id == "todo"
+
+
+@pytest.mark.parametrize("done", [True, False])
+def test_qa_is_decided_only_through_the_cycle(settings: Settings, done: bool) -> None:
+    w = world(settings)
+    put(w, card_row("q", "todo", LOOP).__replace__(kind="qa", completed_at=None if done else STAMP))
+    with pytest.raises(Conflict, match="Review QA"):
+        w.service.update(HUMAN, BOARD_ID, LOOP, "q", CardUpdate(version=1, completed=done))
+    assert w.card("q").version == 1
+
+
 def test_completing_a_card_without_a_plan_records_it_and_refreshes_the_stage(
     settings: Settings,
 ) -> None:

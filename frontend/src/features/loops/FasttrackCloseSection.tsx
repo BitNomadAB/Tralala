@@ -20,6 +20,7 @@ export function FasttrackCloseSection({
   heldByUnfinished,
   unfinishedId,
   onQuickClose,
+  reviewing,
   onStartFormalQa,
 }: {
   note: string;
@@ -33,6 +34,7 @@ export function FasttrackCloseSection({
   heldByUnfinished: boolean;
   unfinishedId: string;
   onQuickClose: () => void;
+  reviewing: boolean;
   onStartFormalQa: () => void;
 }) {
   const noteId = useId();
@@ -75,14 +77,16 @@ export function FasttrackCloseSection({
       </Field>
 
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button
-          variant="outline"
-          type="button"
-          disabled={!isHuman || pending || heldByUnfinished}
-          onClick={onStartFormalQa}
-        >
-          Start formal QA
-        </Button>
+        {!reviewing ? (
+          <Button
+            variant="outline"
+            type="button"
+            disabled={!isHuman || pending || heldByUnfinished}
+            onClick={onStartFormalQa}
+          >
+            Start formal QA
+          </Button>
+        ) : null}
         <HeldButton
           held={pending || heldByUnfinished}
           reasonId={heldByUnfinished ? unfinishedId : undefined}

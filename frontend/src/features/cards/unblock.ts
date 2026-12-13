@@ -11,7 +11,7 @@ export type TicketNeed = "restore" | "clear_wait" | "confirm" | "complete";
 
 /** The next thing a Ticket needs, or null once it is completed. */
 export function ticketNeed(card: Card): TicketNeed | null {
-  if (card.completed_at !== null) return null;
+  if (card.kind === "qa" || card.completed_at !== null) return null;
   if (card.archived_at !== null) return "restore";
   if (card.waiting_for !== "nothing") return "clear_wait";
   return card.human_action_required ? "confirm" : "complete";

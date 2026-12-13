@@ -19,7 +19,7 @@ import {
   loopDecision,
 } from "./loopDecision";
 import { LoopDialogs } from "./LoopDialogs";
-import { loopNextAction, STAGE_WORDS } from "./loopNextAction";
+import { loopNextAction, qaAction, STAGE_WORDS } from "./loopNextAction";
 import { useLoopDialog } from "./useLoopDialog";
 import type { LoopView } from "./useLoopView";
 import { WithoutPlanChip } from "./WithoutPlanChip";
@@ -64,9 +64,15 @@ export function LoopHeader({
   } = useLoopDialog(view, completionOffered(loop, locked));
   const readiness = useReadiness(board.id, loop.id);
   const { actor } = useAuth();
-  const next = summary ? loopNextAction(summary) : null;
+  const next =
+    loop.stage === "awaiting_qa" && !readOnly
+      ? qaAction(loop.qa?.status === "rejected")
+      : summary
+        ? loopNextAction(summary)
+        : null;
   const decision = decisionShown(loopDecision(next), view);
 
+  const warnings = loop.warnings.filter((warning) => warning.code !== "qa_incomplete" || !decision);
   const humanActions = useMemo(
     () =>
       (readiness.data?.items ?? []).filter(
@@ -146,9 +152,9 @@ export function LoopHeader({
 
       {loop.goal ? <p className="text-xs text-[var(--muted-foreground)]">{loop.goal}</p> : null}
 
-      {loop.warnings.length > 0 ? (
+      {warnings.length > 0 ? (
         <ul className="flex flex-wrap gap-2 text-xs">
-          {loop.warnings.map((warning) => (
+          {warnings.map((warning) => (
             <li key={`${warning.code}-${warning.kind ?? ""}`}>
               <Badge tone={warning.code === "approval_required" ? "neutral" : "warning"}>
                 <AlertTriangle size={11} aria-hidden="true" /> {warning.message}

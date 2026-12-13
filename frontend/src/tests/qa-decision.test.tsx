@@ -38,7 +38,18 @@ function cycle(scenarios: { id: string; title: string }[]): QaCycle {
     delivery_baseline: "",
     ai_instructions: {},
     human_instructions: scenarios.length > 0 ? { scenarios } : {},
-    results: [],
+    results: scenarios.map(({ id }) => ({
+      id,
+      scenario_id: id,
+      status: "passed",
+      instruction_revision: 1,
+      reason: "",
+      evidence: "",
+      actor_name: "Tester",
+      actor_type: "user",
+      tested_baseline: "",
+      created_at: NOW,
+    })),
     created_at: NOW,
     updated_at: NOW,
     decided_at: null,
@@ -53,11 +64,12 @@ function cycle(scenarios: { id: string; title: string }[]): QaCycle {
 function renderDialog(
   scenarios: { id: string; title: string }[],
   answer: () => Response = () => ok({}),
+  read: () => QaCycle = () => cycle(scenarios),
 ) {
   const sent: Record<string, unknown>[] = [];
   server.use(
     http.get(apiPath(`${LOOP_PATH}/readiness`), () => ok(READINESS)),
-    http.get(apiPath(`${LOOP_PATH}/qa`), () => ok(cycle(scenarios))),
+    http.get(apiPath(`${LOOP_PATH}/qa`), () => ok(read())),
     http.post(apiPath(`${LOOP_PATH}/qa/decision`), async ({ request }) => {
       const body: unknown = await request.json();
       if (isRecord(body)) sent.push(body);
@@ -101,7 +113,74 @@ describe("the QA decision in the completion dialog", () => {
     expect(screen.getByRole("option", { name: "Tested and passed outside Tralala" })).toBeVisible();
   });
 
-  it("sends the acceptance when the cycle has scenarios", async () => {
+  it("requires a fresh result for revised instructions, then shows the saved result", async () => {
+    const data = cycle(SCENARIOS);
+    data.instruction_revision = 2;
+    const { user } = renderDialog(SCENARIOS, undefined, () => data);
+    const sent: unknown[] = [];
+    server.use(
+      http.post(apiPath(LOOP_PATH + "/qa/results"), async ({ request }) => {
+        sent.push(await request.json());
+        data.results = data.results.map((result) => ({ ...result, instruction_revision: 2 }));
+        return ok(data);
+      }),
+    );
+    expect(await screen.findByText("0 of 2 scenarios resolved")).toBeVisible();
+    expect(acceptQa()).toHaveAttribute("aria-disabled", "true");
+    for (const id of ["S1", "S2"]) {
+      await user.selectOptions(screen.getByLabelText("Result for " + id), "passed");
+    }
+    await user.click(screen.getByRole("button", { name: "Record results" }));
+    expect(await screen.findByText("2 of 2 scenarios resolved")).toBeVisible();
+    expect(sent[0]).toMatchObject({
+      cycle_id: "cycle-1",
+      results: [
+        { scenario_id: "S1", status: "passed" },
+        { scenario_id: "S2", status: "passed" },
+      ],
+    });
+    expect(acceptQa()).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("lets a person approve two separate exemptions in one decision", async () => {
+    const data = cycle(SCENARIOS);
+    data.results = data.results.map((result) => ({ ...result, status: "not_applicable" }));
+    const { user, sent } = renderDialog(SCENARIOS, undefined, () => data);
+    await user.click(await screen.findByLabelText(/Approve as not applicable.*Sign in/));
+    expect(acceptQa()).toHaveAttribute("aria-disabled", "true");
+    await user.click(screen.getByLabelText(/Approve as not applicable.*Pay/));
+    await user.click(acceptQa());
+    await waitFor(() => expect(sent[0]).toMatchObject({ not_applicable_approvals: ["S1", "S2"] }));
+  });
+
+  it("holds the decision until changed results are recorded", async () => {
+    const { user, sent } = renderDialog(SCENARIOS);
+    const result = await screen.findByLabelText("Result for S1");
+    expect(result).toHaveValue("passed");
+    await user.selectOptions(result, "failed");
+    expect(screen.getByText(/Record your changes/)).toBeVisible();
+    await user.click(acceptQa());
+    expect(sent).toEqual([]);
+    await user.selectOptions(result, "passed");
+    expect(acceptQa()).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("holds external verification until both fields contain text", async () => {
+    const { user } = renderDialog(SCENARIOS);
+    expect(await screen.findByLabelText("QA status")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Accept implementation" })).toBeNull();
+    await user.selectOptions(screen.getByLabelText("QA status"), "passed");
+    const close = screen.getByRole("button", { name: "Accept and complete the Loop" });
+    expect(close).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("button", { name: "Accept QA and complete" })).toBeNull();
+    await user.type(screen.getByLabelText("What was tested"), "Sign in");
+    await user.type(screen.getByLabelText("Results"), "   ");
+    expect(close).toHaveAttribute("aria-disabled", "true");
+    await user.type(screen.getByLabelText("Results"), "Passed");
+    expect(close).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("sends the acceptance when the cycle has saved passing results", async () => {
     const { sent, user } = renderDialog(SCENARIOS);
     await screen.findByText("Sign in");
     expect(acceptQa()).not.toHaveAttribute("aria-disabled");

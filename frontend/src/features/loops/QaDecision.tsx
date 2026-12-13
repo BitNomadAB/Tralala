@@ -1,15 +1,16 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, XCircle } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { HeldButton } from "@/components/ui/held-button";
-import { Select } from "@/components/ui/input";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
+import { keys } from "@/lib/queries";
 import type { Loop, QaCycle } from "@/lib/types";
 import { NO_SCENARIOS, qaRefusal } from "./qaRefusal";
-import { QaScenarioResults, type ResultStatus } from "./QaScenarioResults";
+import { recordedResults, type ResultStatus } from "./qaResults";
+import { QaScenarioResults } from "./QaScenarioResults";
 
 interface CycleProps {
   boardId: string;
@@ -22,7 +23,7 @@ interface CycleProps {
 
 /**
  * "2. Quality assurance" of the completion dialog: the cycle's scenarios with the result a person
- * records for each, the waiver for one that does not apply, and the person's decision on QA.
+ * records for each, waivers for those that do not apply, and the person's decision on QA.
  *
  * The dialog draws it once the QA cycle has answered (`LoopCompletionDialog`), so the decision is
  * always for the cycle on screen: `cycle` is the cycle read, undefined when it could not be read,
@@ -44,14 +45,13 @@ export function QaDecision({
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-sm font-medium">2. Quality assurance</h2>
         <Badge tone={qa.status === "accepted" ? "success" : "warning"}>
-          cycle {qa.cycle_number} · {qa.status.replace("_", " ")}
+          cycle {qa.cycle_number} · {(cycle?.status ?? qa.status).replaceAll("_", " ")}
         </Badge>
       </div>
       <p className="text-xs text-[var(--muted-foreground)]">
-        One QA Task in the Kanban carries both an agent view and a human view built from the same
-        scenario ids.
+        Record the test results, then accept QA to close the Loop. Reject QA to end this round.
       </p>
-      {cycle ? (
+      {cycle?.id === qa.cycle_id ? (
         <CycleDecision {...props} cycle={cycle} />
       ) : (
         <p role="alert" className="m-0 text-xs text-[var(--destructive)]">
@@ -78,29 +78,50 @@ function CycleDecision({
   onChanged,
 }: CycleProps & { cycle: QaCycle }) {
   const toast = useToast();
-  const [draftResults, setDraftResults] = useState<Record<string, ResultStatus>>({});
+  const queryClient = useQueryClient();
+  const [draftResults, setDraftResults] = useState(() => new Map<string, ResultStatus>());
   const [notApplicable, setNotApplicable] = useState<string[]>([]);
   const [refusal, setRefusal] = useState<string[] | null>(null);
-  const noScenariosId = useId();
+  const reasonId = useId();
 
   const scenarios = useMemo(() => {
     const instructions = cycle.human_instructions as
       { scenarios?: { id: string; title: string }[] } | undefined;
     return instructions?.scenarios ?? [];
   }, [cycle]);
-  const noScenarios = scenarios.length === 0;
+  const saved = recordedResults(cycle);
+  const unsaved = draftResults.size;
+  const waived = scenarios.filter(({ id }) => saved.get(id) === "not_applicable");
+  const unresolved = scenarios.filter(
+    ({ id }) =>
+      saved.get(id) !== "passed" &&
+      !(saved.get(id) === "not_applicable" && notApplicable.includes(id)),
+  );
+  const reason =
+    scenarios.length === 0
+      ? NO_SCENARIOS
+      : unsaved
+        ? "Record your changes before accepting QA."
+        : unresolved.length
+          ? "Record a passing result or approve an exemption for each remaining scenario."
+          : null;
 
   const submitResults = useMutation({
     mutationFn: () =>
       api.submitQaResults(boardId, loop.id, {
-        results: Object.entries(draftResults).map(([scenarioId, status]) => ({
+        cycle_id: cycle.id,
+        results: [...draftResults].map(([scenarioId, status]) => ({
           scenario_id: scenarioId,
           status,
           reason: status === "not_applicable" ? "Not applicable" : "",
           evidence: "",
         })),
       }),
-    onSuccess: () => {
+    onSuccess: (updated) => {
+      queryClient.setQueryData(keys.qa(boardId, loop.id), updated);
+      setDraftResults(new Map());
+      setNotApplicable([]);
+      setRefusal(null);
       onChanged();
       toast.push({ title: "QA results recorded", variant: "success" });
     },
@@ -119,7 +140,9 @@ function CycleDecision({
         version: loop.version,
         cycle_id: cycle.id,
         decision,
-        not_applicable_approvals: notApplicable,
+        not_applicable_approvals: waived
+          .map(({ id }) => id)
+          .filter((id) => notApplicable.includes(id)),
         note,
       }),
     onMutate: () => {
@@ -146,16 +169,47 @@ function CycleDecision({
 
   return (
     <>
+      {scenarios.length > 0 ? (
+        <p role="status" className="text-sm font-medium">
+          {scenarios.length - unresolved.length} of {scenarios.length} scenarios resolved
+          {unsaved > 0 ? " · " + String(unsaved) + " unsaved" : null}
+        </p>
+      ) : null}
       <QaScenarioResults
         scenarios={scenarios}
-        results={draftResults}
-        onResultChange={(scenarioId, status) =>
-          setDraftResults((current) => ({ ...current, [scenarioId]: status }))
-        }
+        pending={decide.isPending || submitResults.isPending}
+        results={new Map([...saved, ...draftResults])}
+        onResultChange={(id, value) => {
+          setRefusal(null);
+          setNotApplicable((ids) => ids.filter((entry) => entry !== id));
+          setDraftResults((current) => {
+            const next = new Map(current);
+            if (value && value !== saved.get(id)) next.set(id, value);
+            else next.delete(id);
+            return next;
+          });
+        }}
       />
-      {noScenarios ? (
-        <p id={noScenariosId} className="m-0 text-xs text-[var(--foreground)]">
-          {NO_SCENARIOS}
+      {waived.map(({ id, title }) => (
+        <label key={id} className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={notApplicable.includes(id)}
+            disabled={!isHuman || unsaved > 0 || decide.isPending}
+            onChange={(event) =>
+              setNotApplicable(
+                event.target.checked
+                  ? [...notApplicable, id]
+                  : notApplicable.filter((entry) => entry !== id),
+              )
+            }
+          />
+          Approve as not applicable · {title} ({id})
+        </label>
+      ))}
+      {reason ? (
+        <p id={reasonId} className="m-0 text-sm text-[var(--warning)]">
+          {reason}
         </p>
       ) : null}
       {refusal ? (
@@ -174,36 +228,23 @@ function CycleDecision({
       <div className="flex flex-wrap justify-end gap-2">
         <HeldButton
           variant="outline"
-          held={submitResults.isPending}
-          disabled={Object.keys(draftResults).length === 0}
+          held={submitResults.isPending || decide.isPending}
+          disabled={draftResults.size === 0}
           onClick={() => submitResults.mutate()}
         >
           Record results
         </HeldButton>
-        <Select
-          aria-label="Scenarios approved as not applicable"
-          className="h-8 w-auto"
-          value={notApplicable[0] ?? ""}
-          onChange={(event) => setNotApplicable(event.target.value ? [event.target.value] : [])}
-        >
-          <option value="">No not-applicable waivers</option>
-          {scenarios.map((scenario) => (
-            <option key={scenario.id} value={scenario.id}>
-              Waive {scenario.id}
-            </option>
-          ))}
-        </Select>
         <HeldButton
           variant="outline"
-          held={decide.isPending}
+          held={decide.isPending || submitResults.isPending}
           disabled={!isHuman}
           onClick={() => decide.mutate("rejected")}
         >
           <XCircle size={14} /> Reject QA
         </HeldButton>
         <HeldButton
-          held={decide.isPending || noScenarios}
-          reasonId={noScenarios ? noScenariosId : undefined}
+          held={decide.isPending || submitResults.isPending || reason !== null}
+          reasonId={reason ? reasonId : undefined}
           disabled={!isHuman}
           onClick={() => decide.mutate("accepted")}
         >

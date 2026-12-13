@@ -218,6 +218,7 @@ export interface QaCycle {
   results: {
     id: string;
     scenario_id: string;
+    instruction_revision: number;
     status: string;
     reason: string;
     evidence: string;
