@@ -130,13 +130,17 @@ describe("the form for a new access opened before /meta has answered", () => {
     );
     expect(within(dialog).getByRole("checkbox", { name: "boards:read" })).toBeChecked();
     expect(within(dialog).getByRole("checkbox", { name: "cards:read" })).toBeChecked();
-    expect(within(dialog).getByRole("checkbox", { name: "cards:write" })).not.toBeChecked();
+    expect(within(dialog).getByRole("checkbox", { name: "cards:write" })).toBeChecked();
 
     await user.type(within(dialog).getByLabelText("Agent name"), "laptop");
     await user.click(within(dialog).getByRole("button", { name: "Create access" }));
     await waitFor(() => {
       expect(sent).toEqual([
-        { name: "laptop", scopes: ["boards:read", "cards:read"], expires_in_days: 7 },
+        {
+          name: "laptop",
+          scopes: ["boards:read", "cards:read", "cards:write"],
+          expires_in_days: 7,
+        },
       ]);
     });
   });

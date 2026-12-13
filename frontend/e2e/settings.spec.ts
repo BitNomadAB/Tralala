@@ -1,5 +1,12 @@
-import { expect, test } from "playwright/test";
+import { expect, test, type Page } from "playwright/test";
+import { mcpCall } from "./mcp";
 import { ADMIN, login, restoreAppearance, settingsLink, uniqueName } from "./support";
+
+// The preview updates immediately. Wait for the account save before reloading the page.
+async function savedAppearance(page: Page): Promise<unknown> {
+  const response = await page.request.get("/api/v1/auth/preferences");
+  return ((await response.json()) as { data: unknown }).data;
+}
 
 test.describe("settings", () => {
   // The appearance belongs to the shared administrator account. Put it back on the default even
@@ -16,6 +23,7 @@ test.describe("settings", () => {
     await page.getByRole("radio", { name: /Light/ }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
+    await expect.poll(() => savedAppearance(page)).toMatchObject({ theme_mode: "light" });
     await page.reload();
     await expect(page.getByRole("radio", { name: /Light/ })).toHaveAttribute(
       "aria-checked",
@@ -33,6 +41,9 @@ test.describe("settings", () => {
     await page.getByRole("radio", { name: /MatchMap/ }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme-kit", "matchmap");
 
+    await expect
+      .poll(() => savedAppearance(page))
+      .toEqual({ theme_mode: "dark", theme_kit: "matchmap" });
     await page.reload();
     await expect(page.getByRole("radio", { name: /MatchMap/ })).toHaveAttribute(
       "aria-checked",
@@ -75,7 +86,9 @@ test.describe("settings", () => {
     await expect(page.locator("html")).toHaveAttribute("data-theme-kit", "matchmap");
   });
 
-  test("issues and revokes an interaction agent access", async ({ page }) => {
+  test("edits permissions without rotating a key and shows the change history", async ({
+    page,
+  }) => {
     await login(page);
     await settingsLink(page).click();
     const agentName = uniqueName("Agent");
@@ -83,6 +96,10 @@ test.describe("settings", () => {
     await page.getByRole("button", { name: "New access key" }).click();
     const dialog = page.getByRole("dialog", { name: "New interaction agent access" });
     await dialog.getByLabel("Agent name").fill(agentName);
+    await expect(dialog.getByLabel("cards:write")).toBeChecked();
+    await dialog.getByRole("button", { name: "Deselect all" }).click();
+    await dialog.getByLabel("boards:read").check();
+    await dialog.getByLabel("cards:read").check();
     await dialog.getByLabel("cards:write").check();
     await dialog.getByRole("button", { name: "Create access" }).click();
 
@@ -97,6 +114,30 @@ test.describe("settings", () => {
     await expect(row).toContainText("boards:read, cards:read, cards:write");
     await expect(row).toContainText("never used");
     await expect(row.getByText("active", { exact: true })).toBeVisible();
+
+    const before = await mcpCall(page, token, "whoami");
+    expect(before.scopes).toContain("cards:write");
+    const edit = row.getByRole("button", { name: `Edit permissions for ${agentName}` });
+    await edit.click();
+    const permissions = page.getByRole("dialog", { name: `Permissions for ${agentName}` });
+    await expect(permissions.getByLabel("cards:write")).toBeChecked();
+    await expect(permissions.getByLabel("loops:read")).not.toBeChecked();
+    await permissions.getByRole("button", { name: "Select all" }).click();
+    await expect(permissions.getByLabel("Decide in the editor")).toBeChecked();
+    await permissions.getByRole("button", { name: "Deselect all" }).click();
+    await expect(permissions.getByRole("button", { name: "Save permissions" })).toBeDisabled();
+    await permissions.getByLabel("boards:read").check();
+    await permissions.getByLabel("loops:read").check();
+    await permissions.getByRole("button", { name: "Save permissions" }).click();
+    await expect(permissions).toBeHidden();
+    await expect(row).toContainText("boards:read, loops:read");
+    const after = await mcpCall(page, token, "whoami");
+    expect(after.actor).toEqual(before.actor);
+    expect(after.scopes).toEqual(["boards:read", "loops:read"]);
+    await edit.click();
+    await expect(permissions.getByText("Added loops:read")).toBeVisible();
+    await expect(permissions.getByText("Removed cards:read, cards:write")).toBeVisible();
+    await permissions.getByRole("button", { name: "Cancel" }).click();
 
     await row.getByRole("button", { name: `Revoke ${agentName}` }).click();
     await page

@@ -166,8 +166,8 @@ docker compose exec backend env | grep TRALALA_EDITOR_DECISIONS   # TRALALA_EDIT
 ```
 
 From source, set the same line in `backend/.env` and restart the backend. Turning it on changes no
-key by itself: it lets a person who creates a key under **Settings** give that key the right
-**Decide in the editor**, and `/meta` reports `editor_decisions: true`. Read
+key by itself: it makes **Decide in the editor** available on new keys and when
+administrators edit their own keys under **Settings**, and `/meta` reports `editor_decisions: true`. Read
 [Security defaults](Security_defaults.md#deciding-in-the-editor) first: anyone who holds a key
 with that right can then decide in its owner's name. Setting it back to `false` makes every such
 decision a signed-in person's again; the keys that hold the right keep it, and it opens nothing

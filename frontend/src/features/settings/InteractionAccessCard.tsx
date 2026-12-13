@@ -13,6 +13,7 @@ import { AgentAccessGuide } from "./AgentAccessGuide";
 import { ConfirmDialog, type Confirmation } from "./ConfirmDialog";
 import { COPY_BY_HAND, copyText } from "./copyText";
 import { CredentialRow } from "./CredentialRow";
+import { EditPermissionsDialog } from "./EditPermissionsDialog";
 import { IssuedTokenDialog } from "./IssuedTokenDialog";
 import { NewAccessDialog } from "./NewAccessDialog";
 import { useApiMeta, useCredentials } from "./settingsQueries";
@@ -62,6 +63,7 @@ export function InteractionAccessCard({ isAdmin, currentUserId }: InteractionAcc
   const metaQuery = useApiMeta();
   const credentialsQuery = useCredentials(isAdmin);
 
+  const [editing, setEditing] = useState<Credential | null>(null);
   const [creating, setCreating] = useState(false);
   const [issued, setIssued] = useState<Credential | null>(null);
   const [asking, setAsking] = useState<KeyAction | null>(null);
@@ -163,6 +165,7 @@ export function InteractionAccessCard({ isAdmin, currentUserId }: InteractionAcc
         rotating={rotateMutation.isPending}
         revoking={revokeMutation.isPending && revokeMutation.variables.id === credential.id}
         hintId={showOwner ? othersHintId : mineHintId}
+        onPermissions={isAdmin ? () => setEditing(credential) : undefined}
         onRotate={() => setAsking({ type: "rotate", credential })}
         onRevoke={() => setAsking({ type: "revoke", credential })}
       />
@@ -185,10 +188,8 @@ export function InteractionAccessCard({ isAdmin, currentUserId }: InteractionAcc
           </Button>
         </div>
         <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-          A key for an agent on your own machine. It can read boards, open Loops, write the Info you
-          agree on, ask the local agents and track Tickets — never approve a plan, manage accounts
-          or change a board&apos;s structure. The key is shown once; &quot;last used&quot; is how
-          you recognise which machine is connected.
+          Review the permissions each agent needs. Anyone with a key can use its permissions. The
+          key is shown once. Last used helps you identify the connected machine.
         </p>
 
         <div className="mt-2">
@@ -237,6 +238,14 @@ export function InteractionAccessCard({ isAdmin, currentUserId }: InteractionAcc
         }}
       />
 
+      {editing && isAdmin ? (
+        <EditPermissionsDialog
+          credential={editing}
+          onClose={() => setEditing(null)}
+          onUpdated={invalidate}
+          onReload={setEditing}
+        />
+      ) : null}
       <NewAccessDialog
         open={creating}
         onOpenChange={setCreating}

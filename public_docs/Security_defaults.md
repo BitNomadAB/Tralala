@@ -33,7 +33,7 @@ decide. Every claim here is behaviour of this repository, not a promise about yo
   delivery is yours.
 - Roles are `admin` and `member`. A member holds every scope except `users:admin` and
   `credentials:admin`, which stay with the administrator. No token of any kind can hold those,
-  `loops:review` (the approvals), `boards:admin`, the `agents:*` scopes or `discussions:admin`
+  `loops:review` (the approvals), the `agents:*` scopes or `discussions:admin`
   ([the scope table](API.md#authentication)).
 
 ## Sessions
@@ -101,6 +101,15 @@ decides for itself whether to believe the `X-Forwarded-For` header it receives:
   Cost is bounded per discussion instead: at most four rounds, with a default token and time budget
   per run, and every key belongs to the account that issued it.
 
+The new key form selects all grantable rights by default, including board administration for
+administrators. Review the selection before issuing the key. Use **Deselect all** to grant
+only the permissions a particular agent needs. Existing keys retain their rights on upgrade.
+
+A signed-in administrator can edit an active key under **Permissions** within its owner's
+role. Only the owner can grant decision rights. An administrator editing another person's key
+cannot change that permission. For keys without an owner, only removal of ordinary rights is
+available. Changes and their history are saved together. The key value stays secret.
+
 ### Deciding in the editor
 
 Deciding in the editor is an opt-in with two switches, and with either one missing nothing changes:
@@ -110,8 +119,9 @@ Deciding in the editor is an opt-in with two switches, and with either one missi
   as `editor_decisions`.
 - **The right on a key**, the scope `loops:decide`, shown as **Decide in the editor** with the
   warning "Anyone who holds this key can then approve, clear a wait or confirm in your name." A
-  person may give it only while the setting is on, only when they create a key of their own, and
-  only beside another scope; asking for it while the setting is off is
+  person may give it to their own key at creation. Administrators may also add it to their own
+  existing keys. The form asks for explicit confirmation. The right requires another scope and
+  the installation setting. Asking for it at creation while the setting is off returns
   `422 editor_decisions_off`. A person may hold any number of keys, and each of them has the right
   or not; the list of keys shows which. No key can give itself or another key the right: issuing
   and rotating refuse every request that came through a key (`403 human_action_required`). The
@@ -120,7 +130,7 @@ Deciding in the editor is an opt-in with two switches, and with either one missi
   agent whether the installation allows deciding in the editor and whether its key has the right.
   The right changes nothing about expiry: such a key expires as any key does, a member's always,
   and an administrator may still choose `0` for one that never expires. That choice is the
-  administrator's own, such a key keeps the right until it is revoked, and the list of keys says
+  administrator's own, the owner can remove the right by editing an eligible key, and the list of keys says
   "never expires" beside it.
 
 With both switches on, `ask_person` brings five decisions to the person as a form in their

@@ -59,7 +59,7 @@ _HUMAN_NOTE = (
 _EDITOR_DECISIONS_NOTE = (
     "Deciding in the editor needs both switches: the installation's setting, which its operator "
     "turns on, and the right on this key, which only the signed-in person who owns the key can "
-    "give, and only to a new key. "
+    "give when issuing it or, as administrator, when editing their own key. "
     + FORM_RULE
     + " On a Fasttrack board, the same two switches also open fasttrack_decide for permitted "
     "daily decisions in the conversation. "
@@ -135,8 +135,8 @@ def whoami(services: IdentityReading, actor: ActorContext, args: ToolArguments) 
         "next_step": (
             "Call list_boards to find a board, then loop_summaries for where its Loops stand "
             "and list_tickets (with assignee me, a column, state or needs_person) for the Tickets "
-            "to choose from. A scope you lack is granted by the person who issued this key, with "
-            "a new key."
+            "to choose from. Ask an administrator to review missing permissions in Settings. "
+            "Only the owner can grant decision rights."
         ),
     }
 

@@ -40,7 +40,7 @@ from ..core.security import (
 from ..db.generated.registry import ActorsRow, UserCredentialsRow, UserInvitesRow
 from ..repositories.data_files import BootstrapPasswordFile
 from ..repositories.registry import RegistryRepositories, RegistryUnitOfWork
-from ..schemas.auth import CredentialCreate, PreferencesUpdate
+from ..schemas.auth import CredentialCreate, CredentialScopeUpdate, PreferencesUpdate
 from . import auth_sessions, auth_tokens
 from .auth_sessions import SESSION_TOUCH_INTERVAL_SECONDS, Preferences, SignedInActor, SignIn
 from .auth_tokens import CredentialEntry, CredentialIssued, stored_scopes
@@ -484,6 +484,18 @@ class AuthService:
             self.store, self.settings, actor, payload, stamp=self._stamp, new_id=self._new_id
         )
 
+    def change_scopes(
+        self, actor: ActorContext, credential_id: str, payload: CredentialScopeUpdate
+    ) -> CredentialEntry:
+        return auth_tokens.change_scopes(
+            self.store, self.settings, actor, credential_id, payload, stamp=self._stamp
+        )
+
+    def scope_history(
+        self, actor: ActorContext, credential_id: str
+    ) -> list[auth_tokens.ScopeChange]:
+        return auth_tokens.scope_history(self.store, actor, credential_id)
+
     def rotate_credential(self, actor: ActorContext, credential_id: str) -> CredentialIssued:
         return auth_tokens.rotate_credential(
             self.store, self.settings, actor, credential_id, stamp=self._stamp, new_id=self._new_id
@@ -493,7 +505,9 @@ class AuthService:
         self, actor: ActorContext, *, owner_id: str | None = None
     ) -> list[CredentialEntry]:
         """The caller's own agent access, or every token when an administrator asks."""
-        return auth_tokens.list_credentials(self.store, actor, owner_id=owner_id)
+        return auth_tokens.list_credentials(
+            self.store, self.settings, actor, owner_id=owner_id, now=self._stamp()
+        )
 
     def current_key(self, actor: ActorContext) -> auth_tokens.KeyIdentity | None:
         """The key this request authenticated with, for its holder; None for a session cookie."""

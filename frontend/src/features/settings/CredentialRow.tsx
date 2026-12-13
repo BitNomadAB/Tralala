@@ -1,4 +1,4 @@
-import { RefreshCw, Trash2 } from "lucide-react";
+import { History, RefreshCw, Settings2, Trash2 } from "lucide-react";
 import { useId } from "react";
 import { Badge } from "@/components/ui/badge";
 import { HeldButton } from "@/components/ui/held-button";
@@ -18,6 +18,7 @@ export function CredentialRow({
   rotating,
   revoking,
   hintId,
+  onPermissions,
   onRotate,
   onRevoke,
 }: {
@@ -27,11 +28,13 @@ export function CredentialRow({
   revoking: boolean;
   /** The id of the visible sentence that says what Rotate and Revoke do. */
   hintId: string;
+  onPermissions?: (() => void) | undefined;
   onRotate: () => void;
   onRevoke: () => void;
 }) {
   const stateId = useId();
   const state = credentialState(credential);
+  const canEdit = state === "active" && Boolean(credential.editable_scopes?.length);
   const revoked = state === "revoked";
   // A revoked key's buttons are described by its "revoked" badge, any other's by what they do.
   const describedBy = revoked ? stateId : hintId;
@@ -67,6 +70,18 @@ export function CredentialRow({
       <Badge id={stateId} tone={CREDENTIAL_TONES[state]}>
         {state}
       </Badge>
+      {onPermissions && (canEdit || (credential.scope_version ?? 1) > 1) ? (
+        <HeldButton
+          size="sm"
+          variant="outline"
+          held={rotating || revoking}
+          aria-label={`${canEdit ? "Edit permissions for" : "Permission history for"} ${credential.name}`}
+          onClick={onPermissions}
+        >
+          {canEdit ? <Settings2 size={14} /> : <History size={14} />}
+          {canEdit ? "Permissions" : "History"}
+        </HeldButton>
+      ) : null}
       <HeldButton
         size="icon"
         variant="ghost"

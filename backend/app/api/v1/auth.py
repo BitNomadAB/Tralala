@@ -11,12 +11,14 @@ from ...schemas.auth import (
     CredentialCreate,
     CredentialCreated,
     CredentialOut,
+    CredentialScopeUpdate,
     EnrolRequest,
     LoginRequest,
     LoginResponse,
     PasswordChange,
     PreferencesOut,
     PreferencesUpdate,
+    ScopeChangeOut,
 )
 from ...schemas.envelope import Envelope, OpenObject
 from ..deps import RequestContext, get_context, ok
@@ -189,6 +191,25 @@ def list_credentials(
 ) -> dict[str, object]:
     """Your own agent access; an administrator may list everybody's, optionally for one person."""
     return ok(request, ctx.services.auth.list_credentials(ctx.actor, owner_id=owner_id))
+
+
+@router.patch("/credentials/{credential_id}/scopes", response_model=Envelope[CredentialOut])
+def change_scopes(
+    credential_id: str,
+    payload: CredentialScopeUpdate,
+    ctx: Annotated[RequestContext, Depends(get_context)],
+    request: Request,
+) -> dict[str, object]:
+    return ok(request, ctx.services.auth.change_scopes(ctx.actor, credential_id, payload))
+
+
+@router.get("/credentials/{credential_id}/scopes", response_model=Envelope[list[ScopeChangeOut]])
+def scope_history(
+    credential_id: str,
+    ctx: Annotated[RequestContext, Depends(get_context)],
+    request: Request,
+) -> dict[str, object]:
+    return ok(request, ctx.services.auth.scope_history(ctx.actor, credential_id))
 
 
 @router.post("/credentials", response_model=Envelope[CredentialCreated], status_code=201)

@@ -20,6 +20,7 @@ from app.db.generated.registry import (
     BoardStatsRow,
     BoardTemplatesRow,
     BoardWorkRow,
+    CredentialChangesRow,
     IdempotencyRecordsRow,
     LogEntriesRow,
     LogSettingsRow,
@@ -126,6 +127,7 @@ class RegistryState:
     sign_ins: dict[str, UserCredentialsRow] = field(default_factory=dict[str, UserCredentialsRow])
     sessions: dict[str, SessionsRow] = field(default_factory=dict[str, SessionsRow])
     invites: dict[str, UserInvitesRow] = field(default_factory=dict[str, UserInvitesRow])
+    scope_changes: list[CredentialChangesRow] = field(default_factory=list[CredentialChangesRow])
     credentials: dict[str, ApiCredentialsRow] = field(
         default_factory=dict[str, ApiCredentialsRow]
     )
@@ -163,6 +165,7 @@ class RegistryState:
             dict(self.sign_ins),
             dict(self.sessions),
             dict(self.invites),
+            list(self.scope_changes),
             dict(self.credentials),
             dict(self.boards),
             dict(self.board_stats),
@@ -184,6 +187,7 @@ class RegistryState:
         self.sign_ins = snapshot.sign_ins
         self.sessions = snapshot.sessions
         self.invites = snapshot.invites
+        self.scope_changes = snapshot.scope_changes
         self.credentials = snapshot.credentials
         self.boards = snapshot.boards
         self.board_stats = snapshot.board_stats
@@ -277,6 +281,7 @@ def credential_row(
     revoked_at: str | None = None,
 ) -> ApiCredentialsRow:
     return ApiCredentialsRow(
+        scope_version=1,
         id=credential_id,
         actor_id=actor_id,
         name=f"Token {credential_id}",
@@ -727,6 +732,16 @@ class FakeCredentialRepository:
         if any(other.token_hash == row.token_hash for other in self._state.credentials.values()):
             raise ConstraintError("api_credentials.token_hash is unique")
         self._state.credentials[row.id] = row
+
+    def change_scopes(self, row: CredentialChangesRow) -> None:
+        current = self._state.credentials[row.credential_id]
+        self._state.credentials[row.credential_id] = current.__replace__(
+            scopes=row.new_scopes, scope_version=row.scope_version
+        )
+        self._state.scope_changes.append(row)
+
+    def scope_history(self, credential_id: str) -> list[CredentialChangesRow]:
+        return [r for r in reversed(self._state.scope_changes) if r.credential_id == credential_id]
 
     def touch(self, credential_id: str, *, now: str) -> None:
         credential = self._state.credentials.get(credential_id)

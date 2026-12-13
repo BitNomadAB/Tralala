@@ -17,11 +17,13 @@ from ...db import values
 from ...db.generated.registry import (
     ACTORS_COLUMNS,
     API_CREDENTIALS_COLUMNS,
+    CREDENTIAL_CHANGES_COLUMNS,
     SESSIONS_COLUMNS,
     USER_CREDENTIALS_COLUMNS,
     USER_INVITES_COLUMNS,
     ActorsRow,
     ApiCredentialsRow,
+    CredentialChangesRow,
     SessionsRow,
     UserCredentialsRow,
     UserInvitesRow,
@@ -160,6 +162,20 @@ _ADD_TOKEN = text(
     "  last_used_at, revoked_at)"
     " VALUES (:id, :actor_id, :owner_actor_id, :name, :token_hash, :scopes, :created_at,"
     "         :expires_at, :last_used_at, :revoked_at)"
+)
+_CHANGE_SCOPES = text(
+    "UPDATE api_credentials SET scopes = :new_scopes, scope_version = :scope_version"
+    " WHERE id = :credential_id"
+)
+_RECORD_CHANGE = text(
+    "INSERT INTO credential_changes"
+    " (credential_id, scope_version, actor_id, actor_type, old_scopes, new_scopes, changed_at)"
+    " VALUES (:credential_id, :scope_version, :actor_id, :actor_type,"
+    " :old_scopes, :new_scopes, :changed_at)"
+)
+_SCOPE_HISTORY = text(
+    f"SELECT {sql.column_list(CREDENTIAL_CHANGES_COLUMNS)}"  # noqa: S608 - from generated columns
+    " FROM credential_changes WHERE credential_id = :id ORDER BY scope_version DESC"
 )
 _TOUCH_TOKEN = text("UPDATE api_credentials SET last_used_at = :now WHERE id = :id")
 _REVOKE_TOKEN = text(
@@ -408,6 +424,23 @@ class SqlCredentialRepository:
                 "revoked_at": row.revoked_at,
             },
         )
+
+    def change_scopes(self, row: CredentialChangesRow) -> None:
+        params = {
+            "credential_id": row.credential_id,
+            "scope_version": row.scope_version,
+            "actor_id": row.actor_id,
+            "actor_type": row.actor_type,
+            "old_scopes": row.old_scopes,
+            "new_scopes": row.new_scopes,
+            "changed_at": row.changed_at,
+        }
+        self._connection.execute(_CHANGE_SCOPES, params)
+        self._connection.execute(_RECORD_CHANGE, params)
+
+    def scope_history(self, credential_id: str) -> list[CredentialChangesRow]:
+        result = self._connection.execute(_SCOPE_HISTORY, {"id": credential_id})
+        return [CredentialChangesRow.from_mapping(row) for row in result.mappings()]
 
     def touch(self, credential_id: str, *, now: str) -> None:
         self._connection.execute(_TOUCH_TOKEN, {"id": credential_id, "now": now})
