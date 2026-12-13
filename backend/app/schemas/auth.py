@@ -116,7 +116,23 @@ class CredentialCreate(StrictModel):
     expires_in_days: int | None = Field(default=None, ge=0, le=3650)
 
 
+class CredentialScopeUpdate(StrictModel):
+    scope_version: int = Field(ge=1, strict=True)
+    scopes: list[Scope] = Field(min_length=1)
+
+
+class ScopeChangeOut(OutModel):
+    scope_version: int
+    actor_id: str
+    actor_name: str
+    changed_at: str
+    added: list[str]
+    removed: list[str]
+
+
 class CredentialOut(OutModel):
+    scope_version: int
+    editable_scopes: list[str] = Field(default_factory=list)
     id: str
     actor_id: str
     actor_name: str | None = None

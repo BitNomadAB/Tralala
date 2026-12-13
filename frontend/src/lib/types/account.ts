@@ -12,7 +12,18 @@ export interface Actor {
   preferences?: UserPreferences | null;
 }
 
+export interface ScopeChange {
+  scope_version: number;
+  actor_name: string;
+  actor_id: string;
+  changed_at: string;
+  added: string[];
+  removed: string[];
+}
+
 export interface Credential {
+  scope_version?: number;
+  editable_scopes?: string[];
   id: string;
   actor_id: string;
   actor_name: string | null;

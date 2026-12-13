@@ -87,7 +87,7 @@ member may grant the scopes in `member_token_scopes`, an administrator also thos
 | --- | --- | --- |
 | `boards:read` | read boards, their columns and activity | member-issued |
 | `boards:write` | create, change, duplicate, archive and restore boards, templates and a Loop's agent choice; take a backup | admin-issued |
-| `boards:admin` | delete boards and templates, manage repositories, restore a backup, retry a migration | never |
+| `boards:admin` | delete boards and templates, manage repositories, restore a backup, retry a migration | admin-issued |
 | `cards:read` | read Tickets, labels, checklists, comments, attachments and search | member-issued |
 | `cards:write` | create, change, move, assign and archive Tickets; labels, checklists and attachments; a Ticket's workplace and wait | member-issued |
 | `comments:write` | comment on a Ticket, edit or delete a comment, retry a mention | member-issued |
@@ -95,7 +95,7 @@ member may grant the scopes in `member_token_scopes`, an administrator also thos
 | `loops:write` | create, change, cancel and archive a Loop; write its Info and notes; record QA results | member-issued |
 | `loops:generate` | start and cancel generation runs; hand in a candidate, a brief or QA instructions | member-issued |
 | `loops:review` | approve or reset an analysis or a RoadMap, accept the implementation, decide QA (a person only) | never |
-| `loops:decide` | the right to decide in the editor; given by the key's owner only while `editor_decisions` is on, and never alone. It opens no tool today | member-issued |
+| `loops:decide` | the right to decide in the editor; given by the key's owner only while `editor_decisions` is on, and never alone. Enables eligible Fasttrack decisions | member-issued |
 | `history:read` | search and read the history of completed Loops | member-issued |
 | `agents:read` | read agents and role templates | never |
 | `agents:write` | create, change, duplicate and test agents and role templates | never |
@@ -144,8 +144,17 @@ same way even when it could hold the scope.
 | GET | `/credentials` | signed-in person; own access, or every token with `credentials:admin` (`?owner_id=` narrows it) |
 | GET | `/credentials/mine` | signed-in person; their own access whatever their role |
 | POST | `/credentials` | signed-in person, never a token (`403 human_action_required`); an admin may grant any grantable scope, a member only `member_token_scopes` |
+| PATCH | `/credentials/{id}/scopes` | signed-in administrator, replace the scope selection on an active key |
+| GET | `/credentials/{id}/scopes` | signed-in administrator, permission changes newest first with actor, time, additions and removals |
 | POST | `/credentials/{id}/rotate` | the owner or `credentials:admin`, as a signed-in person, never a token (`403 human_action_required`); issues a new token and revokes the old one |
 | POST | `/credentials/{id}/revoke` | the owner or `credentials:admin` |
+
+The credentials list includes `scope_version` and `editable_scopes`. Send the current
+`scope_version` and the complete `scopes` array to change permissions. Keep locked selections
+unchanged. At least one scope other than `loops:decide` is required. Only the owner can change
+decision rights while the installation allows them. A stale version returns
+`409 version_conflict`. Reload the choices and review them before saving again. Using the key
+does not advance this version. The response is the updated list entry without the token or hash.
 
 A token is a person's **interaction agent access**: it is created as its own `agent` actor, records
 `owner_actor_id`, and is shown once. An administrator may grant any scope a token can hold. A member

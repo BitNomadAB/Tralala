@@ -77,13 +77,14 @@ async function keyWithTheRight(page: Page, name: string): Promise<string> {
   await expect(dialog.getByLabel("boards:read")).toBeVisible();
   await dialog.getByLabel("loops:read").check();
   const right = dialog.getByRole("checkbox", { name: "Decide in the editor" });
-  await expect(right).not.toBeChecked();
+  await expect(right).toBeChecked();
   await expect(
     dialog.getByText(
       "Anyone who holds this key can then approve, clear a wait or confirm in your name.",
     ),
   ).toBeVisible();
-  await right.check();
+  await expect(dialog.getByRole("button", { name: "Create access" })).toBeDisabled();
+  await dialog.getByLabel(/I allow this key/).check();
   await dialog.getByRole("button", { name: "Create access" }).click();
   const issued = page.getByRole("dialog", { name: "Copy this token now" });
   const token = await issued.getByLabel("New API token").inputValue();

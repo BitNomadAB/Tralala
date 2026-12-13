@@ -330,6 +330,7 @@ test.describe("accessibility in each theme", () => {
       await page.getByRole("button", { name: "New access key" }).click();
       const access = page.getByRole("dialog", { name: "New interaction agent access" });
       await access.getByLabel("Agent name").fill(uniqueName(`${kit} ${mode} agent`));
+      await access.getByRole("checkbox", { name: "Decide in the editor" }).uncheck();
       await access.getByRole("button", { name: "Create access" }).click();
       const issued = page.getByRole("dialog", { name: "Copy this token now" });
       await expect(issued.getByLabel("New API token")).toBeVisible();

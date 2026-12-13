@@ -15,6 +15,7 @@ from typing import Protocol
 from ..db.generated.registry import (
     ActorsRow,
     ApiCredentialsRow,
+    CredentialChangesRow,
     SessionsRow,
     UserCredentialsRow,
     UserInvitesRow,
@@ -170,6 +171,10 @@ class CredentialRepository(Protocol):
         ...
 
     def add(self, row: ApiCredentialsRow) -> None: ...
+
+    def change_scopes(self, row: CredentialChangesRow) -> None: ...
+
+    def scope_history(self, credential_id: str) -> list[CredentialChangesRow]: ...
 
     def touch(self, credential_id: str, *, now: str) -> None:
         """Record a use of the token."""

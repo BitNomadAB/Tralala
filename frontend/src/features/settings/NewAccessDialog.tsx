@@ -4,25 +4,22 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { HeldButton } from "@/components/ui/held-button";
-import { Field, FieldMessage, Input } from "@/components/ui/input";
+import { Field, Input } from "@/components/ui/input";
 import { SkeletonLine, WhenAnswered } from "@/components/ui/placeholder";
 import { useFieldErrors } from "@/components/ui/useFieldErrors";
 import { useToast } from "@/components/ui/useToast";
-import { DECIDE_LABEL, DECIDE_SCOPE, DECIDE_WARNING } from "@/lib/agentAccess";
+import { DECIDE_SCOPE } from "@/lib/agentAccess";
 import { api, ApiError } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { fieldProblems, problemAt, type FieldProblem } from "@/lib/fieldProblems";
 import type { Credential } from "@/lib/types";
 import { accessDefaults, type AccessDefaults } from "./accessDefaults";
+import { ScopePicker } from "./ScopePicker";
 import { useApiMeta } from "./settingsQueries";
 
 /** The first scope checkbox: where focus goes when the scopes are what is wrong. */
 const SCOPES_ID = "credential-scopes";
-const SCOPES_ERROR_ID = "credential-scopes-error";
-/** The right to decide in the editor, offered apart from the scopes with its warning. */
 const DECIDE_ID = "credential-decide";
-const DECIDE_WARNING_ID = "credential-decide-warning";
-const DECIDE_ERROR_ID = "credential-decide-error";
 
 /** The request fields of a new access, by the control that sends them, in the order they show. */
 const ACCESS_CONTROLS = {
@@ -78,16 +75,11 @@ function NewAccessForm({
 }: NewAccessProps & AccessDefaults & { onCancel: () => void }) {
   const toast = useToast();
   const [name, setName] = useState("");
-  // Start from the smallest useful set instead of the first N scopes in the catalogue, and keep it
-  // when /meta could not be read: both are valid for every role.
-  const [scopes, setScopes] = useState<string[]>(() => {
-    const candidates = ["boards:read", "cards:read"];
-    const known = scopeChoices.length > 0 ? scopeChoices : candidates;
-    return candidates.filter((scope) => known.includes(scope));
-  });
+  const [choices] = useState(() => (offerDecide ? [...scopeChoices, DECIDE_SCOPE] : scopeChoices));
+  const [scopes, setScopes] = useState(choices);
+  const [confirmed, setConfirmed] = useState(false);
   const [expires, setExpires] = useState(defaultExpiry);
-  // Never given by default: a person ticks it themselves, beside the warning.
-  const [decide, setDecide] = useState(false);
+  const needsConfirmation = scopes.includes(DECIDE_SCOPE) && !confirmed;
   const fields = useFieldErrors();
   const scopesError = fields.errorOf(SCOPES_ID);
   const decideError = fields.errorOf(DECIDE_ID);
@@ -96,7 +88,7 @@ function NewAccessForm({
     mutationFn: () =>
       api.createCredential({
         name: name.trim(),
-        scopes: offerDecide && decide ? [...scopes, DECIDE_SCOPE] : scopes,
+        scopes,
         expires_in_days: expires.trim() === "" ? undefined : Number(expires),
       }),
     onSuccess: onIssued,
@@ -118,9 +110,13 @@ function NewAccessForm({
         event.preventDefault();
         const problems = [
           ...problemAt("credential-name", name.trim() ? null : "Name the agent access."),
-          ...problemAt(SCOPES_ID, scopes.length > 0 ? null : "Choose at least one scope."),
+          ...problemAt(
+            SCOPES_ID,
+            scopes.some((scope) => scope !== DECIDE_SCOPE) ? null : "Choose at least one scope.",
+          ),
         ];
-        if (!fields.report(problems)) createMutation.mutate();
+        if (!fields.report(problems) && !needsConfirmation && !createMutation.isPending)
+          createMutation.mutate();
       }}
     >
       <Field
@@ -140,57 +136,21 @@ function NewAccessForm({
           maxLength={200}
         />
       </Field>
-      <fieldset
-        className="flex flex-col gap-1.5"
-        aria-describedby={scopesError ? SCOPES_ERROR_ID : undefined}
-      >
-        <legend className="text-xs font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
-          Scopes
-        </legend>
-        {scopeChoices.map((scope, position) => (
-          <label key={scope} className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              {...(position === 0 ? { id: SCOPES_ID } : {})}
-              checked={scopes.includes(scope)}
-              onChange={(event) => {
-                fields.set(SCOPES_ID, null);
-                setScopes((current) =>
-                  event.target.checked
-                    ? [...current, scope]
-                    : current.filter((value) => value !== scope),
-                );
-              }}
-            />
-            {scope}
-          </label>
-        ))}
-        {scopesError ? <FieldMessage id={SCOPES_ERROR_ID}>{scopesError}</FieldMessage> : null}
-      </fieldset>
-      {offerDecide ? (
-        <div className="flex flex-col gap-1">
-          <label className="flex items-center gap-2 text-sm font-medium">
-            <input
-              type="checkbox"
-              id={DECIDE_ID}
-              checked={decide}
-              aria-describedby={
-                decideError ? `${DECIDE_ERROR_ID} ${DECIDE_WARNING_ID}` : DECIDE_WARNING_ID
-              }
-              aria-invalid={decideError ? true : undefined}
-              onChange={(event) => {
-                fields.set(DECIDE_ID, null);
-                setDecide(event.target.checked);
-              }}
-            />
-            {DECIDE_LABEL}
-          </label>
-          {decideError ? <FieldMessage id={DECIDE_ERROR_ID}>{decideError}</FieldMessage> : null}
-          <p id={DECIDE_WARNING_ID} className="text-xs text-[var(--foreground)]">
-            {DECIDE_WARNING}
-          </p>
-        </div>
-      ) : null}
+      <ScopePicker
+        choices={choices}
+        selected={scopes}
+        confirm
+        confirmed={confirmed}
+        onConfirm={setConfirmed}
+        scopesError={scopesError}
+        decideError={decideError}
+        onChange={(next) => {
+          fields.set(SCOPES_ID, null);
+          fields.set(DECIDE_ID, null);
+          if (!next.includes(DECIDE_SCOPE)) setConfirmed(false);
+          setScopes(next);
+        }}
+      />
       <Field
         label="Expires in days"
         htmlFor="credential-expiry"
@@ -213,7 +173,7 @@ function NewAccessForm({
         <Button variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
-        <HeldButton type="submit" held={createMutation.isPending}>
+        <HeldButton type="submit" held={createMutation.isPending} disabled={needsConfirmation}>
           <ShieldCheck size={14} /> Create access
         </HeldButton>
       </div>
@@ -223,8 +183,7 @@ function NewAccessForm({
 
 /**
  * A person issues a key for an interaction agent on their own machine. Opened before /meta has
- * answered, the dialog draws the form's outline until it has; a failed /meta is said above the
- * form, which then offers what it can and leaves the rest to the server.
+ * answered, the dialog draws the form's outline until it has; a failed /meta can be retried before choosing permissions.
  */
 export function NewAccessDialog({
   open,
@@ -237,22 +196,26 @@ export function NewAccessDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         title="New interaction agent access"
-        description="Scopes decide what the agent may do. Grant what it needs, nothing more."
+        description="All available permissions start selected. Clear any the agent does not need."
       >
         <WhenAnswered queries={[metaQuery]} what="the rights you can give" shape={FORM_SHAPE}>
           {() => (
             <>
-              {metaQuery.isError ? (
-                <p role="alert" className="mb-3 text-xs text-[var(--destructive)]">
-                  {describeError(metaQuery.error, "The rights you can give could not be read.")}
-                </p>
-              ) : null}
-              <NewAccessForm
-                isAdmin={isAdmin}
-                {...accessDefaults(isAdmin, metaQuery.data)}
-                onIssued={onIssued}
-                onCancel={() => onOpenChange(false)}
-              />
+              {!metaQuery.data ? (
+                <>
+                  <p role="alert" className="mb-3 text-xs text-[var(--destructive)]">
+                    {describeError(metaQuery.error, "The rights you can give could not be read.")}
+                  </p>
+                  <Button onClick={() => void metaQuery.refetch()}>Try again</Button>
+                </>
+              ) : (
+                <NewAccessForm
+                  isAdmin={isAdmin}
+                  {...accessDefaults(isAdmin, metaQuery.data)}
+                  onIssued={onIssued}
+                  onCancel={() => onOpenChange(false)}
+                />
+              )}
             </>
           )}
         </WhenAnswered>

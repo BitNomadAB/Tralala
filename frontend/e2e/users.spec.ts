@@ -33,6 +33,7 @@ test("an administrator creates a member who cannot manage accounts", async ({ pa
   const accessDialog = page.getByRole("dialog", { name: "New interaction agent access" });
   await accessDialog.getByLabel("Agent name").fill("member desktop");
   await expect(accessDialog.getByText("boards:write", { exact: true })).toHaveCount(0);
+  await accessDialog.getByRole("checkbox", { name: "Decide in the editor" }).uncheck();
   await accessDialog.getByRole("button", { name: "Create access" }).click();
   await expect(page.getByRole("dialog", { name: "Copy this token now" })).toBeVisible();
   const token = await page.getByLabel("New API token").inputValue();
@@ -93,6 +94,7 @@ test("disabling a person revokes the agent access they issued", async ({ page, b
     name: "New interaction agent access",
   });
   await accessDialog.getByLabel("Agent name").fill("owner desktop");
+  await accessDialog.getByRole("checkbox", { name: "Decide in the editor" }).uncheck();
   await accessDialog.getByRole("button", { name: "Create access" }).click();
   await expect(memberPage.getByRole("dialog", { name: "Copy this token now" })).toBeVisible();
   const token = await memberPage.getByLabel("New API token").inputValue();

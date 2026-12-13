@@ -33,7 +33,7 @@ from app.core.security import (
     read_session_value,
 )
 from app.repositories.registry import RegistryUnitOfWork
-from app.schemas.auth import CredentialCreate, PreferencesUpdate
+from app.schemas.auth import CredentialCreate, CredentialScopeUpdate, PreferencesUpdate
 from app.services.auth import AuthService, stored_scopes
 from tests.unit.fakes.data_files import FakeBootstrapPasswordFile
 from tests.unit.fakes.registry import (
@@ -1046,6 +1046,7 @@ def test_an_administrator_issues_a_token_that_is_stored_hashed_and_returned_once
         "owner_actor_id": ADMIN_ID,
         "name": "Helper",
         "scopes": ["boards:write"],
+        "scope_version": 1,
         "created_at": NOW_TEXT,
         "expires_at": "2026-11-13T10:00:00Z",
         "revoked_at": None,
@@ -1185,6 +1186,8 @@ def test_a_member_lists_only_their_own_tokens_whatever_they_ask(registry: Regist
         "actor_name": "Agent mine",
         "owner_name": "Bob",
         "name": "Token mine",
+        "scope_version": 1,
+        "editable_scopes": [],
         "scopes": ["boards:read", "cards:read"],
         "created_at": CREATED,
         "expires_at": None,
@@ -1572,3 +1575,89 @@ def test_fasttrack_decision_actor_refuses_when_any_gate_is_closed(
         registry.service.fasttrack_decision_actor(key, workflow_mode=mode)
     assert refused.value.code == "human_action_required"
     assert refused.value.details == {"action": "Fasttrack decision", "reason": expected_reason}
+
+
+def test_edit_keeps_identity_and_history_and_rejects_stale_saves(deciding: Registry) -> None:
+    service = deciding.service
+    raw = add_token(deciding, "key", owner=ADMIN_ID)
+    initial = deciding.state.credentials["key"]
+    assert service.actor_from_token(raw).has_scope("boards:read")
+    edit = CredentialScopeUpdate(scope_version=1, scopes=["cards:read", "loops:decide"])
+    result = service.change_scopes(ADMIN, "key", edit)
+    assert result["scope_version"] == 2
+    assert "token" not in result and "token_hash" not in result
+    assert DECIDE_SCOPE in result["editable_scopes"]
+    current = service.actor_from_token(raw)
+    assert current.scopes == frozenset(edit.scopes)
+    assert current.actor_id == initial.actor_id
+    assert deciding.state.credentials["key"].token_hash == initial.token_hash
+    assert service.scope_history(ADMIN, "key") == [
+        {
+            "scope_version": 2,
+            "actor_id": ADMIN_ID,
+            "actor_name": ADMIN.actor_name,
+            "changed_at": NOW_TEXT,
+            "added": [DECIDE_SCOPE],
+            "removed": ["boards:read"],
+        }
+    ]
+    with pytest.raises(Conflict) as stale:
+        service.change_scopes(ADMIN, "key", edit)
+    assert stale.value.code == "version_conflict"
+    assert (
+        service.change_scopes(ADMIN, "key", edit.model_copy(update={"scope_version": 2})) == result
+    )
+    service.change_scopes(
+        ADMIN, "key", CredentialScopeUpdate(scope_version=2, scopes=["cards:read"])
+    )
+    with pytest.raises(Forbidden):
+        service.editor_decision_actor(current)
+    assert len(service.scope_history(ADMIN, "key")) == 2
+    assert service.rotate_credential(ADMIN, "key")["scopes"] == ["cards:read"]
+
+
+@pytest.mark.parametrize("caller", [MEMBER, AGENT])
+def test_only_admin_sessions_edit_or_read_history(registry: Registry, caller: ActorContext) -> None:
+    add_token(registry, "key")
+    with pytest.raises(Forbidden):
+        registry.service.change_scopes(
+            caller, "key", CredentialScopeUpdate(scope_version=1, scopes=["cards:read"])
+        )
+    with pytest.raises(Forbidden):
+        registry.service.scope_history(caller, "key")
+    assert not registry.state.scope_changes
+
+
+def test_edit_enforces_owner_and_legacy_limits(deciding: Registry) -> None:
+    service = deciding.service
+    add_token(deciding, "other", scopes='["cards:read","loops:decide"]')
+    add_token(deciding, "member")
+    add_token(deciding, "legacy", owner=None)
+    small = CredentialScopeUpdate(scope_version=1, scopes=["cards:read"])
+    wider = CredentialScopeUpdate(scope_version=1, scopes=["boards:write"])
+    decide = CredentialScopeUpdate(scope_version=1, scopes=["cards:read", "loops:decide"])
+    for key, update in [("other", small), ("legacy", wider), ("member", wider), ("member", decide)]:
+        with pytest.raises(Forbidden):
+            service.change_scopes(ADMIN, key, update)
+    retained = service.change_scopes(
+        ADMIN,
+        "other",
+        CredentialScopeUpdate(scope_version=1, scopes=["boards:read", "loops:decide"]),
+    )
+    assert DECIDE_SCOPE not in retained["editable_scopes"]
+    assert DECIDE_SCOPE in retained["scopes"]
+    assert service.change_scopes(ADMIN, "legacy", small)["editable_scopes"] == ["cards:read"]
+
+
+def test_edit_requires_live_key_and_enabled_decisions(registry: Registry) -> None:
+    add_token(registry, "expired", expires_at=EARLIER)
+    add_token(registry, "revoked", revoked_at=EARLIER)
+    add_token(registry, "disabled", disabled=True)
+    add_token(registry, "own", owner=ADMIN_ID)
+    change = CredentialScopeUpdate(scope_version=1, scopes=["cards:read", "loops:decide"])
+    for key in ["expired", "revoked", "disabled"]:
+        with pytest.raises((Conflict, NotFound)):
+            registry.service.change_scopes(ADMIN, key, change)
+    with pytest.raises(Forbidden):
+        registry.service.change_scopes(ADMIN, "own", change)
+    assert not registry.state.scope_changes

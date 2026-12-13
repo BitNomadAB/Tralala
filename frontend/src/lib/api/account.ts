@@ -4,6 +4,7 @@ import type {
   Credential,
   InviteCreated,
   Role,
+  ScopeChange,
   UserAccount,
   UserPreferences,
 } from "../types";
@@ -55,6 +56,19 @@ export const accountApi = {
     expires_in_days?: number | undefined;
   }): Promise<Credential> {
     return json(await request<Credential>("/credentials", { method: "POST", body: payload }));
+  },
+
+  async changeScopes(id: string, scopeVersion: number, scopes: string[]): Promise<Credential> {
+    return json(
+      await request<Credential>(`/credentials/${id}/scopes`, {
+        method: "PATCH",
+        body: { scope_version: scopeVersion, scopes },
+      }),
+    );
+  },
+
+  async scopeHistory(id: string): Promise<ScopeChange[]> {
+    return json(await request<ScopeChange[]>(`/credentials/${id}/scopes`));
   },
 
   async revokeCredential(credentialId: string): Promise<void> {

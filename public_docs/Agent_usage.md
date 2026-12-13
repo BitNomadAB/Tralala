@@ -29,8 +29,16 @@ This page is about the outside one.
 is shown once and belongs to that account, so disabling the account revokes it. A key is always
 issued by a signed-in person, never by another key.
 
-Give the key what the work needs, nothing more. These are the scopes a key may hold and the tools
-each one opens (a tool that lists two scopes needs both):
+All permissions available to you start selected. Review the list before creating the key.
+Use **Deselect all** to start with an empty selection or **Select all** to restore every available
+permission. If you keep **Decide in the editor**, confirm that the holder can act in your name.
+
+An administrator can open **Settings → Permissions** on an active key. The form starts with
+the saved choices. Review additions and removals and choose **Save permissions**. The same key
+uses the new rights on its next request. Call `whoami` to check them if the key has `boards:read`.
+The permission history records who changed the selection and when.
+
+Each tool needs all the scopes listed for it.
 
 | Scope | Opens | Who may grant it |
 | --- | --- | --- |
@@ -45,11 +53,12 @@ each one opens (a tool that lists two scopes needs both):
 | `discussions:write` | `ask_agents`, `reply_discussion`, `open_discussion`, `ask_globally`, `close_discussion`, `reopen_discussion`, `edit_discussion`, `delete_discussion`, `route_discussion`, `open_private_thread` | anyone signed in |
 | `history:read` | no tool; the REST history of completed Loops | anyone signed in |
 | `boards:write` | no tool; the REST routes that change boards, templates and backups | an administrator |
+| `boards:admin` | administrative board operations over REST, including deletion and restore | an administrator |
 | `discussions:vote` | no tool and, today, no route | an administrator |
-| `loops:decide` | no tool: the right to decide in the editor, beside another scope | the key's owner, only while `TRALALA_EDITOR_DECISIONS` is on |
+| `loops:decide` | editor decisions and eligible Fasttrack decisions, beside another scope | the key's owner, only while `TRALALA_EDITOR_DECISIONS` is on |
 
-No key can hold `loops:review` (the approvals), `boards:admin`, the `agents:*` scopes,
-`discussions:admin`, `credentials:admin` or `users:admin`, so a key cannot approve, administer
+No key can hold `loops:review` (the approvals), the `agents:*` scopes,
+`discussions:admin`, `credentials:admin` or `users:admin`, so a key cannot administer
 agents or accounts, or issue another key. `whoami` tells a connected agent which scopes its key
 holds, what each missing one would open, which decisions only a person makes, and whether the
 installation allows deciding in the editor and its key has that right (`editor_decisions`).
