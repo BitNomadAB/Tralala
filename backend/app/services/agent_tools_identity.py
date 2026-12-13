@@ -40,32 +40,29 @@ HUMAN_DECISIONS: tuple[str, ...] = (
 """The decisions AGENTS.md rule 11a keeps for a signed-in person, in the rule's words; the
 catalogue guard holds this tuple to its own list of them."""
 
+KEY_PERMISSIONS_RULE = (
+    "A signed-in administrator can edit an active key in Settings under Permissions. "
+    "Only the owner can grant loops:decide. Changes apply on the next request. "
+    "Refresh tools/list and call whoami with boards:read. Reconnect if the client caches tools."
+)
+
 _HUMAN_NOTE = (
-    "A signed-in person makes these decisions; a key is refused with human_action_required "
-    "whatever its scopes. Info stays yours to write while the Loop is draft or under analysis "
-    "review; once planning has started, editing it is a person's. "
-    "A Loop without a plan leaves draft with its first Ticket, so its Info is a person's from "
-    "then on, and accepting its implementation is what closes it. The one exception: where the "
-    "installation allows it and the person gave this key the right, they may approve the "
-    "analysis or the RoadMap, clear a wait, confirm their task or accept the implementation in "
-    "their editor, as a form ask_person brings them; a reset, QA and closing a Loop never. "
-    "You record POC decisions and what is missing (record_poc_decision, report_missing) and read "
-    "the answers (list_poc_decisions); a person answers them and writes the Loop's stop list and "
-    "its work instruction. "
+    "These decisions belong to people. Ordinary key calls are refused with human_action_required. "
+    "You may write Info during draft or analysis review. A Loop without a plan leaves draft with "
+    "its first Ticket. Then only a person edits Info. Where enabled, ask_person can collect the "
+    "person's own form answer and fasttrack_decide can carry out their explicit daily decisions "
+    "on Fasttrack boards, including POC approval and Loop closure. Record reversible choices "
+    "with record_poc_decision, report_missing for missing inputs and read list_poc_decisions. "
     + DECISION_LINK_RULE
 )
 
 
 _EDITOR_DECISIONS_NOTE = (
-    "Deciding in the editor needs both switches: the installation's setting, which its operator "
-    "turns on, and the right on this key, which only the signed-in person who owns the key can "
-    "give when issuing it or, as administrator, when editing their own key. "
+    "The installation must enable editor decisions and the owner must grant this key the right. "
     + FORM_RULE
-    + " On a Fasttrack board, the same two switches also open fasttrack_decide for permitted "
-    "daily decisions in the conversation. "
+    + " "
     + FASTTRACK_DECIDE_RULE
-    + " With either switch missing (or on any Strict board for fasttrack_decide), every decision "
-    "in human_only is refused with human_action_required."
+    + " An unauthorized decision is refused with human_action_required."
 )
 
 
@@ -135,8 +132,7 @@ def whoami(services: IdentityReading, actor: ActorContext, args: ToolArguments) 
         "next_step": (
             "Call list_boards to find a board, then loop_summaries for where its Loops stand "
             "and list_tickets (with assignee me, a column, state or needs_person) for the Tickets "
-            "to choose from. Ask an administrator to review missing permissions in Settings. "
-            "Only the owner can grant decision rights."
+            "to choose from. " + KEY_PERMISSIONS_RULE
         ),
     }
 
@@ -150,7 +146,7 @@ def identity_tools() -> list[AgentTool]:
                 "Say which key you are using and what it may do: the key's name, who issued it "
                 "and when it expires, your scopes and the tools they open, the scopes you lack "
                 "and what each would open, the decisions only a person can make, and whether "
-                "this installation and key allow deciding in the editor. Call it first."
+                "this key can use editor forms or fasttrack_decide. Call it first."
             ),
             scopes=("boards:read",),
             input_schema=object_schema({}),
@@ -159,4 +155,11 @@ def identity_tools() -> list[AgentTool]:
     ]
 
 
-__all__ = ["HUMAN_DECISIONS", "IdentityReading", "identity_tools", "tools_and_gaps", "whoami"]
+__all__ = [
+    "HUMAN_DECISIONS",
+    "KEY_PERMISSIONS_RULE",
+    "IdentityReading",
+    "identity_tools",
+    "tools_and_gaps",
+    "whoami",
+]

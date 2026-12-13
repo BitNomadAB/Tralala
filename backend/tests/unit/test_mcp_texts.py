@@ -41,6 +41,7 @@ from app.api.mcp_protocol import (
 )
 from app.core.config import Settings, checked_public_url
 from app.core.context import DECIDE_SCOPE, MEMBER_TOKEN_SCOPES, SCOPES, ActorContext
+from app.services.agent_tools_fasttrack import FASTTRACK_DECIDE_ACTIONS
 
 PUBLIC_DOCS = Path(__file__).resolve().parents[3] / "public_docs"
 FRONTEND = PUBLIC_DOCS.parent / "frontend" / "src"
@@ -355,8 +356,10 @@ def test_the_entry_tells_the_client_what_to_ask_its_person_for(settings: Setting
         "tell your person exactly this, in their language:",
         '1. "Sign in to Tralala, open Settings and press New access key.',
         "it is shown once.",
-        "Give it to me in this session, or put it yourself where I tell you this client reads "
-        "it.",
+        "All available permissions start selected.",
+        "Deselect all",
+        "Select all",
+        "Never paste the key into chat.",
         "Tell me whether I may add Tralala to this client's configuration myself",
         "Ask for nothing else: no password, no user name, no session cookie.",
         "never show it back in full.",
@@ -396,6 +399,39 @@ def test_the_entry_keeps_the_key_in_the_clients_configuration_and_changes_nothin
         "Once the key is in place and the connection works, leave it where it is: do not move "
         "it, copy it or store it a second time."
     ) in ask
+
+
+def test_decision_guidance_matches_the_worker_catalogue(settings: Settings) -> None:
+    entry = llms_txt(settings)
+    workflow = document_text("/llms/workflow.md", settings)
+    tools = document_text("/llms/tools.md", settings)
+    rest = document_text("/llms/rest.md", settings)
+    for surface in (entry, workflow, tools, mcp.INSTRUCTIONS):
+        for keyword in (
+            "board.workflow_mode",
+            "loop.execution_policy",
+            "fasttrack_decide",
+            "Strict",
+            "record_poc_decision",
+            "report_missing",
+        ):
+            assert keyword in surface
+        assert "No token can close a Loop" not in surface
+        assert "Only a signed-in person closes a Loop" not in surface
+    for surface in (workflow, tools, mcp.INSTRUCTIONS):
+        assert "loops:decide" in surface
+        assert "TRALALA_EDITOR_DECISIONS" in surface
+        assert "explicitly asked for or approved" in surface
+        assert "accept_open_poc_decisions" in surface
+        assert "formal QA" in surface
+    for action in FASTTRACK_DECIDE_ACTIONS:
+        assert f"`{action}`" in tools.split("## The tools")[0]
+    for surface in (entry, rest, tools, mcp.INSTRUCTIONS):
+        assert "tools/list" in surface and "Permissions" in surface
+    assert "`PATCH /api/v1/credentials/{credential_id}/scopes`" in rest
+    assert "`scope_version`" in rest and "`editable_scopes`" in rest
+    assert "No MCP tool edits a key" in rest
+    assert "Review QA" in workflow and "fasttrack_verified" in workflow
 
 
 def test_the_entry_says_how_to_check_the_connection(settings: Settings) -> None:

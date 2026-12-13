@@ -60,11 +60,29 @@ FASTTRACK_DECIDE_ACTIONS: Final[tuple[str, ...]] = (
     "approve_poc_decisions",
     "close_loop",
 )
+PLANNING_RULE: Final = (
+    "Check read_loop for board.workflow_mode and loop.execution_policy. Strict always enforces "
+    "gated review of both analysis and RoadMap. Fasttrack supports gated too. With analysis_gate, "
+    "analysis approval is required and a valid RoadMap publishes automatically. With "
+    "autopilot, a current complete analysis can go straight to RoadMap planning and is approved "
+    "when the valid RoadMap publishes."
+)
 FASTTRACK_DECIDE_RULE: Final = (
     "Only call fasttrack_decide on a Fasttrack board after the person in the conversation "
-    "explicitly asked for or approved the decision (except what is already automatic in "
-    "autopilot); never call it unilaterally."
+    "explicitly asked for or approved that decision. Never infer consent from autopilot. "
+    "It requires TRALALA_EDITOR_DECISIONS on and an active owner's key with loops:decide, "
+    "loops:read and cards:read. Strict boards refuse it even if tools/list shows it. "
+    "Resets, cancellation, stop lists, work instructions, board mode changes, formal QA and "
+    "key management stay in Tralala."
 )
+FASTTRACK_ACTION_RULE: Final = (
+    "For approve_poc_decisions pass decision_id for one OK. Omitting it approves all open "
+    "POC decisions, excluding missing items unless include_missing is true. Get explicit "
+    "consent for bulk actions. Use close_loop only for an approved close after verification "
+    "(fasttrack_verified with a plan, no QA without a plan). Closing leaves POC decisions "
+    "alone unless accept_open_poc_decisions is true, which still excludes missing items."
+)
+
 
 _ANALYSIS_KINDS: Final = ("info", "analysis_ai", "analysis")
 _ROADMAP_KINDS: Final = ("info", "analysis_ai", "analysis", "roadmap_ai", "roadmap")
@@ -261,13 +279,11 @@ def fasttrack_tools(board_id: ArgumentSchema) -> list[AgentTool]:
             name=FASTTRACK_DECIDE,
             description=(
                 "Carry out a permitted daily decision on a Fasttrack board as your key's owner: "
-                "approve_analysis, approve_roadmap, confirm_ticket, confirm_all_tickets, "
-                "clear_wait, approve_poc_decisions or close_loop. Requires "
-                "TRALALA_EDITOR_DECISIONS on, board workflow_mode fasttrack and loops:decide on "
-                "your key; Strict boards and sensitive actions (reset, cancel, stop list, work "
-                "instruction, formal QA, board mode changes) are always refused with 403 "
-                "human_action_required. "
+                + ", ".join(FASTTRACK_DECIDE_ACTIONS)
+                + ". "
                 + FASTTRACK_DECIDE_RULE
+                + " "
+                + FASTTRACK_ACTION_RULE
             ),
             scopes=("loops:decide", "loops:read", "cards:read"),
             input_schema=object_schema(
@@ -277,11 +293,7 @@ def fasttrack_tools(board_id: ArgumentSchema) -> list[AgentTool]:
                     "action": {
                         "type": "string",
                         "enum": list(FASTTRACK_DECIDE_ACTIONS),
-                        "description": (
-                            "Decision to perform: approve_analysis, approve_roadmap, "
-                            "confirm_ticket, confirm_all_tickets, clear_wait, "
-                            "approve_poc_decisions or close_loop"
-                        ),
+                        "description": "Decision to perform. Choose one of the listed actions.",
                     },
                     "card_id": string_argument(
                         "Ticket id; required for confirm_ticket and clear_wait"
@@ -331,9 +343,11 @@ def fasttrack_tools(board_id: ArgumentSchema) -> list[AgentTool]:
 
 
 __all__ = [
+    "FASTTRACK_ACTION_RULE",
     "FASTTRACK_DECIDE",
     "FASTTRACK_DECIDE_ACTIONS",
     "FASTTRACK_DECIDE_RULE",
+    "PLANNING_RULE",
     "FasttrackDeciding",
     "fasttrack_decide",
     "fasttrack_tools",

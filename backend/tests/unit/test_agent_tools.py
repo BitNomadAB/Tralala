@@ -181,7 +181,10 @@ def test_the_shared_workspace_reads_starts_works_and_follows_up(workflow: str) -
     # The names as the text spells them, in backticks: this tests the document, not the tools.
     order = ("`create_loop`", "`write_info`", "`write_analysis`", "`write_roadmap`")
     assert [starting.index(name) for name in order] == sorted(starting.index(n) for n in order)
-    assert starting.count("a person approves it") == 2
+    for policy in ("gated", "analysis_gate", "autopilot"):
+        assert policy in starting
+    assert "Strict always enforces gated" in starting
+    assert "Fasttrack supports gated too" in starting
     working = workspace.split("### Working a Ticket", 1)[1].split("### Follow-ups", 1)[0]
     order = ("`read_ticket`", "`comment_ticket`", "`set_ticket_wait`", "`complete_ticket`")
     assert [working.index(name) for name in order] == sorted(working.index(n) for n in order)
@@ -229,7 +232,7 @@ def test_the_workflow_and_the_instructions_describe_both_paths(workflow: str) ->
         "or in a Loop without a plan that has Tickets",
         "every Ticket there is keyed <LoopKey>-UNP-<nnn>",
         "An analysis handed in puts the Loop on the planned path instead.",
-        "Only a signed-in person closes a Loop.",
+        "Use close_loop only for an approved close after verification",
     ):
         assert part in INSTRUCTIONS, part
     assert "work in a Loop without a plan" in CATALOGUE["create_ticket"].description

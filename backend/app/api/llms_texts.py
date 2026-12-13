@@ -36,8 +36,7 @@ DOCUMENTS: tuple[LlmsDocument, ...] = (
     LlmsDocument(
         "/llms/workflow.md",
         "Working in Tralala",
-        "Boards, Loops and Tickets, how work is planned and done, and the rules that never "
-        "change. Read it before your first change.",
+        "Strict and Fasttrack planning, POC decisions, stops, Ticket completion and QA.",
         workflow_md,
     ),
     LlmsDocument(
@@ -49,7 +48,7 @@ DOCUMENTS: tuple[LlmsDocument, ...] = (
     LlmsDocument(
         "/llms/rest.md",
         "REST API",
-        "the same operations over REST: authentication, the envelope, the routes and the limits.",
+        "authentication, editable key permissions, routes, responses and limits.",
         rest_md,
     ),
 )

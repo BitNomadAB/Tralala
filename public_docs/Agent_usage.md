@@ -36,7 +36,9 @@ permission. If you keep **Decide in the editor**, confirm that the holder can ac
 An administrator can open **Settings → Permissions** on an active key. The form starts with
 the saved choices. Review additions and removals and choose **Save permissions**. The same key
 uses the new rights on its next request. Call `whoami` to check them if the key has `boards:read`.
-The permission history records who changed the selection and when.
+Refresh `tools/list` or reconnect if your client still shows the previous tools.
+Only the owner can grant `loops:decide`. The permission history records who changed the
+selection and when.
 
 Each tool needs all the scopes listed for it.
 
@@ -63,8 +65,9 @@ agents or accounts, or issue another key. `whoami` tells a connected agent which
 holds, what each missing one would open, which decisions only a person makes, and whether the
 installation allows deciding in the editor and its key has that right (`editor_decisions`).
 
-A coding session's key takes every scope a member may grant (the first ten rows); the right to
-decide in the editor is a separate choice ([Security defaults](Security_defaults.md#deciding-in-the-editor)). A read-only
+Keep only the permissions the session needs. Review
+[the risks of deciding in the editor](Security_defaults.md#deciding-in-the-editor) before
+confirming that choice. A read-only
 reviewer needs `boards:read`, `loops:read`, `cards:read`, `discussions:read` and `history:read`.
 
 ## 2. Connect
@@ -305,10 +308,10 @@ In the order the catalogue, `tools/list` and `/llms/tools.md` give them:
 | `run_analysis` | `loops:generate` | ask the Loop's analysis agent for a candidate |
 | `read_instructions` | `loops:generate` | the instructions a board agent works under for an analysis, a RoadMap or their briefs, word for word, before you write one yourself |
 | `write_analysis` | `loops:generate` | hand in your own analysis, in the same schema and review as a generated one, with its brief (a sign), which it requires |
-| `run_roadmap` | `loops:generate` | ask for the RoadMap candidate once the analysis is approved |
+| `run_roadmap` | `loops:generate` | ask for a RoadMap after analysis approval or when autopilot allows it |
 | `write_roadmap` | `loops:generate` | hand in your own RoadMap, every Ticket with its face for people; short Phase and Ticket ids become stable UUIDs |
 | `write_brief` | `loops:generate` | write the brief for people of the current analysis or RoadMap |
-| `ask_person` | `loops:read`, `cards:read` | ask your person for a decision only a person takes (an analysis or RoadMap to approve, a wait to clear, a person's task to confirm, the implementation or QA to accept) and later learn what they decided; it asks and reports, and never takes the decision |
+| `ask_person` | `loops:read`, `cards:read` | ask your person for a decision only a person takes (an analysis or RoadMap to approve, a wait to clear, a person's task to confirm, the implementation or QA to accept) and later learn what they decided; only the person may answer an editor form |
 | `fasttrack_decide` | `loops:decide`, `loops:read`, `cards:read` | on a Fasttrack board with `TRALALA_EDITOR_DECISIONS=true` and `loops:decide`, carry out the person's explicitly approved daily decision (`approve_analysis`, `approve_roadmap`, `confirm_ticket`, `confirm_all_tickets`, `clear_wait`, `approve_poc_decisions`, `close_loop`); always refused on Strict boards |
 | `ask_agents` | `discussions:write` | ask the board's agents about a Ticket, or under a title about the board, and run one round, inline or in the `background`; your person sees it on the Ticket or in the board's Discussions |
 | `read_discussion` | `discussions:read` | read a thread: whether it is open or closed, its synthesis and each agent's position, the reasoning with `include_prose`; reading marks it read for you |
@@ -364,6 +367,22 @@ passed, a merge, a deploy, what is still open) is a note, and work found along t
 follow-up Ticket. The code changes stay in the repository; the plan stays in Tralala.
 
 ### Planning a Loop together
+
+Check `board.workflow_mode` and `loop.execution_policy` in `read_loop`.
+Strict always uses `gated`. Fasttrack can also use `gated`. In both cases the example
+below applies, with separate reviews of the analysis and the RoadMap.
+
+On Fasttrack, `analysis_gate` requires analysis approval and automatically publishes a valid
+RoadMap. With `autopilot`, a complete current analysis is enough to start the RoadMap.
+The server approves the analysis when publishing the valid plan. Check the returned state
+before asking for another decision. Neither policy authorizes an agent to make decisions.
+
+With [Fasttrack decisions enabled](Security_defaults.md#fasttrack-boards-and-chat-driven-decisions),
+use `fasttrack_decide` only for a decision your person explicitly requested or approved.
+The tool can appear in the client's list even when the target board is Strict.
+Review QA in the Loop. A QA task is separate from delivery progress and cannot be finished
+with `complete_ticket`. A verified Fasttrack close on a planned Loop records
+`fasttrack_verified`. Formal QA stays in Tralala.
 
 ```text
 whoami                          -> what this key may do, when it expires, what only a person decides
@@ -646,9 +665,21 @@ from its first Ticket (`ready`, then `in_progress` once one is done), and `loop_
 board agent writes through `run_analysis`) puts the Loop on the planned path instead, so do that
 only when your person wants the plan. From the first Ticket on, the Info is your person's:
 `write_info` answers `403 human_action_required`, and a note (`write_note`) or a comment holds what
-you would have added. Your key may add Tickets to such a Loop and work them, but never close it:
-closing is the acceptance of the implementation, a person's decision in Tralala with no QA, and a
-Ticket still open then reads `not_done`.
+you would have added. Accepting the implementation closes this Loop without QA. On Strict
+the person closes it in Tralala. On Fasttrack they can also authorize `close_loop`.
+A Ticket explicitly left unfinished then reads `not_done`.
+
+### Approving POC decisions on Fasttrack
+
+Check `list_poc_decisions` first. For one explicit OK use `approve_poc_decisions` with
+`decision_id`. Omitting the id approves **all open POC decisions**. Get explicit approval
+for that batch. Missing items stay open unless the person also approves including them
+with `include_missing: true`. Feedback is entered in Tralala and becomes a Ticket.
+
+The `close_loop` action leaves these records alone by default. With explicit approval,
+`accept_open_poc_decisions: true` accepts open POC decisions during closure and still
+excludes missing items. Leaving delivery Tickets unfinished requires explicit agreement
+on the exact `unfinished_ids` and `accept_unfinished: true`.
 
 ### Discussions on a Ticket and on the board
 
@@ -889,19 +920,16 @@ person sees.
 
 ## 5. What a worker cannot do, by design
 
-- Take a planning decision: approve or reset an analysis or a RoadMap, edit the Info once planning
-  has started, confirm a human-only Ticket, clear or replace a Ticket's wait, accept the
-  implementation or QA, answer a POC decision, write a Loop's stop list, write a Loop's work
-  instruction, finalize a Loop. These
-  answer `403 human_action_required` even with every
-  scope, and no tool offers them. The one exception is your person's own answer to `ask_person`'s
-  form, where the installation and your person allow it; never give that answer yourself. Closing a Loop without a plan is accepting its implementation, so
-  a key adds Tickets to such a Loop but never closes it, and its Info is a person's from its first
-  Ticket on.
+- Make decisions on behalf of a person without their approval. Only a person's own
+  `ask_person` form answer or a permitted and explicitly authorized `fasttrack_decide`
+  action can record their decision through MCP. Never answer the form yourself.
+- Reset a review, cancel a Loop, edit Info after planning starts or after the first
+  unplanned Ticket in a Loop without a plan, replace a wait, write the stop list or work
+  instruction, change the board mode, edit a key or perform formal QA.
 - Replace an approved analysis or RoadMap, or write a brief over one: the person requests changes
   or resets it first.
 - Create or archive boards, change board structure, publish or edit a RoadMap, or create a
-  *planned* Ticket: the plan does, after a person approves it. Work you find while executing goes
+  *planned* Ticket. Publishing the plan creates those Tickets. Work you find while executing goes
   outside the plan with `create_ticket`.
 - Change a Ticket's approved scope, or move work between Loops.
 - Change a Ticket's face once it is published, or write, edit or delete a person's note on a
