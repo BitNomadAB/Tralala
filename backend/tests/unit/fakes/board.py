@@ -1721,18 +1721,6 @@ class FakeCardRepository:
             ),
         )
 
-    def confirm_human(self, card_id: str, actor_id: str, *, now: str) -> None:
-        self._change(
-            card_id,
-            lambda card: card.__replace__(
-                completed_at=now,
-                human_confirmed_at=now,
-                human_confirmed_by_actor_id=actor_id,
-                updated_at=now,
-                version=card.version + 1,
-            ),
-        )
-
     def manual(self, loop_id: str) -> list[CardsRow]:
         return sorted(
             (
@@ -1827,7 +1815,7 @@ class FakeCardRepository:
         planless = {row.id for row in self._state.loops.values() if row.current_plan_id is None}
         found: dict[str, TicketProgress] = {}
         for card in self._state.cards.values():
-            counted = card.kind in {"ticket", "qa"} or (
+            counted = card.kind == "ticket" or (
                 card.kind == "manual" and card.loop_id in planless
             )
             if card.loop_id not in loops or not counted:

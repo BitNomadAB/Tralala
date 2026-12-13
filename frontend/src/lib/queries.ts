@@ -204,6 +204,7 @@ export function useQaCycle(boardId: string, loopId: string, enabled = true) {
   return useQuery({
     queryKey: keys.qa(boardId, loopId),
     queryFn: () => api.getQaCycle(boardId, loopId),
+    refetchInterval: (query) => (query.state.data?.status === "pending" ? 5000 : false),
     enabled: Boolean(boardId && loopId) && enabled,
   });
 }

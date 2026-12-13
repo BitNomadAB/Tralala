@@ -770,9 +770,9 @@ def test_the_overview_shows_each_loop_as_its_own_read_does(settings: Settings) -
         "ticket_completed": 1,
     }
     assert planned["progress"] == {
-        "ticket_total": 2,
+        "ticket_total": 1,
         "ticket_completed": 1,
-        "ticket_archived_incomplete": 1,
+        "ticket_archived_incomplete": 0,
     }
     assert planned["qa"] is not None
     first = next(entry for entry in overview if entry["id"] == LOOP)
@@ -918,12 +918,12 @@ def test_progress_counts_the_manual_tickets_of_a_loop_without_a_plan_only(
         "b": _manual("b", "todo", LOOP, "L-1-UNP-002"),
         "c": _manual("c", "todo", LOOP, "L-1-UNP-003").__replace__(archived_at=STAMP),
         "q": card_row("q", "todo", LOOP).__replace__(kind="qa"),
-        # A Loop with a plan counts its plan's Tickets and QA, not the work outside the plan.
+        # A Loop with a plan counts its delivery Tickets, not the work outside the plan.
         "x": _manual("x", "work", "planned", "L-2-UNP-001").__replace__(completed_at=STAMP),
         "t": card_row("t", "work", "planned", plan_item_id="i").__replace__(kind="ticket"),
     }
     solo = w.service.get(BOARD_ID, LOOP)["progress"]
-    assert solo == {"ticket_total": 4, "ticket_completed": 1, "ticket_archived_incomplete": 1}
+    assert solo == {"ticket_total": 3, "ticket_completed": 1, "ticket_archived_incomplete": 1}
     planned = w.service.get(BOARD_ID, "planned")["progress"]
     assert planned == {"ticket_total": 1, "ticket_completed": 0, "ticket_archived_incomplete": 0}
     # The overview counts every Loop the same way.
@@ -1171,13 +1171,23 @@ def _human_ticket(settings: Settings, *, stage: str = "ready") -> World:
     return w
 
 
+def test_a_qa_card_cannot_be_confirmed_like_a_human_ticket(settings: Settings) -> None:
+    w = _human_ticket(settings)
+    w.state.cards["h"] = w.state.cards["h"].__replace__(kind="qa")
+    with pytest.raises(Conflict, match="Review QA"):
+        w.service.confirm_human_ticket(HUMAN, BOARD_ID, LOOP, "h", HumanConfirmation(version=1))
+    assert w.state.cards["h"].completed_at is None
+
+
 def test_a_person_confirms_a_human_ticket_and_the_stage_moves_on(settings: Settings) -> None:
     w = _human_ticket(settings)
     w.views.items = [readiness_item("h", human=True)]
+    w.state.lists["done"] = list_row("done", LOOP, 4000, name="Done")
     card = w.service.confirm_human_ticket(
         HUMAN, BOARD_ID, LOOP, "h", HumanConfirmation(version=1, note="Done")
     )
     row = w.state.cards["h"]
+    assert row.list_id == "done"
     assert (row.completed_at, row.human_confirmed_at, row.human_confirmed_by_actor_id) == (
         STAMP,
         STAMP,

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { usePageTitle } from "@/app/usePageTitle";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Expander } from "@/components/ui/expander";
@@ -28,7 +28,7 @@ import { BoardStatusNotice } from "./BoardStatusNotice";
 import { EditBoardDialog } from "./EditBoardDialog";
 import { isReadyToQuickClose, toCloseableTarget } from "./fasttrackReady";
 import { LoopList } from "./LoopList";
-import { isFinished } from "./loopNextAction";
+import { isFinished, loopHref } from "./loopNextAction";
 import { NewLoopDialog } from "./NewLoopDialog";
 import { ReadyToVerifyList } from "./ReadyToVerifyList";
 import { useBoardEditing } from "./useBoardEditing";
@@ -87,6 +87,7 @@ export function BoardLoopsPage() {
   const readOnly = board.status !== "active";
   const loops = loopsQuery.data ?? [];
   const active = loops.filter((loop) => !isFinished(loop.stage));
+  const awaitingQa = active.filter((loop) => loop.stage === "awaiting_qa");
   const finished = loops.filter((loop) => isFinished(loop.stage));
   const empty = loopsQuery.isSuccess && loops.length === 0;
   const readyTargets = readOnly
@@ -114,6 +115,29 @@ export function BoardLoopsPage() {
       {board.is_global ? null : (
         <ReadyToVerifyList targets={readyTargets} isHuman={actor?.type === "user"} />
       )}
+
+      {awaitingQa.length > 0 && !readOnly ? (
+        <section aria-label="Awaiting QA" className="card-surface grid gap-2 px-4 py-3">
+          <h2 className="font-semibold text-[var(--warning)]">Awaiting QA ({awaitingQa.length})</h2>
+          {awaitingQa.map((loop) => (
+            <div
+              key={loop.id}
+              className="flex flex-wrap items-center justify-between gap-2 text-sm"
+            >
+              <span>
+                <b>{loop.key}</b> · {loop.name}
+              </span>
+              <Link
+                className="font-medium text-[var(--primary)] underline"
+                to={loopHref(boardId, loop.id) + "?dialog=completion"}
+              >
+                {loop.qa?.status === "rejected" ? "Restart QA" : "Review QA"}
+                <span className="sr-only"> for {loop.key}</span>
+              </Link>
+            </div>
+          ))}
+        </section>
+      ) : null}
 
       {/* Under the board's h1, so an h2: a heading level is never skipped. */}
       {board.is_global ? null : (

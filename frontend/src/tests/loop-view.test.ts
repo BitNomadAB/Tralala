@@ -90,7 +90,7 @@ describe("the header's one decision", () => {
   it("finalizes through the completion dialog", () => {
     expect(loopDecision(next({ stage: "awaiting_qa" }))).toEqual({
       kind: "finalize",
-      label: "Finalize Loop",
+      label: "Review QA",
     });
     const accepted = next({
       stage: "in_progress",

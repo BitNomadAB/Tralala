@@ -111,11 +111,6 @@ _RESTORE = text(
     "UPDATE cards SET archived_at = NULL, position = :position, updated_at = :now,"
     " version = version + 1 WHERE id = :id"
 )
-_CONFIRM_HUMAN = text(
-    "UPDATE cards SET completed_at = :now, human_confirmed_at = :now,"
-    " human_confirmed_by_actor_id = :actor, updated_at = :now, version = version + 1"
-    " WHERE id = :id"
-)
 _MANUAL = text(
     f"SELECT {sql.column_list(CARDS_COLUMNS)} FROM cards"  # noqa: S608 - from CARDS_COLUMNS
     " WHERE loop_id = :id AND kind = 'manual' ORDER BY created_at, id"
@@ -185,12 +180,12 @@ _COMPLETED_TICKETS = text(
     "SELECT COUNT(*) AS total FROM cards WHERE loop_id = :id AND kind IN ('ticket','qa')"
     " AND completed_at IS NOT NULL"
 )
-# Ticket and QA cards, and the manual cards of a Loop without a plan (its Tickets).
+# Delivery Tickets, and the manual cards of a Loop without a plan (its Tickets).
 _PROGRESS = text(
     "SELECT loop_id, COUNT(*) AS total,"
     " COALESCE(SUM(CASE WHEN completed_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS completed,"
     " COALESCE(SUM(CASE WHEN archived_at IS NOT NULL AND completed_at IS NULL THEN 1 ELSE 0"
-    " END), 0) AS archived FROM cards WHERE (kind IN ('ticket','qa') OR (kind = 'manual'"
+    " END), 0) AS archived FROM cards WHERE (kind = 'ticket' OR (kind = 'manual'"
     " AND loop_id IN (SELECT id FROM loops WHERE current_plan_id IS NULL)))"
     " AND loop_id = :id GROUP BY loop_id"
 )
@@ -198,7 +193,7 @@ _ALL_PROGRESS = text(
     "SELECT loop_id, COUNT(*) AS total,"
     " COALESCE(SUM(CASE WHEN completed_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS completed,"
     " COALESCE(SUM(CASE WHEN archived_at IS NOT NULL AND completed_at IS NULL THEN 1 ELSE 0"
-    " END), 0) AS archived FROM cards WHERE (kind IN ('ticket','qa') OR (kind = 'manual'"
+    " END), 0) AS archived FROM cards WHERE (kind = 'ticket' OR (kind = 'manual'"
     " AND loop_id IN (SELECT id FROM loops WHERE current_plan_id IS NULL)))"
     " AND loop_id IN (SELECT id FROM loops) GROUP BY loop_id"
 )
@@ -460,9 +455,6 @@ class SqlCardRepository:
 
     def restore(self, card_id: str, position: int, *, now: str) -> None:
         self._connection.execute(_RESTORE, {"position": position, "now": now, "id": card_id})
-
-    def confirm_human(self, card_id: str, actor_id: str, *, now: str) -> None:
-        self._connection.execute(_CONFIRM_HUMAN, {"now": now, "actor": actor_id, "id": card_id})
 
     def manual(self, loop_id: str) -> list[CardsRow]:
         result = self._connection.execute(_MANUAL, {"id": loop_id})

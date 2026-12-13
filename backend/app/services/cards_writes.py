@@ -21,6 +21,7 @@ from .activity import activity_entry
 from .loop_identifiers import format_unplanned_key, next_unplanned_sequence
 from .loops import refresh_stage
 from .ordering import place
+from .ticket_completion import placement, require_delivery_card
 from .ticket_face import (
     TicketFace,
     face_findings,
@@ -446,7 +447,12 @@ def apply_update(
         changes["due_at"] = payload.due_at
         logged["due_at"] = {"before": existing.due_at, "after": payload.due_at}
     if payload.completed is not None:
+        require_delivery_card(existing)
         already = existing.completed_at is not None
+        if already != payload.completed:
+            changes.update(placement(repos, existing, done=payload.completed))
+            if "list_id" in changes:
+                logged["list_id"] = {"before": existing.list_id, "after": changes["list_id"]}
         if payload.completed and not already:
             changes["completed_at"] = now()
             logged["completed"] = {"before": False, "after": True}

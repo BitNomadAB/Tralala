@@ -21,6 +21,7 @@ export function loopDecision(next: LoopNextAction | null): LoopDecision | null {
       return { kind: "review", label: next.label, doc: "analysis" };
     case "Approve RoadMap":
       return { kind: "review", label: next.label, doc: "roadmap" };
+    case "Review QA":
     case "Finalize Loop":
     case "Accept work":
     case "Close Loop":

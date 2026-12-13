@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { HeldButton } from "@/components/ui/held-button";
-import { Field, Input, Select, Textarea } from "@/components/ui/input";
+import { Field, Input, Select } from "@/components/ui/input";
 import { WhenAnswered } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { decidedByText } from "@/features/history/askedThrough";
@@ -10,6 +10,7 @@ import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { keys, useLoopDocuments, useQaCycle } from "@/lib/queries";
 import { ClosingShape } from "./ClosingShape";
+import { ExternalQaFields } from "./ExternalQaFields";
 import { FasttrackCloseSection } from "./FasttrackCloseSection";
 import { LoopCloseDialog, type CompletionDialogProps } from "./LoopCloseDialog";
 import { OpenDelivery } from "./OpenDelivery";
@@ -60,19 +61,30 @@ function PlannedCompletionDialog({
   const documents = useLoopDocuments(boardId, loop.id);
   const accepted = decidedByText(documents.data?.approvals.implementation);
   // A query switched off stays pending, so the cycle is waited for only where there is one.
-  const cycle = useQaCycle(boardId, loop.id, loop.qa !== null);
+  const cycle = useQaCycle(
+    boardId,
+    loop.id,
+    open && loop.qa !== null && loop.stage !== "completed",
+  );
   const queries = [...facts.queries, documents, ...(loop.qa ? [cycle] : [])];
   const choice = useUnfinishedChoice(unfinished);
   const heldByUnfinished = isHuman && unfinished.length > 0 && !choice.accepted;
   const unfinishedId = useId();
-  const isFasttrackQuickClose = workflowMode === "fasttrack" && loop.qa === null;
+  const isFasttrackQuickClose = workflowMode === "fasttrack";
+  const reviewing = loop.qa?.open === true && loop.stage === "awaiting_qa";
+  const external = !isFasttrackQuickClose && qaStatus === "passed";
+  const missingId = useId();
+  const missing = [!scope.trim() && "What was tested", !results.trim() && "Results"].filter(
+    Boolean,
+  );
+  const incomplete = external && missing.length > 0;
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: keys.qa(boardId, loop.id) });
     void queryClient.invalidateQueries({ queryKey: keys.loop(boardId, loop.id) });
     void queryClient.invalidateQueries({ queryKey: keys.readiness(boardId, loop.id) });
     void queryClient.invalidateQueries({ queryKey: keys.pocDecisions(boardId, loop.id) });
-    void queryClient.invalidateQueries({ queryKey: keys.loopSummaries(boardId) });
+    void queryClient.invalidateQueries({ queryKey: ["loops", boardId] });
     void queryClient.invalidateQueries({ queryKey: keys.history(boardId, {}) });
     onChanged();
   };
@@ -96,7 +108,8 @@ function PlannedCompletionDialog({
     onSuccess: (_data, override) => {
       invalidate();
       toast.push({
-        title: override === "fasttrack_verified" ? "Loop closed" : "Implementation accepted",
+        title:
+          override === "fasttrack_verified" || external ? "Loop closed" : "Implementation accepted",
         variant: "success",
       });
     },
@@ -126,7 +139,9 @@ function PlannedCompletionDialog({
         }
         description={
           isFasttrackQuickClose
-            ? "Close this Fasttrack Loop directly or opt into formal QA."
+            ? reviewing
+              ? "Closing as verified ends this QA cycle without marking its scenarios as passed."
+              : "Close this Fasttrack Loop directly or opt into formal QA."
             : "Accepting implementation and accepting QA are separate human decisions."
         }
         className="w-[min(880px,96vw)]"
@@ -151,7 +166,15 @@ function PlannedCompletionDialog({
                   onLeave={onClose}
                 />
                 <section className="flex flex-col gap-2">
-                  <h2 className="text-sm font-medium">1. Accept the implementation</h2>
+                  <h2 className="text-sm font-medium">
+                    {reviewing ? "1. Implementation accepted" : "1. Accept the implementation"}
+                  </h2>
+                  {loop.qa?.status === "rejected" ? (
+                    <p className="text-sm text-[var(--warning)]">
+                      QA was rejected. Start a new cycle after addressing the feedback.{" "}
+                      {cycle.data?.decision_note}
+                    </p>
+                  ) : null}
                   {accepted ? <p className="text-xs text-[var(--foreground)]">{accepted}</p> : null}
                   {facts.unread ? (
                     <p role="alert" className="m-0 text-xs text-[var(--destructive)]">
@@ -179,45 +202,45 @@ function PlannedCompletionDialog({
                       heldByUnfinished={heldByUnfinished}
                       unfinishedId={unfinishedId}
                       onQuickClose={() => accept.mutate("fasttrack_verified")}
+                      reviewing={reviewing}
                       onStartFormalQa={() => accept.mutate("not_tested")}
                     />
                   ) : (
                     <>
                       <fieldset className="flex flex-col gap-2">
                         <legend className="text-xs text-[var(--muted-foreground)]">
-                          Was QA performed?
+                          {reviewing ? "How do you want to finish QA?" : "Was QA performed?"}
                         </legend>
                         <Select
                           aria-label="QA status"
-                          value={qaStatus}
+                          value={reviewing && !external ? "not_tested" : qaStatus}
                           onChange={(event) => setQaStatus(event.target.value as QaStatus)}
                           disabled={!isHuman}
                         >
-                          <option value="not_tested">Not tested yet</option>
-                          <option value="tested_with_issues">Tested with failures or gaps</option>
+                          <option value="not_tested">
+                            {reviewing ? "Review the scenarios below" : "Not tested yet"}
+                          </option>
+                          {!reviewing ? (
+                            <option value="tested_with_issues">Tested with failures or gaps</option>
+                          ) : null}
                           <option value="passed">Tested and passed outside Tralala</option>
                         </Select>
                       </fieldset>
-                      {qaStatus === "passed" ? (
-                        <>
-                          <Field label="What was tested" htmlFor="qa-scope">
-                            <Input
-                              id="qa-scope"
-                              value={scope}
-                              onChange={(event) => setScope(event.target.value)}
-                              disabled={!isHuman}
-                            />
-                          </Field>
-                          <Field label="Results" htmlFor="qa-attestation-results">
-                            <Textarea
-                              id="qa-attestation-results"
-                              rows={2}
-                              value={results}
-                              onChange={(event) => setResults(event.target.value)}
-                              disabled={!isHuman}
-                            />
-                          </Field>
-                        </>
+                      {!reviewing && !external ? (
+                        <p className="text-sm text-[var(--muted-foreground)]">
+                          Accepting the work starts formal QA. The Loop stays open until QA is
+                          approved.
+                        </p>
+                      ) : null}
+                      {external ? (
+                        <ExternalQaFields
+                          scope={scope}
+                          results={results}
+                          setScope={setScope}
+                          setResults={setResults}
+                          disabled={!isHuman}
+                          hint={incomplete ? missingId : undefined}
+                        />
                       ) : null}
                       <Field label="Note (optional)" htmlFor="qa-note">
                         <Input
@@ -227,18 +250,29 @@ function PlannedCompletionDialog({
                           disabled={!isHuman}
                         />
                       </Field>
-                      <div className="flex justify-end">
-                        <HeldButton
-                          held={accept.isPending || heldByUnfinished}
-                          reasonId={heldByUnfinished ? unfinishedId : undefined}
-                          disabled={!isHuman}
-                          onClick={() => accept.mutate(undefined)}
-                        >
-                          {qaStatus === "passed"
-                            ? "Accept and complete the Loop"
-                            : "Accept implementation"}
-                        </HeldButton>
-                      </div>
+                      {incomplete ? (
+                        <p id={missingId} role="status" className="text-sm text-[var(--warning)]">
+                          Required before closing: {missing.join(" and ")}.
+                        </p>
+                      ) : null}
+                      {!reviewing || external ? (
+                        <div className="flex justify-end">
+                          <HeldButton
+                            held={accept.isPending || heldByUnfinished || incomplete}
+                            reasonId={
+                              heldByUnfinished ? unfinishedId : incomplete ? missingId : undefined
+                            }
+                            disabled={!isHuman}
+                            onClick={() => accept.mutate(undefined)}
+                          >
+                            {qaStatus === "passed"
+                              ? "Accept and complete the Loop"
+                              : loop.qa?.status === "rejected"
+                                ? "Start new QA cycle"
+                                : "Accept implementation"}
+                          </HeldButton>
+                        </div>
+                      ) : null}
                       {!isHuman ? (
                         <p className="text-xs text-[var(--warning)]">
                           Only a signed-in person can accept implementation or QA.
@@ -248,8 +282,9 @@ function PlannedCompletionDialog({
                   )}
                 </section>
 
-                {loop.qa ? (
+                {reviewing && loop.qa && !external ? (
                   <QaDecision
+                    key={loop.qa.cycle_id + "/" + String(cycle.data?.instruction_revision)}
                     boardId={boardId}
                     loop={loop}
                     qa={loop.qa}

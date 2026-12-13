@@ -9,6 +9,8 @@ from typing import Final, Literal, Protocol, TypedDict
 from ..db.generated.board import CardsRow, LabelsRow, LoopPlanItemsRow
 
 CARD_EDITABLE: Final = (
+    "list_id",
+    "position",
     "title",
     "description",
     "summary",
@@ -45,6 +47,8 @@ type CardSort = Literal["position", "created_at", "updated_at", "due_at", "title
 class CardChanges(TypedDict, total=False):
     """A card edit: only the columns present are written."""
 
+    list_id: str
+    position: int
     title: str
     description: str
     summary: str
@@ -100,7 +104,7 @@ class CardCounts:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class TicketProgress:
-    """A Loop's Tickets and QA cards (``CardRepository.progress`` says which): all, completed,
+    """A Loop's delivery Tickets (``CardRepository.progress`` says which): all, completed,
     and archived before completion."""
 
     total: int
@@ -219,10 +223,6 @@ class CardRepository(Protocol):
         """Unarchived at ``position``, with the next version."""
         ...
 
-    def confirm_human(self, card_id: str, actor_id: str, *, now: str) -> None:
-        """Completed and confirmed by ``actor_id``, with the next version."""
-        ...
-
     def manual(self, loop_id: str) -> list[CardsRow]:
         """The Loop's manual cards (not published from a plan), archived ones included, by
         creation time and id."""
@@ -248,7 +248,7 @@ class CardRepository(Protocol):
         ...
 
     def progress(self, loop_id: str | None) -> dict[str, TicketProgress]:
-        """Ticket and QA cards per Loop id (every Loop when ``loop_id`` is None), and in a Loop
+        """Delivery Tickets per Loop id (every Loop when ``loop_id`` is None), and in a Loop
         without a plan (``current_plan_id`` NULL) its manual cards with them, since those are its
         Tickets; a Loop with a plan counts no manual card. A Loop without any is absent."""
         ...

@@ -8,7 +8,7 @@ import type { Loop, LoopSummary, WorkflowMode } from "@/lib/types";
 import { cn, formatDate } from "@/lib/utils";
 import { BulkCloseLoopsDialog } from "./BulkCloseLoopsDialog";
 import { isReadyToQuickClose, toCloseableTarget } from "./fasttrackReady";
-import { STAGE_WORDS, loopHref, loopNextAction, tickets } from "./loopNextAction";
+import { STAGE_WORDS, actionHref, loopHref, loopNextAction, tickets } from "./loopNextAction";
 import { WithoutPlanChip } from "./WithoutPlanChip";
 
 /** The line under a finished Loop's name: when it ended. */
@@ -22,6 +22,11 @@ function facts(loop: Loop): string[] {
   const shown: string[] = [];
   const { ticket_total: total, ticket_completed: done } = loop.progress;
   if (total > 0) shown.push(`${done} of ${tickets(total)} done`);
+  if (loop.stage === "awaiting_qa" && loop.qa) {
+    shown.push(
+      "QA cycle " + String(loop.qa.cycle_number) + " · " + loop.qa.status.replaceAll("_", " "),
+    );
+  }
   if (loop.warnings.length > 0) {
     shown.push(loop.warnings.length === 1 ? "1 warning" : `${loop.warnings.length} warnings`);
   }
@@ -108,7 +113,7 @@ function LoopRow({
           className="relative z-10"
           aria-label={`${label}: ${loop.name}`}
           onClick={() => {
-            void navigate(loopHref(boardId, loop.id, action.tab));
+            void navigate(actionHref(boardId, loop.id, action));
           }}
         >
           {label}

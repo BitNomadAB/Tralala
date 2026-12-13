@@ -548,6 +548,7 @@ def test_accepting_a_complete_cycle_finalizes_the_loop(tmp_path: Path) -> None:
     cycle = state.qa_cycles[cycle_id]
     loop = state.loops[LOOP]
     qa = state.approvals[-1]
+    assert cycle.card_id and state.cards[cycle.card_id].completed_at == NOW
     assert (cycle.status, cycle.decided_by_actor_id, cycle.decision_note) == (
         "accepted",
         "actor-1",
@@ -565,6 +566,19 @@ def test_accepting_a_complete_cycle_finalizes_the_loop(tmp_path: Path) -> None:
     assert again["id"] == stored.id
 
 
+def test_qa_moves_from_review_to_done_on_decision(tmp_path: Path) -> None:
+    service, state, _ = make(tmp_path)
+    state.lists["review"] = list_row("review", LOOP, 2, name="Review")
+    state.lists["done"] = list_row("done", LOOP, 3, name="Done")
+    accept(service)
+    (cycle,) = state.qa_cycles.values()
+    assert cycle.card_id and state.cards[cycle.card_id].list_id == "review"
+    service.decide(ADA, BOARD_ID, LOOP, decision(cycle.id, "rejected"))
+    assert state.cards[cycle.card_id].list_id == "done"
+    with pytest.raises(Conflict, match="closed"):
+        service.decide(ADA, BOARD_ID, LOOP, decision(cycle.id, "accepted"))
+
+
 def test_a_rejection_closes_the_cycle_and_replays_by_key(tmp_path: Path) -> None:
     service, state, cycle_id = _ready(tmp_path, [{"scenario_id": "S1", "status": "failed"}])
     answer = service.decide(
@@ -572,6 +586,7 @@ def test_a_rejection_closes_the_cycle_and_replays_by_key(tmp_path: Path) -> None
     )
     cycle = state.qa_cycles[cycle_id]
     assert (cycle.status, cycle.decision_note) == ("rejected", "redo")
+    assert cycle.card_id and state.cards[cycle.card_id].completed_at == NOW
     assert (answer["id"], answer["status"]) == (cycle_id, "rejected")
     assert actions(state)[-1] == "loop.qa_rejected"
     replay = service.decide(

@@ -121,17 +121,18 @@ export function TicketLayout({
   const completed = card.completed_at !== null;
   // Without the columns it cannot be known whether Start work or Mark complete is the decision, so
   // neither is offered: the rail says the columns could not be read.
-  const primary: PrimaryAction = data.columnsFailed
-    ? null
-    : actions.startTarget
-      ? { kind: "start", onStart: () => void decide(actions.startWork, "start") }
-      : completed || card.human_action_required
-        ? null
-        : {
-            kind: "complete",
-            onComplete: () => void decide(() => actions.setCompleted(true), "complete"),
-            blocked: completeBlocked(card),
-          };
+  const primary: PrimaryAction =
+    data.columnsFailed || card.kind === "qa"
+      ? null
+      : actions.startTarget
+        ? { kind: "start", onStart: () => void decide(actions.startWork, "start") }
+        : completed || card.human_action_required
+          ? null
+          : {
+              kind: "complete",
+              onComplete: () => void decide(() => actions.setCompleted(true), "complete"),
+              blocked: completeBlocked(card),
+            };
 
   return (
     <div ref={root} className={cn(modal && "grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)]")}>
@@ -153,6 +154,7 @@ export function TicketLayout({
         page={!modal}
         actions={
           <TicketActions
+            qa={card.kind === "qa"}
             primary={primary}
             pending={actions.pending}
             readOnly={data.readOnly}

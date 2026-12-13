@@ -27,7 +27,7 @@ export const STAGE_WORDS: Record<LoopStage, string> = {
   ready: "In progress",
   in_progress: "In progress",
   replanning: "Planning",
-  awaiting_qa: "In progress",
+  awaiting_qa: "Awaiting QA",
   completed: "Completed",
   cancelled: "Cancelled",
 };
@@ -129,11 +129,27 @@ export function loopNextAction(summary: LoopSummary): LoopNextAction {
     case "replanning":
       return act("The Info changed: the RoadMap is planned again", "Ask for RoadMap", "plan");
     case "awaiting_qa":
-      return act("Waits for you to accept QA", "Finalize Loop", "kanban", true);
+      return qaAction();
     case "ready":
     case "in_progress":
       return delivery(summary);
   }
+}
+
+export function qaAction(rejected = false): LoopNextAction {
+  return act(
+    rejected
+      ? "QA was rejected. Start a new cycle or record verification."
+      : "Review QA before closing the Loop",
+    "Review QA",
+    "kanban",
+    true,
+  );
+}
+
+export function actionHref(boardId: string, loopId: string, action: LoopNextAction): string {
+  const page = loopHref(boardId, loopId, action.tab);
+  return action.label === "Review QA" ? page + "?dialog=completion" : page;
 }
 
 /** The Loop page, on the tab a next action needs (`?tab=plan`; the Kanban needs none). */

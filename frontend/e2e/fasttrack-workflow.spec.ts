@@ -272,6 +272,7 @@ test.describe("fasttrack governance and strict compatibility", () => {
 
     await recordPoc(page, loopBase, headers, POC_DECISION);
     await completeTicket(page, "Strict ticket");
+    await expect(page.getByRole("region", { name: "Column Done" })).toContainText("Strict ticket");
 
     // Routine POC decisions still call for review on Strict boards.
     await page.goto("/");
@@ -292,5 +293,30 @@ test.describe("fasttrack governance and strict compatibility", () => {
     const completion = page.getByRole("dialog", { name: /completion and QA/ });
     await expect(completion.getByLabel("QA status")).toBeVisible();
     await expect(completion.getByRole("button", { name: "Close Loop (verified)" })).toHaveCount(0);
+    await completion.getByRole("button", { name: "Accept implementation" }).click();
+    await expect(completion.getByRole("button", { name: "Accept QA and complete" })).toBeDisabled();
+    await closeDialog(page);
+    await expect(page.getByText(/1\/1 Tickets done/)).toBeVisible();
+    await page
+      .getByRole("region", { name: "Column Review" })
+      .getByRole("button", { name: /^QA —/ })
+      .click();
+    await expect(page.getByRole("button", { name: "Confirm human action" })).toHaveCount(0);
+    await page.getByRole("link", { name: "Review QA" }).click();
+    await expect(completion.getByLabel("QA status")).toBeVisible();
+    await page.goto("/boards/" + boardId);
+    const queue = page.getByRole("region", { name: "Awaiting QA" });
+    await expect(queue).toContainText("Strict delivery");
+    await page.getByRole("button", { name: "Board actions" }).click();
+    await page.getByRole("menuitem", { name: "Edit board" }).click();
+    const edit = page.getByRole("dialog", { name: "Edit board" });
+    await edit.getByRole("radio", { name: /Fasttrack/ }).check();
+    await edit.getByRole("button", { name: "Save board" }).click();
+    await expect(edit).toHaveCount(0);
+    await queue.getByRole("link", { name: /Review QA/ }).click();
+    const review = page.getByRole("dialog");
+    await expect(review.getByRole("button", { name: "Start formal QA" })).toHaveCount(0);
+    await review.getByRole("button", { name: "Close Loop (verified)" }).click();
+    await expect(review).toContainText("is completed");
   });
 });

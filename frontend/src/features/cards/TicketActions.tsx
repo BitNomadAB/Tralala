@@ -18,6 +18,7 @@ export type PrimaryAction =
  */
 export function TicketActions({
   primary,
+  qa = false,
   pending,
   readOnly,
   completed,
@@ -31,6 +32,7 @@ export function TicketActions({
   onArchive,
 }: {
   primary: PrimaryAction;
+  qa?: boolean;
   pending: boolean;
   readOnly: boolean;
   completed: boolean;
@@ -65,7 +67,7 @@ export function TicketActions({
           <CircleCheck size={15} aria-hidden="true" /> Mark complete
         </ReasonButton>
       ) : null}
-      {completed || readOnly ? null : (
+      {qa || completed || readOnly ? null : (
         <ReasonButton
           variant="secondary"
           size="sm"
@@ -87,7 +89,9 @@ export function TicketActions({
         items={[
           { label: "Copy link", onSelect: onCopyLink },
           ...(readOnly ? [] : [{ label: "Ask the agents", onSelect: onAsk }]),
-          ...(completed && !readOnly ? [{ label: "Mark incomplete", onSelect: onReopen }] : []),
+          ...(!qa && completed && !readOnly
+            ? [{ label: "Mark incomplete", onSelect: onReopen }]
+            : []),
           ...(readOnly ? [] : [{ label: "Archive", onSelect: onArchive }]),
         ]}
       />

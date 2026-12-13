@@ -190,7 +190,7 @@ export function TicketCard({
         ) : null}
         {held && !done ? <StateChip state={held} compact title={heldReason(card)} /> : null}
         <NoReportChip card={card} />
-        {card.human_action_required && !done && !notDone ? (
+        {card.kind !== "qa" && card.human_action_required && !done && !notDone ? (
           <Chip className="px-1.5 py-px text-xs">Needs a person</Chip>
         ) : null}
         {unplanned ? (
@@ -200,7 +200,7 @@ export function TicketCard({
             <span className="sr-only">: {UNPLANNED}</span>
           </span>
         ) : null}
-        {card.kind === "qa" ? <span>QA</span> : null}
+        {card.kind === "qa" ? <Chip>QA · see Loop decision</Chip> : null}
         {priority ? (
           <span className={cn("inline-flex items-center gap-1", PRIORITY_TONES[priority])}>
             <Flag size={12} aria-hidden="true" />
@@ -222,7 +222,7 @@ export function TicketCard({
             {overdue ? <span className="font-semibold">Overdue</span> : null}
           </span>
         ) : null}
-        {done ? (
+        {done && card.kind !== "qa" ? (
           <span className="inline-flex items-center gap-1 text-[var(--success)]">
             <Check size={12} aria-hidden="true" />
             done

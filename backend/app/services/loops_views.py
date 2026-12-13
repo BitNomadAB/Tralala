@@ -177,7 +177,7 @@ def loop_warnings(
         warnings.append(
             {
                 "code": "qa_incomplete",
-                "message": "QA is outstanding; the Loop cannot be completed yet",
+                "message": "Review the test results or record external QA to close this Loop.",
             }
         )
     if "analysis" not in approvals and not without_plan:

@@ -6,7 +6,7 @@ import { useAnnounce } from "@/components/ui/useAnnounce";
 import type { Card } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
 import { DoneAwaitingLine } from "./AwaitingConfirmation";
-import { doneAwaiting, stateReason } from "./ticketRules";
+import { doneAwaiting, loopPagePath, stateReason } from "./ticketRules";
 import { WaitForm } from "./TicketWaitForm";
 import { SAVING, WAIT_LABELS, WAITS } from "./ticketWork";
 import { useCardWork, type WaitValue } from "./useCardWork";
@@ -78,6 +78,21 @@ export function TicketState({
     if (!(await work.clearWait())) return;
     announce("Wait cleared");
     focusAfter(markWaiting);
+  }
+
+  if (card.kind === "qa") {
+    return (
+      <div className="grid gap-2 text-sm">
+        <b>Quality assurance</b>
+        <p>QA is decided on the Loop. This card holds the test instructions.</p>
+        <a
+          className="text-[var(--primary)] underline"
+          href={loopPagePath(boardId, loopId) + (readOnly ? "" : "?dialog=completion")}
+        >
+          {readOnly ? "View Loop" : "Review QA"}
+        </a>
+      </div>
+    );
   }
 
   return (
