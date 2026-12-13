@@ -11,7 +11,7 @@ Deliberately absent: board and list structure changes, planned Ticket creation, 
 human decision. A worker lists the boards and finds its Ticket, agrees an intent, creates the Loop,
 writes the Info while it is still speculative, writes its own analysis and RoadMap (or asks a board
 agent for them), tracks and completes the Tickets and adds the follow-ups it finds outside the plan;
-a person still approves the analysis and the RoadMap, confirms human work and accepts QA.
+the board and Loop policy govern publication, and formal QA stays with a person.
 
 The handlers live beside this module, in ``agent_tools_read``, ``agent_tools_write``,
 ``agent_tools_tickets``, ``agent_tools_work``, ``agent_tools_plan`` and
@@ -389,8 +389,9 @@ def tool_catalog() -> dict[str, AgentTool]:
         AgentTool(
             name="complete_ticket",
             description=(
-                "Finish a Ticket: marks it completed and comments your summary and evidence. This "
-                "is the only way a Ticket is done; a column named Done completes nothing. The "
+                "Finish an ordinary Ticket and comment your summary and evidence. Completion "
+                "moves it to a unique active Done column if present. A column named Done "
+                "completes nothing. Review QA separately in the Loop. The "
                 "summary is kept as a comment even when the Ticket is already done or the "
                 "completion is refused (human-only, blocked), and the refusal says why. A "
                 "Ticket held up only by a person's confirmation of earlier work is completed all "
@@ -507,8 +508,7 @@ def tool_catalog() -> dict[str, AgentTool]:
             name="run_analysis",
             description=(
                 "Ask a board agent for the Analysis candidate of a Loop that has Info. Returns the "
-                "generation run and the state of the analysis; the candidate is approved by a "
-                "person, never by an agent."
+                "generation run and analysis state. Check read_loop for the approval policy."
             ),
             scopes=("loops:generate",),
             input_schema=_run_arguments(),
@@ -519,8 +519,9 @@ def tool_catalog() -> dict[str, AgentTool]:
         AgentTool(
             name="run_roadmap",
             description=(
-                "Ask a board agent for the RoadMap candidate of a Loop whose analysis is approved. "
-                "Approving the RoadMap is a person's decision and publishes the Tickets."
+                "Ask a board agent for a RoadMap after analysis approval or when autopilot "
+                "allows planning. A valid RoadMap publishes automatically under analysis_gate "
+                "or autopilot on Fasttrack boards."
             ),
             scopes=("loops:generate",),
             input_schema=_run_arguments(),

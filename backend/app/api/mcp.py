@@ -56,6 +56,8 @@ from ..services.agent_tools import (
     run_tool_with_input,
 )
 from ..services.agent_tools_decisions import ASK_PERSON_RULE
+from ..services.agent_tools_fasttrack import FASTTRACK_ACTION_RULE, PLANNING_RULE
+from ..services.agent_tools_identity import KEY_PERMISSIONS_RULE
 from ..services.loop_work_instruction import WORK_INSTRUCTION_RULE
 from ..services.request_state import RequestStateRefused
 from .body import read_limited_json
@@ -93,12 +95,12 @@ INSTRUCTIONS = (
     "each Loop stands and what comes next; list_tickets lists Tickets by id, key and title, "
     "narrowed by column, assignee (me), Phase, state (ready, needs_input, blocked), workplace "
     "or needs_person, never with their text. "
-    "Work runs in a Loop whose plan a person approved, or in a Loop without a plan that has "
+    "Work runs in a Loop with a published plan, or in a Loop without a plan that has "
     "Tickets, the unplanned path for a small change: create_ticket in a Loop with no plan, "
     "analysis or RoadMap starts it, and every Ticket there is keyed <LoopKey>-UNP-<nnn>. An "
-    "analysis handed in puts the Loop on the planned path instead. Only a signed-in person closes "
-    "a Loop. "
-    "Work for a coding session is workplace codebase, "
+    "analysis handed in puts the Loop on the planned path instead. "
+    + PLANNING_RULE
+    + " Work for a coding session is workplace codebase, "
     "state ready and human_action_required false. Read the one you chose with read_ticket "
     "before you change anything; read_loop and read_document give a Loop's overview and its "
     "documents; search_tickets finds a Ticket by words. A person owns every Ticket; you are a "
@@ -108,17 +110,20 @@ INSTRUCTIONS = (
     + WORK_INSTRUCTION_RULE
     + " "
     + CONFIRMATION_RULE
-    + " A Ticket is in progress when it sits in the column you moved "
-    "it to and done only through complete_ticket. "
+    + " Finish ordinary work with complete_ticket. Moving to Done never completes a Ticket. "
+    "Review QA in the Loop. Never complete a QA task as delivery work. "
     + REPORT_RULE
-    + " Approving plans, confirming human work, clearing a wait, accepting QA, answering a POC "
-    "decision, writing a Loop's stop list and writing its work instruction are human decisions "
-    "that no token can perform. "
+    + " A person decides whether to approve plans, confirm human work, clear waits, approve "
+    "POC decisions or close a Loop. "
     + DECISION_LINK_RULE
     + " "
     + ASK_PERSON_RULE
     + " "
     + FASTTRACK_DECIDE_RULE
+    + " "
+    + FASTTRACK_ACTION_RULE
+    + " "
+    + KEY_PERMISSIONS_RULE
     + " The Loop "
     "is the plan: what you plan or log goes into the Loop, never into a file of a repository. "
     + NOTICES_RULE

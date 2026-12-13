@@ -18,6 +18,9 @@ test.describe("both MCP revisions on /mcp", () => {
       expect(initialize.serverInfo.name).toBe("tralala");
       expect(initialize.capabilities).toEqual({ tools: { listChanged: false } });
       expect(initialize.instructions).toContain("whoami");
+      expect(initialize.instructions).toContain("fasttrack_decide");
+      expect(initialize.instructions).toContain("record_poc_decision");
+      expect(initialize.instructions).toContain("Permissions");
       expect(sessionId).toBeUndefined();
     });
 

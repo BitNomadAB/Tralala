@@ -442,8 +442,9 @@ def write_analysis(services: PlanWriting, actor: ActorContext, args: ToolArgumen
         **_documents(view, ("info", "analysis_ai", "analysis")),
         "brief": _brief_answer(view, "analysis"),
         "next_step": (
-            "A person reviews the analysis in the Loop's Analysis tab. Once it is approved, "
-            "write_roadmap plans the work."
+            "Check read_loop. On Fasttrack with autopilot, a current complete analysis is "
+            "enough for write_roadmap. Otherwise ask your person to approve the analysis "
+            "in the Analysis tab or through an enabled decision tool before write_roadmap."
         ),
         "decision_link": _review_link(
             view,
@@ -667,8 +668,8 @@ def plan_tools(
             "instructions_id it answers. technical_detail is "
             "for engineers; plain_language is for a project manager and every risk, blocker, "
             "legal, security or question finding needs it. brief, your decision brief for "
-            "people, is required and is the human view. A person approves it, at the "
-            "decision_link the answer carries; an approved "
+            "people, is required and is the human view. Check read_loop for autopilot or "
+            "use decision_link for review. An approved "
             "analysis is replaced only after that person requests changes or resets it."
         ),
         scopes=("loops:generate",),
@@ -692,7 +693,7 @@ def plan_tools(
     write_roadmap_tool = AgentTool(
         name="write_roadmap",
         description=(
-            "Hand in your own RoadMap for a Loop whose analysis is approved: the Phases in "
+            "Hand in your RoadMap after analysis approval or under autopilot. The Phases in "
             "order with their Tickets, in the same schema, validation and review as a "
             "generated RoadMap. Write it to the instructions a board agent works under: "
             "read_instructions with purpose roadmap, which also answers those of its brief, and "
@@ -706,8 +707,9 @@ def plan_tools(
             "or ids. "
             f'Step, good: "{FACE_STEP_GOOD}" Step, bad: "{FACE_STEP_BAD}" '
             "A face that breaks this is refused with face_invalid, one message per Ticket, "
-            "field and rule. A person approves it, at the decision_link the answer carries, and "
-            "the approval publishes the Tickets with their keys."
+            "field and rule. A valid plan publishes the Tickets automatically under "
+            "analysis_gate or autopilot on Fasttrack boards. Otherwise use decision_link "
+            "for the person's review."
         ),
         scopes=("loops:generate",),
         input_schema=object_schema(

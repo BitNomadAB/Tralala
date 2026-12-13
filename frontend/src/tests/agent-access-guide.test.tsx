@@ -34,6 +34,16 @@ describe("the guide for connecting a computer", () => {
     );
   });
 
+  it("explains new and edited permissions and refreshing the client", async () => {
+    await openGuide();
+    const create = step("Create the key for this machine.");
+    expect(create).toHaveTextContent("All available permissions start selected");
+    expect(create).toHaveTextContent("Deselect all");
+    expect(create).toHaveTextContent("Select all");
+    expect(create).toHaveTextContent("Fasttrack");
+    expect(step("Check that it works.")).toHaveTextContent("Refresh tools/list or reconnect");
+  });
+
   it("copies exactly the command it shows", async () => {
     const { user, onCopy, command } = await openGuide();
     await user.click(screen.getByRole("button", { name: "Copy this command" }));

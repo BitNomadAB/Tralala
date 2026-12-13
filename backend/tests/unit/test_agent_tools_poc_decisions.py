@@ -529,10 +529,9 @@ def test_the_instructions_say_the_three_kinds_and_only_the_last_stops() -> None:
         "An obstacle that is not on the stop list is never a reason to wait or to ask first."
         in OBSTACLE_RULE
     )
-    assert (
-        "answering a POC decision, writing a Loop's stop list and writing its work instruction "
-        "are human decisions that no token can perform" in flat
-    )
+    assert "approve_poc_decisions pass decision_id for one OK" in flat
+    assert "excluding missing items unless include_missing is true" in flat
+    assert "Get explicit consent for bulk actions" in flat
 
 
 def test_the_workflow_document_works_a_ticket_with_the_three_kinds(settings: Settings) -> None:

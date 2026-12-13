@@ -357,7 +357,8 @@ def document_tools(board_id: ArgumentSchema, loop_id: ArgumentSchema) -> list[Ag
         AgentTool(
             name="read_loop",
             description=(
-                "Read one Loop as an overview: its goal and stage, whether execution is allowed, "
+                "Read one Loop as an overview: board.workflow_mode, loop.execution_policy, "
+                "its goal and stage, whether execution is allowed, "
                 "each document's state and size (not its text), the Phases and the columns with "
                 "their Ticket counts, the newest notes, the Loop's stop list (stops: the only "
                 "things that stop work, which a person writes), its work instruction "

@@ -84,10 +84,14 @@ export function AgentAccessGuide({
           <li>
             <strong className="text-[var(--foreground)]">Create the key for this machine.</strong>{" "}
             Press <em>New access key</em> above and name it after the machine — &quot;laptop
-            work&quot;, &quot;home desktop&quot;. Tick the scopes the agent needs:{" "}
+            work&quot;, &quot;home desktop&quot;. All available permissions start selected. Keep
+            only the scopes the agent needs. Use <em>Deselect all</em> to start over or{" "}
+            <em>Select all</em> to restore the selection. For read access keep{" "}
             <Mono>boards:read</Mono>, <Mono>cards:read</Mono>, <Mono>loops:read</Mono> to look
-            around; add <Mono>cards:write</Mono>, <Mono>comments:write</Mono> to track Tickets, and{" "}
-            <Mono>loops:write</Mono>, <Mono>loops:generate</Mono> to start Loops and analyses.
+            around. Add <Mono>cards:write</Mono>, <Mono>comments:write</Mono> to track Tickets, and{" "}
+            <Mono>loops:write</Mono>, <Mono>loops:generate</Mono> to start Loops and analyses. Only
+            confirm <em>Decide in the editor</em> if you trust the holder to act in your name. On
+            Fasttrack boards this also allows eligible decisions in chat.
           </li>
           <li>
             <strong className="text-[var(--foreground)]">Copy the token.</strong> It is shown once;
@@ -133,7 +137,9 @@ export function AgentAccessGuide({
             <Mono>Origin</Mono> header that Tralala does not trust. A missing scope stops no
             connection: the agent does not see the tools that scope opens, and a call to one comes
             back with the error <Mono>Missing required scope: …</Mono> in its answer, not with a{" "}
-            <Mono>403</Mono>.
+            <Mono>403</Mono>. An administrator can edit an active key under <em>Permissions</em>.
+            Changes apply on the next request. Refresh <Mono>tools/list</Mono> or reconnect if the
+            client still shows the previous tools.
           </li>
           <li>
             <strong className="text-[var(--foreground)]">Watch &quot;last used&quot; here.</strong>{" "}
