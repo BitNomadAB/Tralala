@@ -24,6 +24,10 @@ const DiscussionPage = lazyPage(
   "DiscussionPage",
 );
 const HistoryPage = lazyPage(() => import("@/features/history/HistoryPage"), "HistoryPage");
+const ReferenceMaterialPage = lazyPage(
+  () => import("@/features/reference/ReferenceMaterialPage"),
+  "ReferenceMaterialPage",
+);
 const DiscussionsPage = lazyPage(
   () => import("@/features/discussions/DiscussionsPage"),
   "DiscussionsPage",
@@ -142,6 +146,10 @@ export function App() {
                         element={<DiscussionPage />}
                       />
                       <Route path="/boards/:boardId/history" element={<HistoryPage />} />
+                      <Route
+                        path="/boards/:boardId/reference"
+                        element={<ReferenceMaterialPage />}
+                      />
                       <Route path="/discussions" element={<DiscussionsPage />} />
                       <Route path="/settings" element={<SettingsPage />} />
                       <Route path="/settings/repositories" element={<RepositoriesPage />} />

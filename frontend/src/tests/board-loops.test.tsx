@@ -255,7 +255,13 @@ describe("the board page", () => {
 
     await user.click(screen.getByRole("button", { name: "Board actions" }));
     const menu = screen.getByRole("menu", { name: "Board actions" });
-    for (const item of ["Edit board", "Board templates", "Board history", "Restore board"]) {
+    for (const item of [
+      "Edit board",
+      "Reference material",
+      "Board templates",
+      "Board history",
+      "Restore board",
+    ]) {
       expect(within(menu).getByRole("menuitem", { name: item })).toBeInTheDocument();
     }
     expect(within(menu).getByRole("menuitem", { name: "Delete board" })).not.toHaveAttribute(
@@ -267,7 +273,7 @@ describe("the board page", () => {
 });
 
 describe("the global board's page", () => {
-  it("offers nothing the server refuses on it: no Loops, no New Loop, only its history", async () => {
+  it("offers nothing the server refuses on it: no Loops, no New Loop, its material and history", async () => {
     const user = renderBoard(board("board-1", "Global threads", { is_global: true }), [], []);
 
     expect(await screen.findByRole("heading", { name: "Global threads", level: 1 })).toBeVisible();
@@ -281,7 +287,7 @@ describe("the global board's page", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-    ).toEqual(["Board history"]);
+    ).toEqual(["Reference material", "Board history"]);
   });
 });
 
