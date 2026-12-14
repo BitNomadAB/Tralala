@@ -35,7 +35,7 @@ from ..repositories.errors import ConstraintViolationError
 from ..repositories.registry import RegistryUnitOfWork
 from ..schemas.loops import GenerationRequest
 from . import runtime
-from .board_reference import current_material
+from .board_reference import PromptMaterial, current_material
 from .boards import board_workflow_mode
 from .idempotency import remember, request_fingerprint, stored_answer
 from .loop_documents import LoopDocumentService
@@ -380,6 +380,11 @@ class LoopGenerationService:
                 if purpose == "roadmap"
                 else None
             )
+            # A document's writer gets the board's material as a board agent's run does; a brief
+            # for people does not (REFERENCE_PURPOSES).
+            reference: PromptMaterial | None = (
+                current_material(repos) if purpose in REFERENCE_PURPOSES else None
+            )
         brief = BRIEF_PURPOSES.get(purpose)
         try:
             agent: AgentsRow | None = self._resolve_agent(None, board_id, loop_id, purpose)
@@ -415,7 +420,10 @@ class LoopGenerationService:
             "brief_instructions": brief_text,
             "examples": examples,
             "repositories": repositories,
-            "instructions_id": instructions_id(purpose, text, brief_text, examples, repositories),
+            "reference_material": reference,
+            "instructions_id": instructions_id(
+                purpose, text, brief_text, examples, repositories, reference
+            ),
         }
 
     def require_instructions(
