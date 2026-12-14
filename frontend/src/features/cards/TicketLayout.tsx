@@ -10,6 +10,7 @@ import { clipboard, cn } from "@/lib/utils";
 import { TicketActions, type PrimaryAction } from "./TicketActions";
 import type { ActivityTab } from "./TicketActivity";
 import { TicketBody } from "./TicketBody";
+import { TicketChanged } from "./TicketChanged";
 import { TicketHead } from "./TicketHead";
 import { TicketRail } from "./TicketRail";
 import { completeBlocked, loopPagePath, phaseName, ticketPagePath } from "./ticketRules";
@@ -24,7 +25,8 @@ import { useTicketFocus, type Decision } from "./useTicketFocus";
  * The view once the card has loaded: the head, the main column and the rail, and "Ask the agents"
  * (from Activity's header or the actions' More), which opens the new discussion where the Ticket
  * is shown: in the dialog over the Kanban, or as a page of the Ticket. A decision that takes away
- * its own button hands the focus on (`useTicketFocus`).
+ * its own button hands the focus on (`useTicketFocus`). Under the head, a line says when the Ticket
+ * was changed elsewhere; its Reload hands the focus to the title, since the line goes with it.
  */
 export function TicketLayout({
   boardId,
@@ -135,7 +137,10 @@ export function TicketLayout({
             };
 
   return (
-    <div ref={root} className={cn(modal && "grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)]")}>
+    <div
+      ref={root}
+      className={cn(modal && "grid h-full min-h-0 grid-rows-[auto_auto_minmax(0,1fr)]")}
+    >
       <TicketHead
         card={card}
         headingRef={heading}
@@ -173,6 +178,13 @@ export function TicketLayout({
             onArchive={actions.archive}
           />
         }
+      />
+      <TicketChanged
+        changed={data.changed}
+        onReload={() => {
+          data.reload();
+          heading.current?.focus();
+        }}
       />
       <div
         className={cn("px-4 pb-10 pt-[26px] sm:px-7", modal && "overflow-y-auto scrollbar-thin")}

@@ -12,7 +12,8 @@ export const BOARD_CHANGES_INTERVAL_MS = 5_000;
  * the activity, the discussion lists). Never what a draft or a decision is checked against: a
  * Ticket's own view carries the version its changes send, and the planning documents the revisions
  * an approval binds to. Those are read again when the person acts or presses Refresh, so a text
- * under review is never replaced under its reader.
+ * under review is never replaced under its reader; an open Ticket says when it has changed and
+ * offers to reload (`useTicketChanged`).
  */
 export const FOLLOWED_QUERIES: readonly string[] = [
   "board",
@@ -36,6 +37,25 @@ export function followedQueries(boardId: string): (query: Query) => boolean {
     query.queryKey[1] === boardId && FOLLOWED_QUERIES.includes(String(query.queryKey[0]));
 }
 
+/**
+ * The query of one board's change marker, as `useBoardChanges` asks for it. A view that only reads
+ * the marker (an open Ticket, `useTicketChanged`) observes the same query with `enabled: false`, so
+ * the marker is still asked for once every five seconds, by `useBoardChanges` alone.
+ */
+export function boardChangesQuery(boardId: string) {
+  return {
+    queryKey: keys.boardChanges(boardId),
+    queryFn: () => api.boardChangeMarker(boardId),
+    refetchInterval: BOARD_CHANGES_INTERVAL_MS,
+    refetchOnWindowFocus: "always",
+    staleTime: 0,
+    // A marker is never read from the cache: a board that is opened again starts from a new one.
+    gcTime: 0,
+    // An answer that fails is asked for again five seconds later anyway.
+    retry: false,
+  } as const;
+}
+
 /** A dialog is open: what it shows is what the person is deciding on. */
 function dialogOpen(): boolean {
   return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
@@ -53,16 +73,8 @@ export function useBoardChanges(boardId: string | undefined): void {
   const queryClient = useQueryClient();
   const id = boardId ?? "";
   const { data: marker, dataUpdatedAt } = useQuery({
-    queryKey: keys.boardChanges(id),
-    queryFn: () => api.boardChangeMarker(id),
+    ...boardChangesQuery(id),
     enabled: id !== "",
-    refetchInterval: BOARD_CHANGES_INTERVAL_MS,
-    refetchOnWindowFocus: "always",
-    staleTime: 0,
-    // A marker is never read from the cache: a board that is opened again starts from a new one.
-    gcTime: 0,
-    // An answer that fails is asked for again five seconds later anyway.
-    retry: false,
   });
   const seen = useRef<{ boardId: string; marker: string } | null>(null);
 

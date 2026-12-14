@@ -13,13 +13,16 @@ import {
   useReadiness,
 } from "@/lib/queries";
 import { useCardEvents } from "./useCardEvents";
+import { useTicketChanged } from "./useTicketChanged";
 
 /**
  * What the Ticket view reads: the card with its checklists and comments, the Loop's columns, the
  * board and the Loop (for read-only), the plan's readiness (the Phase's name and the dependencies),
  * the board's labels and people, and the card's history. Over the Kanban these are the queries the
  * Loop page already holds, so the dialog fetches only the card's own. `refresh` refetches whatever
- * a change of the card touches; `live` says the card's events are followed.
+ * a change of the card touches; `live` says the card's events are followed. `changed` says the
+ * Ticket was changed elsewhere since it was read (`useTicketChanged`), and `reload` reads it again
+ * with the plan it stands in.
  *
  * `settled` says every answer a decision of the view builds on has come (or failed): the board and
  * the Loop, which make the Ticket read-only; the columns, which make the main button Start work or
@@ -53,6 +56,10 @@ export function useTicketData(boardId: string, loopId: string, cardId: string) {
   }, [queryClient, boardId, loopId, cardId]);
 
   const live = useCardEvents(boardId, loopId, cardId, refresh);
+  const { changed, reload } = useTicketChanged(boardId, loopId, cardId, card, () => {
+    refresh();
+    void queryClient.invalidateQueries({ queryKey: keys.readiness(boardId, loopId) });
+  });
 
   const readOnly =
     (board.data !== undefined && board.data.status !== "active") ||
@@ -76,6 +83,8 @@ export function useTicketData(boardId: string, loopId: string, cardId: string) {
     historyError: activity.error,
     refresh,
     live,
+    changed,
+    reload,
     readOnly,
     settled,
   };
