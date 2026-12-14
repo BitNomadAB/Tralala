@@ -59,6 +59,9 @@ export function useTicketActions({
       void queryClient.invalidateQueries({ queryKey: keys.readiness(boardId, loopId) });
       void queryClient.invalidateQueries({ queryKey: keys.lists(boardId, loopId) });
       void queryClient.invalidateQueries({ queryKey: keys.loop(boardId, loopId) });
+      // Completing or confirming one Ticket changes what the others wait for: each Ticket view of
+      // the Loop read before is read again when it is opened next.
+      void queryClient.invalidateQueries({ queryKey: keys.loopCardViews(boardId, loopId) });
       refresh();
     },
     onError: (error: unknown) => {
