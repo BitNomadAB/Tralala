@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 import platform
 import sqlite3
+from collections.abc import Generator
+from contextlib import contextmanager
 
 from ..core.build import warn_if_refused
 from ..core.config import Settings
@@ -70,6 +72,37 @@ from .web_errors import WebErrorService
 from .work_instructions import WorkInstructionService
 
 logger = logging.getLogger("tralala")
+
+
+@contextmanager
+def account_recovery(settings: Settings) -> Generator[AuthService]:
+    """The accounts service alone, over the registry as it stands, for the server's own command
+    line (``app/reset_admin.py``).
+
+    Nothing of a start happens here: no migration, no first administrator, no data directory lock
+    and no background work, so the command runs beside the running application, whose lock it
+    would otherwise wait for. The registry is the SQLite file both open; a write waits its turn
+    at ``BEGIN IMMEDIATE`` like any other. What the service logs meanwhile is stored in the
+    installation's own log before the registry closes, so an administrator reads afterwards that
+    a password was replaced from the command line; a line that cannot be stored is dropped, as
+    the log never stops what it logs.
+    """
+    registry = Registry(settings)
+    store = SqlRegistryUnitOfWork(registry)
+    log = LogStore(store, keep_days=settings.log_keep_days, max_rows=settings.log_max_rows)
+    log.attach()
+    try:
+        yield AuthService(
+            settings,
+            store,
+            bootstrap_password_file=BootstrapPasswordFileOnDisk(
+                settings.data_dir, profile=settings.file_profile
+            ),
+        )
+    finally:
+        log.detach()
+        log.flush()
+        registry.dispose()
 
 
 class Services:

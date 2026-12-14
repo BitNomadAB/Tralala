@@ -32,6 +32,17 @@ facts that explain most surprises:
 - **Set a password in `.env` but it does not work** — `admin`, `password`, `change-me`, `changeme`,
   `tralala-dev-1` and an empty value are all treated as "no password chosen", so a generated one was
   written instead. Read the file.
+- **The only administrator forgot the password** — no data has to be erased. Where the backend
+  runs, `docker compose exec backend python -m app.reset_admin` lists the enabled administrators
+  and names the account it would change, and the same command with `--confirm` gives that account
+  a generated password, shown once in that terminal and stored nowhere, and ends its sessions.
+  With more than one administrator, name the one with `--username <name>`; outside Docker, point
+  at the data directory with `--data-dir <path>` and run it as the user the backend runs as. Sign
+  in and change the password under Settings. Keys the account issued keep working: if someone else
+  may have used the account, revoke its keys under Settings and check the list of users for
+  administrators you did not create. The installation's log records the change. If sign-in
+  answers `429` after earlier attempts, wait as it says or restart the backend. Any other account
+  is reset by an administrator in Settings → Users.
 - **Locked out after repeated attempts** — the sign-in throttle answers `429` with
   `details.retry_after_seconds`. Wait that long. Restarting the backend clears it, which also means a
   restart forgives an attacker; the throttle is a brake, not a lockout policy.

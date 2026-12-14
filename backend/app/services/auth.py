@@ -19,6 +19,7 @@ import logging
 import secrets
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import cached_property
 from pathlib import Path
 from typing import TypedDict
 from uuid import uuid4
@@ -38,6 +39,7 @@ from ..core.security import (
     write_private_file,
 )
 from ..db.generated.registry import ActorsRow, UserCredentialsRow, UserInvitesRow
+from ..repositories.accounts import User
 from ..repositories.data_files import BootstrapPasswordFile
 from ..repositories.registry import RegistryRepositories, RegistryUnitOfWork
 from ..schemas.auth import CredentialCreate, CredentialScopeUpdate, PreferencesUpdate
@@ -64,6 +66,14 @@ class PasswordChanged(TypedDict):
 
 class PasswordReset(TypedDict):
     id: str
+    revoked_sessions: int
+
+
+class AdminRecovered(TypedDict):
+    """The administrator whose password the server's command line replaced."""
+
+    id: str
+    name: str
     revoked_sessions: int
 
 
@@ -147,11 +157,17 @@ class AuthService:
         self.settings = settings
         self.store = store
         self.bootstrap_password_file = bootstrap_password_file
-        self.secret_key = resolve_secret_key(settings)
         self._clock = clock
         self._new_id = new_id
         self._hash_password = password_hasher
         self._verify_password = password_verifier
+
+    @cached_property
+    def secret_key(self) -> str:
+        """The session-signing secret, resolved when first asked for: building the service reads
+        and writes nothing, so the server's command line, which signs no session, never creates
+        a secret file (``account_recovery``). The application asks at its start."""
+        return resolve_secret_key(self.settings)
 
     def _stamp(self, seconds: int = 0) -> str:
         """Now, or ``seconds`` from now, as the registry stores time."""
@@ -415,6 +431,59 @@ class AuthService:
             repos.users.set_password(user_id, password_hash, now=now)
             revoked = repos.sessions.revoke_for_actor(user_id, now=now)
         return {"id": user_id, "revoked_sessions": revoked}
+
+    def enabled_administrators(self) -> list[str]:
+        """The user names of the enabled administrators, oldest account first, for the server's
+        command line to say which accounts it can recover. Names only; no authenticated caller,
+        like ``recover_admin``."""
+        with self.store.reader() as repos:
+            users = repos.users.all()
+        return [
+            user.actor.name
+            for user in users
+            if user.actor.disabled_at is None and user.credentials.role == ROLE_ADMIN
+        ]
+
+    def recover_admin(self, name: str, new_password: str) -> AdminRecovered:
+        """Replace the password of an enabled administrator who can no longer sign in.
+
+        There is no authenticated caller: only the server's own command line calls this
+        (``app/reset_admin.py``), run by whoever already holds the data directory, and no route or
+        worker tool may reach it (``tests/unit/test_reset_admin.py`` holds that). It is narrower
+        than ``reset_password``: the account is named, must be enabled and must be an
+        administrator, because every other account is reset by an administrator who is signed in.
+        The new password keeps the password policy, the account's sessions end, and the tokens it
+        issued stay, as they do after any password change. The account is looked up again inside
+        the write, so one that was disabled or demoted while the password was hashed is refused.
+        """
+        with self.store.reader() as repos:
+            user = self._enabled_admin(repos, name)
+        self.validate_password(new_password, username=user.actor.name)
+        password_hash = self._hash_password(new_password)
+        with self.store.writer() as repos:
+            user = self._enabled_admin(repos, name)
+            now = self._stamp()
+            repos.users.set_password(user.actor.id, password_hash, now=now)
+            revoked = repos.sessions.revoke_for_actor(user.actor.id, now=now)
+        logger.warning(
+            "admin_password_recovered",
+            extra={"actor_id": user.actor.id, "revoked_sessions": revoked},
+        )
+        # A generated first password still on disk is no longer this account's.
+        self._forget_bootstrap_password(user.actor.id, user.actor.name)
+        return {"id": user.actor.id, "name": user.actor.name, "revoked_sessions": revoked}
+
+    @staticmethod
+    def _enabled_admin(repos: RegistryRepositories, name: str) -> User:
+        user = repos.users.enabled_by_name(name)
+        if user is None:
+            raise NotFound("No enabled account has this name")
+        if user.credentials.role != ROLE_ADMIN:
+            raise Forbidden(
+                "Only an administrator is recovered from the command line",
+                code="not_an_administrator",
+            )
+        return user
 
     # --- enrolment invites ---------------------------------------------------------------------
 
