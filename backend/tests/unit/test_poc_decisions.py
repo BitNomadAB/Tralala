@@ -510,6 +510,24 @@ def test_feedback_creates_a_ticket_in_the_first_column_with_the_decision_as_its_
     assert json.loads(world.state.activity[-1].changes_json)["feedback_card_id"] == card.id
 
 
+def test_a_feedback_ticket_puts_a_loop_without_a_plan_or_tickets_under_way(
+    settings: Settings,
+) -> None:
+    world = poc_world(settings, loop=loop_row(LOOP, stage="draft").__replace__(key="WE012"))
+    del world.state.cards[CARD]
+    recorded = world.service.record(KEY, BOARD_ID, LOOP, decision())
+    assert world.state.loops[LOOP].stage == "draft"
+    world.service.answer(
+        ADA,
+        BOARD_ID,
+        LOOP,
+        recorded["id"],
+        PocDecisionAnswerCreate(answer="feedback", feedback="Keep it on the server instead."),
+    )
+    # Its first Ticket came through the feedback, so the Loop is no longer a draft.
+    assert world.state.loops[LOOP].stage == "ready"
+
+
 def test_a_decision_answered_with_feedback_is_answered_and_nothing_more_is_stored(
     settings: Settings,
 ) -> None:
