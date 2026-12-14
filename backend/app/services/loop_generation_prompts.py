@@ -371,13 +371,31 @@ FASTTRACK_ROADMAP_RULE = (
 )
 
 
+# Strict board guidance added only to the RoadMap prompt when board.workflow_mode == 'strict': the
+# POC decision as OBSTACLE_RULE (agent_tools_poc_decisions) gives it to a worker, so the plan does
+# not turn a changeable choice into a person's Ticket. What rule 11a keeps for people stays theirs.
+STRICT_ROADMAP_RULE = (
+    "Strict board rule: a choice that can be changed afterwards (two reasonable solutions, a name, "
+    "a default, a layout, an order of work, how to read an unclear requirement) is never a "
+    "person's Ticket. Whoever works the Ticket takes the one good practice points to and records "
+    "it as a POC decision, which the person reviews when there is a result to look at. Set "
+    "required_actor='human' only for what only a person can do or decide, such as providing an "
+    "API key, an account, access, a file or a fact about their business, or a human check that "
+    "gates a Phase. Approving the analysis and the RoadMap, confirming a person's work and "
+    "accepting the delivery stay with people as before."
+)
+
+
 def compose_system_prompt(purpose: str, role: str, *, workflow_mode: str = "strict") -> str:
     """The agent's role first, then the purpose, then the machine contract (the schema); a purpose
-    without a schema has none. Fasttrack boards add ``FASTTRACK_ROADMAP_RULE`` on RoadMaps."""
+    without a schema has none. A RoadMap adds the board's rule: ``FASTTRACK_ROADMAP_RULE`` on a
+    Fasttrack board, ``STRICT_ROADMAP_RULE`` on a Strict one."""
     persona = f"{role}\n\n" if role else ""
     body = PURPOSE_PROMPTS[purpose]
     if purpose == "roadmap" and workflow_mode == "fasttrack":
         body = f"{body} {FASTTRACK_ROADMAP_RULE}"
+    elif purpose == "roadmap" and workflow_mode == "strict":
+        body = f"{body} {STRICT_ROADMAP_RULE}"
     model = SCHEMAS.get(purpose)
     if model is None:
         return f"{persona}{body}"
