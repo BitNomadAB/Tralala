@@ -261,6 +261,10 @@ the installation.
 | GET | `/boards/{board_id}/actors` (`people` to assign, `agents` to ask) | `boards:read` |
 | GET/POST | `/boards/{board_id}/backups` | `boards:read` / `boards:write`; each item reports `has_attachments` and `attachments_size_bytes` |
 | POST | `/boards/{board_id}/backups/{name}/restore` (verifies the backup, then restores the database **and** its files) | `boards:admin` |
+| GET | `/boards/{board_id}/reference-material` ([Reference material](#reference-material)) | `boards:read` |
+| PUT | `/boards/{board_id}/reference-material` | `boards:write` |
+| POST | `/boards/{board_id}/reference-material/{revision_id}/approve` | Human-only |
+| POST | `/boards/{board_id}/reference-material/{revision_id}/reject` | Human-only |
 
 One board is not a project: the board of the global threads, the questions that belong to no
 project ([Discussions](#discussions)). The application creates it at its first start, and
@@ -355,6 +359,26 @@ A Loop can narrow that further per purpose: `PUT …/loops/{loop_id}/agents` sto
 `analysis_agent_id`, `roadmap_agent_id` and `qa_agent_id`, which seed the default of the next run
 (`Default (<agent name>)` in the dialog). A run's explicit `agent_id` still wins, and a stored agent
 that the board dropped or that was deleted falls back to the board default instead of failing.
+
+#### Reference material
+
+A board's reference material is the board's own guidance to every agent that works on it, kept as
+revisions whose text never changes. `GET .../reference-material` answers `{board_id, current,
+pending, max_characters}`: `current` is the revision the agents get and `pending` the proposal that
+waits for a person, each `null` when there is none, with its `revision_number`, `content`,
+`content_hash`, `status`, author and dates.
+
+`PUT .../reference-material` takes `{content, expected_revision_id}`. A signed-in person's text is
+current at once and the revision it replaces is superseded; a key's text (any scope, `boards:admin`
+included) only becomes the proposal and replaces an older open one. The answer is the material with
+`written`, the revision the write stored. `expected_revision_id` is the current revision the text was
+written over; another one is `409 document_stale`, and a person must send it once the board has
+material. A text over 20,000 characters is `422 reference_too_long`.
+
+Approving or rejecting the proposal is a signed-in person's decision: every key is refused with
+`403 human_action_required`. Both name the proposal's `revision_id`; one that was replaced or decided
+meanwhile is `409 reference_proposal_closed`. Approving makes it current; rejecting keeps the current
+text. Every write and decision is in the board's activity with the actor, never with the text.
 
 ### Loops
 

@@ -63,10 +63,11 @@ message broker.
 11a. **Planning decisions are human decisions.** Approving analysis or a RoadMap, resetting a scope,
     editing Info, confirming a human-only Ticket, clearing a Ticket's wait, accepting implementation
     or QA, answering a POC decision, writing a Loop's stop list, writing a Loop's work instruction,
-    and finalizing a Loop reject agent tokens (`403 human_action_required`) regardless of scope, and
-    are never registered as WebMCP tools. Approvals bind to exact document revision ids;
-    a changed input invalidates them. A reset supersedes the approval and replaces the scope's
-    documents with an empty draft, so nothing downstream executes against text nobody stands behind;
+    approving or rejecting a board's reference material, and finalizing a Loop reject agent tokens
+    (`403 human_action_required`) regardless of scope, and are never registered as WebMCP tools.
+    Approvals bind to exact document revision ids; a changed input invalidates them. A reset
+    supersedes the approval and replaces the scope's documents with an empty draft, so nothing
+    downstream executes against text nobody stands behind;
     a RoadMap reset also withdraws the plan in force and takes its Tickets off the Kanban.
     A token may set a wait on a Ticket that waits for nothing; the person who answers it clears it.
     A token records a POC decision or something missing from a person and reads the answers; the

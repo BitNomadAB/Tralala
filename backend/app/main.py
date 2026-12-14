@@ -19,6 +19,7 @@ from .api.deps import get_context
 from .api.v1 import agents as agent_routes
 from .api.v1 import attachments as attachment_routes
 from .api.v1 import auth as auth_routes
+from .api.v1 import board_reference as board_reference_routes
 from .api.v1 import boards as board_routes
 from .api.v1 import card_notes as card_note_routes
 from .api.v1 import cards as card_routes
@@ -259,6 +260,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     for router in (
         auth_routes.router,
         board_routes.router,
+        board_reference_routes.router,
         loop_routes.router,
         loop_note_routes.router,
         poc_decision_routes.router,

@@ -28,6 +28,7 @@ from .attachments import AttachmentService
 from .auth import AuthService
 from .backup_scheduler import BackupScheduler
 from .backups import BackupService
+from .board_reference import BoardReferenceService
 from .board_stats import BoardStatsCache
 from .board_work import BoardWorkService
 from .boards import BoardSchema, BoardService
@@ -186,6 +187,8 @@ class Services:
             self.board, self.board_store, self.card, plans=self.loop_plan
         )
         self.loop_stops = LoopStopService(self.board, self.board_store)
+        # The board's own guidance to its agents: a person writes it, a key only proposes.
+        self.board_reference = BoardReferenceService(self.board, self.board_store)
         # How far an agent's work on a Loop goes in the repository; a person chooses it, and a
         # person keeps their own saved instructions to choose from.
         self.loop_work_instruction = LoopWorkInstructionService(self.board, self.board_store)
