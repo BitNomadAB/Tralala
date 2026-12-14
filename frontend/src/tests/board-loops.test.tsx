@@ -163,6 +163,41 @@ describe("the board page", () => {
     expect(within(context ?? document.body).getByText("any enabled agent")).toBeInTheDocument();
   });
 
+  it("says how many Tickets a completed or cancelled Loop ended without, only when there are any", async () => {
+    const left = loop("loop-6", "Exports", {
+      stage: "completed",
+      completed_at: NOW,
+      progress: { ticket_total: 5, ticket_completed: 2, ticket_archived_incomplete: 1 },
+    });
+    const dropped = loop("loop-7", "Imports", {
+      stage: "cancelled",
+      cancelled_at: NOW,
+      progress: { ticket_total: 1, ticket_completed: 0, ticket_archived_incomplete: 0 },
+    });
+    const whole = loop("loop-8", "Reports", {
+      stage: "completed",
+      completed_at: NOW,
+      progress: { ticket_total: 3, ticket_completed: 2, ticket_archived_incomplete: 1 },
+    });
+    renderBoard(PLATFORM, [DELIVERY, left, dropped, whole], SUMMARIES);
+
+    await screen.findByText("Completed (3)");
+    const finished = screen.getByRole("list", { name: "Completed Loops", hidden: true });
+    expect(
+      row(finished, "Exports").getByText("2 of 5 Tickets done · 2 not done"),
+    ).toBeInTheDocument();
+    expect(
+      row(finished, "Imports").getByText("0 of 1 Ticket done · 1 not done"),
+    ).toBeInTheDocument();
+    // Every Ticket was done or archived: no count of zero.
+    expect(row(finished, "Reports").getByText("2 of 3 Tickets done")).toBeInTheDocument();
+    expect(row(finished, "Reports").queryByText(/not done/)).toBeNull();
+    // An open Loop's open Tickets are not "not done".
+    const current = screen.getByRole("list", { name: "Current Loops" });
+    expect(row(current, "Search").getByText("1 of 4 Tickets done")).toBeInTheDocument();
+    expect(row(current, "Search").queryByText(/not done/)).toBeNull();
+  });
+
   it("wraps the board's name and puts Current Loops one heading level under it", async () => {
     renderBoard(PLATFORM, [DRAFT], SUMMARIES);
 

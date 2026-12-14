@@ -1824,9 +1824,10 @@ unfinished_changed`, the current list under `details.open`, and nothing is recor
 decides on the list as it is. Nothing is changed on those Tickets: the decision records their
 keys (`unfinished`), the Loop's activity names them (`loop.accepted_unfinished`), the answer lists
 them as `unfinished`, and once the Loop is completed each one that is still not completed reads
-`state: not_done`. The history snapshot keeps them with the disposition `open`. In a Loop without a
-plan the same decision closes the Loop, its own open Tickets take the place of the delivery
-Tickets, and the snapshot keeps them as `not_done` ([A Loop without a plan](#a-loop-without-a-plan)).
+`state: not_done`. The history snapshot keeps them with the disposition `not_done`; a snapshot
+written before this was recorded for a Loop with a plan says `open` and is never rewritten. In a
+Loop without a plan the same decision closes the Loop and its own open Tickets take the place of
+the delivery Tickets ([A Loop without a plan](#a-loop-without-a-plan)).
 
 A tool lists **every** scope it needs, and `tools/list` hides a tool unless the token holds all of
 them — advertising a call that would fail is worse than not advertising it. Calling a tool the token

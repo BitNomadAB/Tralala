@@ -8,7 +8,14 @@ import type { Loop, LoopSummary, WorkflowMode } from "@/lib/types";
 import { cn, formatDate } from "@/lib/utils";
 import { BulkCloseLoopsDialog } from "./BulkCloseLoopsDialog";
 import { isReadyToQuickClose, toCloseableTarget } from "./fasttrackReady";
-import { STAGE_WORDS, actionHref, loopHref, loopNextAction, tickets } from "./loopNextAction";
+import {
+  STAGE_WORDS,
+  actionHref,
+  loopHref,
+  loopNextAction,
+  notDone,
+  tickets,
+} from "./loopNextAction";
 import { WithoutPlanChip } from "./WithoutPlanChip";
 
 /** The line under a finished Loop's name: when it ended. */
@@ -17,11 +24,13 @@ function finishedLine(loop: Loop): string {
   return `Completed ${formatDate(loop.completed_at)}`;
 }
 
-/** The quiet facts of a row: Tickets done and warnings. */
+/** The quiet facts of a row: Tickets done, a finished Loop's Tickets not done, and warnings. */
 function facts(loop: Loop): string[] {
   const shown: string[] = [];
   const { ticket_total: total, ticket_completed: done } = loop.progress;
   if (total > 0) shown.push(`${done} of ${tickets(total)} done`);
+  const left = notDone(loop);
+  if (left > 0) shown.push(`${left} not done`);
   if (loop.stage === "awaiting_qa" && loop.qa) {
     shown.push(
       "QA cycle " + String(loop.qa.cycle_number) + " · " + loop.qa.status.replaceAll("_", " "),

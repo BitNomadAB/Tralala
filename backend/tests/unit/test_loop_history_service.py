@@ -386,8 +386,31 @@ def test_the_envelope_of_a_loop_with_a_plan_keeps_its_keys_and_values(tmp_path: 
         "sequence",
         "stage",
     ]
-    assert [ticket["disposition"] for ticket in envelope["delivery"]["tickets"]] == ["open"]
+    # A Ticket the Loop was completed without is not done, with a plan as without one.
+    assert [ticket["disposition"] for ticket in envelope["delivery"]["tickets"]] == ["not_done"]
     assert (stored.qa_status, record["without_plan"]) == ("accepted", False)
+
+
+def test_a_snapshot_written_with_open_is_read_and_finalized_again_as_it_is(
+    tmp_path: Path,
+) -> None:
+    service, state, store = make(tmp_path)
+    state.loops[LOOP] = state.loops[LOOP].__replace__(current_plan_id="plan-1", stage="awaiting_qa")
+    finalize(service, store)
+    (stored,) = state.history.values()
+    # A planned Loop's snapshot from before not_done was written for it says open.
+    older = stored.envelope_json.replace('"disposition":"not_done"', '"disposition":"open"')
+    assert older != stored.envelope_json
+    digest = hashlib.sha256(older.encode()).hexdigest()
+    state.history[stored.id] = stored.__replace__(envelope_json=older, content_hash=digest)
+    for record in (service.detail(BOARD_ID, stored.id), finalize(service, store)):
+        envelope = TypeAdapter(dict[str, object]).validate_python(record["envelope"])
+        delivery = TypeAdapter(dict[str, list[dict[str, object]]]).validate_python(
+            envelope["delivery"]
+        )
+        assert [ticket["disposition"] for ticket in delivery["tickets"]] == ["open"]
+        assert record["content_hash"] == digest
+    assert state.history[stored.id].envelope_json == older
 
 
 def test_every_record_says_whether_its_loop_ran_without_a_plan(tmp_path: Path) -> None:
