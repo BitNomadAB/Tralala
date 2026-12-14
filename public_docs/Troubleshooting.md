@@ -7,7 +7,8 @@ facts that explain most surprises:
    is held. That is deliberate: the rate limiter, the per-board locks and the session secret live
    inside that process.
 2. **The administrator password is your own or generated, never published.** With Docker it is the
-   one in `.env`; a generated one is in `<data>/.bootstrap-password` until you change it.
+   one in `.env`; only a well-known placeholder there makes Tralala generate one, which
+   `docker compose exec backend cat /data/.bootstrap-password` shows until you change it.
 3. **A board is a directory.** `<data>/boards/<uuid>/` holds the database and the uploaded files; if
    one is removed without the other, the board is broken. Use the API, never `rm`.
 
@@ -28,10 +29,13 @@ facts that explain most surprises:
 ## Sign-in and accounts
 
 - **Login fails after a fresh install** — the bootstrap password only applies while no account
-  exists. If it was empty or a placeholder, read the generated one from `<data>/.bootstrap-password`.
+  exists, so a password written into `.env` after the first start changes nothing. If it was a
+  placeholder, read the generated one with
+  `docker compose exec backend cat /data/.bootstrap-password` (from source:
+  `<data>/.bootstrap-password`).
 - **Set a password in `.env` but it does not work** — `admin`, `password`, `change-me`, `changeme`,
   `tralala-dev-1` and an empty value are all treated as "no password chosen", so a generated one was
-  written instead. Read the file.
+  written instead. Read it with the command above.
 - **Locked out after repeated attempts** — the sign-in throttle answers `429` with
   `details.retry_after_seconds`. Wait that long. Restarting the backend clears it, which also means a
   restart forgives an attacker; the throttle is a brake, not a lockout policy.

@@ -13,9 +13,12 @@ repository, then run one Loop end to end. Each section is short on purpose; the 
 
 ## 1. Make the administrator account yours
 
-**Settings → Your password.** Enter the current password (from `<data>/.bootstrap-password` on a
-fresh install) and a new one of at least 8 characters. Every other session is signed out, including
-yours, so sign in again. The change also deletes `<data>/.bootstrap-password`: it is a delivery
+**Settings → Your password.** Enter the current password and a new one of at least 8 characters.
+With Docker the current password is the one you wrote in `.env` as `TRALALA_BOOTSTRAP_PASSWORD`.
+Only if you left a well-known placeholder there did Tralala make one up, and
+`docker compose exec backend cat /data/.bootstrap-password` shows it
+([First sign-in](Installation.md#first-sign-in)). Every other session is signed out, including
+yours, so sign in again. The change also deletes a generated password file: it is a delivery
 mechanism, not a credential, and Settings tells an administrator as long as it is still there.
 
 Nothing else on this page is required to start working. The theme kits, backups and appearance

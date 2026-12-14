@@ -274,23 +274,24 @@ the run's steps.
 
 ## First sign-in
 
-There is no shared password. On first start the backend creates the account `admin`, and its
-password is one of two:
+There is no shared password. On the first start the backend creates the administrator account
+`admin` (or the name in `TRALALA_BOOTSTRAP_USERNAME`). With Docker, you sign in with **the password
+you wrote in `.env`** as `TRALALA_BOOTSTRAP_PASSWORD` before that start. Docker refuses to start
+without one, and no password file is written.
 
-- **The one you wrote in `.env`** as `TRALALA_BOOTSTRAP_PASSWORD`. Docker requires one, so with
-  Docker this is your password.
-- **A generated one** when the value was empty or a well-known placeholder (`admin`, `password`,
-  `change-me`, `changeme`, `tralala-dev-1`). The backend writes it to `<data>/.bootstrap-password`
-  with owner-only permissions, where `<data>` is the data folder:
+Tralala makes up a password of its own only when the value in `.env` is a well-known placeholder
+(`admin`, `password`, `change-me`, `changeme` or `tralala-dev-1`, in any case), so that a published
+password never opens an installation. It then writes the generated password to
+`/data/.bootstrap-password` inside the backend container, with owner-only permissions. Show it with:
 
 ```bash
-cat data/.bootstrap-password    # from source, in the repository root; Windows: Get-Content data\.bootstrap-password
-docker compose exec backend cat /data/.bootstrap-password    # Docker with a placeholder
+docker compose exec backend cat /data/.bootstrap-password
 ```
 
-The password is set only while no account exists, so changing `.env` later changes nothing. Sign in
-as `admin`, then change the password under **Settings → Your password**; that deletes the file. A
-password change revokes every session, including your own.
+The password is set only while no account exists, so changing `.env` later changes nothing. Sign in,
+then change the password under **Settings → Your password**; that also deletes the generated file
+if there is one. A password change revokes every session, including your own. Running from source
+works differently: [First sign-in from source](#first-sign-in-from-source).
 
 To bring other people in, create the account under **Settings → Users** and hand over the
 **invitation link** (`/enrol?token=…`) once. Tralala sends no e-mail. Details and the rules around
@@ -460,6 +461,19 @@ The backend log shows the registry migration, the board migration batch and
 address.
 It also proxies `/.well-known`, `/robots.txt`, `/authorize`, `/token` and `/register`, as Caddy
 does, so a probe for OAuth metadata or for `robots.txt` gets the backend's `404`, not the shell.
+
+### First sign-in from source
+
+With `TRALALA_BOOTSTRAP_PASSWORD` left empty in `backend/.env`, the first start makes up the
+administrator's password and writes it to `<data>/.bootstrap-password`. With the `backend/.env`
+above, read it from the repository root:
+
+```bash
+cat data/.bootstrap-password    # Windows: Get-Content data\.bootstrap-password
+```
+
+Sign in as `admin` with it and change it under **Settings → Your password**, which deletes the
+file.
 
 ### Shell differences
 
