@@ -8,7 +8,8 @@ gateway that wants a key. It starts from how everyone runs Tralala, in Docker
 
 The rest of the agent form (the role, the key, the generation settings, which boards the agent
 works on) is in [Onboarding](Onboarding.md#3a-a-role-agent-so-loops-can-be-analysed-and-discussed).
-When the connection test fails, [Troubleshooting](Troubleshooting.md) explains each message.
+When the connection test fails, [Connecting a model](Troubleshooting.md#connecting-a-model) in
+Troubleshooting explains each message.
 
 ## Where Tralala calls the model from
 
@@ -123,7 +124,8 @@ that the endpoint speaks plain HTTP. Use `https://` for a gateway or a provider 
 before you save. It leaves sampling, thinking and maximum answer length to the provider, just as an
 agent with blank generation settings does. Its brief schema and tool requests each keep the test's
 own 30-second timeout. A reasoning model needs room to think before its answer; a tiny output limit
-can fail the test even though the model supports schemas and tools.
+can fail the test even though the model supports schemas and tools. What each message of a failed
+test means, and what to do: [Connecting a model](Troubleshooting.md#connecting-a-model).
 
 ## Running Tralala from source
 

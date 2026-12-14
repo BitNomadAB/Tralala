@@ -296,6 +296,7 @@ wait for you. More in [Ask the agents](Loops.md#ask-the-agents).
 ## If something looks wrong
 
 [Troubleshooting.md](Troubleshooting.md) covers the generated password, throttling, a stuck
-migration, a board that will not delete, an agent that is not reachable and a coding agent that
-`/mcp` refuses. Security defaults and what only you can decide:
+migration, a board that will not delete, a model the connection test cannot reach
+([Connecting a model](Troubleshooting.md#connecting-a-model)) and a coding agent that `/mcp`
+refuses. Security defaults and what only you can decide:
 [Security_defaults.md](Security_defaults.md).

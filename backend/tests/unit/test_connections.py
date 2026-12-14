@@ -19,6 +19,7 @@ import pytest
 
 from app.core.errors import ValidationFailure
 from app.services import connections
+from app.services.agents_probe import PROBE_TIMEOUT_SECONDS
 from app.services.connections import (
     ForbiddenAddressError,
     address_refusal,
@@ -507,6 +508,76 @@ def test_the_container_hint_is_the_one_the_agent_form_and_the_model_guide_give()
         assert step in guide, step
     assert "This opens the model to every network the machine is on" in guide
     assert "172.17.0.1" in hint and "172.17.0.1" in guide
+
+
+TROUBLESHOOTING_MD = MODELS_MD.parent / "Troubleshooting.md"
+
+
+def _troubleshooting_section() -> str:
+    """``## Connecting a model`` of the troubleshooting guide, its whitespace collapsed."""
+    text = TROUBLESHOOTING_MD.read_text(encoding="utf-8")
+    section = text.split("\n## Connecting a model\n", 1)[1].split("\n## ", 1)[0]
+    return " ".join(section.split())
+
+
+def _connect_timeout(request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectTimeout("timed out", request=request)
+
+
+def _read_timeout(request: httpx.Request) -> httpx.Response:
+    raise httpx.ReadTimeout("timed out", request=request)
+
+
+def _message(probe: Callable[..., Mapping[str, object]], *, timeout: float = 5) -> str:
+    """What ``probe`` writes for an endpoint on the network, as the connection test shows it."""
+    lan = "http://192.168.1.20:11434/v1"
+    result = probe(lan, api_key=None, timeout=timeout, allow_private=True)
+    return str(result["message"])
+
+
+def test_troubleshooting_quotes_the_connection_tests_own_messages(upstream: Upstream) -> None:
+    """Each message the guide quotes is the one the connection test writes, word for word."""
+    models = connections.probe_openai_compatible
+    completion = partial(connections.probe_completion, model="example-model")
+    quoted: list[str] = []
+
+    upstream.answer = _refused
+    loopback = models("http://127.0.0.1:11434/v1", api_key=None, timeout=5, allow_private=True)
+    quoted.append(str(loopback["message"]).split(" 127.0.0.1 is", 1)[0])
+    quoted.append(_message(models))
+    quoted.append(_message(completion))
+    upstream.answer = _connect_timeout
+    quoted.append(_message(models))
+    quoted.append(connections.PLAIN_HTTP_HINT)
+    upstream.answer = _html_page
+    quoted.append(_message(models))
+    upstream.answer = _not_found
+    quoted.append(_message(models))
+    upstream.answer = _unauthorized
+    quoted.append(_message(models))
+    upstream.answer = _read_timeout
+    quoted.append(_message(completion, timeout=PROBE_TIMEOUT_SECONDS))
+    with pytest.raises(ValidationFailure) as private:
+        validate_endpoint("http://192.168.1.20:11434/v1", allow_private=False, resolve=resolve)
+    quoted.append(private.value.message)
+
+    section = _troubleshooting_section()
+    assert quoted[0] == "Could not reach the endpoint (ConnectError). From the Tralala container,"
+    for message in quoted:
+        assert f'"{message}' in section, message
+    assert "(Models.md)" in section
+
+
+def _html_page(_request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, text="<!doctype html>")
+
+
+def _not_found(_request: httpx.Request) -> httpx.Response:
+    return httpx.Response(404, text="not found")
+
+
+def _unauthorized(_request: httpx.Request) -> httpx.Response:
+    return httpx.Response(401, text="no key")
 
 
 @pytest.mark.parametrize("probe", PROBES.values(), ids=PROBES.keys())
