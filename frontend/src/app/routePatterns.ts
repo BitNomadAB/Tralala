@@ -15,6 +15,7 @@ export const ROUTE_PATTERNS = [
   "/boards/:boardId/loops/:loopId/tickets/:cardId/discussions/:discussionId",
   "/boards/:boardId/discussions/:discussionId",
   "/boards/:boardId/history",
+  "/boards/:boardId/reference",
   "/discussions",
   "/settings",
   "/settings/repositories",

@@ -10,6 +10,7 @@ import { Menu } from "@/components/ui/menu";
 import { Placeholder, SkeletonCard } from "@/components/ui/placeholder";
 import { Section, SectionHeader } from "@/components/ui/section";
 import { useToast } from "@/components/ui/useToast";
+import { useWaitingReferenceProposals } from "@/features/reference/useProposalDecision";
 import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
@@ -67,6 +68,7 @@ export function DashboardPage() {
   const summaries = useBoardSummaries([...allBoards, ...boards]);
   const rows = waitingRows(allBoards, summaries);
   const inbox = useDiscussionInbox();
+  const proposals = useWaitingReferenceProposals();
   const decisions = (inbox.data?.items ?? []).filter((row) => row.waits_for === "your_decision");
   const states = allBoards.flatMap((board) => {
     const entry = summaries.get(board.id);
@@ -133,8 +135,9 @@ export function DashboardPage() {
 
       <WaitsForYou
         rows={rows}
+        proposals={proposals.data?.items ?? []}
         discussions={decisions}
-        pending={!answered(everyBoard, inbox) || states.some((entry) => entry.pending)}
+        pending={!answered(everyBoard, inbox, proposals) || states.some((entry) => entry.pending)}
         failed={states.filter((entry) => entry.failed).length}
       />
 

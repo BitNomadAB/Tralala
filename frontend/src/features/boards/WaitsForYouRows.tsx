@@ -6,7 +6,7 @@ import { PrivateMark } from "@/features/discussions/PrivateMark";
 import { isPrivate } from "@/features/discussions/privateThreadRules";
 import { actionHref } from "@/features/loops/loopNextAction";
 import { WithoutPlanChip } from "@/features/loops/WithoutPlanChip";
-import type { DiscussionInboxRow } from "@/lib/types";
+import type { DiscussionInboxRow, WaitingReferenceProposal } from "@/lib/types";
 import type { WaitingRow } from "./boardSummaries";
 
 /**
@@ -83,6 +83,35 @@ export function WaitingDiscussionItem({ discussion }: { discussion: DiscussionIn
         aria-label={`Open discussion: ${discussion.question}`}
       >
         Open discussion
+      </ButtonLink>
+    </li>
+  );
+}
+
+/** What a board's row for a proposal to its reference material says it waits for. */
+export const WAITS_ON_REFERENCE = "A proposal for the reference material waits for your decision.";
+
+/**
+ * A board whose reference material has a proposal waiting: the board, who proposed it, and the
+ * link to the board's reference material page, where the proposal is shown beside the current text.
+ */
+export function WaitingReferenceItem({ proposal }: { proposal: WaitingReferenceProposal }) {
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+      <div className="min-w-0 flex-1">
+        <p className="m-0 text-xs text-[var(--foreground-faint)]">{proposal.board_name}</p>
+        <p className="m-0 text-[15px] font-semibold text-[var(--foreground)]">
+          Reference material, proposed by {proposal.author_name}
+        </p>
+        <p className="m-0 text-sm text-[var(--muted-foreground)]">{WAITS_ON_REFERENCE}</p>
+      </div>
+      <ButtonLink
+        to={`/boards/${proposal.board_id}/reference`}
+        size="sm"
+        variant="secondary"
+        aria-label={`Review proposal: ${proposal.board_name}`}
+      >
+        Review proposal
       </ButtonLink>
     </li>
   );

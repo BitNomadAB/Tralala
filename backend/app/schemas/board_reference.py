@@ -62,10 +62,29 @@ class ReferenceWrittenOut(ReferenceMaterialOut):
     )
 
 
+class WaitingProposalOut(OutModel):
+    board_id: str
+    board_name: str
+    revision_id: str = Field(description="The proposal a person approves or rejects")
+    revision_number: int
+    author_name: str
+    author_type: str
+    created_at: str
+
+
+class WaitingProposalsOut(OutModel):
+    items: list[WaitingProposalOut] = Field(
+        description="One row a board in use whose material has a proposal waiting for a person"
+    )
+    total: int
+
+
 __all__ = [
     "REFERENCE_INPUT_MAX_CHARS",
     "ReferenceMaterialOut",
     "ReferenceMaterialWrite",
     "ReferenceRevisionOut",
     "ReferenceWrittenOut",
+    "WaitingProposalOut",
+    "WaitingProposalsOut",
 ]

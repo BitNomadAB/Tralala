@@ -10,6 +10,7 @@ from ...schemas.board_reference import (
     ReferenceMaterialOut,
     ReferenceMaterialWrite,
     ReferenceWrittenOut,
+    WaitingProposalsOut,
 )
 from ...schemas.envelope import Envelope
 from ..deps import RequestContext, get_context, ok
@@ -17,6 +18,16 @@ from ..deps import RequestContext, get_context, ok
 router = APIRouter(tags=["boards"])
 
 MATERIAL = "/boards/{board_id}/reference-material"
+
+
+@router.get("/reference-material/proposals", response_model=Envelope[WaitingProposalsOut])
+def waiting_reference_proposals(
+    ctx: Annotated[RequestContext, Depends(get_context)],
+    request: Request,
+) -> dict[str, object]:
+    """The boards in use whose reference material has a proposal waiting for a person's decision,
+    one row a board; a key decides none, so it gets no rows."""
+    return ok(request, ctx.services.reference_proposals.waiting(ctx.actor))
 
 
 @router.get(MATERIAL, response_model=Envelope[ReferenceMaterialOut])

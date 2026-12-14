@@ -22,6 +22,7 @@ export type TitledPage =
   | { page: "boards" }
   | { page: "board"; board: Name }
   | { page: "history"; board: Name }
+  | { page: "reference"; board: Name }
   | { page: "loop"; loop: Name; board: Name }
   | { page: "ticket"; ticketKey: Name; ticket: Name; loop: Name }
   | { page: "discussion"; question: Name }
@@ -63,6 +64,8 @@ function parts(page: TitledPage): string[] {
       return [named(page.board, "Board")];
     case "history":
       return ["Board history", clean(page.board)];
+    case "reference":
+      return ["Reference material", clean(page.board)];
     case "loop":
       return [named(page.loop, "Loop"), clean(page.board)];
     case "ticket": {

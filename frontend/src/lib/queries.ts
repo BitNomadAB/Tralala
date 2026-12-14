@@ -28,6 +28,10 @@ export const keys = {
   workInstructions: ["work-instructions"] as const,
   generationRuns: (boardId: string, loopId: string) =>
     ["generation-runs", boardId, loopId] as const,
+  /** Not followed by `useBoardChanges`: a person's draft is written over the revision it read. */
+  referenceMaterial: (boardId: string) => ["reference-material", boardId] as const,
+  /** Across the boards: the proposals that wait for a person ("Waits for you"). */
+  referenceProposals: ["reference-proposals"] as const,
   history: (boardId: string, params: Record<string, unknown>) =>
     ["history", boardId, params] as const,
   historyRecord: (boardId: string, historyId: string) =>

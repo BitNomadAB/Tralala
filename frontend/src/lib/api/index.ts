@@ -15,6 +15,7 @@ import { loopWorkflowApi } from "./loopWorkflow";
 import { notesApi } from "./notes";
 import { pocApi } from "./poc";
 import { privateThreadsApi } from "./privateThreads";
+import { referenceApi } from "./reference";
 import { returnsApi } from "./returns";
 import { templatesApi } from "./templates";
 import { ticketWorkApi } from "./ticketWork";
@@ -48,4 +49,5 @@ export const api = {
   ...findApi,
   ...logApi,
   ...workInstructionsApi,
+  ...referenceApi,
 };

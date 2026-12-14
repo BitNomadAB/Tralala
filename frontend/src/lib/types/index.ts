@@ -17,5 +17,6 @@ export type * from "./discussionRoute";
 export type * from "./notes";
 export type * from "./poc";
 export type * from "./privateThread";
+export type * from "./reference";
 export type * from "./work";
 export type * from "./workInstruction";
