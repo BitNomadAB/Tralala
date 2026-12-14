@@ -44,14 +44,39 @@ describe("provider presets", () => {
     // llama.cpp serves one model and ignores the name; custom is unknown.
     expect(presetRequirements(preset("llamacpp")).model).toBe("optional");
     expect(presetRequirements(preset("custom")).model).toBe("optional");
+    // vLLM and LM Studio choose the model a call is for by its name.
+    expect(presetRequirements(preset("vllm")).model).toBe("required");
+    expect(presetRequirements(preset("lmstudio")).model).toBe("required");
   });
 
   it("points the local presets at the host, not at the backend container", () => {
     expect(preset("ollama").baseUrl).toBe("http://host.docker.internal:11434/v1");
-    expect(preset("llamacpp").baseUrl).toBe("http://host.docker.internal:8080/v1");
-    for (const id of ["ollama", "llamacpp"]) {
+    expect(preset("llamacpp").baseUrl).toBe("http://host.docker.internal:8081/v1");
+    expect(preset("vllm").baseUrl).toBe("http://host.docker.internal:8000/v1");
+    expect(preset("lmstudio").baseUrl).toBe("http://host.docker.internal:1234/v1");
+    for (const id of ["ollama", "llamacpp", "vllm", "lmstudio", "custom"]) {
       expect(preset(id).hint).toContain(CONTAINER_HINT);
     }
+  });
+
+  it("never proposes the port Tralala's own web tier is published on", () => {
+    // TRALALA_HTTP_PORT defaults to 8080; a local preset there would reach Tralala, not a model.
+    const local = PROVIDER_PRESETS.filter((preset) =>
+      preset.baseUrl.includes("host.docker.internal"),
+    );
+    expect(local.map((preset) => preset.id)).toEqual(["ollama", "llamacpp", "vllm", "lmstudio"]);
+    for (const entry of local) {
+      expect(new URL(entry.baseUrl).port).not.toBe("8080");
+      expect(presetRequirements(entry).apiKey).toBe("not-needed");
+    }
+  });
+
+  it("gives the hint after a failed connection test the narrowest choice first", () => {
+    expect(CONTAINER_HINT.indexOf("host.docker.internal")).toBeLessThan(
+      CONTAINER_HINT.indexOf("Docker bridge"),
+    );
+    expect(CONTAINER_HINT.indexOf("Docker bridge")).toBeLessThan(CONTAINER_HINT.indexOf("0.0.0.0"));
+    expect(CONTAINER_HINT).toContain("opens the model to every network the machine is on");
   });
 
   it("locks the endpoint only for hosted providers", () => {

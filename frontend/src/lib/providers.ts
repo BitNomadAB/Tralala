@@ -19,10 +19,12 @@ export interface ProviderPreset {
 
 /**
  * Tralala calls a model from its backend container, where 127.0.0.1 is the container itself, so a
- * local preset points at the host by the name Docker gives it.
+ * local preset points at the host by the name Docker gives it. The backend adds the same sentence
+ * to a failed connection test (`CONTAINER_HINT` in `backend/app/services/connections.py`), and a
+ * backend unit test holds the two equal.
  */
 export const CONTAINER_HINT =
-  "From the Tralala container, 127.0.0.1 is the container. Use host.docker.internal for a model on the same machine, or the machine's LAN address for another one; the model server must then listen on all interfaces (0.0.0.0) or on the Docker bridge address, not only on 127.0.0.1. Run from source, use 127.0.0.1.";
+  "From the Tralala container, 127.0.0.1 is the container itself. Use host.docker.internal for a model on the same machine, or the machine's LAN address for another one. If the test still cannot connect, open the model server one step at a time: on Linux let it listen on the Docker bridge address (usually 172.17.0.1), and only if nothing narrower works on all interfaces (0.0.0.0), which opens the model to every network the machine is on.";
 
 /**
  * Known OpenAI-compatible providers. A preset prefills the endpoint and says what the provider
@@ -36,7 +38,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     label: "Custom / self-hosted (OpenAI-compatible)",
     baseUrl: "",
     model: "",
-    hint: "Point at llama.cpp, vLLM, LM Studio or any compatible gateway. Nothing is assumed about the key.",
+    hint: `Point at any OpenAI-compatible server or gateway. Nothing is assumed about the key. ${CONTAINER_HINT}`,
     baseUrlFixed: false,
     requiresApiKey: false,
     requiresModel: false,
@@ -92,15 +94,39 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
   },
   {
     id: "llamacpp",
-    label: "llama.cpp / vLLM (local)",
-    baseUrl: "http://host.docker.internal:8080/v1",
+    label: "llama.cpp (local)",
+    baseUrl: "http://host.docker.internal:8081/v1",
     model: "",
-    hint: `The server usually serves one model and ignores the name; no key is needed unless you put one in front. ${CONTAINER_HINT}`,
+    hint: `Start llama-server with --port 8081: its own default, 8080, is the port Tralala uses. The server usually serves one model and ignores the name; no key is needed unless you put one in front. ${CONTAINER_HINT}`,
     baseUrlFixed: false,
     requiresApiKey: false,
     requiresModel: false,
     modelPlaceholder: "usually ignored",
     docsUrl: "https://github.com/ggml-org/llama.cpp/tree/master/tools/server",
+  },
+  {
+    id: "vllm",
+    label: "vLLM (local)",
+    baseUrl: "http://host.docker.internal:8000/v1",
+    model: "",
+    hint: `vLLM serves on port 8000 and expects the model name it was started with; no key is needed unless it was started with --api-key. ${CONTAINER_HINT}`,
+    baseUrlFixed: false,
+    requiresApiKey: false,
+    requiresModel: true,
+    modelPlaceholder: "the model vllm serve was started with",
+    docsUrl: "https://docs.vllm.ai/",
+  },
+  {
+    id: "lmstudio",
+    label: "LM Studio (local)",
+    baseUrl: "http://host.docker.internal:1234/v1",
+    model: "",
+    hint: `Start the server on LM Studio's Developer page; it serves on port 1234 and needs no key. ${CONTAINER_HINT}`,
+    baseUrlFixed: false,
+    requiresApiKey: false,
+    requiresModel: true,
+    modelPlaceholder: "the model id LM Studio shows",
+    docsUrl: "https://lmstudio.ai/docs",
   },
 ];
 

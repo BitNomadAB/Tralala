@@ -489,6 +489,26 @@ def test_a_loopback_endpoint_that_refuses_is_explained_as_the_container(
     assert str(result["message"]).endswith("(ConnectError). " + connections.CONTAINER_HINT)
 
 
+PROVIDERS_TS = Path(__file__).resolve().parents[3] / "frontend" / "src" / "lib" / "providers.ts"
+MODELS_MD = Path(__file__).resolve().parents[3] / "public_docs" / "Models.md"
+
+
+def test_the_container_hint_is_the_one_the_agent_form_and_the_model_guide_give() -> None:
+    """The agent form shows the same sentence under its local presets, and the guide for
+    connecting a model climbs the same steps: the container's own address first, the Docker
+    bridge next, every network last and with its warning."""
+    hint = connections.CONTAINER_HINT
+    source = PROVIDERS_TS.read_text(encoding="utf-8")
+    assert f'export const CONTAINER_HINT =\n  "{hint}";' in source
+    widest = "0.0.0.0"  # noqa: S104 - a sentence that names the address, not a socket bound to it
+    assert hint.index("host.docker.internal") < hint.index("Docker bridge") < hint.index(widest)
+    guide = " ".join(MODELS_MD.read_text(encoding="utf-8").split())
+    for step in ("**Only this machine**", "**The Docker bridge**", "**Every network**"):
+        assert step in guide, step
+    assert "This opens the model to every network the machine is on" in guide
+    assert "172.17.0.1" in hint and "172.17.0.1" in guide
+
+
 @pytest.mark.parametrize("probe", PROBES.values(), ids=PROBES.keys())
 def test_https_against_a_plain_http_endpoint_names_the_mismatch(
     upstream: Upstream, probe: Callable[..., Mapping[str, object]]
