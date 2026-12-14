@@ -55,8 +55,10 @@ export function privateSummary(
     state: "open",
     closed_by_silence: false,
     created_by_name: MEMBER.name,
+    created_by_type: "person",
     created_at: AT,
     last_activity_at: AT,
+    reply_count: 0,
     participants: MEMBERS,
     ...extra,
   };

@@ -27,14 +27,14 @@ without a database.
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from datetime import timedelta
 from typing import Final, Literal
 
 from ..core.context import ActorContext
 from ..core.dates import iso_utc, parse_moment
 from ..core.errors import NotFound
-from ..db.generated.board import DiscussionThreadsRow
+from ..db.generated.board import DiscussionParticipantsRow, DiscussionThreadsRow
 from ..repositories.board import BoardRepositories
 from ..repositories.discussions import ThreadReader
 from .board_work import BoardReach
@@ -144,6 +144,27 @@ def kind_of(actor: ActorContext) -> ParticipantKind:
     return "agent"
 
 
+def opener_kind(
+    thread: DiscussionThreadsRow, members: Sequence[DiscussionParticipantsRow] = ()
+) -> ParticipantKind:
+    """The kind of the one who opened the thread, in the words ``closed_by_type`` names a close
+    with (``kind_of``): person, key or agent. A private thread's opener always takes part, so its
+    own row among the thread's ``members`` names its kind, a local agent's (an organisation role's
+    step) too. Any other thread is opened by a signed-in person or a key, as the stored actor type
+    tells (revision 0027 read a close the same way): ``user`` is a person, and every key acts as an
+    actor of type ``agent``. That holds for the rows written before the kind was shown."""
+    for row in members:
+        if row.participant_id != thread.created_by_actor_id:
+            continue
+        if row.participant_type == "agent":
+            return "agent"
+        if row.participant_type == "person":
+            return "person"
+        if row.participant_type == "key":
+            return "key"
+    return "person" if thread.created_by_type == "user" else "key"
+
+
 def is_private(thread: DiscussionThreadsRow) -> bool:
     return thread.visibility == PRIVATE
 
@@ -196,6 +217,7 @@ __all__ = [
     "is_private",
     "kind_of",
     "may_read",
+    "opener_kind",
     "readable",
     "reads_every_thread",
     "signed_in_person",

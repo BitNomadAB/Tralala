@@ -160,10 +160,11 @@ test.describe("a discussion on a Ticket", () => {
       ).toBeVisible();
       const row = panel
         .getByRole("list", { name: "Discussions" })
-        .getByRole("link")
+        .getByRole("listitem")
         .filter({ hasText: question });
       await expect(row).toContainText("Waits for your decision");
-      await expect(row).toContainText("round 2 of 3");
+      await expect(row).toContainText(`Opened by ${person} (person)`);
+      await expect(row.getByRole("button", { name: /^Copy thread id / })).toBeVisible();
     });
 
     await test.step("the inbox and the dashboard list it as waiting for a decision", async () => {

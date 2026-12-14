@@ -136,6 +136,13 @@ Worth knowing when you look at the dashboard:
   again every 30 seconds while the page is visible, and every 1.5 seconds while a round runs in one
   of them; **Global threads** counts its threads in its heading. A Ticket's **Discussions** tab
   still looks again only while its agents answer.
+- **Every list of discussions shows the same short row.** A row shows the thread's title, its id
+  (a button copies the whole id), who opened it (a person, a key or an agent), when, and how many
+  replies it has; the inbox shows the title instead of the whole question. A new or edited title
+  of a thread without a Ticket is a few plain words for people: at most 80 characters, one line,
+  no file path, file name, code or id, otherwise `422 title_invalid`. A thread on a Ticket keeps a
+  title taken from its question, at most 80 characters. Titles stored before are shown cut to 80
+  characters.
 
 - **The search in the header finds boards, and the Boards page has no search field of its own.**
   The Boards page had a second field, **Search boards**, which looked at boards alone, so a

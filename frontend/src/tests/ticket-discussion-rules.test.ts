@@ -12,16 +12,11 @@ import {
   noTicketDiscussion,
   ticketDiscussionAside,
   ticketDiscussionMark,
-  ticketDiscussionMeta,
   ticketDiscussionPath,
   ticketDiscussionsInOrder,
 } from "@/features/discussions/inboxRules";
-import { formatDate } from "@/lib/utils";
 import { discussion } from "./msw/discussions";
-import { MEMBER } from "./msw/session";
 import { ticketThread } from "./msw/ticketDiscussions";
-
-const ASKED = formatDate(discussion().created_at);
 
 describe("who a Ticket's discussion waits for", () => {
   it.each([
@@ -100,19 +95,6 @@ describe("a row of the Ticket's Discussions tab", () => {
     [{ status: "cancelled" }, "Cancelled"],
   ] as const)("with %o says %s at the right", (extra, aside) => {
     expect(ticketDiscussionAside(discussion(extra))).toBe(aside);
-  });
-
-  it("counts the agents and the sides taken, the round, who asked and when", () => {
-    expect(ticketDiscussionMeta(ticketThread("a", 1, { go: 3, stop: 1 }))).toBe(
-      `4 agents · 3 for · 1 against · round 2 of 4 · asked by ${MEMBER.name} · ${ASKED}`,
-    );
-    // A side nobody took is left out; who cannot tell is counted.
-    expect(ticketDiscussionMeta(discussion({ participant_count: 1 }))).toBe(
-      `1 agent · 1 cannot tell · round 2 of 4 · asked by ${MEMBER.name} · ${ASKED}`,
-    );
-    expect(ticketDiscussionMeta(discussion({ round_count: 0, synthesis: null }))).toBe(
-      `4 agents · no round yet · asked by ${MEMBER.name} · ${ASKED}`,
-    );
   });
 
   it("leads to the Ticket's dialog over the Kanban, or to the discussion's page", () => {

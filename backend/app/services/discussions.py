@@ -61,6 +61,7 @@ from .discussion_privacy import (
     effective,
     ensure_may_write,
     is_private,
+    opener_kind,
     readable,
     signed_in_person,
     silent_before,
@@ -97,6 +98,7 @@ from .discussion_routes import (
     source_of,
 )
 from .discussion_synthesis import latest_answers, positions, read_synthesis
+from .discussion_titles import checked_title, ticket_title
 from .events import HUMAN_REVIEW_COMPLETED, MESSAGE_CREATED, STATUS_CHANGED, Event, EventService
 from .global_roles import RolesView, not_started, organisation_agent_ids, read_roles
 from .loops import ensure_ticket_writable
@@ -287,13 +289,11 @@ def serialize(
     # The route is a global thread's and is answered as ``route`` there (``on_global``).
     for column in ("route_json", "route_source", "route_changed_at"):
         entry.pop(column, None)
+    members = repos.participants.members(thread.id) if is_private(thread) else []
+    entry["created_by_type"] = opener_kind(thread, members)
     entry["state"] = state_of(thread)
     entry["closed_by_silence"] = closed_by_silence(thread)
-    entry["members"] = (
-        [member_view(row) for row in repos.participants.members(thread.id)]
-        if is_private(thread)
-        else []
-    )
+    entry["members"] = [member_view(row) for row in members]
     entry["parent_title"] = parent_title(repos, thread)
     entry["unread"] = unread
     entry["opened_by_me"] = opened_by(reader, thread)
@@ -671,9 +671,15 @@ class DiscussionService:
     ) -> list[PrivateThreadView]:
         if is_private(parent) or parent.card_id is not None:
             return []
+        children = repos.threads.children(parent.id, reader=thread_reader(reader))
+        replies = repos.messages.replies([child.id for child in children]) if children else {}
         return [
-            private_thread_view(repos, effective(child, now))
-            for child in repos.threads.children(parent.id, reader=thread_reader(reader))
+            private_thread_view(
+                repos,
+                effective(child, now),
+                reply_count=replies.get(child.id, NO_REPLIES).count,
+            )
+            for child in children
         ]
 
     def _is_global(self, board_id: str) -> bool:
@@ -936,10 +942,11 @@ class DiscussionService:
         thread is a manual one."""
         actor.require("discussions:write")
         board = self.board_service.ensure_active(board_id)
+        title = checked_title(payload.title, on_ticket=False)
         board_name = board.name if isinstance(board, BoardsRow) else ""
         install_names = self._installation_names() if actor.credential_id is not None else []
         human_goal = self._human_text(
-            actor, payload.human_goal, known=[board_name, *install_names, payload.title]
+            actor, payload.human_goal, known=[board_name, *install_names, title]
         )
         reach = self._write_reach(actor, board_id) if parent_id is not None else None
         requested = requested_members(actor, payload.participants)
@@ -971,7 +978,7 @@ class DiscussionService:
             thread = DiscussionThreadsRow(
                 id=discussion_id,
                 card_id=None,
-                title=payload.title,
+                title=title,
                 goal=payload.question,
                 mode="manual",
                 status="open",
@@ -1033,7 +1040,7 @@ class DiscussionService:
                 thread,
                 {
                     "discussion_id": discussion_id,
-                    "title": payload.title,
+                    "title": title,
                     "visibility": PRIVATE,
                     "parent_discussion_id": resolved_parent_id,
                 },
@@ -1100,15 +1107,16 @@ class DiscussionService:
 
     @staticmethod
     def _title(repos: BoardRepositories, payload: DiscussionCreate) -> str:
-        """The thread's title. On a Ticket: the one given, or one named after the Ticket, which
-        must exist and whose Loop must take writes. On the board: the one given, which the schema
-        requires."""
+        """The thread's title. On a Ticket: the one given, held to the length of a title, or one
+        named after the Ticket (``discussion_titles.ticket_title``), which must exist and whose
+        Loop must take writes. On the board: the one given, which the schema requires and which
+        is a short title for people (``422 title_invalid``)."""
         if payload.card_id is None:
             if payload.title is None or not payload.title.strip():
                 raise ValidationFailure(
                     "A discussion on the board needs a title", details={"field": "title"}
                 )
-            return payload.title.strip()
+            return checked_title(payload.title, on_ticket=False)
         card = repos.cards.get(payload.card_id)
         if card is None or card.archived_at is not None:
             raise ValidationFailure(
@@ -1116,7 +1124,9 @@ class DiscussionService:
                 details={"card_id": payload.card_id},
             )
         ensure_ticket_writable(repos, payload.card_id)
-        return (payload.title or f"{card.title} — discussion").strip()
+        if payload.title is None or not payload.title.strip():
+            return ticket_title(card.title)
+        return checked_title(payload.title, on_ticket=True)
 
     def _snapshots(self, participant_ids: list[str]) -> list[RoleSnapshot]:
         """Each participant's role as it is now; only an enabled agent may take part."""

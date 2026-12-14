@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { NO_ASKABLE_AGENT } from "@/features/discussions/inboxRules";
-import { formatDate } from "@/lib/utils";
+import { formatDateTime } from "@/lib/utils";
 import { CARD_ID, ticketCard } from "./msw/cards";
 import { discussion, DISCUSSION_ID, QUESTION } from "./msw/discussions";
 import { MEMBER } from "./msw/session";
@@ -9,7 +9,7 @@ import { ASKABLE, askedThread, ticketThread } from "./msw/ticketDiscussions";
 import { LOOP_URL as DISCUSSION_LOOP_URL, renderDiscussion } from "./renderDiscussion";
 import { LOOP_URL, renderTicket, TICKET_URL } from "./renderTicket";
 
-const ASKED = formatDate(discussion().created_at);
+const ASKED = formatDateTime(discussion().created_at);
 
 /** Where the router is; read by selector, since an open dialog hides the probe from the a11y tree. */
 function location() {
@@ -52,10 +52,17 @@ describe("the Ticket's Discussions tab", () => {
     const list = await openTab(user, 4);
     const rows = within(list).getAllByRole("link");
     expect(rows.map((row) => row.textContent)).toEqual([
-      `Yes, with conditionsQuestion t-new-wait?Waits for your decision4 agents · 1 for · round 2 of 4 · asked by ${MEMBER.name} · ${ASKED}`,
-      `Yes, with conditionsQuestion t-old-wait?Waits for your decision4 agents · 2 for · 1 against · round 2 of 4 · asked by ${MEMBER.name} · ${ASKED}`,
-      `Agents are answeringQuestion t-running?Waits for the agents4 agents · round 1 of 3 · asked by ${MEMBER.name} · ${ASKED}`,
-      `Yes, with conditionsQuestion t-decided?Vetoed by Grace Hopper4 agents · 2 against · round 2 of 4 · asked by ${MEMBER.name} · ${ASKED}`,
+      "Yes, with conditionsQuestion t-new-wait?",
+      "Yes, with conditionsQuestion t-old-wait?",
+      "Agents are answeringQuestion t-running?",
+      "Yes, with conditionsQuestion t-decided?",
+    ]);
+    const items = within(list).getAllByRole("listitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      `Yes, with conditionsQuestion t-new-wait?Waits for your decisiont-new-wa · Opened by ${MEMBER.name} (person) · ${ASKED} · 5 replies`,
+      `Yes, with conditionsQuestion t-old-wait?Waits for your decisiont-old-wa · Opened by ${MEMBER.name} (person) · ${ASKED} · 5 replies`,
+      `Agents are answeringQuestion t-running?Waits for the agentst-runnin · Opened by ${MEMBER.name} (person) · ${ASKED} · 5 replies`,
+      `Yes, with conditionsQuestion t-decided?Vetoed by Grace Hoppert-decide · Opened by ${MEMBER.name} (person) · ${ASKED} · 5 replies`,
     ]);
   });
 

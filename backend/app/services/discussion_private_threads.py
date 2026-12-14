@@ -39,6 +39,7 @@ from .discussion_privacy import (
     closed_by_silence,
     is_private,
     kind_of,
+    opener_kind,
     signed_in_person,
 )
 from .discussion_route_access import routed_boards
@@ -88,8 +89,12 @@ class PrivateThreadView(TypedDict):
     state: str
     closed_by_silence: bool
     created_by_name: str
+    # The opener's kind: person, key or agent (``discussion_privacy.opener_kind``).
+    created_by_type: str
     created_at: str
     last_activity_at: str
+    # What anyone but the opener wrote, not deleted (``discussion_inbox.replies_of``).
+    reply_count: int
     participants: list[MemberView]
 
 
@@ -248,9 +253,11 @@ def state_of(thread: DiscussionThreadsRow) -> str:
 
 
 def private_thread_view(
-    repos: BoardRepositories, thread: DiscussionThreadsRow
+    repos: BoardRepositories, thread: DiscussionThreadsRow, *, reply_count: int
 ) -> PrivateThreadView:
-    """A private thread, as it stands now, as its question lists it."""
+    """A private thread, as it stands now, as its question lists it, with the replies the caller
+    counted for it (``reply_count``, read for all of a question's threads at once)."""
+    members = repos.participants.members(thread.id)
     return {
         "discussion_id": thread.id,
         "title": thread.title,
@@ -258,9 +265,11 @@ def private_thread_view(
         "state": state_of(thread),
         "closed_by_silence": closed_by_silence(thread),
         "created_by_name": thread.created_by_name,
+        "created_by_type": opener_kind(thread, members),
         "created_at": thread.created_at,
         "last_activity_at": thread.last_activity_at,
-        "participants": [member_view(row) for row in repos.participants.members(thread.id)],
+        "reply_count": reply_count,
+        "participants": [member_view(row) for row in members],
     }
 
 

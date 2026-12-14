@@ -3,11 +3,11 @@ import {
   INBOX_GROUPS,
   inboxAside,
   inboxMark,
-  inboxMeta,
   inboxPath,
   inboxRowId,
   inboxSection,
   inboxSections,
+  inboxWhere,
   WAITS_ON_DISCUSSION,
 } from "@/features/discussions/inboxRules";
 import { formatDate } from "@/lib/utils";
@@ -79,19 +79,9 @@ describe("the inbox's words", () => {
     );
   });
 
-  it("puts where it belongs, the agents, the sides and the round in the meta line", () => {
-    const row = inboxRow("a", { counts: { go: 1, stop: 2, unclear: 1, missing: 1 } });
-    expect(inboxMeta(row)).toBe(
-      "SES-1-PH01-001 · Session expiry · Platform · 3 agents · 1 for · 2 against · 1 cannot tell · round 2 of 4",
-    );
-    const bare = inboxRow("a", {
-      ticket_key: null,
-      loop_name: null,
-      participant_count: 1,
-      counts: { go: 0, stop: 0, unclear: 0, missing: 1 },
-      round_count: 0,
-    });
-    expect(inboxMeta(bare)).toBe("Platform · 1 agent · no round yet");
+  it("says where a thread belongs: its Ticket, its Loop and its board, those it has", () => {
+    expect(inboxWhere(inboxRow("a"))).toBe("SES-1-PH01-001 · Session expiry · Platform");
+    expect(inboxWhere(inboxRow("a", { ticket_key: null, loop_name: null }))).toBe("Platform");
   });
 
   it("leads to the discussion as a page of its Ticket, or as a page of the board without one", () => {

@@ -15,7 +15,8 @@ import { answered } from "@/lib/answered";
 import { describeError } from "@/lib/describeError";
 import { useDiscussionInbox } from "@/lib/queries";
 import type { DiscussionInboxRow } from "@/lib/types";
-import { DiscussionRows, type DiscussionRowItem } from "./DiscussionRows";
+import type { DiscussionRowItem } from "./discussionRowRules";
+import { DiscussionRows } from "./DiscussionRows";
 import { boardDiscussionPath } from "./discussionRules";
 import { ASK_GLOBALLY } from "./globalThreadRules";
 import { GlobalThreads } from "./GlobalThreads";
@@ -23,10 +24,10 @@ import {
   INBOX_GROUPS,
   inboxAside,
   inboxMark,
-  inboxMeta,
   inboxPath,
   inboxRowId,
   inboxSection,
+  inboxWhere,
 } from "./inboxRules";
 import { NewDiscussionDialog } from "./NewDiscussionDialog";
 import { isPrivate } from "./privateThreadRules";
@@ -38,10 +39,14 @@ type InboxItem = DiscussionRowItem & { row: DiscussionInboxRow };
 function item(row: DiscussionInboxRow): InboxItem {
   return {
     id: inboxRowId(row),
+    threadId: row.discussion_id,
     mark: inboxMark(row),
-    question: row.question,
+    title: row.title,
     aside: inboxAside(row),
-    meta: inboxMeta(row),
+    openedBy: { name: row.asked_by_name, kind: row.asked_by_type },
+    openedAt: row.created_at,
+    replies: row.reply_count,
+    where: inboxWhere(row),
     unread: row.unread,
     private: isPrivate(row),
     row,

@@ -23,7 +23,7 @@ async function section() {
 }
 
 describe("a question's private threads", () => {
-  it("lists them under the question with Open or Closed, the members' names and a link", async () => {
+  it("lists them under the question with Open or Closed, who opened them, the replies and a link", async () => {
     const question = boardThread({
       private_threads: [
         privateSummary("private-a", "Licence wording, between us"),
@@ -35,7 +35,11 @@ describe("a question's private threads", () => {
     const open = within(list).getByRole("link", { name: /Licence wording, between us/ });
     expect(open).toHaveAttribute("href", `${BOARD_URL}/discussions/private-a`);
     expect(open).toHaveTextContent("Open");
-    expect(open).toHaveTextContent("With Ada Member, Grace Hopper, codex-desktop, Coordinator");
+    const [first] = within(list).getAllByRole("listitem");
+    if (!first) throw new Error("a row is expected");
+    expect(first).toHaveTextContent("Opened by Ada Member (person)");
+    expect(first).toHaveTextContent("No replies");
+    expect(within(first).getByRole("button", { name: "Copy thread id private-" })).toBeVisible();
     expect(within(list).getByRole("link", { name: /The old footer/ })).toHaveTextContent("Closed");
     expect(within(list).queryByText("Private")).toBeNull();
     expect((await section()).getByRole("button", { name: "Open a private thread" })).toBeVisible();

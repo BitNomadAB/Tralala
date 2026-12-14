@@ -10,19 +10,24 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import TypedDict, TypeIs
 
 from pydantic import JsonValue
 
 from ..core.context import ActorContext
 from ..core.errors import NotFound, ServiceUnavailable
-from ..db.generated.board import DiscussionMessagesRow, DiscussionOutcomesRow
+from ..db.generated.board import (
+    DiscussionMessagesRow,
+    DiscussionOutcomesRow,
+    DiscussionParticipantsRow,
+)
 from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.discussions import NO_REPLIES, InboxThread, Replies
 from ..repositories.registry import RegistryUnitOfWork
 from .discussion_ask import COULD_NOT_ANSWER
-from .discussion_privacy import effective, thread_reader
+from .discussion_privacy import effective, is_private, opener_kind, thread_reader
 from .discussion_synthesis import read_synthesis
 
 # The order the inbox shows its groups in: a decision first, then what runs, then what is done.
@@ -63,6 +68,8 @@ class InboxRow(TypedDict):
     card_id: str | None
     ticket_key: str | None
     card_title: str | None
+    # The thread's title for people; ``question`` is its whole opening question.
+    title: str
     question: str
     status: str
     visibility: str
@@ -77,6 +84,9 @@ class InboxRow(TypedDict):
     round_count: int
     max_rounds: int
     asked_by_name: str
+    # The opener's kind: person, key or agent (``discussion_privacy.opener_kind``).
+    asked_by_type: str
+    created_at: str
     last_activity_at: str
     decided_by_name: str | None
     waits_for: str
@@ -88,6 +98,16 @@ class InboxRow(TypedDict):
 class InboxPage(TypedDict):
     items: list[InboxRow]
     total: int
+
+
+@dataclass(frozen=True, slots=True)
+class BoardThreads:
+    """What the inbox reads on one board: its threads, those with something new for the reader,
+    and the members of its private threads, by thread id."""
+
+    threads: list[InboxThread]
+    unread: set[str]
+    members: dict[str, list[DiscussionParticipantsRow]]
 
 
 def waits_for(status: str, run_state: str, participant_count: int) -> str:
@@ -198,10 +218,16 @@ def decided_by(outcome: DiscussionOutcomesRow | None) -> str | None:
 
 
 def inbox_row(
-    board: BoardsRow, entry: InboxThread, *, unread: bool = False, opened_by_me: bool = False
+    board: BoardsRow,
+    entry: InboxThread,
+    *,
+    unread: bool = False,
+    opened_by_me: bool = False,
+    members: Sequence[DiscussionParticipantsRow] = (),
 ) -> InboxRow:
     """One thread as an inbox row, with what is new for the reader and whether the reader opened
-    it. The Ticket and its Loop count only together, as the thread's own view reads them."""
+    it. The Ticket and its Loop count only together, as the thread's own view reads them. A private
+    thread's ``members`` name its opener's kind (``discussion_privacy.opener_kind``)."""
     thread = entry.thread
     card, loop = entry.card, entry.loop
     joined = card is not None and loop is not None
@@ -218,6 +244,7 @@ def inbox_row(
         "card_id": thread.card_id,
         "ticket_key": card.ticket_key if joined and card else None,
         "card_title": card.title if joined and card else None,
+        "title": thread.title,
         "question": thread.goal,
         "status": thread.status,
         "visibility": thread.visibility,
@@ -231,6 +258,8 @@ def inbox_row(
         "round_count": thread.round_count,
         "max_rounds": thread.max_rounds,
         "asked_by_name": thread.created_by_name,
+        "asked_by_type": opener_kind(thread, members),
+        "created_at": thread.created_at,
         "last_activity_at": thread.last_activity_at,
         "decided_by_name": decided_by(entry.outcome),
         "waits_for": waits_for(thread.status, run_state, entry.participant_count),
@@ -283,23 +312,31 @@ def read_inbox(
     for a signed-in person and its participants (``discussion_privacy``)."""
     filtered = thread_reader(reader)
 
-    def board_threads(repos: BoardRepositories) -> tuple[list[InboxThread], set[str]]:
+    def board_threads(repos: BoardRepositories) -> BoardThreads:
         threads = [
             entry.__replace__(thread=effective(entry.thread, now))
             for entry in repos.threads.inbox(limit=BOARD_LIMIT, reader=filtered)
         ]
         ids = [entry.thread.id for entry in threads]
-        return threads, repos.reads.unread_ids(reader.actor_id, ids) if ids else set[str]()
+        unread = repos.reads.unread_ids(reader.actor_id, ids) if ids else set[str]()
+        # A private thread's members name its opener's kind; any other thread needs none.
+        members = {
+            entry.thread.id: repos.participants.members(entry.thread.id)
+            for entry in threads
+            if is_private(entry.thread)
+        }
+        return BoardThreads(threads, unread, members)
 
     rows: list[InboxRow] = []
-    for board, (threads, unread) in each_board(registry, store, board_threads):
+    for board, found in each_board(registry, store, board_threads):
         rows.extend(
             inbox_row(
                 board,
                 entry,
-                unread=entry.thread.id in unread,
+                unread=entry.thread.id in found.unread,
                 opened_by_me=entry.thread.created_by_actor_id == reader.actor_id,
+                members=found.members.get(entry.thread.id, ()),
             )
-            for entry in threads
+            for entry in found.threads
         )
     return ordered(rows)

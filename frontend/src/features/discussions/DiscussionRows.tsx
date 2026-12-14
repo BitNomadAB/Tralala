@@ -1,32 +1,35 @@
 import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
-import { ToneMark, type MarkTone } from "@/components/ui/chip";
+import { ToneMark } from "@/components/ui/chip";
+import { formatDateTime } from "@/lib/utils";
+import {
+  openedByText,
+  repliesText,
+  shortTitle,
+  type DiscussionRowItem,
+} from "./discussionRowRules";
 import { UNREAD } from "./inboxRules";
 import { PrivateMark } from "./PrivateMark";
+import { ThreadIdButton } from "./ThreadIdButton";
 
-/** One discussion as a row shows it, in words the caller has already chosen. */
-export interface DiscussionRowItem {
-  id: string;
-  /** The verdict, or the state while the agents talk, as a word with its mark. */
-  mark: { word: string; tone: MarkTone };
-  question: string;
-  /** The text on the right: when, or the decision and who took it. */
-  aside: string;
-  /** The faint line under the question: where it belongs, the agents, the sides, the round. */
-  meta: string;
-  /** Something in it is new for the reader since they last opened it. */
-  unread?: boolean | undefined;
-  /** A private thread: the mark Private follows the state. */
-  private?: boolean | undefined;
-}
+// The spaces keep the row's text readable when it is copied; the flex gap spaces it on screen.
+const SEPARATOR = (
+  <span aria-hidden="true" className="text-[var(--foreground-faint)]">
+    {" · "}
+  </span>
+);
 
 /**
- * Discussions as rows of links: the mark and the question, the text on the right and the meta
- * line under them, Unread in front when something in it is new for the reader and Private after
- * the mark on a private thread. It knows no
- * page: the caller gives the words and `hrefFor`, so the inbox, the board's list and a Ticket's
- * Discussions tab show the same rows. On a narrow screen the text on the right goes on
- * its own line under the question, so nothing is cut or scrolled at 320 px (WCAG 1.4.10).
+ * Discussions as rows, the same in every list: the inbox, Global threads and a board's list, a
+ * Ticket's Discussions tab and a question's private threads. The first line is the row's link:
+ * Unread when something in it is new for the reader, the mark, Private on a private thread, and the
+ * title, cut to 80 characters; the text on the right follows it. The second line holds the
+ * thread's id as a button that copies it, who opened it and as what, when, the replies, and in the
+ * inbox where it belongs. The link's `::after` covers the row, so a click anywhere opens the
+ * thread, while the copy button sits above it; Tab reaches the link, then the button. It knows no
+ * page: the caller gives the words and `hrefFor`. On a narrow screen the text on the right and the
+ * parts of the second line wrap onto lines of their own, so nothing is cut or scrolled at 320 px
+ * (WCAG 1.4.10).
  */
 export function DiscussionRows<Row extends DiscussionRowItem>({
   rows,
@@ -41,33 +44,46 @@ export function DiscussionRows<Row extends DiscussionRowItem>({
   return (
     <ul aria-label={label} className="m-0 list-none border-t border-[var(--border-soft)] p-0">
       {rows.map((row) => (
-        <li key={row.id} className="border-b border-[var(--border-soft)]">
+        <li
+          key={row.id}
+          className="relative grid grid-cols-1 items-center gap-x-4 gap-y-1.5 border-b border-[var(--border-soft)] px-1 py-3 hover:bg-[var(--surface-raised)] sm:grid-cols-[minmax(0,1fr)_auto]"
+        >
           <Link
             to={hrefFor(row)}
-            className="grid grid-cols-1 items-center gap-x-4 gap-y-1.5 rounded-md px-1 py-3 text-inherit no-underline hover:bg-[var(--surface-raised)] focus-visible:outline-2 focus-visible:outline-[var(--ring)] sm:grid-cols-[minmax(0,1fr)_auto]"
+            className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-[15px] font-medium text-[var(--foreground)] no-underline after:absolute after:inset-0 after:rounded-md focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-[var(--ring)]"
           >
-            <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[15px] font-medium text-[var(--foreground)]">
-              {row.unread ? (
-                <>
-                  <Badge tone="brand">{UNREAD}</Badge>{" "}
-                </>
-              ) : null}
-              <ToneMark compact tone={row.mark.tone} word={row.mark.word} />
-              {row.private ? (
-                <>
-                  {" "}
-                  <PrivateMark />{" "}
-                </>
-              ) : null}
-              <span className="min-w-0 [overflow-wrap:anywhere]">{row.question}</span>
-            </span>
-            <span className="text-[12.5px] text-[var(--foreground-faint)] sm:whitespace-nowrap">
-              {row.aside}
-            </span>
-            <span className="col-span-full text-[12.5px] text-[var(--foreground-faint)]">
-              {row.meta}
-            </span>
+            {row.unread ? (
+              <>
+                <Badge tone="brand">{UNREAD}</Badge>{" "}
+              </>
+            ) : null}
+            <ToneMark compact tone={row.mark.tone} word={row.mark.word} />
+            {row.private ? (
+              <>
+                {" "}
+                <PrivateMark />{" "}
+              </>
+            ) : null}
+            <span className="min-w-0 [overflow-wrap:anywhere]">{shortTitle(row.title)}</span>
           </Link>
+          <span className="text-[12.5px] text-[var(--foreground-faint)] sm:whitespace-nowrap">
+            {row.aside}
+          </span>
+          <p className="col-span-full m-0 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-[var(--foreground-faint)]">
+            <ThreadIdButton id={row.threadId} />
+            {SEPARATOR}
+            <span className="[overflow-wrap:anywhere]">{openedByText(row.openedBy)}</span>
+            {SEPARATOR}
+            <time dateTime={row.openedAt}>{formatDateTime(row.openedAt)}</time>
+            {SEPARATOR}
+            <span>{repliesText(row.replies)}</span>
+            {row.where ? (
+              <>
+                {SEPARATOR}
+                <span className="[overflow-wrap:anywhere]">{row.where}</span>
+              </>
+            ) : null}
+          </p>
         </li>
       ))}
     </ul>

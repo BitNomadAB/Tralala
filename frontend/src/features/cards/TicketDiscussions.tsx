@@ -1,12 +1,12 @@
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SkeletonRows } from "@/components/ui/placeholder";
-import { DiscussionRows, type DiscussionRowItem } from "@/features/discussions/DiscussionRows";
+import { threadRowParts, type DiscussionRowItem } from "@/features/discussions/discussionRowRules";
+import { DiscussionRows } from "@/features/discussions/DiscussionRows";
 import {
   noTicketDiscussion,
   ticketDiscussionAside,
   ticketDiscussionMark,
-  ticketDiscussionMeta,
 } from "@/features/discussions/inboxRules";
 import { describeError } from "@/lib/describeError";
 import type { Discussion } from "@/lib/types";
@@ -15,18 +15,16 @@ import type { TicketDiscussions as TicketDiscussionsState } from "./useTicketDis
 
 function item(discussion: Discussion): DiscussionRowItem {
   return {
-    id: discussion.id,
+    ...threadRowParts(discussion),
     mark: ticketDiscussionMark(discussion),
-    question: discussion.goal,
     aside: ticketDiscussionAside(discussion),
-    meta: ticketDiscussionMeta(discussion),
   };
 }
 
 /**
  * The Discussions tab: the Ticket's discussions as rows (the verdict or the state while the
- * agents answer, the question, what it waits for or the decision, and the agents, sides, round,
- * who asked and when), each opening the discussion where the Ticket is shown (`hrefFor`). With
+ * agents answer, the title, what it waits for or the decision, and the id, who opened it, when and
+ * the replies), each opening the discussion where the Ticket is shown (`hrefFor`). With
  * none it says so and offers "Ask the agents" (`onAsk`, absent on a read-only Ticket). Until the
  * list and every thread in it have come, their place holds rows, so the list comes in one step.
  */

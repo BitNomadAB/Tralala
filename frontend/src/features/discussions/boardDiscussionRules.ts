@@ -3,7 +3,6 @@ import type { Discussion } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import {
   answersText,
-  countText,
   isTalking,
   NO_ANSWER,
   positionLabel,
@@ -56,19 +55,6 @@ export function boardDiscussionMark(discussion: Discussion): { word: string; ton
   if (answers) return { word: answers, tone: "neutral" };
   if (discussion.participant_count === 0) return { word: "Open", tone: "neutral" };
   return { word: NO_ANSWER, tone: "neutral" };
-}
-
-/** The line under a row: "Asked by Mike · 2 agents · 5 messages", or "no agents". */
-export function boardDiscussionMeta(discussion: Discussion): string {
-  const agents =
-    discussion.participant_count === 0
-      ? "no agents"
-      : countText(discussion.participant_count, "agent");
-  return [
-    `Asked by ${discussion.created_by_name}`,
-    agents,
-    countText(discussion.message_count, "message"),
-  ].join(" · ");
 }
 
 /** The text at the right of a row: when the thread last moved. */

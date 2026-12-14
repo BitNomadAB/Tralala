@@ -52,6 +52,7 @@ export function ticketThread(
   return {
     ...base,
     id,
+    title: `Question ${id}?`,
     goal: `Question ${id}?`,
     last_activity_at: at,
     updated_at: at,

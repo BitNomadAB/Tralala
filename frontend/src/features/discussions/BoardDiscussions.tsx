@@ -13,24 +13,19 @@ import {
   BOARD_DISCUSSION_FILTERS,
   boardDiscussionAside,
   boardDiscussionMark,
-  boardDiscussionMeta,
   noBoardDiscussion,
 } from "./boardDiscussionRules";
-import { DiscussionRows, type DiscussionRowItem } from "./DiscussionRows";
+import { threadRowParts, type DiscussionRowItem } from "./discussionRowRules";
+import { DiscussionRows } from "./DiscussionRows";
 import { boardDiscussionPath } from "./discussionRules";
 import { NewDiscussionDialog } from "./NewDiscussionDialog";
-import { isPrivate } from "./privateThreadRules";
 import { useBoardDiscussions } from "./useBoardDiscussions";
 
 function item(discussion: Discussion): DiscussionRowItem {
   return {
-    id: discussion.id,
+    ...threadRowParts(discussion),
     mark: boardDiscussionMark(discussion),
-    question: discussion.title,
     aside: boardDiscussionAside(discussion),
-    meta: boardDiscussionMeta(discussion),
-    unread: discussion.unread,
-    private: isPrivate(discussion),
   };
 }
 

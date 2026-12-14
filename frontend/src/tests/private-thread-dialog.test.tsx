@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { TITLE_HINT } from "@/features/discussions/discussionRowRules";
 import type { Credential, DiscussionMessage } from "@/lib/types";
 import { boardThread } from "./msw/boardDiscussions";
 import { discussion } from "./msw/discussions";
@@ -13,6 +14,7 @@ import {
 } from "./msw/privateThreads";
 import { server } from "./msw/server";
 import { ASKABLE } from "./msw/ticketDiscussions";
+import { TITLE_INVALID } from "./msw/titleRefusal";
 import { BOARD_PAGE_URL, BOARD_URL, renderDiscussion } from "./renderDiscussion";
 
 const BLOCKED = "Choose at least one participant besides yourself.";
@@ -127,8 +129,27 @@ describe("Open a private thread", () => {
     await user.click(dialog.getByRole("checkbox", { name: "Grace Hopper" }));
     await user.click(dialog.getByRole("button", { name: "Open private thread" }));
     expect(dialog.getByLabelText("Title")).toHaveFocus();
-    expect(dialog.getByLabelText("Title")).toHaveAccessibleDescription("Error: Write a title.");
+    expect(dialog.getByLabelText("Title")).toHaveAccessibleDescription(
+      `Error: Write a title. ${TITLE_HINT}`,
+    );
     expect(api.state.bodies).toHaveLength(0);
+  });
+
+  it("takes a short title for people and shows the server's title_invalid under it", async () => {
+    const { api, dialog, user } = await openDialog();
+    const title = dialog.getByLabelText("Title");
+    expect(title).toHaveAttribute("maxLength", "80");
+    expect(title).toHaveAccessibleDescription(TITLE_HINT);
+    api.state.refusal = TITLE_INVALID;
+    await user.type(title, "Change Banner.tsx");
+    await user.type(dialog.getByLabelText("Question"), "Is the footer right?");
+    await user.click(dialog.getByRole("checkbox", { name: "Grace Hopper" }));
+    await user.click(dialog.getByRole("button", { name: "Open private thread" }));
+    await waitFor(() =>
+      expect(title).toHaveAccessibleDescription(`Error: ${TITLE_INVALID.message} ${TITLE_HINT}`),
+    );
+    expect(title).toHaveFocus();
+    expect(dialog.queryByRole("alert")).toBeNull();
   });
 
   it("names a participant the server no longer knows, in plain words", async () => {

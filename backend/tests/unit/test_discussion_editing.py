@@ -18,9 +18,10 @@ from app.schemas.discussions import (
     PrivateParticipantIn,
 )
 from app.services.discussion_editing import DISCUSSION_HAS_ACTIVITY
+from app.services.discussion_titles import TitleRefusal
 from tests.unit.fakes.board import BOARD_ID
 from tests.unit.fakes.registry import actor_row
-from tests.unit.test_discussion_services import world
+from tests.unit.test_discussion_services import World, world
 
 SCOPES = frozenset({"discussions:read", "discussions:write", "boards:read"})
 PERSON = ActorContext(
@@ -78,6 +79,41 @@ def test_opener_key_can_edit_and_soft_delete_before_any_reply() -> None:
         w.discussions.get(BOARD_ID, thread_id, reader=PERSON)
     listed = w.discussions.list(BOARD_ID, reader=PERSON)
     assert all(entry["id"] != thread_id for entry in listed)
+
+
+# A title written before the title rule: over 80 characters and naming a file.
+OLD_TITLE = "Where the session settings in app/settings.py should live " + "x" * 40
+
+
+def _old_title(w: World, discussion_id: str) -> None:
+    thread = w.state.discussions[discussion_id]
+    w.state.discussions[discussion_id] = thread.__replace__(title=OLD_TITLE)
+
+
+def test_an_old_title_sent_unchanged_with_a_new_question_is_kept() -> None:
+    w, discussion_id = _open_by(PERSON)
+    _old_title(w, discussion_id)
+    update = DiscussionUpdate(title=f"  {OLD_TITLE} ", goal="A new question")
+    edited = w.discussions.edit(PERSON, BOARD_ID, discussion_id, update)
+    assert (edited["title"], edited["goal"]) == (OLD_TITLE, "A new question")
+    assert w.state.discussions[discussion_id].title == OLD_TITLE
+
+
+def test_an_old_title_changed_by_one_character_is_held_to_the_rule() -> None:
+    w, discussion_id = _open_by(PERSON)
+    _old_title(w, discussion_id)
+    update = DiscussionUpdate(title=OLD_TITLE + "y", goal="A new question")
+    with pytest.raises(TitleRefusal):
+        w.discussions.edit(PERSON, BOARD_ID, discussion_id, update)
+    assert w.state.discussions[discussion_id].goal == "Initial question"
+
+
+def test_a_new_short_title_replaces_an_old_one() -> None:
+    w, discussion_id = _open_by(PERSON)
+    _old_title(w, discussion_id)
+    update = DiscussionUpdate(title="Session settings", goal="Initial question")
+    edited = w.discussions.edit(PERSON, BOARD_ID, discussion_id, update)
+    assert edited["title"] == "Session settings"
 
 
 def test_key_cannot_edit_or_delete_after_another_actor_replies() -> None:

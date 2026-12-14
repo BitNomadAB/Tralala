@@ -5,6 +5,7 @@ import { http } from "msw";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { ToastProvider } from "@/components/ui/toast";
+import { TITLE_HINT } from "@/features/discussions/discussionRowRules";
 import { BoardLoopsPage } from "@/features/loops/BoardLoopsPage";
 import type { Board, Discussion } from "@/lib/types";
 import { LocationProbe } from "./LocationProbe";
@@ -82,7 +83,13 @@ describe("the board's discussions", () => {
     expect(rows[0]).toHaveAccessibleName(/^Unread /);
     expect(rows[1]).not.toHaveTextContent("Unread");
     expect(rows[0]).toHaveAttribute("href", "/boards/board-1/discussions/d-new");
-    expect(rows[0]).toHaveTextContent("Asked by Ada Member · 4 agents · 6 messages");
+    const [first] = within(part.getByRole("list", { name: "Open discussions" })).getAllByRole(
+      "listitem",
+    );
+    if (!first) throw new Error("a row is expected");
+    expect(first).toHaveTextContent("Opened by Ada Member (person)");
+    expect(first).toHaveTextContent("5 replies");
+    expect(within(first).getByRole("button", { name: "Copy thread id d-new" })).toBeInTheDocument();
     expect(await screen.findByRole("list", { name: "Current Loops" })).toBeInTheDocument();
     const query = list.state.queries[0];
     expect(query?.get("scope")).toBe("board");
@@ -138,7 +145,7 @@ describe("the board's discussions", () => {
     for (const chip of chips) expect(chip).not.toBeChecked();
     await user.click(within(dialog).getByRole("button", { name: "Start discussion" }));
     const title = within(dialog).getByRole("textbox", { name: "Title" });
-    expect(title).toHaveAccessibleDescription("Error: Write a title.");
+    expect(title).toHaveAccessibleDescription(`Error: Write a title. ${TITLE_HINT}`);
     expect(title).toHaveFocus();
     expect(within(dialog).getByRole("textbox", { name: "Question" })).toHaveAccessibleDescription(
       "Error: Write the question.",
@@ -192,7 +199,9 @@ describe("the board's discussions", () => {
     await user.type(within(dialog).getByRole("textbox", { name: "Question" }), "Where?");
     await user.click(within(dialog).getByRole("button", { name: "Start discussion" }));
     await waitFor(() =>
-      expect(title).toHaveAccessibleDescription("Error: A discussion on the board needs a title."),
+      expect(title).toHaveAccessibleDescription(
+        `Error: A discussion on the board needs a title. ${TITLE_HINT}`,
+      ),
     );
     expect(title).toHaveFocus();
     expect(screen.getByRole("dialog", { name: "New discussion" })).toBeInTheDocument();
