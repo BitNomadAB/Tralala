@@ -35,6 +35,7 @@ from ..schemas.discussions import (
 )
 from .activity import discussion_activity
 from .agents import RoleSnapshot
+from .board_reference import capture_for_thread
 from .board_work import BoardReach, BoardWorkService, RouteKey
 from .boards import GLOBAL_BOARD_MISSING
 from .conversation_plain import require_for_you
@@ -867,6 +868,8 @@ class DiscussionService:
                 human_goal=human_goal,
             )
             repos.threads.add(thread)
+            # The board's reference material as it stands now holds for the whole thread.
+            capture_for_thread(repos, discussion_id, now)
             for snapshot in snapshots:
                 repos.participants.add(
                     DiscussionParticipantsRow(
@@ -1007,6 +1010,8 @@ class DiscussionService:
                 human_goal=human_goal,
             )
             repos.threads.add(thread)
+            # The board's reference material as it stands now holds for the whole thread.
+            capture_for_thread(repos, discussion_id, now)
             for member in members:
                 repos.participants.add(
                     member_row(member, discussion_id, row_id=self._new_id(), now=now)

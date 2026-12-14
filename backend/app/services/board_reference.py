@@ -135,6 +135,20 @@ def current_material(repos: BoardRepositories) -> PromptMaterial | None:
     return prompt_material(repos.reference.current())
 
 
+def capture_for_thread(repos: BoardRepositories, discussion_id: str, now: str) -> None:
+    """Remember the material current while the thread is opened, inside the unit of work that
+    adds the thread, so every later round of it gets the same text; nothing for a board without
+    material."""
+    current = current_material(repos)
+    if current is not None:
+        repos.reference.capture(discussion_id, current["revision_id"], now)
+
+
+def thread_material(repos: BoardRepositories, discussion_id: str) -> PromptMaterial | None:
+    """The material a thread was opened with, whatever is current now."""
+    return prompt_material(repos.reference.for_discussion(discussion_id))
+
+
 def material_block(material: PromptMaterial | None) -> str | None:
     """The material as a prompt section, under ``MATERIAL_HEADER``; ``None`` without one."""
     if material is None:
@@ -352,9 +366,11 @@ __all__ = [
     "ReferenceMaterial",
     "ReferenceRevision",
     "ReferenceWritten",
+    "capture_for_thread",
     "content_hash",
     "current_material",
     "material_block",
     "prompt_material",
     "revision_entry",
+    "thread_material",
 ]
