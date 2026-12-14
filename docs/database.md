@@ -90,6 +90,8 @@ and who worked with it.
 | `discussion_rounds` | id, discussion_id, run_id → discussion_runs, round_number, status, answers, failures, repeats, tokens_used, elapsed_ms, synthesis_json (the decision support, `{}` for none), created_at, finished_at |
 | `discussion_events` | seq (autoincrement), id, discussion_id → discussion_threads, type, payload_json, actor_*, created_at |
 | `poc_decisions` (STRICT) | id, loop_id → loops (CASCADE), card_id → cards (SET NULL: the Ticket it was taken on), sequence (unique per Loop), key (`<LoopKey>-POC-<nnn>`, unique), kind (`decision`, `missing`), title, chosen, reason, alternative, change_path, missing, builds_on, details, status (`open`, `ok`, `feedback`), feedback, feedback_card_id → cards (SET NULL: the Ticket the feedback became), created_by_actor_id, created_by_type, created_by_name, created_at, answered_by_actor_id, answered_by_name, answered_at (NULL exactly while the status is `open`) |
+| `board_reference_revisions` (STRICT) | id, revision_number (unique), content (at most 20 000 characters), content_hash, status (`current`, `proposed`, `rejected`, `superseded`; at most one `current` and one `proposed`, held by partial unique indexes), author_actor_id, author_type, author_name, decided_by_actor_id, decided_by_name, decided_at (NULL for an open proposal, set for a rejection), created_at |
+| `discussion_reference` (STRICT) | discussion_id → discussion_threads (PK, CASCADE), reference_revision_id → board_reference_revisions (RESTRICT), captured_at: the revision that was current when the thread was opened |
 | `idempotency_records` | actor_id, idempotency_key, request_hash, response_json, created_at, expires_at |
 | `cards_fts` | FTS5 external-content index over `cards.title`/`cards.description` (when supported) |
 
@@ -107,7 +109,11 @@ Indexes: `lists(position,id)`, `cards(list_id,position,id)`, `cards(updated_at)`
 `discussion_events(discussion_id,seq)`, `comment_mention_jobs(card_id,created_at)`,
 `comment_mention_jobs(comment_id,agent_id)` (unique), `card_events(card_id,seq)`,
 `poc_decisions(loop_id,sequence)` (unique), `poc_decisions(key)` (unique),
-`poc_decisions(card_id)`, `poc_decisions(feedback_card_id)`.
+`poc_decisions(card_id)`, `poc_decisions(feedback_card_id)`,
+`board_reference_revisions(revision_number)` (unique), `board_reference_revisions(status)` (two
+partial unique indexes, `status = 'current'` and `status = 'proposed'`),
+`board_reference_revisions(author_actor_id)`, `board_reference_revisions(decided_by_actor_id)`,
+`discussion_reference(reference_revision_id)`.
 
 Revision `0023_poc_decisions` also adds `loops.stops_json` (TEXT, NULL): the Loop's stop list as a
 JSON array of strings, NULL for the default list and `[]` for a list a person emptied (nothing
@@ -147,14 +153,23 @@ an empty role prompt and `role_source` `none`. A private thread counts as closed
 its `last_activity_at`, computed when it is read; the close is written, with NULL closer and kind,
 only by the next message (`services/discussion_privacy.py`).
 
+Revision `0031_board_reference_material` adds the board's reference material: the board's own
+guidance to its agents, kept in `board_reference_revisions` as revisions whose text never changes;
+only the status moves. A signed-in person's text becomes `current` at once and the previous
+current revision `superseded`; a key's text becomes `proposed` and supersedes an older open
+proposal; a person approves a proposal (it becomes `current`) or rejects it, and the decision
+records who and when (`services/board_reference.py`). `discussion_reference` remembers the revision
+a thread was opened with, so every round of the thread gives its agents the same text. The actor
+ids name registry rows, which no constraint of a board database can reach.
+
 ### Schema migrations (Alembic)
 
 Two independent Alembic chains live under `backend/migrations`:
 
 | Chain | Database | Version table | Head (current) |
 | --- | --- | --- | --- |
-| `registry` | `data/registry.sqlite` | `alembic_version` | `0024_work_instructions` |
-| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0027_private_threads` |
+| `registry` | `data/registry.sqlite` | `alembic_version` | `0026_credential_changes` |
+| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0031_board_reference_material` |
 
 - The baseline revisions (`0001_registry_initial`, `0001_board_initial`) reproduce the schema that
   shipped before Alembic. A database that predates version tracking (no `alembic_version`) is

@@ -14,6 +14,7 @@ from typing import Protocol
 from .activity import ActivityRepository
 from .attachments import AttachmentRepository
 from .board_metadata import BoardMetadataRepository, LoopDefaultsRepository
+from .board_reference import BoardReferenceRepository
 from .card_notes import CardNoteRepository
 from .cards import CardRepository
 from .checklists import ChecklistItemRepository, ChecklistRepository
@@ -119,6 +120,9 @@ class BoardRepositories(Protocol):
 
     @property
     def poc_decisions(self) -> PocDecisionRepository: ...
+
+    @property
+    def reference(self) -> BoardReferenceRepository: ...
 
     @property
     def attachments(self) -> AttachmentRepository: ...

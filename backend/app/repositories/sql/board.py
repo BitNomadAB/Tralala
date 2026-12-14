@@ -14,6 +14,7 @@ from ..attachments import AttachmentRepository
 from ..board import BoardUnitOfWork
 from ..board_files import BoardFiles, BoardMigrator
 from ..board_metadata import BoardMetadataRepository, LoopDefaultsRepository
+from ..board_reference import BoardReferenceRepository
 from ..card_notes import CardNoteRepository
 from ..cards import CardRepository
 from ..checklists import ChecklistItemRepository, ChecklistRepository
@@ -52,6 +53,7 @@ from ..search import CardSearchRepository, FullTextIndex
 from .activity import SqlActivityRepository
 from .attachments import SqlAttachmentRepository
 from .board_metadata import SqlBoardMetadataRepository, SqlLoopDefaultsRepository
+from .board_reference import SqlBoardReferenceRepository
 from .card_notes import SqlCardNoteRepository
 from .cards import SqlCardRepository
 from .checklists import SqlChecklistItemRepository, SqlChecklistRepository
@@ -118,6 +120,7 @@ class SqlBoardRepositories:
         self.card_notes: CardNoteRepository = SqlCardNoteRepository(connection)
         self.notes: LoopNoteRepository = SqlLoopNoteRepository(connection)
         self.poc_decisions: PocDecisionRepository = SqlPocDecisionRepository(connection)
+        self.reference: BoardReferenceRepository = SqlBoardReferenceRepository(connection)
         self.attachments: AttachmentRepository = SqlAttachmentRepository(connection)
         self.search: CardSearchRepository = SqlCardSearchRepository(connection)
         self.loop_agents: LoopAgentRepository = SqlLoopAgentRepository(connection)

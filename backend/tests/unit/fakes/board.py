@@ -17,6 +17,7 @@ from app.db.generated.board import (
     AttachmentsRow,
     BoardLoopDefaultsRow,
     BoardMetadataRow,
+    BoardReferenceRevisionsRow,
     CardEventsRow,
     CardLabelsRow,
     CardNotesRow,
@@ -30,6 +31,7 @@ from app.db.generated.board import (
     DiscussionOutcomesRow,
     DiscussionParticipantsRow,
     DiscussionReadsRow,
+    DiscussionReferenceRow,
     DiscussionRoundsRow,
     DiscussionRunsRow,
     DiscussionThreadsRow,
@@ -58,6 +60,7 @@ from app.repositories.activity import ActivityQuery, ActivityRepository
 from app.repositories.attachments import AttachmentRepository
 from app.repositories.board import BoardUnitOfWork
 from app.repositories.board_metadata import BoardMetadataRepository, LoopDefaultsRepository
+from app.repositories.board_reference import BoardReferenceRepository
 from app.repositories.card_notes import CardNoteRepository
 from app.repositories.cards import (
     BoardTicket,
@@ -109,6 +112,7 @@ from app.repositories.mention_jobs import MentionJobRepository
 from app.repositories.poc_decisions import PocDecisionRepository
 from app.repositories.search import CardSearch, CardSearchRepository, FoundIn, MentioningCard
 from app.services.boards import GLOBAL_BOARD_RESERVED
+from tests.unit.fakes.board_reference import FakeBoardReferenceRepository
 from tests.unit.fakes.card_notes import FakeCardNoteRepository
 from tests.unit.fakes.discussions import (
     FakeDiscussionMessageRepository,
@@ -195,6 +199,12 @@ class BoardState:
     notes: list[LoopNotesRow] = field(default_factory=list[LoopNotesRow])
     card_notes: list[CardNotesRow] = field(default_factory=list[CardNotesRow])
     poc_decisions: list[PocDecisionsRow] = field(default_factory=list[PocDecisionsRow])
+    reference: list[BoardReferenceRevisionsRow] = field(
+        default_factory=list[BoardReferenceRevisionsRow]
+    )
+    discussion_reference: dict[str, DiscussionReferenceRow] = field(
+        default_factory=dict[str, DiscussionReferenceRow]
+    )
 
     def snapshot(self) -> BoardState:
         return BoardState(
@@ -237,6 +247,8 @@ class BoardState:
             notes=list(self.notes),
             card_notes=list(self.card_notes),
             poc_decisions=list(self.poc_decisions),
+            reference=list(self.reference),
+            discussion_reference=dict(self.discussion_reference),
         )
 
     def restore(self, snapshot: BoardState) -> None:
@@ -279,6 +291,8 @@ class BoardState:
         self.notes = snapshot.notes
         self.card_notes = snapshot.card_notes
         self.poc_decisions = snapshot.poc_decisions
+        self.reference = snapshot.reference
+        self.discussion_reference = snapshot.discussion_reference
 
 
 # --- rows for a test to start from ---------------------------------------------------------------
@@ -1791,6 +1805,9 @@ class FakeCardRepository:
         state.discussion_reads = {
             key: row for key, row in state.discussion_reads.items() if key[0] not in gone
         }
+        state.discussion_reference = {
+            key: row for key, row in state.discussion_reference.items() if key not in gone
+        }
         state.discussion_messages = [
             row.__replace__(ref_card_id=None) if row.ref_card_id == card_id else row
             for row in state.discussion_messages
@@ -2394,6 +2411,7 @@ class FakeBoardRepositories:
         self.card_notes: CardNoteRepository = FakeCardNoteRepository(state.card_notes, state.cards)
         self.notes: LoopNoteRepository = FakeLoopNoteRepository(state.notes)
         self.poc_decisions: PocDecisionRepository = FakePocDecisionRepository(state)
+        self.reference: BoardReferenceRepository = FakeBoardReferenceRepository(state)
         self.attachments: AttachmentRepository = FakeAttachmentRepository(state)
         self.search: CardSearchRepository = FakeCardSearchRepository(state)
         self.loop_agents: LoopAgentRepository = FakeLoopAgentRepository(state)
