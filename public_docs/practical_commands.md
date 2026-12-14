@@ -123,12 +123,14 @@ Run these from `backend/`.
 | `python -m pytest -x --lf` | Stop at the first failure, starting with the last failing tests. |
 | `python -m pytest -q --tb=short` | Short output for a quick loop. |
 | `python -m ruff check app tests migrations tools` | Lint everything; what CI runs. |
-| `python -m pyright` | Type check of the scope in `pyrightconfig.json`, all of it strict: all of `app/` (the routes, `app/main.py`, `app/dev_reset.py`, `app/core`, `app/schemas`, the generated rows, repositories, `app/storage` and every service), unit tests and build tools. What CI runs after ruff. Needs Node.js on the `PATH`. |
+| `python -m pyright` | Type check of the scope in `pyrightconfig.json`, all of it strict: all of `app/` (the routes, `app/main.py`, `app/dev_reset.py`, `app/reset_admin.py`, `app/core`, `app/schemas`, the generated rows, repositories, `app/storage` and every service), unit tests and build tools. What CI runs after ruff. Needs Node.js on the `PATH`. |
 | `python -m ruff check app --fix` | Apply the mechanical fixes. |
 | `python -m tools.deps licences` | The licence of every dependency, backend and frontend, runtime and development, counted per licence; fails on a licence outside the list in `AGENTS.md` (kept as SPDX ids in `tools/deps/licences.toml`). Needs both installs; what CI runs. `--list` prints every package. |
 | `python -m tools.deps audit` | Known vulnerabilities: pip-audit over `requirements.txt` and `requirements-dev.txt` (any advisory fails) and pnpm audit over the frontend lockfile (high and critical fail). Needs the network and pnpm; what CI runs. |
 | `python -m app.dev_reset` | List what a development reset would erase — it changes nothing. |
 | `python -m app.dev_reset --confirm` | Erase boards, backups and the registry; the schema is recreated on next start. |
+| `python -m app.reset_admin` | List the enabled administrators and name the account a password reset would change — it changes nothing. With Docker: `docker compose exec backend python -m app.reset_admin`. |
+| `python -m app.reset_admin --confirm` | Give that administrator a generated password, shown once, and end its sessions; no data is touched and the keys it issued keep working. `--username <name>` names the administrator when there is more than one; `--data-dir <path>` names the data directory. |
 
 ## Layer 3 — Database
 

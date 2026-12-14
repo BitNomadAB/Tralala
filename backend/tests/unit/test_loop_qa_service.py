@@ -325,7 +325,7 @@ def test_an_external_qa_pass_completes_the_loop_past_its_unfinished_tickets(
     envelope = json.loads(stored.envelope_json)
     assert {
         ticket["key"]: ticket["disposition"] for ticket in envelope["delivery"]["tickets"]
-    } == {"L-1-P01-001": "open", "L-1-P01-002": "completed"}
+    } == {"L-1-P01-001": "not_done", "L-1-P01-002": "completed"}
     # The snapshot holds the decision that left it, and the activity that names it.
     implementation = next(
         entry for entry in envelope["human_decisions"] if entry["scope"] == "implementation"

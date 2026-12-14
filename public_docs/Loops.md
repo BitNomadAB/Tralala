@@ -902,7 +902,9 @@ actions**, **Finalize Loop**) names each of them: every Ticket a plan published 
 an archived one and one an earlier plan left on the Kanban included. A person either completes
 them first or chooses **Accept without them**. Nothing is changed on those Tickets by that; the
 decision and the Loop's activity record which they were, and once the Loop is completed each one
-that is still not done reads **Not done**. The choice holds for the Tickets the dialog showed:
+that is still not done reads **Not done**, its history keeps it as `not_done`, and the Loop's row
+on the board page says how many there were (**2 not done** beside the Tickets done). The choice
+holds for the Tickets the dialog showed:
 when the Tickets that are not done are others by the time the person accepts (one reopened, added
 or completed meanwhile), nothing is accepted, the dialog shows the new list and holds **Accept**
 until the person chooses for that one. A token can never make this choice.

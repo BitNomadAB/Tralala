@@ -3,6 +3,7 @@ import { useEffect, useRef, type ReactElement, type ReactNode, type RefObject } 
 import { Link } from "react-router-dom";
 import type { Card } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { TicketKey } from "./TicketKey";
 import { useTitleEdit } from "./useTitleEdit";
 
 const ICON_BUTTON =
@@ -68,7 +69,7 @@ export function TicketHead({
     >
       <div className="flex flex-wrap items-center gap-2.5 text-[13px]">
         {card.ticket_key ? (
-          <span className="inline-flex items-center gap-1.5 font-mono text-[12.5px] font-semibold text-[var(--foreground)]">
+          <TicketKey className="inline-flex items-center gap-1.5 text-[12.5px]">
             {card.ticket_key}
             <button
               type="button"
@@ -79,7 +80,7 @@ export function TicketHead({
             >
               <Copy size={13} aria-hidden="true" />
             </button>
-          </span>
+          </TicketKey>
         ) : null}
         {phase ? (
           <span className="text-[var(--muted-foreground)]">

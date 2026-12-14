@@ -8,6 +8,7 @@ import { Chip, StateChip } from "@/components/ui/chip";
 import { Menu, type MenuItem } from "@/components/ui/menu";
 import { AwaitingConfirmationChip } from "@/features/cards/AwaitingConfirmation";
 import { NoReportChip } from "@/features/cards/NoReport";
+import { TicketKey } from "@/features/cards/TicketKey";
 import { NOT_DONE_REASON } from "@/features/cards/ticketWork";
 import type { Card } from "@/lib/types";
 import { cn, formatDate, isOverdue } from "@/lib/utils";
@@ -182,12 +183,7 @@ export function TicketCard({
         </p>
       ) : null}
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--muted-foreground)]">
-        {card.ticket_key ? (
-          // The key is what people say and search for, so it reads as strongly as the title.
-          <span className="font-mono text-xs font-semibold text-[var(--foreground)]">
-            {card.ticket_key}
-          </span>
-        ) : null}
+        {card.ticket_key ? <TicketKey className="text-xs">{card.ticket_key}</TicketKey> : null}
         {held && !done ? <StateChip state={held} compact title={heldReason(card)} /> : null}
         <NoReportChip card={card} />
         {card.kind !== "qa" && card.human_action_required && !done && !notDone ? (

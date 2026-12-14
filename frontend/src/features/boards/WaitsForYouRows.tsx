@@ -1,5 +1,6 @@
 import { ButtonLink } from "@/components/ui/button-link";
 import { QuietPlaceholder, SkeletonLine } from "@/components/ui/placeholder";
+import { TicketKey } from "@/features/cards/TicketKey";
 import { inboxPath, WAITS_ON_DISCUSSION } from "@/features/discussions/inboxRules";
 import { PrivateMark } from "@/features/discussions/PrivateMark";
 import { isPrivate } from "@/features/discussions/privateThreadRules";
@@ -63,7 +64,10 @@ export function WaitingDiscussionItem({ discussion }: { discussion: DiscussionIn
         <p className="m-0 text-xs text-[var(--foreground-faint)]">
           {discussion.board_name}
           {discussion.ticket_key ? (
-            <span className="font-mono"> · {discussion.ticket_key}</span>
+            <>
+              {" · "}
+              <TicketKey>{discussion.ticket_key}</TicketKey>
+            </>
           ) : null}
         </p>
         <p className="m-0 flex flex-wrap items-baseline gap-x-2 text-[15px]">

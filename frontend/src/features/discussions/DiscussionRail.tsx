@@ -8,6 +8,7 @@ import { Fact, Facts } from "@/components/ui/facts";
 import { QuietPlaceholder, SkeletonLine } from "@/components/ui/placeholder";
 import { ReasonButton } from "@/components/ui/reason-button";
 import { SectionHeader } from "@/components/ui/section";
+import { TICKET_KEY_CLASS, TICKET_KEY_TYPE } from "@/features/cards/ticketKeyStyle";
 import { answered } from "@/lib/answered";
 import { useBoard } from "@/lib/queries";
 import type { Discussion } from "@/lib/types";
@@ -98,12 +99,19 @@ export function DiscussionRail({
               {discussion.loop_id ? (
                 <Link
                   to={ticketOnLoopPath(boardId, discussion.loop_id, discussion.card_id)}
-                  className={cn(LINK, "font-mono")}
+                  className={cn(LINK, discussion.ticket_key ? TICKET_KEY_TYPE : "font-mono")}
                 >
                   {ticket}
                 </Link>
               ) : (
-                <span className="font-mono text-[13px]">{ticket}</span>
+                <span
+                  className={cn(
+                    "text-[13px]",
+                    discussion.ticket_key ? TICKET_KEY_CLASS : "font-mono",
+                  )}
+                >
+                  {ticket}
+                </span>
               )}
             </Fact>
           )}

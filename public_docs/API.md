@@ -36,7 +36,7 @@ Error codes: `unauthorized`, `invalid_credentials`, `invalid_session`, `invalid_
 `token_revoked`, `token_expired`, `forbidden`, `csrf_failed`, `not_found`, `conflict`,
 `version_conflict`, `checklist_stale`, `board_archived`, `board_migration_failed`, `board_schema_outdated`,
 `board_files_busy`, `board_import_invalid`, `board_backup_invalid`, `board_database_unreadable`,
-`idempotency_key_reused`,
+`idempotency_key_reused`, `invalid_idempotency_key`,
 `creation_in_progress`, `creation_failed`,
 `validation_failed`, `payload_too_large`, `rate_limited`, and the Loop workflow codes
 `loop_not_found`,
@@ -1847,9 +1847,10 @@ unfinished_changed`, the current list under `details.open`, and nothing is recor
 decides on the list as it is. Nothing is changed on those Tickets: the decision records their
 keys (`unfinished`), the Loop's activity names them (`loop.accepted_unfinished`), the answer lists
 them as `unfinished`, and once the Loop is completed each one that is still not completed reads
-`state: not_done`. The history snapshot keeps them with the disposition `open`. In a Loop without a
-plan the same decision closes the Loop, its own open Tickets take the place of the delivery
-Tickets, and the snapshot keeps them as `not_done` ([A Loop without a plan](#a-loop-without-a-plan)).
+`state: not_done`. The history snapshot keeps them with the disposition `not_done`; a snapshot
+written before this was recorded for a Loop with a plan says `open` and is never rewritten. In a
+Loop without a plan the same decision closes the Loop and its own open Tickets take the place of
+the delivery Tickets ([A Loop without a plan](#a-loop-without-a-plan)).
 
 A tool lists **every** scope it needs, and `tools/list` hides a tool unless the token holds all of
 them — advertising a call that would fail is worse than not advertising it. Calling a tool the token
@@ -1891,6 +1892,9 @@ Content-Type: application/json
   "request_id": "…"
 }
 ```
+
+An `Idempotency-Key` holds 1 to 200 characters after surrounding spaces are trimmed. An empty or
+longer one is refused with `422 invalid_idempotency_key` before anything is written.
 
 ## Status codes
 

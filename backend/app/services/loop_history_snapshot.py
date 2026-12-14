@@ -73,14 +73,14 @@ def snapshot(
     """A completed Loop as its history records it, the text its search reads, and the asset
     manifest inside it (finalization marks which files it embedded).
 
-    A Loop without a plan (``without_plan``) is marked so: ``loop.without_plan`` is ``true``,
-    ``loop.stage`` is the stage it was closed in, and a Ticket it closed without, neither
-    completed nor archived, is ``not_done`` rather than ``open``. A Fasttrack-verified Loop
-    carries ``loop.qa_status = "fasttrack_verified"`` and ``loop.fasttrack_verified = true``.
-    For a standard planned Loop neither key nor value changes."""
+    A Ticket the Loop was completed without, neither completed nor archived, is ``not_done``,
+    with a plan or without one; a snapshot written before a planned Loop's said ``open`` keeps
+    it, since a snapshot is never rewritten. A Loop without a plan (``without_plan``) is marked
+    so: ``loop.without_plan`` is ``true`` and ``loop.stage`` is the stage it was closed in. A
+    Fasttrack-verified Loop carries ``loop.qa_status = "fasttrack_verified"`` and
+    ``loop.fasttrack_verified = true``. For a standard planned Loop neither key is written."""
     loop_id = loop.id
     no_plan = without_plan(loop)
-    left_open = "not_done" if no_plan else "open"
     archive = repos.archive
     documents = archive.documents(loop_id)
     approvals = archive.approvals(loop_id)
@@ -243,7 +243,7 @@ def snapshot(
                     "completed_at": card.completed_at,
                     "disposition": "completed"
                     if card.completed_at
-                    else ("archived" if card.archived_at else left_open),
+                    else ("archived" if card.archived_at else "not_done"),
                     "human_confirmed_at": card.human_confirmed_at,
                     "human_confirmed_by_actor_id": card.human_confirmed_by_actor_id,
                     "assignee_name": card.assignee_name,

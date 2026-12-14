@@ -1,4 +1,4 @@
-import type { LoopStage, LoopSummary } from "@/lib/types";
+import type { Loop, LoopStage, LoopSummary } from "@/lib/types";
 
 /** The Loop page's tabs (`?tab=`; the Kanban is the default and needs none). */
 export type LoopTab = "kanban" | "plan" | "notes" | "decisions";
@@ -35,6 +35,20 @@ export const STAGE_WORDS: Record<LoopStage, string> = {
 /** A finished Loop is read-only and waits for nobody. */
 export function isFinished(stage: LoopStage): boolean {
   return stage === "completed" || stage === "cancelled";
+}
+
+/**
+ * How many of a completed or cancelled Loop's Tickets were never done: counted in its progress,
+ * neither completed nor archived when it ended. An open Loop has none yet.
+ */
+export function notDone(loop: Pick<Loop, "stage" | "progress">): number {
+  if (!isFinished(loop.stage)) return 0;
+  const {
+    ticket_total: total,
+    ticket_completed: done,
+    ticket_archived_incomplete: archived,
+  } = loop.progress;
+  return Math.max(0, total - done - archived);
 }
 
 /** "1 Ticket" or "3 Tickets". */

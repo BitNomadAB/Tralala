@@ -3,6 +3,7 @@ import { Expander } from "@/components/ui/expander";
 import { Section } from "@/components/ui/section";
 import { TicketExpanders } from "@/features/cards/TicketExpanders";
 import { TicketFace } from "@/features/cards/TicketFace";
+import { TicketKey } from "@/features/cards/TicketKey";
 import {
   rowLine,
   waitLine,
@@ -24,7 +25,7 @@ function RowText({ ticket }: { ticket: ReviewTicket }) {
         <span className="text-sm font-normal text-[var(--muted-foreground)]">{line}</span>
       ) : null}
       <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-normal text-[var(--foreground-faint)]">
-        {ticket.key ? <span className="font-mono">{ticket.key}</span> : null}
+        {ticket.key ? <TicketKey>{ticket.key}</TicketKey> : null}
         {ticket.needsPerson ? <Chip>Needs a person</Chip> : null}
         <span>{WORKPLACE_WORDS[ticket.workplace]}</span>
       </span>

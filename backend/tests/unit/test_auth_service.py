@@ -623,6 +623,101 @@ def test_an_administrator_resets_a_password_and_the_sessions_go(registry: Regist
         registry.service.reset_password(MEMBER, ADMIN_ID, "set-by-the-admin-1")
 
 
+# --- an administrator recovered from the server's command line -----------------------------------
+
+
+def test_the_command_line_gives_an_administrator_a_new_password_and_ends_its_sessions(
+    registry: Registry, caplog: pytest.LogCaptureFixture
+) -> None:
+    registry.service.login("Ada", ADMIN_PASSWORD)
+    token = add_token(registry, "ada-key", owner=ADMIN_ID)
+
+    with caplog.at_level(logging.WARNING, logger="tralala.registry"):
+        result = registry.service.recover_admin("Ada", "from-the-command-line-1")
+
+    assert result == {"id": ADMIN_ID, "name": "Ada", "revoked_sessions": 1}
+    assert registry.state.sign_ins[ADMIN_ID].password_hash == hashed("from-the-command-line-1")
+    assert registry.state.sign_ins[ADMIN_ID].updated_at == NOW_TEXT
+    # The line names the account and never the password.
+    assert events(caplog.records) == [
+        {"event": "admin_password_recovered", "actor_id": ADMIN_ID, "revoked_sessions": 1}
+    ]
+    # Bob keeps his password, and the key Ada issued still works.
+    assert registry.state.sign_ins[MEMBER_ID].password_hash == hashed(MEMBER_PASSWORD)
+    assert registry.service.actor_from_token(token).actor_id == "agent-ada-key"
+
+
+def test_the_command_line_recovers_only_an_enabled_administrator(registry: Registry) -> None:
+    with pytest.raises(NotFound):
+        registry.service.recover_admin("nobody", "from-the-command-line-1")
+    with pytest.raises(Forbidden) as refused:
+        registry.service.recover_admin("Bob", "from-the-command-line-1")
+    assert refused.value.code == "not_an_administrator"
+    registry.state.actors[ADMIN_ID] = actor_row(ADMIN_ID, name="Ada", disabled_at=EARLIER)
+    with pytest.raises(NotFound):
+        registry.service.recover_admin("Ada", "from-the-command-line-1")
+
+    assert registry.state.sign_ins[ADMIN_ID].password_hash == hashed(ADMIN_PASSWORD)
+    assert registry.state.sign_ins[MEMBER_ID].password_hash == hashed(MEMBER_PASSWORD)
+
+
+@pytest.mark.parametrize("weak", ["short", "password"])
+def test_the_command_line_keeps_the_password_policy(registry: Registry, weak: str) -> None:
+    with pytest.raises(ValidationFailure):
+        registry.service.recover_admin("Ada", weak)
+
+    assert registry.state.sign_ins[ADMIN_ID].password_hash == hashed(ADMIN_PASSWORD)
+
+
+def test_the_command_line_never_sets_the_user_name_as_the_password(registry: Registry) -> None:
+    registry.state.actors[ADMIN_ID] = actor_row(ADMIN_ID, name="administrator")
+
+    with pytest.raises(ValidationFailure, match="must not be the username"):
+        registry.service.recover_admin("administrator", "Administrator")
+
+    assert registry.state.sign_ins[ADMIN_ID].password_hash == hashed(ADMIN_PASSWORD)
+
+
+def test_the_command_line_is_told_the_enabled_administrators(registry: Registry) -> None:
+    assert registry.service.enabled_administrators() == ["Ada"]
+
+    registry.state.actors["admin-2"] = actor_row("admin-2", name="Grace")
+    registry.state.sign_ins["admin-2"] = sign_in_row(
+        "admin-2", password_hash=hashed("grace-hopper-1906"), role="admin"
+    )
+    registry.state.actors[ADMIN_ID] = actor_row(ADMIN_ID, name="Ada", disabled_at=EARLIER)
+
+    assert registry.service.enabled_administrators() == ["Grace"]
+
+
+def test_recovering_the_bootstrap_account_removes_its_generated_password_file(
+    settings: Settings,
+) -> None:
+    registry = bootstrap_registry(settings)
+
+    registry.service.recover_admin("Ada", "from-the-command-line-1")
+
+    assert not registry.bootstrap_file.exists
+
+
+def test_building_the_service_resolves_no_session_secret(
+    settings: Settings, tmp_path: Path
+) -> None:
+    """The secret is resolved when first asked for, so the server's command line, which signs
+    no session, never writes a secret file into the data directory."""
+    unset = settings.model_copy(update={"data_dir": tmp_path / "data", "secret_key": ""})
+
+    service = AuthService(
+        unset,
+        FakeRegistryUnitOfWork(RegistryState()),
+        bootstrap_password_file=FakeBootstrapPasswordFile(),
+    )
+
+    assert not (tmp_path / "data").exists()
+    assert len(service.secret_key) >= security.MIN_SECRET_LENGTH
+    assert (tmp_path / "data" / security.SECRET_FILE_NAME).exists()
+
+
 # --- the generated bootstrap password ------------------------------------------------------------
 
 
