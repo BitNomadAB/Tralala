@@ -141,6 +141,12 @@ describe("the dashboard", () => {
     const row = within(rows[1] ?? waits);
     expect(row.getByText("Waits for your decision on a discussion")).toBeInTheDocument();
     expect(rows[1]).toHaveTextContent("Platform · SES-1-PH01-001");
+    // The Ticket key reads as it does on the Kanban card: bold, in the text's own colour.
+    expect(row.getByText("SES-1-PH01-001")).toHaveClass(
+      "font-mono",
+      "font-semibold",
+      "text-[var(--foreground)]",
+    );
     expect(screen.getByRole("heading", { name: "Waits for you 2" })).toBeInTheDocument();
 
     await user.click(

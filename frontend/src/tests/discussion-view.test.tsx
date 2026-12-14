@@ -178,10 +178,10 @@ describe("the discussion view", () => {
     const status = screen.getByRole("group", { name: "Status" });
     expect(status).toHaveTextContent("Waits for your decision· after round 2");
     const facts = screen.getByRole("group", { name: "Facts" });
-    expect(within(facts).getByRole("link", { name: TICKET_KEY })).toHaveAttribute(
-      "href",
-      "/boards/board-1/loops/loop-1?card=card-1",
-    );
+    const ticket = within(facts).getByRole("link", { name: TICKET_KEY });
+    expect(ticket).toHaveAttribute("href", "/boards/board-1/loops/loop-1?card=card-1");
+    // The key is bold like the Kanban card's and keeps the link's colour, so it reads as a link.
+    expect(ticket).toHaveClass("font-mono", "font-semibold", "text-[var(--primary)]");
     expect(facts).toHaveTextContent("Asked byAMAda Member");
     expect(facts).toHaveTextContent("Agents4");
     expect(facts).toHaveTextContent("Rounds2 of 4");
