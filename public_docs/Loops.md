@@ -319,6 +319,8 @@ What stands in the way of work is one of three kinds, and only the last stops it
   takes the one good practice points to, writes it down and goes on, so you judge it when there is
   a result to look at instead of answering a question before anything exists. Each says what was
   chosen, why, the alternative and how it is changed afterwards, and what other work builds on it.
+  The agent that writes a RoadMap on a Strict board is told the same, so such a choice never
+  becomes a person's Ticket: a human-only Ticket is for what only a person can do or decide.
 - **Something missing from a person** is what only you can provide: an API key, an account,
   access, a file, a fact about your business. The work goes around it and says how, and what is
   done once it is there. A secret never belongs in it; give the key where it is used.

@@ -14,6 +14,7 @@ from pydantic import JsonValue, TypeAdapter, ValidationError
 
 from app.core.errors import ValidationFailure
 from app.db.generated.board import LoopGenerationRunsRow
+from app.services.agent_tools_poc_decisions import OBSTACLE_RULE
 from app.services.loop_generation import (
     MAX_OUTPUT_CHARS,
     PURPOSE_PROMPTS,
@@ -26,6 +27,7 @@ from app.services.loop_generation_prompts import (
     FASTTRACK_ROADMAP_RULE,
     REPOSITORY_RULES,
     SNAPSHOT_MANIFEST,
+    STRICT_ROADMAP_RULE,
     compose_system_prompt,
 )
 from app.services.loop_history import generation_provenance
@@ -355,13 +357,47 @@ def test_extra_instructions_and_captured_revisions_are_named() -> None:
     assert LoopGenerationService._user_message(_captured([])) == empty
 
 
-def test_fasttrack_roadmap_prompt_adds_fasttrack_rule_and_leaves_strict_unchanged() -> None:
+def test_fasttrack_roadmap_prompt_adds_fasttrack_rule_and_not_the_strict_one() -> None:
     strict_prompt = compose_system_prompt("roadmap", "Role", workflow_mode="strict")
     fast_prompt = compose_system_prompt("roadmap", "Role", workflow_mode="fasttrack")
     assert FASTTRACK_ROADMAP_RULE not in strict_prompt
     assert FASTTRACK_ROADMAP_RULE in fast_prompt
+    assert STRICT_ROADMAP_RULE not in fast_prompt
     assert "genuine external blockers" in fast_prompt
     # Other purposes stay identical regardless of board workflow_mode.
     assert compose_system_prompt("analysis", "Role", workflow_mode="fasttrack") == (
         compose_system_prompt("analysis", "Role", workflow_mode="strict")
     )
+
+
+
+def test_strict_roadmap_prompt_names_the_poc_decision() -> None:
+    prompt = compose_system_prompt("roadmap", "Role", workflow_mode="strict")
+    assert STRICT_ROADMAP_RULE in prompt
+    # The rule comes with the purpose, before the machine contract.
+    assert prompt.index(STRICT_ROADMAP_RULE) < prompt.index("JSON schema:")
+    # The default mode is Strict.
+    assert compose_system_prompt("roadmap", "Role") == prompt
+    assert "is never a person's Ticket" in STRICT_ROADMAP_RULE
+    assert "POC decision" in STRICT_ROADMAP_RULE
+    assert "required_actor='human' only for what only a person can do or decide" in (
+        STRICT_ROADMAP_RULE
+    )
+    # What rule 11a keeps for people is named as theirs.
+    assert "stay with people" in STRICT_ROADMAP_RULE
+
+
+def test_strict_roadmap_rule_names_a_changeable_choice_as_the_worker_tools_do() -> None:
+    choice = (
+        "a choice that can be changed afterwards (two reasonable solutions, a name, a default, "
+        "a layout, an order of work, how to read an unclear requirement)"
+    )
+    assert choice in STRICT_ROADMAP_RULE
+    assert choice.capitalize() in OBSTACLE_RULE
+    assert "take the one good practice points to" in OBSTACLE_RULE
+    assert "takes the one good practice points to" in STRICT_ROADMAP_RULE
+
+
+def test_strict_rule_reaches_only_the_roadmap() -> None:
+    for purpose in ("analysis", "analysis_human", "roadmap_human", "qa"):
+        assert STRICT_ROADMAP_RULE not in compose_system_prompt(purpose, "Role")

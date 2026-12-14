@@ -210,7 +210,7 @@ test.describe("a discussion on a Ticket", () => {
       );
       await page.goto("/discussions");
       const decided = page.getByRole("list", { name: "Decided" });
-      await expect(decided.getByRole("link").filter({ hasText: question })).toContainText(
+      await expect(decided.getByRole("listitem").filter({ hasText: question })).toContainText(
         `Approved by ${person}`,
       );
     });
