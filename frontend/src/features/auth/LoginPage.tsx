@@ -110,8 +110,8 @@ export function LoginPage() {
         </HeldButton>
         <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
           First run uses the administrator credentials configured on the server. If none was
-          configured, the server generated one and wrote it to
-          <code> data/.bootstrap-password</code>.
+          configured, the server generated a password and wrote it to the file{" "}
+          <code>.bootstrap-password</code> in its data directory.
         </p>
         <p className="text-xs text-[var(--muted-foreground)]">
           Got an invitation link? Open it directly, or{" "}

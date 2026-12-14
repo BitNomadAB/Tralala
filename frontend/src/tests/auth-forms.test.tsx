@@ -50,6 +50,16 @@ describe("the sign-in form", () => {
     expect(screen.getByLabelText("Password")).toHaveValue("");
   });
 
+  it("names the generated password's file and where it lies, true for every installation", () => {
+    renderAt("/login");
+
+    const file = screen.getByText(".bootstrap-password", { selector: "code" });
+    expect(file.parentElement).toHaveTextContent(
+      "the server generated a password and wrote it to the file .bootstrap-password in its data directory.",
+    );
+    expect(document.body).not.toHaveTextContent("data/.bootstrap-password");
+  });
+
   it("keeps Sign in focusable while the sign-in runs, and sends it once", async () => {
     let attempts = 0;
     server.use(
