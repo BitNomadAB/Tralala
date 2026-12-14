@@ -10,12 +10,30 @@ import {
 
 /**
  * A Loop with a published plan, for the journeys that start from its Tickets: Info and an approved
- * analysis (`approvedAnalysis`), a RoadMap candidate of one Phase (`roadmap`), its approval in the
- * UI (`approveRoadmap`), and a Ticket on the Kanban (`ticketRow`, `startTicket`).
+ * analysis (`approvedAnalysis`), a RoadMap candidate of one Phase (`roadmap`, or
+ * `roadmapWithPrerequisites` with a Ticket that waits for two others), its approval in the UI
+ * (`approveRoadmap`), and a Ticket on the Kanban (`ticketRow`, `startTicket`).
  */
 
-/** A RoadMap candidate with one Phase and a Ticket per title, every identity new. */
-export function roadmap(titles: string[]) {
+/** A planned Ticket with its face for people and a new identity; `extra` goes over it. */
+function plannedTicket(title: string, extra: Record<string, unknown> = {}) {
+  return {
+    id: crypto.randomUUID(),
+    title,
+    instructions: "Do the step and note what changed.",
+    acceptance_criteria: ["the step is done"],
+    summary: "A step of the address check.",
+    why: "The address check needs this step.",
+    if_skipped: "The address check stays unfinished.",
+    pros: ["The check moves forward."],
+    cons: ["It takes an afternoon."],
+    steps: ["Do the step.", "Tell the team it is done."],
+    ...extra,
+  };
+}
+
+/** A RoadMap candidate with one Phase of `tickets`. */
+function onePhase(tickets: ReturnType<typeof plannedTicket>[]) {
   return {
     kind: "roadmap",
     plan: {
@@ -26,22 +44,34 @@ export function roadmap(titles: string[]) {
           number: 1,
           name: "Mail check",
           objective: "Addresses are confirmed",
-          tickets: titles.map((title) => ({
-            id: crypto.randomUUID(),
-            title,
-            instructions: "Do the step and note what changed.",
-            acceptance_criteria: ["the step is done"],
-            summary: "A step of the address check.",
-            why: "The address check needs this step.",
-            if_skipped: "The address check stays unfinished.",
-            pros: ["The check moves forward."],
-            cons: ["It takes an afternoon."],
-            steps: ["Do the step.", "Tell the team it is done."],
-          })),
+          tickets,
         },
       ],
     },
   };
+}
+
+/** A RoadMap candidate with one Phase and a Ticket per title, every identity new. */
+export function roadmap(titles: string[]) {
+  return onePhase(titles.map((title) => plannedTicket(title)));
+}
+
+/**
+ * A RoadMap candidate with one Phase where `held` has the two Tickets before it as its
+ * prerequisites: `personTask`, which only a person can do, and `work`, which anybody can.
+ */
+export function roadmapWithPrerequisites(personTask: string, work: string, held: string) {
+  const person = plannedTicket(personTask, {
+    required_actor: "human",
+    human_action_reason: "Only the sender can say the wording is right.",
+    human_instructions: "Read the mail and confirm the wording.",
+  });
+  const anybody = plannedTicket(work);
+  return onePhase([
+    person,
+    anybody,
+    plannedTicket(held, { prerequisite_ticket_ids: [person.id, anybody.id] }),
+  ]);
 }
 
 export function ticketRow(page: Page, title: string): Locator {
