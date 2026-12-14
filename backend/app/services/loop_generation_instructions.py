@@ -3,11 +3,11 @@ the id that holds the worker's document to them.
 
 ``read_instructions`` hands a worker, word for word, what the Loop's agent would get for an
 analysis, a RoadMap or a brief for people (``LoopGenerationService.instructions``), and for a
-document the board's repositories that agent reads. ``instructions_id`` is a fingerprint of
-exactly that, and ``write_analysis``, ``write_roadmap`` and ``write_brief`` require the current
-one (``check_instructions``), so every worker, whatever model it runs, writes under the same
-instructions as a board agent: none hands a document in without having read them, and none hands
-one in against instructions that have changed since.
+document the board's repositories that agent reads and the board's current reference material.
+``instructions_id`` is a fingerprint of exactly that, and ``write_analysis``, ``write_roadmap`` and
+``write_brief`` require the current one (``check_instructions``), so every worker, whatever model
+it runs, writes under the same instructions as a board agent: none hands a document in without
+having read them, and none hands one in against instructions that have changed since.
 """
 
 from __future__ import annotations
@@ -19,7 +19,8 @@ from typing import TYPE_CHECKING, Protocol, TypedDict
 
 from ..core.errors import Conflict, ValidationFailure
 
-if TYPE_CHECKING:  # annotations only: the repository service imports far more than this needs
+if TYPE_CHECKING:  # annotations only: these services import far more than this needs
+    from .board_reference import PromptMaterial
     from .repositories import RepositoryEntry
 
 # The purposes a worker may write itself, and so read the instructions of.
@@ -56,9 +57,11 @@ class InstructionAgent(TypedDict):
 class WritingInstructions(TypedDict):
     """What a board agent works under for one purpose in a Loop: the agent a run would use (None
     without a usable one), where its role comes from, the system prompt word for word, for an
-    analysis or a RoadMap the system prompt of its brief for people too and the repositories it
-    reads (None for a brief, which reads the document), for a RoadMap the approved faces its
-    request shows, and the id a worker hands in with what it wrote to them."""
+    analysis or a RoadMap the system prompt of its brief for people too, the repositories it
+    reads (None for a brief, which reads the document) and the board's current reference material
+    (None for a brief, and for a board without material; a proposal waiting for a person is never
+    in it), for a RoadMap the approved faces its request shows, and the id a worker hands in with
+    what it wrote to them."""
 
     purpose: str
     agent: InstructionAgent | None
@@ -67,6 +70,7 @@ class WritingInstructions(TypedDict):
     brief_instructions: str | None
     examples: str | None
     repositories: list[RepositoryCheck] | None
+    reference_material: PromptMaterial | None
     instructions_id: str
 
 
@@ -91,12 +95,14 @@ def instructions_id(
     brief_instructions: str | None,
     examples: str | None,
     repositories: Sequence[RepositoryCheck] | None,
+    reference_material: PromptMaterial | None = None,
 ) -> str:
     """A fingerprint of exactly what was handed out: the same instructions give the same id, and
-    any change to the role, the rules, the schema, the examples or the repositories gives a new
-    one. The commit Tralala read last is left out: a run in between moves it, while what the
+    any change to the role, the rules, the schema, the examples, the repositories or the board's
+    current reference material gives a new one (a proposal only waiting for a person is no
+    change). The commit Tralala read last is left out: a run in between moves it, while what the
     worker was told stays the same."""
-    material = {
+    material: dict[str, object] = {
         "purpose": purpose,
         "instructions": instructions,
         "brief_instructions": brief_instructions,
@@ -106,6 +112,12 @@ def instructions_id(
             for repository in repositories or ()
         ],
     }
+    if reference_material is not None:
+        # Only with material, so instructions handed out on a board without any keep their id.
+        material["reference_material"] = {
+            "revision_id": reference_material["revision_id"],
+            "content_hash": reference_material["content_hash"],
+        }
     text = json.dumps(material, ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 

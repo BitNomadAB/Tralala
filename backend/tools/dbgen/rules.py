@@ -185,6 +185,8 @@ CROSS_DATABASE: Final = _board(
     {
         ("activity_log", "actor_id"): REGISTRY,
         ("attachments", "uploaded_by_actor_id"): REGISTRY,
+        ("board_reference_revisions", "author_actor_id"): REGISTRY,
+        ("board_reference_revisions", "decided_by_actor_id"): REGISTRY,
         ("card_events", "actor_id"): REGISTRY,
         ("card_notes", "author_actor_id"): REGISTRY,
         ("cards", "assigned_by_actor_id"): REGISTRY,
@@ -218,6 +220,7 @@ CROSS_DATABASE: Final = _board(
         ("loops", "created_by_actor_id"): REGISTRY,
         ("poc_decisions", "answered_by_actor_id"): REGISTRY,
         ("poc_decisions", "created_by_actor_id"): REGISTRY,
+        ("ticket_returns", "actor_id"): REGISTRY,
     }
 )
 

@@ -1,5 +1,11 @@
 import { http } from "msw";
-import type { Board, DiscussionInboxRow, Loop, LoopSummary } from "@/lib/types";
+import type {
+  Board,
+  DiscussionInboxRow,
+  Loop,
+  LoopSummary,
+  WaitingReferenceProposal,
+} from "@/lib/types";
 import { apiPath, ok, requestPath } from "./envelope";
 import { LOOP, NOW } from "./loops";
 
@@ -81,13 +87,15 @@ export function summary(
 
 /**
  * The dashboard's network: `GET /boards` answers `boards` (any filter), each board's summaries
- * answer `summaries[board id]`, the discussion inbox answers `discussions`. `state.requests` is
- * every request, as "METHOD /path".
+ * answer `summaries[board id]`, the discussion inbox answers `discussions` and the proposals for
+ * the reference material that wait answer `proposals`. `state.requests` is every request, as
+ * "METHOD /path".
  */
 export function dashboardHandlers(
   boards: Board[],
   summaries: Record<string, LoopSummary[]> = {},
   discussions: DiscussionInboxRow[] = [],
+  proposals: WaitingReferenceProposal[] = [],
 ) {
   const state = { requests: [] as string[] };
   const handlers = [
@@ -100,6 +108,9 @@ export function dashboardHandlers(
     ),
     http.get(apiPath("/discussions/inbox"), () =>
       ok({ items: discussions, total: discussions.length }),
+    ),
+    http.get(apiPath("/reference-material/proposals"), () =>
+      ok({ items: proposals, total: proposals.length }),
     ),
     http.get(apiPath("/boards/:boardId/loop-summaries"), ({ params }) => {
       const id = String(params.boardId);

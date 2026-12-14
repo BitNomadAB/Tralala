@@ -24,7 +24,18 @@ class ListRepository(Protocol):
         """``(id, position)`` of the Loop's unarchived lists in display order, minus ``exclude``."""
         ...
 
+    def review_column(self, loop_id: str) -> ListsRow | None:
+        """The Loop's active column marked as its review column (``is_review``; at most one), or
+        None when no active column is marked."""
+        ...
+
     def add(self, row: ListsRow) -> None: ...
+
+    def set_review(self, list_id: str, is_review: bool, *, now: str) -> None:
+        """Mark the column as its Loop's review column, or clear the mark. The schema holds at
+        most one marked active column per Loop, so a caller clears the old mark first; a mark the
+        partial unique index refuses raises ``ConstraintViolationError``."""
+        ...
 
     def rename(self, list_id: str, name: str, *, now: str) -> None: ...
 

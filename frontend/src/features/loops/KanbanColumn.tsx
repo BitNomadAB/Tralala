@@ -11,12 +11,15 @@ import type { BoardList, Card } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import type { DragData } from "./dragData";
 import { KanbanColumnCards } from "./KanbanColumnCards";
+import { ReviewColumnMark } from "./ReviewColumnMark";
 import type { CardControl, ColumnControl } from "./useKanbanMoves";
 
 /**
  * One column of the Loop's Kanban: its name and count, the cards, and "Add card" at the bottom. A
  * column named Done is a column like any other; only completing a Ticket completes it. Renaming,
- * moving left or right (`moveItems`) and archiving sit in the column's quiet menu; each card's own
+ * making it the Loop's review column or clearing that (`reviewItem`, the review column says so under
+ * its name), moving left or right (`moveItems`) and archiving sit in the column's quiet menu; each
+ * card's own
  * menu holds `cardActions(card)`. `focus` and `focusCard` hand the focus to this column's grip or
  * menu button, or to a card's control, after a move (see `useKanbanMoves`). A new card is sent
  * once: while it is on its way Enter and "Add card" do nothing, and every send of the same title
@@ -30,6 +33,7 @@ export function KanbanColumn({
   emptyText,
   readOnly,
   withoutPlan,
+  reviewItem,
   moveItems,
   cardActions,
   focusCard,
@@ -49,6 +53,8 @@ export function KanbanColumn({
   readOnly: boolean;
   /** The Loop runs without a plan, so no card is marked Unplanned. */
   withoutPlan: boolean;
+  /** Makes the column the Loop's review column, or clears the mark (`reviewColumnItem`). */
+  reviewItem: MenuItem;
   moveItems: readonly MenuItem[];
   cardActions: (card: Card) => readonly MenuItem[];
   focusCard: { cardId: string; control: CardControl } | null;
@@ -142,7 +148,7 @@ export function KanbanColumn({
     <section
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      aria-label={`Column ${list.name}`}
+      aria-label={`Column ${list.name}${list.is_review ? ", the review column" : ""}`}
       className={cn(
         "flex h-full w-[280px] shrink-0 flex-col rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface)]",
         isDragging && "opacity-60",
@@ -207,6 +213,7 @@ export function KanbanColumn({
                 setRenaming(true);
               },
             },
+            reviewItem,
             ...moveItems,
             {
               label: "Archive column",
@@ -218,6 +225,7 @@ export function KanbanColumn({
           ]}
         />
       </header>
+      {list.is_review ? <ReviewColumnMark /> : null}
 
       <KanbanColumnCards
         listId={list.id}

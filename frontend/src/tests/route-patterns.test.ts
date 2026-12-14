@@ -27,6 +27,7 @@ describe("route patterns", () => {
     ],
     [`/boards/${BOARD}/discussions/d-1`, "/boards/:boardId/discussions/:discussionId"],
     [`/boards/${BOARD}/history`, "/boards/:boardId/history"],
+    [`/boards/${BOARD}/reference`, "/boards/:boardId/reference"],
     ["/settings/log", "/settings/log"],
     ["/settings/agents/agent-1", "/settings/agents/:agentId"],
     ["/", "/"],

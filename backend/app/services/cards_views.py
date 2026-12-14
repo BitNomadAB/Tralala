@@ -11,7 +11,7 @@ from typing import NotRequired, TypedDict
 
 from pydantic import JsonValue
 
-from ..db.generated.board import CardsRow, LabelsRow
+from ..db.generated.board import CardsRow, LabelsRow, TicketReturnsRow
 from ..repositories.cards import CardCounts, CardSort, UnreportedTicket
 from .plan_views import Blocker, Confirmation, ReadinessItem, plan_blocks
 from .subresources import ChecklistEntry, CommentEntry, LabelEntry, label_entries
@@ -65,6 +65,21 @@ class CardRecord(TypedDict):
     """The stop-list line the wait names; ``None`` for a wait without one and for no wait."""
 
 
+class ReturnedView(TypedDict):
+    """A Ticket's open return as it is shown: why a person sent the work back, who and when."""
+
+    reason: str
+    actor_name: str
+    created_at: str
+
+
+def returned_view(row: TicketReturnsRow | None) -> ReturnedView | None:
+    """The open return, or ``None`` for a Ticket that was never sent back or was completed since."""
+    if row is None:
+        return None
+    return {"reason": row.reason, "actor_name": row.actor_name, "created_at": row.created_at}
+
+
 class CardEntry(CardRecord):
     """A Ticket as the API returns it: its row, labels and counts, and its readiness."""
 
@@ -90,6 +105,9 @@ class CardEntry(CardRecord):
     unreported_since: str | None
     """The first move of the earliest key that took the Ticket and has not reported on it since,
     else ``None`` (``CardRepository.unreported_since``); derived on every read, never stored."""
+    returned: ReturnedView | None
+    """The open return: a person sent the work back from the review column and it was not completed
+    since (``services/ticket_returns.py``); ``None`` otherwise."""
     # The card route adds these when the request asks for them (``?include=``).
     checklists: NotRequired[list[ChecklistEntry]]
     comments: NotRequired[list[CommentEntry]]
@@ -186,10 +204,11 @@ def card_entry(
     *,
     loop_closed: bool,
     unreported_since: str | None = None,
+    returned: TicketReturnsRow | None = None,
 ) -> CardEntry:
     """A Ticket's JSON; ``item`` is its planned Ticket's readiness, if the plan has one,
-    ``loop_closed`` whether its Loop was completed or cancelled and ``unreported_since`` when a key
-    that has not reported on it since took it."""
+    ``loop_closed`` whether its Loop was completed or cancelled, ``unreported_since`` when a key
+    that has not reported on it since took it and ``returned`` its open return."""
     if item is not None:
         human_action_required = bool(item["human_action_required"])
     else:
@@ -220,6 +239,7 @@ def card_entry(
         "state": state,
         "needs_person": needs_person(state, human_action_required=human_action_required),
         "unreported_since": unreported_since,
+        "returned": returned_view(returned),
     }
 
 

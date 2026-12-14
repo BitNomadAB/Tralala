@@ -273,16 +273,19 @@ class Provider:
 
 
 class Boards:
-    """BoardService as generation reads it: the board takes writes, and it has a name."""
+    """BoardService as generation reads it: the board takes writes, and it has a name and a
+    description."""
 
-    def __init__(self, workflow_mode: str = "strict") -> None:
+    def __init__(self, workflow_mode: str = "strict", description: str = "") -> None:
         self.workflow_mode = workflow_mode
+        self.description = description
 
     def ensure_active(self, board_id: str) -> object:
         return board_id
 
     def require_row(self, board_id: str) -> BoardsRow:
-        return board_row(board_id, name="Delivery", workflow_mode=self.workflow_mode)
+        row = board_row(board_id, name="Delivery", workflow_mode=self.workflow_mode)
+        return row.__replace__(description=self.description)
 
 
 class Roles:
@@ -441,6 +444,7 @@ def make(
     context_chars: int = DEFAULT_CONTEXT_CHARS,
     linked: LinkedRepositories | None = None,
     workflow_mode: str = "strict",
+    board_description: str = "",
 ) -> World:
     state = BoardState()
     state.loops = {
@@ -473,7 +477,7 @@ def make(
     links = LoopWorkflowLinks()
     service = LoopGenerationService(
         SETTINGS,
-        Boards(workflow_mode=workflow_mode),
+        Boards(workflow_mode=workflow_mode, description=board_description),
         store,
         registry_unit_of_work(registry),
         documents,

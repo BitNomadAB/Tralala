@@ -18,6 +18,9 @@ describe("a page's document title", () => {
     expect(pageTitle({ page: "history", board: "Payments" })).toBe(
       "Board history · Payments · Tralala",
     );
+    expect(pageTitle({ page: "reference", board: "Payments" })).toBe(
+      "Reference material · Payments · Tralala",
+    );
     expect(pageTitle({ page: "loop", loop: "Session limits", board: "Payments" })).toBe(
       "Session limits · Payments · Tralala",
     );

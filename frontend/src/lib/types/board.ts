@@ -51,6 +51,8 @@ export interface BoardList {
   updated_at: string;
   archived_at: string | null;
   card_count: number;
+  /** The Loop's review column, the one column where a person sends finished work back. */
+  is_review: boolean;
 }
 
 /** A person a Ticket may be given to (`GET /boards/{id}/actors`, `people`). */

@@ -35,6 +35,7 @@ from ..repositories.errors import ConstraintViolationError
 from ..repositories.registry import RegistryUnitOfWork
 from ..schemas.loops import GenerationRequest
 from . import runtime
+from .board_reference import PromptMaterial, current_material
 from .boards import board_workflow_mode
 from .idempotency import remember, request_fingerprint, stored_answer
 from .loop_documents import LoopDocumentService
@@ -64,6 +65,7 @@ from .loop_generation_prompts import (
     MAX_FACE_EXAMPLES,
     MAX_OUTPUT_CHARS,
     PURPOSE_PROMPTS,
+    REFERENCE_PURPOSES,
     SCHEMAS,
     SNAPSHOT_CAPS,
     JsonObject,
@@ -378,6 +380,11 @@ class LoopGenerationService:
                 if purpose == "roadmap"
                 else None
             )
+            # A document's writer gets the board's material as a board agent's run does; a brief
+            # for people does not (REFERENCE_PURPOSES).
+            reference: PromptMaterial | None = (
+                current_material(repos) if purpose in REFERENCE_PURPOSES else None
+            )
         brief = BRIEF_PURPOSES.get(purpose)
         try:
             agent: AgentsRow | None = self._resolve_agent(None, board_id, loop_id, purpose)
@@ -413,7 +420,10 @@ class LoopGenerationService:
             "brief_instructions": brief_text,
             "examples": examples,
             "repositories": repositories,
-            "instructions_id": instructions_id(purpose, text, brief_text, examples, repositories),
+            "reference_material": reference,
+            "instructions_id": instructions_id(
+                purpose, text, brief_text, examples, repositories, reference
+            ),
         }
 
     def require_instructions(
@@ -479,6 +489,11 @@ class LoopGenerationService:
                 "source_revisions": source_revisions,
                 "agent": {"id": agent.id, "name": agent.name, "model": agent.model},
             }
+            if request.purpose in REFERENCE_PURPOSES:
+                # The board's own description and guidance, as they stand now; the run keeps them,
+                # so a later edit or approval never rewrites what this run was given.
+                captured["board_description"] = board_row.description
+                captured["reference_material"] = current_material(repos)
             if request.purpose == "roadmap":
                 # What the owner approved last steers the style; the run keeps what it was shown.
                 approved = repos.plan_items.approved_faces(MAX_FACE_EXAMPLES)

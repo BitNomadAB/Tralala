@@ -35,6 +35,8 @@ HUMAN_DECISIONS: tuple[str, ...] = (
     "answering a POC decision",
     "writing a Loop's stop list",
     "writing a Loop's work instruction",
+    "approving or rejecting a board's reference material",
+    "returning a Ticket's work",
     "finalizing a Loop",
 )
 """The decisions AGENTS.md rule 11a keeps for a signed-in person, in the rule's words; the

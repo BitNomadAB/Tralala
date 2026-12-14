@@ -205,6 +205,7 @@ def test_list_tickets_names_the_tickets_and_where_they_stand_never_what_they_say
         "human_action_required": False,
         "assignee": "Grace",
         "completed": False,
+        "returned": False,
     }
     for row in rows(answer, "tickets"):
         assert not {"summary", "description", "summary_kind"} & set(row)

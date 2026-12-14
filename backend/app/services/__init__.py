@@ -28,6 +28,7 @@ from .attachments import AttachmentService
 from .auth import AuthService
 from .backup_scheduler import BackupScheduler
 from .backups import BackupService
+from .board_reference import BoardReferenceService, ReferenceProposalService
 from .board_stats import BoardStatsCache
 from .board_work import BoardWorkService
 from .boards import BoardSchema, BoardService
@@ -67,6 +68,7 @@ from .runs import RunService
 from .search import SearchService
 from .subresources import ChecklistService, CommentService, LabelService
 from .templates import TemplateService
+from .ticket_returns import TicketReturnService
 from .ticket_work import TicketWorkService
 from .web_errors import WebErrorService
 from .work_instructions import WorkInstructionService
@@ -180,12 +182,17 @@ class Services:
         self.loop_agents = LoopAgentService(self.board_store, self.agent)
         self.loop_notes = LoopNoteService(self.board, self.board_store)
         self.ticket_work = TicketWorkService(self.board, self.board_store, self.card)
+        # Sending a Ticket's work back from the review column: a person's judgement, never a key's.
+        self.ticket_returns = TicketReturnService(self.board, self.board_store, self.card)
         # Choices taken while the work goes on, and what is missing from a person; a person
         # answers them afterwards, and the stop list names the only things that stop work.
         self.poc_decisions = PocDecisionService(
             self.board, self.board_store, self.card, plans=self.loop_plan
         )
         self.loop_stops = LoopStopService(self.board, self.board_store)
+        # The board's own guidance to its agents: a person writes it, a key only proposes.
+        self.board_reference = BoardReferenceService(self.board, self.board_store)
+        self.reference_proposals = ReferenceProposalService(self.registry_store, self.board_store)
         # How far an agent's work on a Loop goes in the repository; a person chooses it, and a
         # person keeps their own saved instructions to choose from.
         self.loop_work_instruction = LoopWorkInstructionService(self.board, self.board_store)

@@ -7,12 +7,15 @@ import { ticketDiscussionPath } from "@/features/discussions/inboxRules";
 import type { MarkdownOptions } from "@/lib/markdown";
 import type { CardDetail } from "@/lib/types";
 import { clipboard, cn } from "@/lib/utils";
+import { canSendBack, firstColumnName, reviewColumn } from "./sendBack";
+import { SendBackDialog } from "./SendBackDialog";
 import { TicketActions, type PrimaryAction } from "./TicketActions";
 import type { ActivityTab } from "./TicketActivity";
 import { TicketBody } from "./TicketBody";
 import { TicketChanged } from "./TicketChanged";
 import { TicketHead } from "./TicketHead";
 import { TicketRail } from "./TicketRail";
+import { ReturnedNotice } from "./TicketReturned";
 import { completeBlocked, loopPagePath, phaseName, ticketPagePath } from "./ticketRules";
 import type { useCardComments } from "./useCardComments";
 import { focusTarget } from "./useFocusAfter";
@@ -27,6 +30,8 @@ import { useTicketFocus, type Decision } from "./useTicketFocus";
  * is shown: in the dialog over the Kanban, or as a page of the Ticket. A decision that takes away
  * its own button hands the focus on (`useTicketFocus`). Under the head, a line says when the Ticket
  * was changed elsewhere; its Reload hands the focus to the title, since the line goes with it.
+ * "Send back" asks for the reason in its own dialog; a Ticket whose work was sent back shows who
+ * sent it back and why above everything else in the main column.
  */
 export function TicketLayout({
   boardId,
@@ -66,6 +71,9 @@ export function TicketLayout({
   const picker = useRef<HTMLInputElement | null>(null);
   const [waitOpen, setWaitOpen] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [sendingBack, setSendingBack] = useState(false);
+  // Set once the work went back: the dialog's close then leaves the focus to `afterDecision`.
+  const sentBack = useRef(false);
   const [activityTab, setActivityTab] = useState<ActivityTab>("comments");
   // The title is h1 on the page and h2 in the dialog; the sections are one level under it.
   const level = modal ? 3 : 2;
@@ -121,6 +129,10 @@ export function TicketLayout({
     heading.current;
 
   const completed = card.completed_at !== null;
+  const review = reviewColumn(data.lists);
+  const sendBack =
+    !data.columnsFailed &&
+    canSendBack(card, data.lists, { signedIn: actorId !== undefined, readOnly: data.readOnly });
   // Without the columns it cannot be known whether Start work or Mark complete is the decision, so
   // neither is offered: the rail says the columns could not be read.
   const primary: PrimaryAction =
@@ -176,6 +188,7 @@ export function TicketLayout({
             onAsk={() => setAsking(true)}
             onReopen={() => void actions.setCompleted(false)}
             onArchive={actions.archive}
+            onSendBack={sendBack ? () => setSendingBack(true) : undefined}
           />
         }
       />
@@ -189,6 +202,7 @@ export function TicketLayout({
       <div
         className={cn("px-4 pb-10 pt-[26px] sm:px-7", modal && "overflow-y-auto scrollbar-thin")}
       >
+        {card.returned ? <ReturnedNotice returned={card.returned} /> : null}
         <div className="grid grid-cols-1 gap-7 min-[860px]:grid-cols-[minmax(0,1fr)_280px] min-[860px]:gap-11">
           <TicketBody
             level={level}
@@ -241,6 +255,28 @@ export function TicketLayout({
           />
         </div>
       </div>
+      {sendingBack && review ? (
+        <SendBackDialog
+          boardId={boardId}
+          loopId={loopId}
+          card={card}
+          reviewColumn={review.name}
+          firstColumn={firstColumnName(data.lists)}
+          refresh={data.refresh}
+          onSent={() => {
+            sentBack.current = true;
+            setSendingBack(false);
+            afterDecision("return");
+          }}
+          onClose={() => setSendingBack(false)}
+          onCloseAutoFocus={(event) => {
+            if (!sentBack.current) return;
+            // "Send back" has gone with the Ticket's move: the next decision takes the focus.
+            sentBack.current = false;
+            event.preventDefault();
+          }}
+        />
+      ) : null}
       <AskAgentsDialog
         key={asking ? "open" : "closed"}
         open={asking}

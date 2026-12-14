@@ -82,8 +82,8 @@ def _choices(args: ToolArguments, key: str, choices: tuple[str, ...]) -> tuple[s
 class TicketFilters:
     """What ``list_tickets`` was asked to keep. The card list filters words, owner, label,
     priority, due date and completion itself (``CardService.list``); the column, the Phase, the
-    state, the workplace, the wait, who must do it and the summary are applied here, to the Loop's
-    Tickets as read."""
+    state, the workplace, the wait, who must do it, whether it was sent back and the summary are
+    applied here, to the Loop's Tickets as read."""
 
     query: str | None = None
     columns: tuple[str, ...] = ()
@@ -94,6 +94,7 @@ class TicketFilters:
     waiting_for: str | None = None
     needs_person: bool | None = None
     human: bool | None = None
+    returned: bool | None = None
     label: str | None = None
     priority: str | None = None
     due_before: str | None = None
@@ -110,6 +111,7 @@ class TicketFilters:
                 self.waiting_for is None or card["waiting_for"] == self.waiting_for,
                 self.needs_person is None or card["needs_person"] is self.needs_person,
                 self.human is None or card["human_action_required"] is self.human,
+                self.returned is None or (card["returned"] is not None) is self.returned,
                 self.summary != "missing" or not card["summary"],
                 self.summary != "stale" or card["summary_stale"],
             )
@@ -127,6 +129,7 @@ class TicketFilters:
             "waiting_for": self.waiting_for,
             "needs_person": self.needs_person,
             "human_action_required": self.human,
+            "returned": self.returned,
             "label": self.label,
             "priority": self.priority,
             "due_before": self.due_before,
@@ -156,6 +159,7 @@ def ticket_filters(args: ToolArguments) -> TicketFilters:
         waiting_for=choice(args, "waiting_for", WAITING_FOR),
         needs_person=_flag(args, "needs_person"),
         human=_flag(args, "human_action_required"),
+        returned=_flag(args, "returned"),
         label=_text(args.get("label")),
         priority=choice(args, "priority", PRIORITIES),
         due_before=_text(args.get("due_before")),

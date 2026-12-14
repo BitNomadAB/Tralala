@@ -106,7 +106,7 @@ from .plan_views import (
     plan_blocks,
     unplanned_tickets,
 )
-from .ticket_completion import confirm_delivery
+from .ticket_completion import confirm_delivery, review_index
 from .ticket_state import ensure_not_waiting
 
 if TYPE_CHECKING:
@@ -371,6 +371,8 @@ class LoopService:
         names = payload.column_names or self._default_columns(repos)
         if not names:
             names = list(self.settings.list_names)
+        # The column named Review is where finished work is reviewed and may be sent back.
+        review = review_index(names)
         for index, name in enumerate(names):
             repos.lists.add(
                 ListsRow(
@@ -381,6 +383,7 @@ class LoopService:
                     updated_at=now,
                     archived_at=None,
                     loop_id=loop_id,
+                    is_review=1 if index == review else 0,
                 )
             )
         self._log(

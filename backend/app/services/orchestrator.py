@@ -43,6 +43,7 @@ from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.registry import RegistryUnitOfWork
 from . import runtime
 from .agents import RoleSnapshot
+from .board_reference import material_block, thread_material
 from .discussion_answers import GO, answer_instructions, answer_line, read_answer
 from .discussion_ask import (
     AGENT_MISSING,
@@ -132,19 +133,29 @@ def content_hash(value: str) -> str:
     return hashlib.sha256(value.strip().encode("utf-8")).hexdigest()
 
 
-def ticket_briefing(repos: BoardRepositories, card_id: str | None) -> str:
-    """Which ticket the thread is about, as the prompt names it.
+def board_lines(board: BoardsRow | None) -> str:
+    """The board's name and description (cut as a Ticket's is), as a prompt names them."""
+    name = board.name if board is not None and board.name else "(unknown)"
+    description = board.description if board is not None else ""
+    return f"Board: {name}\nBoard description:\n{(description or '(empty)')[:4000]}"
+
+
+def ticket_briefing(
+    repos: BoardRepositories, card_id: str | None, board: BoardsRow | None = None
+) -> str:
+    """Which ticket the thread is about, as the prompt names it, after the board it is on.
 
     A card gets its key when a plan is published, so a thread on an unplanned ticket names the id
     instead. Either way the agent is told which ticket it is looking at.
     """
     card = repos.cards.get(card_id) if card_id is not None else None
     if card is None:
-        return "Ticket: (missing)"
+        return f"{board_lines(board)}\nTicket: (missing)"
     loop = repos.loops.get(card.loop_id)
     loop_name = loop.name if loop is not None and loop.name else "(unknown)"
     loop_key = loop.key if loop is not None and loop.key else "no key"
     return (
+        f"{board_lines(board)}\n"
         f"Loop: {loop_name} ({loop_key})\n"
         f"Ticket: {card.title}\n"
         f"Ticket id: {card.id} (key: {card.ticket_key or 'not keyed yet'})\n"
@@ -156,13 +167,7 @@ def ticket_briefing(repos: BoardRepositories, card_id: str | None) -> str:
 def board_briefing(board: BoardsRow | None, title: str) -> str:
     """What a thread on the board itself is about, as the prompt names it in place of a Ticket:
     the board's name and description (cut as a Ticket's is) and the thread's title."""
-    name = board.name if board is not None and board.name else "(unknown)"
-    description = board.description if board is not None else ""
-    return (
-        f"Board: {name}\n"
-        f"Board description:\n{(description or '(empty)')[:4000]}\n"
-        f"Discussion on the board, not on a Ticket: {title}"
-    )
+    return f"{board_lines(board)}\nDiscussion on the board, not on a Ticket: {title}"
 
 
 def quoted(author: str, author_type: str, line: str, content: str) -> str:
@@ -191,11 +196,15 @@ def prompt(
     history: str,
     in_round: list[str],
     instructions: str | None = None,
+    reference: str | None = None,
 ) -> dict[str, str]:
-    """The round's one message: what the thread is about, its goal, the transcript, the answers
-    earlier in the round, then how to answer (the standard's instructions unless a form gives its
-    own)."""
-    sections = [ticket, f"Discussion goal: {thread.goal}"]
+    """The round's one message: what the thread is about, the board's reference material the
+    thread was opened with (when there was any), its goal, the transcript, the answers earlier in
+    the round, then how to answer (the standard's instructions unless a form gives its own)."""
+    sections = [ticket]
+    if reference:
+        sections.append(reference)
+    sections.append(f"Discussion goal: {thread.goal}")
     sections.append(f"Transcript so far:\n{history or '(nothing yet)'}")
     if in_round:
         # Agents answer one after another, so each one can respond to what was just said instead of
@@ -257,6 +266,7 @@ class _Step:
     history: str
     place: _Place
     names: InstallationNames
+    reference: str | None = None
 
 
 @dataclass(slots=True)
@@ -357,14 +367,20 @@ class Orchestrator:
     ) -> RoundOutcome:
         """Execute one round and report what happened; the caller decides what comes next."""
         started = self._monotonic()
+        with self.registry.reader() as registry:
+            board = registry.boards.get(board_id)
         with self.store.reader(board_id) as repos:
             thread = repos.threads.get(discussion_id)
             if thread is None:
                 raise NotFound("Discussion not found")
             participants = repos.participants.for_thread(discussion_id)
             ticket = (
-                ticket_briefing(repos, thread.card_id) if thread.card_id is not None else None
+                ticket_briefing(repos, thread.card_id, board)
+                if thread.card_id is not None
+                else None
             )
+            # The material the thread was opened with, whatever was approved since.
+            reference = material_block(thread_material(repos, thread.id))
             history = transcript(repos, thread.id)
             # Counted before the round runs: a roundtable may only conclude once some earlier round
             # produced answers, otherwise a unanimous first round means everyone guessed alike.
@@ -382,6 +398,7 @@ class Orchestrator:
             history=history,
             place=place,
             names=self._names(),
+            reference=reference,
         )
         tally = _Tally()
         for participant in participants:
@@ -442,7 +459,14 @@ class Orchestrator:
         form = self._form(step, participant)
         instructions = role_answer_instructions() if form is ROLE_FORM else None
         messages = [
-            prompt(step.place.briefing, step.thread, step.history, tally.in_round, instructions)
+            prompt(
+                step.place.briefing,
+                step.thread,
+                step.history,
+                tally.in_round,
+                instructions,
+                reference=step.reference,
+            )
         ]
         status, _ = self._run_state(board_id, step.run_id)
         if status != "running":

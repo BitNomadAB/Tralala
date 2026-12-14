@@ -1,6 +1,7 @@
 import {
   Archive,
   ArchiveRestore,
+  BookOpen,
   History,
   LayoutTemplate,
   Pencil,
@@ -20,11 +21,11 @@ export const READ_ONLY_BOARD = "The board is read-only";
 
 /**
  * The board page's head: the board's name as the page title, its description under it, a "Read
- * only" chip on an archived board, the quiet menu (edit, templates, history, archive or restore,
- * delete) and New Loop, the one primary button. `showNewLoop` is false while the empty list
+ * only" chip on an archived board, the quiet menu (edit, reference material, templates, history,
+ * archive or restore, delete) and New Loop, the one primary button. `showNewLoop` is false while the empty list
  * carries New Loop itself, so the page has one. The global board (`is_global`) is not a project:
  * the server refuses to rename, archive or delete it or to give it a Loop, so its menu offers only
- * its history and there is no New Loop. On a board that is not in use New Loop stays, held, and
+ * its reference material and its history, and there is no New Loop. On a board that is not in use New Loop stays, held, and
  * says why. The page draws the head once the board and its Loops have answered, so New Loop does
  * not appear here and then move into the empty list.
  */
@@ -52,10 +53,18 @@ export function BoardHeader({
       void navigate(`/boards/${board.id}/history`);
     },
   };
+  const reference: MenuItem = {
+    label: "Reference material",
+    icon: <BookOpen size={14} />,
+    onSelect: () => {
+      void navigate(`/boards/${board.id}/reference`);
+    },
+  };
   const items: MenuItem[] = board.is_global
-    ? [history]
+    ? [reference, history]
     : [
         { label: "Edit board", icon: <Pencil size={14} />, onSelect: onEdit },
+        reference,
         {
           label: "Board templates",
           icon: <LayoutTemplate size={14} />,

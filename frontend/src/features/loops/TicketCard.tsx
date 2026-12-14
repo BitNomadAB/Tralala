@@ -9,6 +9,7 @@ import { Menu, type MenuItem } from "@/components/ui/menu";
 import { AwaitingConfirmationChip } from "@/features/cards/AwaitingConfirmation";
 import { NoReportChip } from "@/features/cards/NoReport";
 import { TicketKey } from "@/features/cards/TicketKey";
+import { ReturnedChip } from "@/features/cards/TicketReturned";
 import { NOT_DONE_REASON } from "@/features/cards/ticketWork";
 import type { Card } from "@/lib/types";
 import { cn, formatDate, isOverdue } from "@/lib/utils";
@@ -65,7 +66,8 @@ const GRIP =
 /**
  * A Ticket on the Kanban, the first line of its face: the title, the plain summary, and a bottom
  * row with the key, the state unless it is Ready (Needs input, Blocked, or Not done once its Loop
- * was closed without it), "No report" while a key that took it has not reported on it, the
+ * was closed without it), "No report" while a key that took it has not reported on it, "Sent
+ * back" while a person's return of its work is open, the
  * priority and due date when set, "done" once completed (with "Awaiting confirmation" while a
  * person's task before it is not confirmed yet), "Needs a person" for a person's task that can
  * still be done, and the owner.
@@ -186,6 +188,7 @@ export function TicketCard({
         {card.ticket_key ? <TicketKey className="text-xs">{card.ticket_key}</TicketKey> : null}
         {held && !done ? <StateChip state={held} compact title={heldReason(card)} /> : null}
         <NoReportChip card={card} />
+        <ReturnedChip returned={card.returned} />
         {card.kind !== "qa" && card.human_action_required && !done && !notDone ? (
           <Chip className="px-1.5 py-px text-xs">Needs a person</Chip>
         ) : null}

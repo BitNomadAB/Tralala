@@ -165,9 +165,9 @@ one button beside the Loop's name is your next decision; everything else is unde
 Three rules that keep this honest:
 
 - **A person decides.** Approving or resetting the analysis and the RoadMap, editing the Info once
-  planning has started, confirming a human-only Ticket, clearing a Ticket's wait, accepting the
-  implementation and QA and finalizing are human actions. A token cannot perform them, whatever
-  its scopes.
+  planning has started, confirming a human-only Ticket, clearing a Ticket's wait, sending a
+  Ticket's work back, accepting the implementation and QA, approving the board's reference
+  material and finalizing are human actions. A token cannot perform them, whatever its scopes.
 - **Changing Info invalidates approvals.** Edit the intent after planning and the Loop returns to
   `replanning`; the dependent approvals go stale and execution stops until you approve a replacement.
 - **A column named Done completes nothing.** Completion is the acceptance decision, not a move.
@@ -242,8 +242,10 @@ A Ticket opens over the Kanban. **Open as page** shows the same Ticket on a page
    Ctrl+K for a link; the key of another Ticket of the Loop becomes a link to it).
 
 The buttons under the title are the work: **Start work** makes you the owner when nobody is and
-moves the Ticket to the next column, **Mark complete** finishes it, then **Mark as waiting**,
-**Comment** and **Add file**. The column on the right shows where the Ticket stands: its column, its
+moves the Ticket to the next column, **Mark complete** finishes it, **Send back** returns work
+that is not good enough from the Loop's review column with your reason
+([Sending work back](Loops.md#sending-work-back)), then **Mark as waiting**, **Comment** and
+**Add file**. The column on the right shows where the Ticket stands: its column, its
 state (*Ready*, *Needs input* or *Blocked*, with what holds it up), and **Details**: Owner, Phase,
 **Work is done** (*In the code base*, *Outside the code base*, *Not decided*), Depends on,
 Priority, Due, Labels and Created; click a value to change it. Further down are **Files** (drop
@@ -286,6 +288,10 @@ wait for you. More in [Ask the agents](Loops.md#ask-the-agents).
   backlog of unrelated Tickets in a Loop you already approved.
 - **Write the Info as if someone else will read it.** The analysis and the RoadMap are only as good
   as that paragraph.
+- **Say once what holds for the whole board.** **Reference material** in the board's menu is the
+  board's own guidance that every agent working on it gets: its conventions, terms and what to
+  avoid. Every connected agent reads it, hosted ones too, so no secret goes in it
+  ([The board's reference material](Loops.md#the-boards-reference-material)).
 - **Watch readiness, not the column name.** The Loop's header, each Ticket's state and
   `GET /boards/{id}/loops/{loop_id}/readiness` explain every blocker.
 - **Let your worker comment as it goes.** A Ticket with the findings in it is worth more than one

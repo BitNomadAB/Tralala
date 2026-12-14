@@ -538,6 +538,10 @@ def _read_board(
         active_keys = services.board_work.active_keys(board_id, readable_board_ids=readable_ids)
     else:
         active_keys = services.board_work.active_keys(board_id)
+    # Imported here: the reference tool's module reads this one's argument helpers.
+    from .agent_tools_reference import reference_summary
+
+    reference = reference_summary(services.board_reference.read(actor, board_id))
     return {
         "board": {
             "id": board["id"],
@@ -550,6 +554,7 @@ def _read_board(
         "people": services.agent.assignable_people(),
         "agents": services.agent.askable_agents(board_id),
         "active_keys": active_keys,
+        "reference_material": reference,
         "next_step": (
             "Call loop_summaries for where each Loop stands and what comes next, list_tickets for "
             "the Tickets, or read_loop with a loop id (or key) for one Loop's overview."
@@ -648,6 +653,7 @@ def _read_ticket(
             "state": card["state"],
             "workplace": card["workplace"],
             "wait": ticket_wait(card, loop_read_only=loop_read_only, public_url=public_url),
+            "returned": ticket_returned(card),
             "blockers": card["blockers"],
             "awaiting_confirmation": card["awaiting_confirmation"],
             "confirmations": card["confirmations"],
@@ -709,6 +715,21 @@ def ticket_wait(
         # The line of the Loop's stop list the wait is for; a wait that names none has no key.
         wait["stop"] = card["waiting_stop"]
     return wait
+
+
+def ticket_returned(card: CardEntry) -> ToolResult | None:
+    """Why a person sent the Ticket's work back from the review column, who and when, as
+    ``read_ticket`` shows it; None for a Ticket that was never sent back or was completed since.
+    A return is no wait: it changes neither the Ticket's state nor what a worker may do, and the
+    reason is read before the work starts again."""
+    returned = card["returned"]
+    if returned is None:
+        return None
+    return {
+        "reason": returned["reason"],
+        "returned_by": returned["actor_name"],
+        "returned_at": returned["created_at"],
+    }
 
 
 def ticket_poc_decisions(listing: PocDecisionList) -> ToolResult:
@@ -788,6 +809,7 @@ __all__ = [
     "ticket_decision_link",
     "ticket_plan",
     "ticket_poc_decisions",
+    "ticket_returned",
     "ticket_wait",
     "tool_decision_link",
     "unreported_besides",

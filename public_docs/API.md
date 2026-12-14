@@ -261,6 +261,11 @@ the installation.
 | GET | `/boards/{board_id}/actors` (`people` to assign, `agents` to ask) | `boards:read` |
 | GET/POST | `/boards/{board_id}/backups` | `boards:read` / `boards:write`; each item reports `has_attachments` and `attachments_size_bytes` |
 | POST | `/boards/{board_id}/backups/{name}/restore` (verifies the backup, then restores the database **and** its files) | `boards:admin` |
+| GET | `/boards/{board_id}/reference-material` ([Reference material](#reference-material)) | `boards:read` |
+| PUT | `/boards/{board_id}/reference-material` | `boards:write` |
+| POST | `/boards/{board_id}/reference-material/{revision_id}/approve` | Human-only |
+| POST | `/boards/{board_id}/reference-material/{revision_id}/reject` | Human-only |
+| GET | `/reference-material/proposals` | `boards:read` |
 
 One board is not a project: the board of the global threads, the questions that belong to no
 project ([Discussions](#discussions)). The application creates it at its first start, and
@@ -355,6 +360,38 @@ A Loop can narrow that further per purpose: `PUT …/loops/{loop_id}/agents` sto
 `analysis_agent_id`, `roadmap_agent_id` and `qa_agent_id`, which seed the default of the next run
 (`Default (<agent name>)` in the dialog). A run's explicit `agent_id` still wins, and a stored agent
 that the board dropped or that was deleted falls back to the board default instead of failing.
+
+#### Reference material
+
+A board's reference material is the board's own guidance to every agent that works on it, kept as
+revisions whose text never changes. `GET .../reference-material` answers `{board_id, current,
+pending, max_characters}`: `current` is the revision the agents get and `pending` the proposal that
+waits for a person, each `null` when there is none, with its `revision_number`, `content`,
+`content_hash`, `status`, author and dates.
+
+`PUT .../reference-material` takes `{content, expected_revision_id}`. A signed-in person's text is
+current at once and the revision it replaces is superseded; a key's text (any scope, `boards:admin`
+included) only becomes the proposal and replaces an older open one. The answer is the material with
+`written`, the revision the write stored. `expected_revision_id` is the current revision the text was
+written over; another one is `409 document_stale`, and a person must send it once the board has
+material. A text over 20,000 characters is `422 reference_too_long`.
+
+Approving or rejecting the proposal is a signed-in person's decision: every key is refused with
+`403 human_action_required`. Both name the proposal's `revision_id`; one that was replaced or decided
+meanwhile is `409 reference_proposal_closed`. Approving makes it current; rejecting keeps the current
+text. Every write and decision is in the board's activity with the actor, never with the text.
+
+`GET /reference-material/proposals` answers `{items, total}`: one row for each board in use whose
+material has a proposal waiting, with the board's id and name, the proposal's `revision_id` and
+`revision_number`, its author and when it was proposed. Only a signed-in person decides on a
+proposal, so a key gets no rows.
+
+The current text, never a proposal, is what the agents get: an analysis or RoadMap run captures it
+with the board's description when it starts and keeps it, a discussion captures it when the thread
+is opened and gives it to every round of that thread, and the worker tool `read_instructions`
+answers it as `reference_material` for an analysis or a RoadMap. It is part of that answer's
+`instructions_id`, so a worker's document written before the text changed is refused with
+`409 instructions_changed`. A text that is empty or only whitespace counts as no material.
 
 ### Loops
 
@@ -1366,11 +1403,27 @@ lists render without a cross-database join; every change is written to the activ
 | GET | `/boards/{board_id}/loops/{loop_id}/lists?include_archived=` | `boards:read` |
 | POST | `/boards/{board_id}/loops/{loop_id}/lists` | `cards:write` |
 | GET | `/boards/{board_id}/loops/{loop_id}/lists/{list_id}` | `boards:read` |
-| PATCH | `/boards/{board_id}/loops/{loop_id}/lists/{list_id}` | `cards:write` |
+| PATCH | `/boards/{board_id}/loops/{loop_id}/lists/{list_id}` (`{name?, is_review?}`) | `cards:write` |
 | POST | `/boards/{board_id}/loops/{loop_id}/lists/{list_id}/move` (`{"position": n}`) | `cards:write` |
 | POST | `/boards/{board_id}/loops/{loop_id}/lists/{list_id}/archive` | `cards:write` |
 | POST | `/boards/{board_id}/loops/{loop_id}/lists/{list_id}/restore` | `cards:write` |
 | DELETE | `/boards/{board_id}/loops/{loop_id}/lists/{list_id}` (archived and empty) | `cards:write` |
+
+A list answers `is_review`: true for the Loop's review column, the one column where a person sends
+finished work back ([Sending a Ticket's work back](#sending-a-tickets-work-back)). A Loop has at
+most one active review column. A new Loop marks its column named `Review` (trimmed, any case) when
+it has exactly one, and upgrading to this version marked the existing Loops the same way; a column
+created or renamed later is not marked. Restoring an archived review column while another column
+is marked drops its own mark.
+
+Choosing the review column is a column setting like its name, with the same scope. `PATCH` with
+`"is_review": true` makes the column the Loop's review column and clears the mark on the column
+that had it, in one transaction; `"is_review": false` clears the column's own mark, leaving the
+Loop without a review column. A column named `Done` (trimmed, any case) or an archived column is
+never marked (`409 review_column_invalid`, with `reason` `named_done` or `archived` in `details`),
+and renaming the review column to `Done` drops its mark. A completed, cancelled or archived Loop is
+read-only (`409 loop_read_only`), and a write the one-review-column rule refuses answers
+`409 review_column_taken`.
 
 ### Cards (Loop-scoped: `/boards/{board_id}/loops/{loop_id}/cards`)
 
@@ -1384,6 +1437,7 @@ lists render without a cross-database join; every change is written to the activ
 | POST | `/boards/{board_id}/loops/{loop_id}/cards/{card_id}/move` (`version`, `list_id`, `position`) | `cards:write`; a key that has not reported on a Ticket it took is refused another one (`409 report_required`, below) |
 | POST | `/boards/{board_id}/loops/{loop_id}/cards/{card_id}/archive` | `cards:write` |
 | POST | `/boards/{board_id}/loops/{loop_id}/cards/{card_id}/restore` | `cards:write` |
+| POST | `/boards/{board_id}/loops/{loop_id}/cards/{card_id}/return` (`version`, `reason`) | Human-only and `cards:write` ([Sending a Ticket's work back](#sending-a-tickets-work-back)) |
 
 A key (an API token) reports on a Ticket before it takes another one. A key has taken a Ticket when
 it has moved it and the Ticket is still open (neither completed nor archived), in an open Loop and
@@ -1413,6 +1467,35 @@ no report, the key's move of any other Ticket answers `409 report_required` and 
 never refused, and neither is a move to the Loop's first column, which puts work back. A signed-in
 person is never refused, and Tralala's own agents never move a Ticket. Each key is its own: another
 key's Tickets never hold it back, and sessions that share one key share its Tickets.
+
+### Sending a Ticket's work back
+
+`POST .../cards/{card_id}/return` with `{version, reason}` is a person's judgement that the work on
+a Ticket is not good enough. Every key is refused with `403 human_action_required`, whatever its
+scope, and no worker tool sends a Ticket back. It is allowed only while the Ticket stands in its
+Loop's review column (`is_review` on the list): a Ticket in another column, in a column named
+`Done`, archived, or in a Loop without a review column answers `409 ticket_not_in_review` with
+`list_id` and `review_list_id` (null without one) in `details`. The path carries the Loop
+(`409 loop_mismatch`), `version` is checked (`409 version_conflict`) and a completed, cancelled or
+archived Loop is read-only (`409 loop_read_only`). `reason` is required: blank is
+`422 return_reason_required`, more than 2,000 characters once trimmed is
+`422 return_reason_too_long`. A QA task is decided in the Loop's QA (`409 qa_decision_required`).
+
+In one transaction a completed Ticket is reopened as every reopening is (its completion and a
+person's confirmation are cleared, the Loop's open QA is superseded and its delivery approvals are
+cleared), the Ticket moves to the end of the Loop's first column, the return is recorded with the
+reason, who and when, and the reason becomes the person's comment on the Ticket ("Sent back from
+Review to Backlog. Reason: ..."). The answer is the Ticket. A return never changes the Ticket's
+wait: work that is not good enough is kept apart from work that waits for something outside.
+Completing the Ticket again closes the return; sending it back again before that replaces it.
+Completing a Ticket moves it to the Loop's column named `Done` when there is exactly one, so a
+completed Ticket stands in the review column only when someone moved it there: in practice work is
+sent back from an open Ticket that waits in the review column, or from a completed one a person
+moved back to it.
+
+Until then the Ticket answers `returned`: `{reason, actor_name, created_at}` of the open return, or
+`null` (the Loop's card list, a card read and every card write). A worker reads it in
+`read_ticket` and finds the returned Tickets with `list_tickets` and `returned: true`.
 
 ### Labels, checklists, comments
 
@@ -1512,14 +1595,15 @@ the handler runs.
 | `whoami` | `boards:read` | The calling key: its name, who issued it, when it expires (`days_left`, `expires_soon` under 7 days), the scopes it holds and the tools they open, each member scope it lacks with the tools that scope alone would open, the rule-11a decisions only a person makes, and `editor_decisions` (`installation_allows`, `key_has_right`); never the token or its hash |
 | `list_boards` | `boards:read` | The boards the token may read, by name, with status and Loop count; a board id comes from here; `global_board` (`id`, `name`) names the board of the global threads, which is never among them |
 | `loop_summaries` | `loops:read` | One row per Loop of a board (open ones unless `include_completed`; `stage` narrows them): its goal cut to 280 characters, its stage, `without_plan`, `next` (what has to happen now, in one sentence) and `waiting_on` (`person`, `agent` for a document, `anyone` or `nobody`; a Ticket never waits on an agent), `execution_allowed`, its Tickets by state (`ready`, `needs_input`, `blocked`, `not_done`, `completed`, `total`, `needs_person`) and by column, each document's state and revision, `poc_decisions` (`open`, `built_on_open`, `missing_open`, `due`, `answered`; once every Ticket is done `next` also says how many wait for the person's review), and `decision_link`, the address of the decision a person takes next or `null` (below). Computed from what the Loop records, never written by anyone |
-| `read_board` | `boards:read`, `loops:read` | The board's Loops by id, key, name and stage, the people you may assign, the agents you may ask |
+| `read_board` | `boards:read`, `loops:read` | The board's Loops by id, key, name and stage, the people you may assign, the agents you may ask, and `reference_material`: the current reference revision and a proposal waiting for a person (`current`, `pending_proposal`, each without its text) |
+| `propose_reference_material` | `boards:write` | Proposes a new text for the board's [reference material](#reference-material) (`content`, optional `expected_revision_id`): always the board's open proposal, never the current text, whatever the key's scopes; a person approves or rejects it. Answers the `proposal`, `current` and `pending_proposal` |
 | `read_loop` | `loops:read` | The Loop's overview, by its id or its key: goal and stage, `execution_allowed`, each document's state, revision, provenance and size (never its text), the Phases and the columns with their Ticket counts, the work outside the plan, the newest five notes cut to 500 characters, `stops` (`lines`, `is_default`: the Loop's stop list), `work_instruction` (`mode`, `name`, `text`, `is_default`: how far work goes in the repository, which a person writes), `poc_decisions` (the counts `loop_summaries` gives) and the `decision_link` `loop_summaries` gives the Loop; the Tickets themselves are `list_tickets`' answer |
 | `read_document` | `loops:read` | One document of a Loop named by its id or its key, by `kind` (`info`, `analysis`, `analysis_ai`, `roadmap`, `roadmap_ai`): as numbered lines, at most 60 000 characters, with `continue_from` for the rest; `analysis_ai` and `roadmap_ai` also as `view: structured`, an outline of the findings or the Phases and Tickets, and one of them in full with `item` |
-| `read_ticket` | `cards:read` | The Ticket's `face` (its summary, why, if skipped, for and against and steps; `null` without one), summary (with `summary_source` and `summary_stale`), `person_notes` (a person's notes, oldest first: `author`, `written_at`, `text`), description, acceptance criteria, evidence, checklist, comments, column, version, `state`, `workplace`, `wait` (what it waits for, the reason, who set it and when, `stop` when the wait names one, and `decision_link`, where the person who answers clears it; `null` without one), the plan's `blockers`, `awaiting_confirmation` and `confirmations`, `poc_decisions` (`count`, `open` and `keys` of the records taken on it), `needs_person`, `decision_link` (where a person confirms a person's task, else `null`), `attachments` (the newest 50 files, one row each: `id`, `filename`, `content_type`, `size_bytes`, `uploaded_at` and `text`) with `attachment_count`, and `allowed_actions` (only `comment_ticket` in a completed, archived or cancelled Loop) |
+| `read_ticket` | `cards:read` | The Ticket's `face` (its summary, why, if skipped, for and against and steps; `null` without one), summary (with `summary_source` and `summary_stale`), `person_notes` (a person's notes, oldest first: `author`, `written_at`, `text`), description, acceptance criteria, evidence, checklist, comments, column, version, `state`, `workplace`, `wait` (what it waits for, the reason, who set it and when, `stop` when the wait names one, and `decision_link`, where the person who answers clears it; `null` without one), the plan's `blockers`, `awaiting_confirmation` and `confirmations`, `poc_decisions` (`count`, `open` and `keys` of the records taken on it), `returned` (why a person sent the work back from the review column: `reason`, `returned_by`, `returned_at`; `null` unless it was and was not completed since), `needs_person`, `decision_link` (where a person confirms a person's task, else `null`), `attachments` (the newest 50 files, one row each: `id`, `filename`, `content_type`, `size_bytes`, `uploaded_at` and `text`) with `attachment_count`, and `allowed_actions` (only `comment_ticket` in a completed, archived or cancelled Loop) |
 | `list_attachments` | `cards:read` | Every live file of one Ticket, newest first, in the rows `read_ticket` shows; `text` is true for `.txt`, `.md` and `.json`. `next_step` names `read_attachment` for a text file and the download route for the rest |
 | `read_attachment` | `cards:read` | One file by `attachment_id`. A text file answers as numbered lines by `read_document`'s rule: at most 60 000 characters a page, `lines`, `text` and `continue_from` (the next `start_line`); a file whose bytes are not UTF-8 is refused with `422 attachment_not_text` naming it. Any other file answers its metadata, `text: false` and `download`, the route that answers its bytes with the same key; no tool answer carries a binary file |
 | `search_tickets` | `cards:read` | Tickets by words in one Loop, a board's open Loops or every active board, each with board, Loop key, key and column. `loop_id` takes a Loop's id or its key (an unknown one is `404` with `details.loop_keys`). Text that is an id (a Ticket key, a Ticket's id or its first eight characters, a Loop or POC decision key) is found as `GET /api/v1/find` finds it, in every Loop, completed ones included: the Ticket that bears it first with `match: id`, then the other Tickets that mention it with `match` `title`, `description` or `comment`, and `engine: like` |
-| `list_tickets` | `cards:read`, `loops:read` | Which Tickets there are and where each stands, never what one says: id, key, title, Loop key, column, Phase, `state`, `workplace`, `human_action_required`, assignee and `completed` (`fields: brief` keeps id, key and title). Column by column, then by Phase and key. Filters: `loop_id` (an id or a key), `column` (names), `assignee` (`me`, `none` or an id), `phase`, `state` (one or more of `ready`, `needs_input`, `blocked`, `not_done`), `workplace`, `waiting_for`, `needs_person`, `human_action_required`, `label`, `priority`, `due_before`, `overdue`, `summary` (`missing` or `stale`), `query`; completed Tickets and Loops only with `include_completed`. The answer repeats the filters, maps each Loop key to its id and pages with `limit` (at most 200) and `continue_from`; an unknown column is refused with the column names there are, and an empty answer's `next_step` names the filters it applied and how to widen it. Work for a coding session: `workplace: codebase`, `state: ready`, `human_action_required: false`; what needs a person: `needs_person: true` |
+| `list_tickets` | `cards:read`, `loops:read` | Which Tickets there are and where each stands, never what one says: id, key, title, Loop key, column, Phase, `state`, `workplace`, `human_action_required`, assignee, `completed` and `returned` (a person sent the work back and it was not completed since) (`fields: brief` keeps id, key and title). Column by column, then by Phase and key. Filters: `loop_id` (an id or a key), `column` (names), `assignee` (`me`, `none` or an id), `phase`, `state` (one or more of `ready`, `needs_input`, `blocked`, `not_done`), `workplace`, `waiting_for`, `needs_person`, `human_action_required`, `returned`, `label`, `priority`, `due_before`, `overdue`, `summary` (`missing` or `stale`), `query`; completed Tickets and Loops only with `include_completed`. The answer repeats the filters, maps each Loop key to its id and pages with `limit` (at most 200) and `continue_from`; an unknown column is refused with the column names there are, and an empty answer's `next_step` names the filters it applied and how to widen it. Work for a coding session: `workplace: codebase`, `state: ready`, `human_action_required: false`; what needs a person: `needs_person: true` |
 | `write_ticket_summaries` | `cards:write` | Write up to 100 Ticket summaries; each is a versioned edit that reads the version itself and retries once on a race, and each Ticket answers `written` or its refusal |
 | `set_ticket_wait` | `cards:write` | Stop an open Ticket that waits for nothing for a real stop: what it waits for (`decision`, `information`, `access` or `third_party`), why (`reason`) and, optionally, `stop`, the line of the Loop's stop list (its text or its number); the version is read for the caller. With a stop the answer's `wait` carries `stop`; a `stop` the list does not name is `422 not_a_stop` with `details.stops` and `details.use_instead` (`record_poc_decision`, `report_missing`). Clearing or replacing a wait is a person's act and never a tool: on a Ticket that already waits the call answers `403 human_action_required` with `decision_link`, where the person clears that wait |
 | `record_poc_decision` | `cards:write` | Record a POC decision on a Loop (by its id or its key) through the record route: `title`, `chosen`, `reason`, `alternative`, `change_path`, optional `card_id`, `builds_on` and `details`. Answers `id`, `key`, `kind`, `status`, `card_id`, `ticket_key`, `built_on`, `deduplicated` and `next_step` (go on: nothing waits for it). `422 poc_decision_invalid` names each field and rule under the argument sent |
@@ -1535,6 +1619,7 @@ the handler runs.
 | `write_note` | `loops:write` | Add a note to the Loop's log: what belongs to the Loop and to no single Ticket; refused on a completed Loop |
 | `read_notes` | `loops:read` | The Loop's notes, oldest first, a page at a time (`older` is the next `before`) |
 | `run_analysis` | `loops:generate` | Ask a board agent for the Analysis candidate and report the run and the document state |
+| `read_instructions` | `loops:generate` | The instructions a board agent works under for `purpose` (`analysis`, `roadmap`, `analysis_human` or `roadmap_human`), word for word (`instructions`), with the `agent`, the brief's instructions (`brief_instructions`), the face examples of a RoadMap (`examples`), the repositories it reads (`repositories`, after `check_first`, what to check for them on your machine), the board's current [reference material](#reference-material) as `reference_material` (for `analysis` and `roadmap`; `null` without one) and `instructions_id`, which `write_analysis`, `write_roadmap` and `write_brief` require (`422 instructions_required` without it, `409 instructions_changed` once the instructions or the reference material changed) |
 | `write_analysis` | `loops:generate` | Hand in the worker's own analysis through the candidate route; schema errors answer one `loc: message` line each. The answer's `decision_link` is the analysis in the Plan tab, where a person reviews it. Over an approved analysis `403 human_action_required` with `decision_link`, the analysis in the Plan tab |
 | `run_roadmap` | `loops:generate` | Ask for the RoadMap candidate once the analysis is approved |
 | `write_roadmap` | `loops:generate` | Hand in the worker's own RoadMap; Phase and Ticket ids that are not UUIDs become `uuid5` of the Loop and the id, returned as `id_map`. Every Ticket carries its face, or the RoadMap answers `422 face_invalid` naming each Ticket, field and rule. The answer's `decision_link` is the RoadMap in the Plan tab, where a person reviews it. Both take an optional `brief`, stored as the human view instead of asking a board agent; an analysis brief that breaks the sign answers `422 brief_invalid`. Over an approved RoadMap `403 human_action_required` with `decision_link`, the RoadMap in the Plan tab |

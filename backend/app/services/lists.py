@@ -3,6 +3,15 @@
 Columns belong to exactly one Loop. Ordering, counts, reorder normalization and archive queries
 are all scoped to that Loop, so two Loops in one Board never share or reorder each other's lists.
 
+A Loop has at most one review column (``lists.is_review``, revision 0032), the one column a person
+sends finished work back from (``services/ticket_returns.py``). It is an ordinary column setting:
+``update`` with ``is_review`` true moves the mark to the column, clearing it on the Loop's previous
+review column in the same transaction, and false clears it. A column named Done or an archived
+column is never marked (``409 review_column_invalid``), and renaming the review column to Done
+drops its mark, since work is never sent back from a column named Done. The schema's partial unique
+index holds one marked active column per Loop; a write it refuses answers ``409
+review_column_taken``.
+
 The service reaches the board database only through the repository Protocols and the board unit of
 work (``app/repositories``), and the registry only through ``BoardChecks``; the clock and the id
 source are passed in, so every rule here runs in a unit test without a database.
@@ -19,9 +28,14 @@ from ..core.dates import utcnow
 from ..core.errors import Conflict, NotFound, ValidationFailure
 from ..db.generated.board import ListsRow, LoopsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
+from ..repositories.errors import ConstraintViolationError
 from ..schemas.lists import ListCreate, ListMove, ListUpdate
 from .activity import activity_entry
 from .ordering import place
+from .ticket_completion import is_done_name
+
+REVIEW_COLUMN_INVALID = "review_column_invalid"
+REVIEW_COLUMN_TAKEN = "review_column_taken"
 
 
 class BoardChecks(Protocol):
@@ -44,6 +58,7 @@ class ListEntry(TypedDict):
     loop_id: str
     board_id: str
     card_count: int
+    is_review: bool
 
 
 type ListEntries = list[ListEntry]
@@ -81,6 +96,7 @@ class ListService:
             "loop_id": row.loop_id,
             "board_id": board_id,
             "card_count": card_count,
+            "is_review": row.is_review == 1,
         }
 
     def list(self, board_id: str, loop_id: str, *, include_archived: bool = False) -> ListEntries:
@@ -122,6 +138,7 @@ class ListService:
                     updated_at=now,
                     archived_at=None,
                     loop_id=loop_id,
+                    is_review=0,
                 )
             )
             self._log(
@@ -142,23 +159,84 @@ class ListService:
         list_id: str,
         payload: ListUpdate,
     ) -> ListEntry:
+        """Rename the column, mark it as the Loop's review column or clear its mark."""
         actor.require("cards:write")
         self.boards.ensure_active(board_id)
-        with self.store.writer(board_id) as repos:
-            self._require_writable(self._loop(repos, loop_id))
-            existing = self._list(repos, loop_id, list_id)
-            if payload.name is None:
-                return self.serialize(board_id, existing)
-            repos.lists.rename(list_id, payload.name, now=self._clock())
-            self._log(
-                repos,
-                actor,
-                "list.renamed",
-                list_id,
-                {"before": existing.name, "after": payload.name},
-            )
-            row = self._list(repos, loop_id, list_id)
+        try:
+            with self.store.writer(board_id) as repos:
+                self._require_writable(self._loop(repos, loop_id))
+                existing = self._list(repos, loop_id, list_id)
+                if payload.name is None and payload.is_review is None:
+                    return self.serialize(board_id, existing)
+                if payload.name is not None:
+                    self._rename(repos, actor, existing, payload.name, keep_mark=payload.is_review)
+                if payload.is_review is not None:
+                    row = self._list(repos, loop_id, list_id)
+                    self._set_review(repos, actor, row, payload.is_review)
+                row = self._list(repos, loop_id, list_id)
+        except ConstraintViolationError as exc:
+            raise Conflict(
+                "Another column of this Loop is its review column",
+                code=REVIEW_COLUMN_TAKEN,
+                details={"loop_id": loop_id, "list_id": list_id},
+            ) from exc
         return self.serialize(board_id, row)
+
+    def _rename(
+        self,
+        repos: BoardRepositories,
+        actor: ActorContext,
+        existing: ListsRow,
+        name: str,
+        *,
+        keep_mark: bool | None,
+    ) -> None:
+        """Rename; the review column renamed to Done loses its mark (unless the same request
+        asks to keep it, which ``_set_review`` then refuses)."""
+        now = self._clock()
+        repos.lists.rename(existing.id, name, now=now)
+        changes: dict[str, object] = {"before": existing.name, "after": name}
+        if existing.is_review and is_done_name(name) and keep_mark is None:
+            repos.lists.set_review(existing.id, False, now=now)
+            changes["review_mark_dropped"] = True
+        self._log(repos, actor, "list.renamed", existing.id, changes)
+
+    def _set_review(
+        self, repos: BoardRepositories, actor: ActorContext, row: ListsRow, mark: bool
+    ) -> None:
+        """Move the Loop's review mark to ``row`` (clearing it on the column that had it first,
+        so the schema's one marked column per Loop holds), or clear ``row``'s own mark."""
+        now = self._clock()
+        if not mark:
+            if row.is_review:
+                repos.lists.set_review(row.id, False, now=now)
+                self._log(repos, actor, "list.review_cleared", row.id)
+            return
+        if row.archived_at is not None:
+            raise Conflict(
+                "Restore the column before making it the review column",
+                code=REVIEW_COLUMN_INVALID,
+                details={"list_id": row.id, "reason": "archived"},
+            )
+        if is_done_name(row.name):
+            raise Conflict(
+                "A column named Done cannot be the review column: work is never sent back from it",
+                code=REVIEW_COLUMN_INVALID,
+                details={"list_id": row.id, "reason": "named_done"},
+            )
+        previous = repos.lists.review_column(row.loop_id)
+        if previous is not None and previous.id == row.id:
+            return
+        if previous is not None:
+            repos.lists.set_review(previous.id, False, now=now)
+        repos.lists.set_review(row.id, True, now=now)
+        self._log(
+            repos,
+            actor,
+            "list.review_marked",
+            row.id,
+            {"previous_list_id": None if previous is None else previous.id},
+        )
 
     def move(
         self,
@@ -202,10 +280,17 @@ class ListService:
         with self.store.writer(board_id) as repos:
             self._require_writable(self._loop(repos, loop_id))
             existing = self._list(repos, loop_id, list_id)
+            changes: dict[str, object] | None = None
             if existing.archived_at is not None:
+                marked = repos.lists.review_column(loop_id)
+                if existing.is_review and marked is not None:
+                    # The Loop marked another review column meanwhile; it keeps its mark, as the
+                    # schema holds one marked active column per Loop.
+                    repos.lists.set_review(list_id, False, now=now)
+                    changes = {"review_mark_dropped": True}
                 position = self._position(repos, loop_id, None)
                 repos.lists.restore(list_id, position, now=now)
-            self._log(repos, actor, "list.restored", list_id)
+            self._log(repos, actor, "list.restored", list_id, changes)
             row = self._list(repos, loop_id, list_id)
         return self.serialize(board_id, row)
 

@@ -128,6 +128,7 @@ def test_list_returns_the_loops_unarchived_lists_in_order_with_unarchived_card_c
         "loop_id": LOOP,
         "board_id": BOARD_ID,
         "card_count": 2,
+        "is_review": False,
     }
     assert entries[0] == expected
     # The key order of the former ``SELECT *`` (the table's columns), then board and count.
@@ -214,6 +215,7 @@ def test_create_appends_after_the_last_unarchived_list_and_logs_it(kanban: Board
         "loop_id": LOOP,
         "board_id": BOARD_ID,
         "card_count": 0,
+        "is_review": False,
     }
     assert kanban.state.lists["new-1"].position == 4096
     (activity,) = kanban.state.activity

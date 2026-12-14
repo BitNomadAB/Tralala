@@ -21,6 +21,7 @@ import { dragData } from "./dragData";
 import { KANBAN_INSTRUCTIONS, kanbanAnnouncements } from "./kanbanAnnouncements";
 import { KanbanColumn } from "./KanbanColumn";
 import { cardMoveItems, columnMoveItems, currentTarget, dropTarget, findCard } from "./kanbanMoves";
+import { reviewColumnItem, useReviewColumn } from "./reviewColumn";
 import { TicketCard } from "./TicketCard";
 import { useKanbanMoves } from "./useKanbanMoves";
 
@@ -114,6 +115,8 @@ export function LoopKanban({
       });
     },
   });
+
+  const setReview = useReviewColumn(boardId, loopId, onListsChanged);
 
   const moves = useKanbanMoves({
     boardId,
@@ -218,6 +221,9 @@ export function LoopKanban({
                   emptyText={emptyText}
                   readOnly={readOnly}
                   withoutPlan={withoutPlan}
+                  reviewItem={reviewColumnItem(list, readOnly, (isReview) =>
+                    setReview(list, isReview),
+                  )}
                   moveItems={columnMoveItems(lists, list.id, readOnly, (to) => {
                     moves.moveColumn(list.id, to, { announce: true, focus: "menu" });
                   })}

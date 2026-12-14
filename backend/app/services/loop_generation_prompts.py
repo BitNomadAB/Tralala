@@ -26,6 +26,7 @@ from ..schemas.briefs import (
     RoadmapBrief,
 )
 from ..schemas.loops import AnalysisPayload, PlanPayload, QaInstructions
+from .board_reference import material_block
 from .loop_documents_human import BRIEF_FINDING_CATEGORIES
 from .loop_documents_human_limits import SIGN_QUESTION_EXAMPLE
 from .loop_plans_validation import validate_plan
@@ -485,6 +486,45 @@ def _unsent(manifest: JsonValue) -> JsonObject:
     }
 
 
+# The purposes whose run gets the board's description and its reference material: a document a
+# board agent writes from the code. A brief for people, QA instructions and a mention get neither.
+REFERENCE_PURPOSES = ("analysis", "roadmap")
+BOARD_DESCRIPTION_CHARS = 4000
+
+
+def board_blocks(captured: Mapping[str, JsonValue]) -> list[str]:
+    """The board's description and its reference material as the run captured them, each a
+    section of the request; none for a run that captured neither (another purpose, a run from
+    before they were captured, a board without them)."""
+    blocks: list[str] = []
+    description = captured.get("board_description")
+    if isinstance(description, str) and description.strip():
+        blocks.append(f"Board description:\n{description.strip()[:BOARD_DESCRIPTION_CHARS]}")
+    material = captured.get("reference_material")
+    if isinstance(material, dict):
+        revision_id = material.get("revision_id")
+        number = material.get("revision_number")
+        digest = material.get("content_hash")
+        content = material.get("content")
+        if (
+            isinstance(revision_id, str)
+            and isinstance(number, int)
+            and isinstance(digest, str)
+            and isinstance(content, str)
+        ):
+            block = material_block(
+                {
+                    "revision_id": revision_id,
+                    "revision_number": number,
+                    "content_hash": digest,
+                    "content": content,
+                }
+            )
+            if block is not None:
+                blocks.append(block)
+    return blocks
+
+
 def user_message(
     captured: Mapping[str, JsonValue],
     *,
@@ -519,6 +559,7 @@ def user_message(
         f"Purpose: {captured['purpose']}",
         f"Loop: {context.get('loop_name')} ({context.get('loop_key')})",
         f"Board: {board_name}",
+        *board_blocks(captured),
     ]
     if captured.get("source_revisions"):
         lines.append("Captured revisions: " + json.dumps(captured["source_revisions"]))

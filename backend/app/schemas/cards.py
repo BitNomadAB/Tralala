@@ -113,6 +113,15 @@ class TicketWaitSet(StrictModel):
     )
 
 
+class TicketReturnCreate(StrictModel):
+    """A person sends the Ticket in the review column back, saying why. The reason is required and
+    holds at most 2 000 characters once trimmed (the service's rule:
+    ``services/ticket_returns.py``)."""
+
+    version: int = Field(ge=1, description="Expected current version for optimistic concurrency")
+    reason: LongText = Field(description="Why the work is sent back, in the person's own words")
+
+
 class TicketWaitClear(StrictModel):
     """Clearing a wait is a person's act."""
 
@@ -174,6 +183,15 @@ class TicketFaceOut(OutModel):
     pros: list[str]
     cons: list[str]
     steps: list[str]
+
+
+class TicketReturnedOut(OutModel):
+    """A Ticket's open return: why a person sent the work back from the review column, who and
+    when."""
+
+    reason: str
+    actor_name: str
+    created_at: str
 
 
 class CardOut(OutModel):
@@ -249,6 +267,13 @@ class CardOut(OutModel):
             "When a key (an API token) took the Ticket and has not reported on it since (a "
             "comment, a wait or a completion): the earliest such key's first move, ISO 8601 UTC; "
             "null otherwise and for a person's move. Computed on every read, never stored"
+        ),
+    )
+    returned: TicketReturnedOut | None = Field(
+        default=None,
+        description=(
+            "The open return: a person sent the work back from the review column with this "
+            "reason and it was not completed since; null otherwise"
         ),
     )
 

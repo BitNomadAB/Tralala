@@ -63,10 +63,11 @@ message broker.
 11a. **Planning decisions are human decisions.** Approving analysis or a RoadMap, resetting a scope,
     editing Info, confirming a human-only Ticket, clearing a Ticket's wait, accepting implementation
     or QA, answering a POC decision, writing a Loop's stop list, writing a Loop's work instruction,
-    and finalizing a Loop reject agent tokens (`403 human_action_required`) regardless of scope, and
-    are never registered as WebMCP tools. Approvals bind to exact document revision ids;
-    a changed input invalidates them. A reset supersedes the approval and replaces the scope's
-    documents with an empty draft, so nothing downstream executes against text nobody stands behind;
+    approving or rejecting a board's reference material, returning a Ticket's work, and finalizing
+    a Loop reject agent tokens (`403 human_action_required`) regardless of scope, and are never
+    registered as WebMCP tools. Approvals bind to exact document revision ids; a changed input
+    invalidates them. A reset supersedes the approval and replaces the scope's documents with an
+    empty draft, so nothing downstream executes against text nobody stands behind;
     a RoadMap reset also withdraws the plan in force and takes its Tickets off the Kanban.
     A token may set a wait on a Ticket that waits for nothing; the person who answers it clears it.
     A token records a POC decision or something missing from a person and reads the answers; the
@@ -132,7 +133,8 @@ message broker.
     planning (a Loop, its Info, the instructions a board agent writes to, a worker's own analysis
     and RoadMap as candidates, the briefs for people), what stands in the way of work (recording a
     POC decision, reporting what is missing from a person, listing both with their answers), the
-    Loop's notes, discussions on a
+    Loop's notes, proposing the board's reference material (`propose_reference_material`: always a
+    proposal, which only a signed-in person approves or rejects), discussions on a
     Ticket or on the board (asking the local agents, opening, listing, replying, closing and
     reopening), asking the key's person for a decision (`ask_person`: in the link mode it
     points at the decision and reports what the person decided in Tralala; in rule 11a's form mode

@@ -155,6 +155,7 @@ class Instructions:
             "brief_instructions": None,
             "examples": None,
             "repositories": None,
+            "reference_material": None,
             "instructions_id": READ,
         }
 

@@ -107,7 +107,12 @@ def test_a_token_sees_only_the_tools_its_scopes_cover() -> None:
         "search_tickets",
         "list_poc_decisions",
     ]
-    assert _visible(_token(*MEMBER_TOKEN_SCOPES)) == list(CATALOGUE)
+    # boards:write is an administrator's to grant, so a member's key never proposes the board's
+    # reference material; every other tool is open to it.
+    assert _visible(_token(*MEMBER_TOKEN_SCOPES)) == [
+        name for name in CATALOGUE if name != "propose_reference_material"
+    ]
+    assert _visible(_token(*MEMBER_TOKEN_SCOPES, "boards:write")) == list(CATALOGUE)
 
 
 def test_a_refusal_names_exactly_the_missing_scopes() -> None:

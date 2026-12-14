@@ -21,7 +21,13 @@ import { BOARD_ID, LOOP, LOOP_ID, LOOP_PATH, NOW } from "./loops";
 import { noteHandlers } from "./notes";
 import { MEMBER } from "./session";
 
-function column(id: string, name: string, position: number, count: number): BoardList {
+export function column(
+  id: string,
+  name: string,
+  position: number,
+  count: number,
+  isReview = false,
+): BoardList {
   return {
     id,
     board_id: BOARD_ID,
@@ -32,6 +38,7 @@ function column(id: string, name: string, position: number, count: number): Boar
     updated_at: NOW,
     archived_at: null,
     card_count: count,
+    is_review: isReview,
   };
 }
 
@@ -177,8 +184,9 @@ function patched(body: Record<string, unknown>): Partial<CardDetail> {
  * `state.bodies` holds every write's body, `state.csrf` the CSRF header of every write. `options`
  * give the Loop's fields (a completed stage), the notes, the card's history, its discussions
  * (`GET /discussions?card_id=` and each one's detail; none by default), the agents the board
- * may ask (none) and the Loop's Tickets that are not completed (`open`, read by reference on every
- * request, so a test changes the list by changing the array; none by default).
+ * may ask (none), the Loop's Tickets that are not completed (`open`, read by reference on every
+ * request, so a test changes the list by changing the array; none by default) and the Loop's
+ * columns (`lists`, `COLUMNS` by default).
  */
 export function ticketViewHandlers(
   initial: CardDetail = ticketCard(),
@@ -189,6 +197,7 @@ export function ticketViewHandlers(
     discussions?: Discussion[];
     agents?: AskableAgent[];
     open?: Card[];
+    lists?: BoardList[];
   } = {},
 ) {
   const work = ticketWorkHandlers(initial);
@@ -211,7 +220,7 @@ export function ticketViewHandlers(
       ok({ id: BOARD_ID, name: "Platform", status: "active", agent_ids: [], repository_ids: [] }),
     ),
     http.get(apiPath(LOOP_PATH), () => ok({ ...LOOP, stage: "in_progress", ...options.loop })),
-    http.get(apiPath(`${LOOP_PATH}/lists`), () => ok(COLUMNS)),
+    http.get(apiPath(`${LOOP_PATH}/lists`), () => ok(options.lists ?? COLUMNS)),
     http.get(apiPath(`${LOOP_PATH}/cards`), () => ok(options.open ?? [])),
     http.get(apiPath(`${LOOP_PATH}/readiness`), () => ok(READINESS)),
     http.get(apiPath(`/boards/${BOARD_ID}/labels`), () => ok(LABELS)),
