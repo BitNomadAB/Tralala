@@ -386,6 +386,13 @@ material has a proposal waiting, with the board's id and name, the proposal's `r
 `revision_number`, its author and when it was proposed. Only a signed-in person decides on a
 proposal, so a key gets no rows.
 
+The current text, never a proposal, is what the agents get: an analysis or RoadMap run captures it
+with the board's description when it starts and keeps it, a discussion captures it when the thread
+is opened and gives it to every round of that thread, and the worker tool `read_instructions`
+answers it as `reference_material` for an analysis or a RoadMap. It is part of that answer's
+`instructions_id`, so a worker's document written before the text changed is refused with
+`409 instructions_changed`. A text that is empty or only whitespace counts as no material.
+
 ### Loops
 
 A Board is a container of Loops. A Loop owns its Kanban columns, Tickets and the five planning
@@ -1479,6 +1486,10 @@ reason, who and when, and the reason becomes the person's comment on the Ticket 
 Review to Backlog. Reason: ..."). The answer is the Ticket. A return never changes the Ticket's
 wait: work that is not good enough is kept apart from work that waits for something outside.
 Completing the Ticket again closes the return; sending it back again before that replaces it.
+Completing a Ticket moves it to the Loop's column named `Done` when there is exactly one, so a
+completed Ticket stands in the review column only when someone moved it there: in practice work is
+sent back from an open Ticket that waits in the review column, or from a completed one a person
+moved back to it.
 
 Until then the Ticket answers `returned`: `{reason, actor_name, created_at}` of the open return, or
 `null` (the Loop's card list, a card read and every card write). A worker reads it in
@@ -1606,6 +1617,7 @@ the handler runs.
 | `write_note` | `loops:write` | Add a note to the Loop's log: what belongs to the Loop and to no single Ticket; refused on a completed Loop |
 | `read_notes` | `loops:read` | The Loop's notes, oldest first, a page at a time (`older` is the next `before`) |
 | `run_analysis` | `loops:generate` | Ask a board agent for the Analysis candidate and report the run and the document state |
+| `read_instructions` | `loops:generate` | The instructions a board agent works under for `purpose` (`analysis`, `roadmap`, `analysis_human` or `roadmap_human`), word for word (`instructions`), with the `agent`, the brief's instructions (`brief_instructions`), the face examples of a RoadMap (`examples`), the repositories it reads (`repositories`, after `check_first`, what to check for them on your machine), the board's current [reference material](#reference-material) as `reference_material` (for `analysis` and `roadmap`; `null` without one) and `instructions_id`, which `write_analysis`, `write_roadmap` and `write_brief` require (`422 instructions_required` without it, `409 instructions_changed` once the instructions or the reference material changed) |
 | `write_analysis` | `loops:generate` | Hand in the worker's own analysis through the candidate route; schema errors answer one `loc: message` line each. The answer's `decision_link` is the analysis in the Plan tab, where a person reviews it. Over an approved analysis `403 human_action_required` with `decision_link`, the analysis in the Plan tab |
 | `run_roadmap` | `loops:generate` | Ask for the RoadMap candidate once the analysis is approved |
 | `write_roadmap` | `loops:generate` | Hand in the worker's own RoadMap; Phase and Ticket ids that are not UUIDs become `uuid5` of the Loop and the id, returned as `id_map`. Every Ticket carries its face, or the RoadMap answers `422 face_invalid` naming each Ticket, field and rule. The answer's `decision_link` is the RoadMap in the Plan tab, where a person reviews it. Both take an optional `brief`, stored as the human view instead of asking a board agent; an analysis brief that breaks the sign answers `422 brief_invalid`. Over an approved RoadMap `403 human_action_required` with `decision_link`, the RoadMap in the Plan tab |

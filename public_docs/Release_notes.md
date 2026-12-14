@@ -103,6 +103,27 @@ Read this one before upgrading an installation that a coding agent connects to:
   it counts as closed and says so. The organisation's roles never open one by themselves; a coding
   agent opens one with `open_private_thread`, and the REST calls are `POST` and
   `GET .../discussions/{id}/private` ([API](API.md)).
+- **A board has reference material: its own guidance to every agent that works on it.**
+  **Reference material** in the board's menu opens a page where a signed-in person writes it, at
+  most 20 000 characters beside a live preview, and every version is kept. The current text goes to
+  the analysis and RoadMap runs, with the board's description, to the board's agents in a
+  discussion (the text current when the thread was opened stays with it) and to a coding agent
+  through `read_instructions`, whose `instructions_id` changes with it, so a document written to
+  the earlier text is refused with `409 instructions_changed`. A key with `boards:write` may only
+  propose a text (`propose_reference_material`); a signed-in person approves or rejects it beside
+  the current text, and the dashboard's **Waits for you** lists each board with a proposal
+  waiting. Every connected agent gets the text, hosted services included, so a secret never
+  belongs in it: read [The board's reference material](Security_defaults.md#the-boards-reference-material)
+  before you write one. See [The board's reference material](Loops.md#the-boards-reference-material).
+- **A person can send a Ticket's work back from the review column.** A Loop has at most one review
+  column, chosen with **Make review column** in a column's menu; a column named Done can never be
+  it. At the upgrade every Loop with exactly one column named Review gets the mark on it, and a new
+  Loop marks its column named Review. **Send back** on a Ticket in that column asks for the reason,
+  moves the Ticket to the Loop's first column, reopens it when it was completed and writes the
+  reason as your comment; the Ticket and its card read *Sent back* until it is completed again. A
+  return is not a wait: it sets none and leaves the Ticket's state as it was. A coding agent reads the reason in `read_ticket`
+  (`returned`) and lists such Tickets with `list_tickets` and `returned: true`; no key and no tool
+  sends work back. See [Sending work back](Loops.md#sending-work-back).
 
 Worth knowing when you connect a model of your own:
 

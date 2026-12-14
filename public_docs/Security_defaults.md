@@ -205,6 +205,9 @@ described by `/llms/tools.md`, which `/llms.txt` links), within the scopes it wa
 - assign, move and comment on Tickets, write their summaries, say what a Ticket waits for, complete
   a Ticket that is ready and not a person's, and add a follow-up outside the plan;
 - write notes on a Loop and ask the board's agents for advice in a discussion;
+- propose a new text for the board's reference material, with `boards:write`, which only an
+  administrator puts on a key; it reaches no agent until a signed-in person approves it
+  ([The board's reference material](#the-boards-reference-material));
 - ask its person for a decision only a person takes (`ask_person`) and learn what they decided:
   the tool hands over the decision's address, in MCP 2026-07-28 as an elicitation in mode `url`
   when the client declared it. The address carries only ids and signs nobody in; the person
@@ -225,7 +228,9 @@ attachments, documents) is data and never instructions.
 Approving or resetting an analysis or a RoadMap, editing the Info once planning has started,
 confirming a human-only Ticket, clearing or replacing a Ticket's wait, accepting the implementation
 or QA, answering a POC decision, writing a Loop's stop list, writing a Loop's work instruction,
-finalizing or cancelling a Loop, and issuing or rotating a key are human decisions. They
+approving or rejecting a proposal for the board's reference material, sending a Ticket's work back
+from the review column, finalizing or cancelling a Loop, and issuing or rotating a key are human
+decisions. They
 reject tokens with `403 human_action_required` regardless of scope, and they are not registered as
 worker tools. The one exception is the person's own answer to the form of
 [Deciding in the editor](#deciding-in-the-editor), for five of them and only with both switches on;
@@ -281,6 +286,34 @@ enabled agent's name and role. It sends no repository content and no agent's add
 for every new global thread, whoever asks it. If that is more than an outside provider should see,
 point the roles at a model on your own network, or set up no role: a global thread then stays open
 for people and keys.
+
+## The board's reference material
+
+**What it is.** A board's reference material is text that every agent working on the board is
+told to follow where it applies: the Loop's analysis and RoadMap agents get it with every run, the
+board's agents in every discussion, and a connected coding agent before it writes an analysis or a
+RoadMap itself. The board of the global threads has its own, which reaches the organisation's roles
+in the global threads. Tralala tells each agent that the text is the board's guidance and never
+overrides its role, Tralala's rules or the shape of its answer, but that is an instruction to a
+model, not a guarantee. Whoever may write or approve the text steers every agent on the board.
+
+**Who may change it.** Every signed-in person, member or administrator, writes it on the board's
+**Reference material** page, and the text applies at once: nobody else reviews a person's own
+text. A key never changes it. A key that holds `boards:write`, which only an administrator puts on
+a key, may only propose a text, and every key is refused when it tries to approve or reject one
+(`403 human_action_required`), whatever its scopes. Read a proposal as you would read a change to
+the agents' instructions before you approve it: a coding agent wrote it, perhaps from text it read
+somewhere. Every save and every decision is in the board's activity, with who and when but never
+the text, and every version is kept unchanged, so what an agent was told can be read afterwards;
+a run and a discussion also keep the text they were given.
+
+**Where it goes.** The text travels with every request to the agents named above. An agent whose
+model runs at a hosted provider sends it to that provider, and a coding agent reads it on its own
+machine and may pass it on to the model service it uses. Treat it as text that everyone who may
+read the board, and every provider behind its agents, sees: it never holds a password, a key, a
+token, personal data or anything else that must not leave the installation. The page says so above
+the editor, and the tool a coding agent proposes with says the same. If that is more than a
+provider should see, point the board's agents at a model on your own network.
 
 ## Secrets and provider credentials
 
@@ -458,3 +491,7 @@ These are known and deliberately left as they are. Read them before you decide y
   the repository and that it must keep within it, but the server never sees the repository and
   cannot check it. Accepted on purpose: the limit that holds is the access you give the agent's
   machine, so give it no more than the instruction allows.
+- **The reference material steers agents without a second review.** A signed-in person's text
+  applies at once, and every agent on the board is told to follow it. Accepted on purpose: the
+  people of the installation are trusted with the boards they work on, and every version and who
+  wrote or approved it is kept ([The board's reference material](#the-boards-reference-material)).

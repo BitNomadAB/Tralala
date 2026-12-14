@@ -8,7 +8,9 @@ from dataclasses import dataclass
 import pytest
 from pydantic import JsonValue
 
+from app.api.llms_documents import rest_md, workflow_md
 from app.api.mcp import tool_list
+from app.core.config import Settings
 from app.core.context import SCOPES, ActorContext
 from app.core.errors import Conflict, Forbidden, ValidationFailure
 from app.services.agent_tools import propose_reference_material, tool_catalog
@@ -85,6 +87,7 @@ def test_the_tool_stores_a_proposal_and_the_current_text_stays(key: ActorContext
     assert answer["current"] == reference_summary(material)["current"]
     assert answer["pending_proposal"] == proposal
     assert "approves or rejects" in str(answer["next_step"])
+    assert "Reference material page" in str(answer["next_step"])
 
 
 def test_a_second_proposal_replaces_the_first_and_a_stale_revision_is_refused() -> None:
@@ -146,3 +149,34 @@ def test_the_summary_names_the_current_revision_and_the_waiting_proposal_without
     assert isinstance(current, dict) and isinstance(pending, dict)
     assert (current["revision_number"], pending["revision_number"]) == (1, 2)
     assert "content" not in current and "content" not in pending
+
+
+# --- what /llms/workflow.md and /llms/rest.md tell a worker ---------------------------------------
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+def test_the_workflow_says_where_the_material_goes_how_to_propose_it_and_who_decides(
+    settings: Settings,
+) -> None:
+    workflow = workflow_md(settings)
+    section = _flat(
+        workflow.split("### The board's reference material", 1)[1].split("\n## ", 1)[0]
+    )
+    for part in (
+        "an analysis or a RoadMap run and with a discussion",
+        "keeps the text that was current when the thread was opened",
+        "`read_instructions` answers it as `reference_material`",
+        "part of the `instructions_id`",
+        "`409 instructions_changed`",
+        "`propose_reference_material` (`boards:write`)",
+        "at most 20,000 characters",
+        "until a signed-in person approves it, and no key approves or rejects one",
+        REFERENCE_SHARING_RULE,
+    ):
+        assert part in section, part
+    rules = _flat(workflow.split("## Rules that never change", 1)[1].split("\n## ", 1)[0])
+    assert "approving or rejecting a board's reference material" in rules
+    assert "`GET /api/v1/boards/{board_id}/reference-material`" in rest_md(settings)

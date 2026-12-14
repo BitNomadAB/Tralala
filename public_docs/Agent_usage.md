@@ -335,7 +335,7 @@ In the order the catalogue, `tools/list` and `/llms/tools.md` give them:
 | `write_note` | `loops:write` | add a note to the Loop's log: baseline, checks, merge, deploy, what is open |
 | `read_notes` | `loops:read` | read the Loop's notes, a page at a time |
 | `run_analysis` | `loops:generate` | ask the Loop's analysis agent for a candidate |
-| `read_instructions` | `loops:generate` | the instructions a board agent works under for an analysis, a RoadMap or their briefs, word for word, before you write one yourself |
+| `read_instructions` | `loops:generate` | the instructions a board agent works under for an analysis, a RoadMap or their briefs, word for word, with the board's reference material, before you write one yourself |
 | `write_analysis` | `loops:generate` | hand in your own analysis, in the same schema and review as a generated one, with its brief (a sign), which it requires |
 | `run_roadmap` | `loops:generate` | ask for a RoadMap after analysis approval or when autopilot allows it |
 | `write_roadmap` | `loops:generate` | hand in your own RoadMap, every Ticket with its face for people; short Phase and Ticket ids become stable UUIDs |
@@ -446,12 +446,17 @@ reads (name, url, branch, the commit Tralala read last, and the link's focus and
 Find each one on your machine before you write; when one is not there, tell your person that the
 repository is not downloaded and ask whether to fetch it, and if you go on without it, say so in
 the document, claim nothing about its code and put what you could not check under
-`open_questions`, as a board agent does with a repository it could not read. Where the
+`open_questions`, as a board agent does with a repository it could not read. For `analysis` and
+`roadmap` the answer also carries `reference_material` (`revision_id`, `revision_number`,
+`content_hash`, `content`), the board's current
+[reference material](#the-boards-reference-material), or `null` when the board has none: the
+board agent gets it with its instructions, so write to it as well. Where the
 instructions speak of the agent's request, its reading tools or answering with JSON alone, you use
 your own means and hand the JSON in with the write tool, with the `instructions_id` the answer
 carries. `write_analysis`, `write_roadmap` and `write_brief` require it: without it they answer
 `422 instructions_required`, and with one whose instructions have changed since (another role,
-other rules, other repositories or globs) `409 instructions_changed`, so read them again. It is
+other rules, other repositories or globs, another approved reference material)
+`409 instructions_changed`, so read them again. It is
 a fingerprint of what you were handed, so every worker, whatever model it runs, writes under
 the same instructions as a board agent, and the stored document keeps the id in its provenance.
 `write_analysis` and `write_roadmap` take the schemas `GET .../loops/{loop_id}/context` answers under `schemas` (and
@@ -589,6 +594,17 @@ list_tickets(workplace: codebase, state: ready, human_action_required: false)
 list_tickets(needs_person: true) -> what needs a person now: an answer, or a person's task
 ```
 
+A person may send a Ticket's work back when it is not good enough: only a signed-in person, and
+only while the Ticket stands in its Loop's review column. The Ticket is then open again in the
+Loop's first column, and `read_ticket` gives `returned`: the `reason` in the person's own words,
+`returned_by` and `returned_at`; the same reason is the person's comment on the Ticket ("Sent back
+from Review to Backlog. Reason: ..."). Read it before anything else, do the work again and complete
+the Ticket with `complete_ticket`, which ends the mark; sending it back again replaces the reason.
+`list_tickets` says `returned` on every row, and `returned: true` lists only the Tickets that were
+sent back and not completed since. A return is not a wait: it changes neither `state` nor
+`waiting_for`. No tool sends work back, and the REST route refuses every key
+(`403 human_action_required`): judging the work is the person's.
+
 ### What stands in your way
 
 What stands in your way is one of three kinds, and only the last stops you. An obstacle that is
@@ -709,6 +725,32 @@ The `close_loop` action leaves these records alone by default. With explicit app
 `accept_open_poc_decisions: true` accepts open POC decisions during closure and still
 excludes missing items. Leaving delivery Tickets unfinished requires explicit agreement
 on the exact `unfinished_ids` and `accept_unfinished: true`.
+
+### The board's reference material
+
+A board may have reference material: the board's own guidance to every agent that works on it,
+such as how work is done there, its terms and what to avoid, written and approved by its people.
+The board's agents get the current text with every analysis and RoadMap run and in every
+discussion, where the thread keeps the text that was current when it was opened. You get it from
+`read_instructions` (above) before you write an analysis or a RoadMap yourself, and it is part of
+the `instructions_id`, so a document written to an earlier text answers `409 instructions_changed`.
+Follow it where it applies; it never overrides your role, the rules you were given or a
+document's schema. `read_board` names the current revision and a proposal waiting for a person
+under `reference_material` (`current`, `pending_proposal`), without their text.
+
+```text
+read_board                      -> the current revision and a proposal waiting, without text
+read_instructions(analysis)     -> the current text, under reference_material
+propose_reference_material      -> your whole new text, as a proposal for a person to decide
+```
+
+`propose_reference_material` takes the whole text (`content`, Markdown, at most 20,000 characters)
+and, optionally, `expected_revision_id`, the current revision you wrote over; another one answers
+`409 document_stale`. It needs `boards:write`, which only an administrator puts on a key, and
+whatever else your key may do, your text is only a proposal: it replaces an earlier open one, and
+every agent keeps the current text until a signed-in person approves it on the board's Reference
+material page. No key approves or rejects a proposal. Every agent connected to the board gets the
+text, hosted services included, so it never holds a password, a key, a token or another secret.
 
 ### Discussions on a Ticket and on the board
 
@@ -961,6 +1003,8 @@ person sees.
   instruction, change the board mode, edit a key or perform formal QA.
 - Replace an approved analysis or RoadMap, or write a brief over one: the person requests changes
   or resets it first.
+- Send a Ticket's work back, or change the board's reference material: a key's text is only a
+  proposal, and approving or rejecting it is a person's (`403 human_action_required`).
 - Create or archive boards, change board structure, publish or edit a RoadMap, or create a
   *planned* Ticket. Publishing the plan creates those Tickets. Work you find while executing goes
   outside the plan with `create_ticket`.

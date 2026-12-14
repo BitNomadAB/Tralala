@@ -548,7 +548,8 @@ def test_the_workflow_document_works_a_ticket_with_the_three_kinds(settings: Set
     rules = " ".join(rules.split())
     assert (
         "answering a POC decision, writing a Loop's stop list, writing a Loop's work "
-        "instruction, and finalizing a Loop" in rules
+        "instruction, approving or rejecting a board's reference material, sending a Ticket's "
+        "work back, and finalizing a Loop" in rules
     )
     assert "Only what the Loop's stop list names stops work." in rules
 

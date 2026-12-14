@@ -18,6 +18,7 @@ from typing import TypeIs
 import pytest
 from pydantic import JsonValue
 
+from app.api.llms_documents import workflow_md
 from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import ValidationFailure
@@ -220,3 +221,24 @@ def test_no_worker_tool_sends_a_ticket_back() -> None:
         source = path.read_text(encoding="utf-8")
         assert "ticket_returns" not in source, path.name
         assert "return_ticket" not in source, path.name
+
+
+def test_the_workflow_tells_a_worker_how_to_read_and_answer_a_return(settings: Settings) -> None:
+    workflow = workflow_md(settings)
+    working = " ".join(
+        workflow.split("### Working a Ticket", 1)[1].split("### Follow-ups", 1)[0].split()
+    )
+    for part in (
+        "send a Ticket's work back from the Loop's review column",
+        "`returned` (`reason`, `returned_by`, `returned_at`)",
+        "complete the Ticket with `complete_ticket`, which ends the mark",
+        "`returned: true`",
+        "A return is not a wait",
+        "No tool sends work back",
+    ):
+        assert part in working, part
+    reading = " ".join(workflow.split("### Reading", 1)[1].split("### Starting", 1)[0].split())
+    assert "`returned`" in reading
+    rules = workflow.split("## Rules that never change", 1)[1].split("\n## ", 1)[0]
+    rules = " ".join(rules.split())
+    assert "sending a Ticket's work back" in rules

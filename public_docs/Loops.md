@@ -60,7 +60,9 @@ Four tabs follow, each kept in the address (`?tab=kanban`, `?tab=plan`, `?tab=no
 Decisions tab likewise), so a link opens the same view:
 
 - **Kanban**: the Loop's columns and their Tickets. A column's heading is its name with its count;
-  **Rename column** and **Archive column** sit in its quiet menu, and **Add card** and **Add
+  **Rename column**, **Archive column** and **Make review column** (**Clear review column** on the
+  Loop's review column, which reads *Review column* under its name;
+  [Sending work back](#sending-work-back)) sit in its quiet menu, and **Add card** and **Add
   column** are quiet controls at the end.
 - **Plan**: **Planning documents** (**Info**, **Analysis**, **RoadMap**; `?doc=` names the one
   shown, by default the one the stage is about). The plan's Tickets are on the **Kanban**; the
@@ -78,7 +80,9 @@ A Ticket on the Kanban shows the first line of its face: the title in two lines 
 summary muted under it, and a bottom row with the key, *Needs input* or *Blocked* only when it
 waits (the reason on hover), *No report* while a key (an API token) that took it has not reported
 on it since (on hover, the day the key took it and that a comment, a wait or a completion is a
-report; it goes away by itself when the report comes), *Needs a person* for a person's task,
+report; it goes away by itself when the report comes), *Sent back* while a person's return of its
+work stands (on hover, who sent it back, when and the start of the reason), *Needs a person* for a
+person's task,
 *Unplanned* for a Ticket outside the plan (never in a Loop without a plan, whose Tickets are its
 own work), *QA*, the priority and the due date when set (red when overdue), *done* with a check
 once it is completed, and the owner's initials on the right. Labels, checklists and comment counts
@@ -413,9 +417,11 @@ Board / Loop / Phase / key and **Back to the board**. Nothing is a form until yo
 - **The head**: the key with **Copy key**, the Phase, the title as a heading (a click edits it) and
   the summary under it. The actions: **Start work** while the Ticket sits in the first column (it
   makes you the owner when nobody owns it and moves it to the next column) or **Mark complete**
-  (off, with the reason on hover, while it waits or earlier work comes first), then **Mark as
-  waiting**, **Comment**, **Add file**, and **More actions** (**Copy link**, **Ask the agents**,
-  **Mark incomplete** for a completed Ticket, **Archive**).
+  (off, with the reason on hover, while it waits or earlier work comes first), **Send back** while
+  the Ticket stands in the Loop's review column ([Sending work back](#sending-work-back)), then
+  **Mark as waiting**, **Comment**, **Add file**, and **More actions** (**Copy link**, **Ask the
+  agents**, **Mark incomplete** for a completed Ticket, **Archive**). A Ticket whose work a person
+  sent back opens with **Sent back by** that person, the reason and when, above everything else.
 - **What will be done**, with **For you | Raw text**. For you is the face: the steps as a numbered
   list ("3 of 5"; at five, the line says a Ticket that needs more is split), then sections that
   expand: **Why it is needed**, **If we skip it**, **Pro and con** ("2 for, 1 against", in two
@@ -447,6 +453,42 @@ wrote. A note holds up to 4 000 characters. Your coding agent reads them: `read_
 as `person_notes`, apart from the plan, and no key can write, edit or delete one. Only the author
 changes a note, an edit names the version it read, and a completed, cancelled or archived Loop, like
 an archived board, takes no note.
+
+## Sending work back
+
+A Loop has at most one **review column**: the column where work waits for a person to look at it.
+Sending a Ticket's work back is your judgement that the work is not good enough, and it is done
+only from that column.
+
+- **Choosing the review column.** **Make review column** in a column's menu marks that column and
+  takes the mark from the column that had it; **Clear review column** leaves the Loop without one,
+  and then no work in it can be sent back. It is an ordinary column setting, like the column's
+  name. A column named Done is never the review column: the menu item stays off there and says
+  why, and renaming the review column to Done drops its mark. A new Loop marks its column named
+  Review. At the upgrade every existing Loop with exactly one column named Review got the mark on
+  it; a Loop with no such column, or with several, has none until you choose one.
+- **Sending back.** **Send back** sits beside the Ticket's main button while the Ticket stands in
+  the review column, for a signed-in person in a Loop that still takes changes. It asks **Why is
+  it sent back?**: the reason is required and holds at most 2 000 characters. The Ticket moves to
+  the end of the Loop's first column, the reason becomes your comment on it ("Sent back from
+  Review to Backlog. Reason: …"), and a completed Ticket is opened again, as **Mark incomplete**
+  opens it: its completion and any confirmation are cleared, and the Loop's open QA and its
+  acceptance of the implementation are set aside.
+  A QA task is decided in the Loop's QA, not sent back.
+- **What it shows.** The Ticket opens with **Sent back by**, the reason and when, and its card on
+  the Kanban reads *Sent back*, until the Ticket is completed again. Sending it back again before
+  then replaces the reason.
+
+Completing a Ticket moves it to the column named Done ([QA handover](#qa-handover)), so a completed
+Ticket stands in the review column only when someone moved it there. In practice you send back an
+open Ticket that waits in the review column for you to look at it, or a completed one you moved
+back there. Work in a column named Done is never sent back.
+
+A return stays apart from a wait: "not good enough" is not "waits for something outside". It sets
+no wait and changes no state, so the Ticket is as ready, or as held up, as it was. A connected
+coding agent reads the reason with the Ticket and can list the Tickets that were sent back, but no
+key sends work back (`403 human_action_required`) and no tool does it
+([Agent usage](Agent_usage.md#working-the-tickets)).
 
 ## Links to a decision
 
@@ -748,6 +790,8 @@ decision after the Loops, each with **Open discussion**.
 | Answer a POC decision (OK, or feedback that becomes a Ticket) | Signed-in person | `POST …/poc-decisions/{decision_id}/answer` |
 | Write the Loop's stop list | Signed-in person | `PUT …/stops` |
 | Choose the Loop's work instruction | Signed-in person | `PUT …/work-instruction` |
+| Send a Ticket's work back from the review column | Signed-in person | `POST …/cards/{card_id}/return` |
+| Approve or reject a proposal for the board's reference material | Signed-in person | `POST /boards/{board_id}/reference-material/{revision_id}/approve` (or `/reject`) |
 
 Where the installation's setting `TRALALA_EDITOR_DECISIONS` is on and the person gave a key the
 right **Decide in the editor**, five of these may also be taken in the person's editor, as a form a
@@ -766,7 +810,8 @@ leaves `draft` with its first Ticket, so from then on its Info is a person's too
 A worker token may write the Info while the Loop is speculative, hand in or ask for candidates and
 briefs, record a POC decision or something missing, set a wait for a stop on a Ticket that waits
 for nothing, move and complete eligible Tickets, add
-Tickets outside the plan or to a Loop without a plan, write notes, record QA results and comment.
+Tickets outside the plan or to a Loop without a plan, write notes, record QA results and comment;
+with `boards:write` it may propose the board's reference material, which only a person approves.
 It is rejected with `403 human_action_required` for every other action in the table, even when it
 holds the scope.
 Two writes are a person's too, although they decide nothing: changing a Ticket's face (a token
@@ -820,6 +865,39 @@ what its name promises: the repository stage is *skipped* when the board links n
 stage that failed is marked, the last step says what was not saved and why, the provider's own answer
 is shown as JSON, and the panel stays on screen until it is dismissed. *Generate* is locked and glows
 for the duration, so the same document cannot be started twice by accident.
+
+## The board's reference material
+
+A board's **reference material** is the board's own guidance to every agent that works on it: how
+work is done on this board, its terms, where things are, what to avoid. **Reference material** in
+the board's menu opens its page. The board of the global threads has one too, and its text goes to
+the global threads.
+
+- **Who gets it.** The current text goes to the Loop's analysis and RoadMap agents with every run,
+  together with the board's description; to the board's agents in every discussion; and to a
+  connected coding agent when it reads the instructions a board agent works under before it
+  writes an analysis or a RoadMap itself. A discussion keeps the text that was current when it was
+  opened, and a run keeps the text it was given, so a later change never rewrites what an agent
+  was told. A proposal that waits for a decision goes to no agent. An agent is told that the text
+  is the board's guidance, which never overrides its role, Tralala's rules or the shape of its
+  answer.
+- **Writing it.** A signed-in person writes it on the page: the text on the left, a live preview
+  on the right and a count of at most 20 000 characters under them. **Save** makes it the current
+  text at once. Every earlier version is kept and never changes, and the page says which version
+  is current, who wrote it and when. When someone else saved meanwhile, your save is refused and
+  your text stays in the field, with **Load the newest version**. A board that is not in use (an
+  archived one) shows the page read-only.
+- **A coding agent's proposal.** A key that may change boards (`boards:write`, which only an
+  administrator puts on a key) can propose a new text. It changes nothing the agents get: the
+  page shows it under **Proposal waiting for a decision**, beside the current text, with who
+  proposed it and when. **Approve** makes it the current text; **Reject** keeps the current one.
+  Only a signed-in person approves or rejects, never a key, whatever it may do otherwise. A newer
+  proposal replaces an older one. While one waits, the dashboard's **Waits for you** has a row for
+  the board that opens the page.
+- **No secrets.** Every agent connected to the board gets the text, hosted services included, and
+  the page says so above the editor. Never write a password, a key or another secret in it.
+  [The board's reference material](Security_defaults.md#the-boards-reference-material) in the
+  security defaults says what it means to write and approve it.
 
 ## Board profiles and organisation profiles
 

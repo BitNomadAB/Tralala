@@ -69,7 +69,8 @@ def propose_reference_material(
         "proposal": _revision(written["written"]),
         **reference_summary(written),
         "next_step": (
-            "A person approves or rejects the proposal in the board's settings. Until then every "
+            "A person approves or rejects the proposal on the board's Reference material page in "
+            "Tralala. Until then every "
             "agent keeps the current text; a later proposal replaces this one."
         ),
     }
