@@ -113,6 +113,15 @@ class TicketWaitSet(StrictModel):
     )
 
 
+class TicketReturnCreate(StrictModel):
+    """A person sends the Ticket in the review column back, saying why. The reason is required and
+    holds at most 2 000 characters once trimmed (the service's rule:
+    ``services/ticket_returns.py``)."""
+
+    version: int = Field(ge=1, description="Expected current version for optimistic concurrency")
+    reason: LongText = Field(description="Why the work is sent back, in the person's own words")
+
+
 class TicketWaitClear(StrictModel):
     """Clearing a wait is a person's act."""
 

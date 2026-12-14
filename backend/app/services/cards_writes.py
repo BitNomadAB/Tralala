@@ -21,7 +21,7 @@ from .activity import activity_entry
 from .loop_identifiers import format_unplanned_key, next_unplanned_sequence
 from .loops import refresh_stage
 from .ordering import place
-from .ticket_completion import placement, require_delivery_card
+from .ticket_completion import placement, require_delivery_card, resolve_return
 from .ticket_face import (
     TicketFace,
     face_findings,
@@ -454,8 +454,11 @@ def apply_update(
             if "list_id" in changes:
                 logged["list_id"] = {"before": existing.list_id, "after": changes["list_id"]}
         if payload.completed and not already:
-            changes["completed_at"] = now()
+            completed_at = now()
+            changes["completed_at"] = completed_at
             logged["completed"] = {"before": False, "after": True}
+            # Work that was sent back and is completed again closes its return.
+            resolve_return(repos, card_id, completed_at)
             if existing.required_actor == "human":
                 changes["human_confirmed_at"] = now()
                 changes["human_confirmed_by_actor_id"] = actor.actor_id

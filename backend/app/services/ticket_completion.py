@@ -11,6 +11,12 @@ from ..repositories.cards import CardChanges
 from .ordering import POSITION_GAP
 
 
+def is_done_name(name: str) -> bool:
+    """A column named Done (trimmed, any case): completion places a Ticket in a Loop's only such
+    column, and work is never sent back from it."""
+    return name.strip().casefold() == "done"
+
+
 def is_review_name(name: str) -> bool:
     """A column named Review (trimmed, any case): the column a new Loop marks as its review column
     when it has exactly one such column (revision 0032 marked the existing Loops the same way)."""
@@ -37,7 +43,7 @@ def placement(repos: BoardRepositories, card: CardsRow, *, done: bool) -> CardCh
     if card.archived_at is not None:
         return {}
     columns = repos.lists.for_loop(card.loop_id, include_archived=False)
-    targets = [column for column in columns if column.name.strip().casefold() == "done"]
+    targets = [column for column in columns if is_done_name(column.name)]
     if len(targets) != 1:
         return {}
     target = targets[0]
@@ -59,6 +65,12 @@ def placement(repos: BoardRepositories, card: CardsRow, *, done: bool) -> CardCh
     }
 
 
+def resolve_return(repos: BoardRepositories, card_id: str, now: str) -> None:
+    """The Ticket is completed again: its open return, if it has one, is closed at ``now``. Every
+    completion path calls it (``cards_writes.apply_update`` and ``confirm_delivery``)."""
+    repos.returns.resolve(card_id, now=now)
+
+
 def confirm_delivery(repos: BoardRepositories, card: CardsRow, actor_id: str, now: str) -> None:
     require_delivery_card(card)
     changes = placement(repos, card, done=True)
@@ -70,3 +82,4 @@ def confirm_delivery(repos: BoardRepositories, card: CardsRow, actor_id: str, no
         version=card.version + 1,
     )
     repos.cards.update(card.id, changes)
+    resolve_return(repos, card.id, now)

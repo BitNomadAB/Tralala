@@ -44,6 +44,7 @@ class ListEntry(TypedDict):
     loop_id: str
     board_id: str
     card_count: int
+    is_review: bool
 
 
 type ListEntries = list[ListEntry]
@@ -81,6 +82,7 @@ class ListService:
             "loop_id": row.loop_id,
             "board_id": board_id,
             "card_count": card_count,
+            "is_review": row.is_review == 1,
         }
 
     def list(self, board_id: str, loop_id: str, *, include_archived: bool = False) -> ListEntries:

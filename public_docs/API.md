@@ -1394,6 +1394,13 @@ lists render without a cross-database join; every change is written to the activ
 | POST | `/boards/{board_id}/loops/{loop_id}/lists/{list_id}/restore` | `cards:write` |
 | DELETE | `/boards/{board_id}/loops/{loop_id}/lists/{list_id}` (archived and empty) | `cards:write` |
 
+A list answers `is_review`: true for the Loop's review column, the one column where a person sends
+finished work back ([Sending a Ticket's work back](#sending-a-tickets-work-back)). A Loop has at
+most one active review column. A new Loop marks its column named `Review` (trimmed, any case) when
+it has exactly one, and upgrading to this version marked the existing Loops the same way; a column
+created or renamed later is not marked. Restoring an archived review column while another column
+is marked drops its own mark.
+
 ### Cards (Loop-scoped: `/boards/{board_id}/loops/{loop_id}/cards`)
 
 | Method | Path | Scope |
@@ -1406,6 +1413,7 @@ lists render without a cross-database join; every change is written to the activ
 | POST | `/boards/{board_id}/loops/{loop_id}/cards/{card_id}/move` (`version`, `list_id`, `position`) | `cards:write`; a key that has not reported on a Ticket it took is refused another one (`409 report_required`, below) |
 | POST | `/boards/{board_id}/loops/{loop_id}/cards/{card_id}/archive` | `cards:write` |
 | POST | `/boards/{board_id}/loops/{loop_id}/cards/{card_id}/restore` | `cards:write` |
+| POST | `/boards/{board_id}/loops/{loop_id}/cards/{card_id}/return` (`version`, `reason`) | Human-only and `cards:write` ([Sending a Ticket's work back](#sending-a-tickets-work-back)) |
 
 A key (an API token) reports on a Ticket before it takes another one. A key has taken a Ticket when
 it has moved it and the Ticket is still open (neither completed nor archived), in an open Loop and
@@ -1435,6 +1443,27 @@ no report, the key's move of any other Ticket answers `409 report_required` and 
 never refused, and neither is a move to the Loop's first column, which puts work back. A signed-in
 person is never refused, and Tralala's own agents never move a Ticket. Each key is its own: another
 key's Tickets never hold it back, and sessions that share one key share its Tickets.
+
+### Sending a Ticket's work back
+
+`POST .../cards/{card_id}/return` with `{version, reason}` is a person's judgement that the work on
+a Ticket is not good enough. Every key is refused with `403 human_action_required`, whatever its
+scope, and no worker tool sends a Ticket back. It is allowed only while the Ticket stands in its
+Loop's review column (`is_review` on the list): a Ticket in another column, in a column named
+`Done`, archived, or in a Loop without a review column answers `409 ticket_not_in_review` with
+`list_id` and `review_list_id` (null without one) in `details`. The path carries the Loop
+(`409 loop_mismatch`), `version` is checked (`409 version_conflict`) and a completed, cancelled or
+archived Loop is read-only (`409 loop_read_only`). `reason` is required: blank is
+`422 return_reason_required`, more than 2,000 characters once trimmed is
+`422 return_reason_too_long`. A QA task is decided in the Loop's QA (`409 qa_decision_required`).
+
+In one transaction a completed Ticket is reopened as every reopening is (its completion and a
+person's confirmation are cleared, the Loop's open QA is superseded and its delivery approvals are
+cleared), the Ticket moves to the end of the Loop's first column, the return is recorded with the
+reason, who and when, and the reason becomes the person's comment on the Ticket ("Sent back from
+Review to Backlog. Reason: ..."). The answer is the Ticket. A return never changes the Ticket's
+wait: work that is not good enough is kept apart from work that waits for something outside.
+Completing the Ticket again closes the return; sending it back again before that replaces it.
 
 ### Labels, checklists, comments
 

@@ -30,3 +30,6 @@ class ListOut(OutModel):
     updated_at: str
     archived_at: str | None = None
     card_count: int = 0
+    is_review: bool = Field(
+        default=False, description="The Loop's review column, where work may be sent back"
+    )

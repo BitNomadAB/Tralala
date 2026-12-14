@@ -15,6 +15,7 @@ from ...schemas.cards import (
     CardMove,
     CardOut,
     CardUpdate,
+    TicketReturnCreate,
     TicketWaitClear,
     TicketWaitSet,
     TicketWorkplaceUpdate,
@@ -240,6 +241,24 @@ def clear_ticket_wait(
     """Clear the wait: a person's act (403 human_action_required for a token)."""
     work = ctx.services.ticket_work
     return ok(request, work.clear_wait(ctx.actor, board_id, loop_id, card_id, payload))
+
+
+@router.post(f"{PREFIX}/{{card_id}}/return", response_model=Envelope[CardOut])
+def return_ticket(
+    board_id: str,
+    loop_id: str,
+    card_id: str,
+    payload: TicketReturnCreate,
+    ctx: Annotated[RequestContext, Depends(get_context)],
+    request: Request,
+) -> dict[str, object]:
+    """Send the Ticket in the Loop's review column back to its first column with a reason: a
+    person's act (403 human_action_required for a key, 409 ticket_not_in_review outside the review
+    column)."""
+    returned = ctx.services.ticket_returns.return_ticket(
+        ctx.actor, board_id, loop_id, card_id, version=payload.version, reason=payload.reason
+    )
+    return ok(request, returned)
 
 
 @router.get(f"{PREFIX}/{{card_id}}/comments", response_model=Envelope[list[CommentOut]])
