@@ -79,6 +79,7 @@ CATALOGUE_FILES = tuple(
         "agent_tools_loops.py",
         "agent_tools_notes.py",
         "agent_tools_read.py",
+        "agent_tools_reference.py",
         "agent_tools_write.py",
         "agent_tools_plan.py",
         "agent_tools_poc_decisions.py",

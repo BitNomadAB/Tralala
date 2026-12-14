@@ -88,6 +88,7 @@ from .agent_tools_read import (
     list_boards,
     search_tickets,
 )
+from .agent_tools_reference import propose_reference_material, reference_tools
 from .agent_tools_schema import (
     NO_INPUT,
     AgentTool,
@@ -204,9 +205,10 @@ def tool_catalog() -> dict[str, AgentTool]:
             name="read_board",
             description=(
                 "Name a board's Loops (id, key, name and stage), the people you can assign, the "
-                "agents you can ask and the active_keys (enabled worker keys active on the board "
-                "within the window, or on the global board across boards you may read). "
-                "Where each Loop stands is loop_summaries."
+                "agents you can ask, the active_keys (enabled worker keys active on the board "
+                "within the window, or on the global board across boards you may read) and "
+                "reference_material: the board's current reference revision and a proposal "
+                "waiting for a person. Where each Loop stands is loop_summaries."
             ),
             scopes=("boards:read", "loops:read"),
             input_schema=_object(
@@ -221,6 +223,7 @@ def tool_catalog() -> dict[str, AgentTool]:
             ),
             handler=_read_board,
         ),
+        *reference_tools(_BOARD_ID),
         *document_tools(_BOARD_ID, _LOOP_REF),
         AgentTool(
             name="read_ticket",
@@ -831,6 +834,7 @@ __all__ = [
     "note_board_work",
     "open_discussion",
     "open_private_thread",
+    "propose_reference_material",
     "read_attachment",
     "read_discussion",
     "read_document",

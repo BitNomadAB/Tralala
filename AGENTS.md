@@ -132,7 +132,8 @@ message broker.
     planning (a Loop, its Info, the instructions a board agent writes to, a worker's own analysis
     and RoadMap as candidates, the briefs for people), what stands in the way of work (recording a
     POC decision, reporting what is missing from a person, listing both with their answers), the
-    Loop's notes, discussions on a
+    Loop's notes, proposing the board's reference material (`propose_reference_material`: always a
+    proposal, which only a signed-in person approves or rejects), discussions on a
     Ticket or on the board (asking the local agents, opening, listing, replying, closing and
     reopening), asking the key's person for a decision (`ask_person`: in the link mode it
     points at the decision and reports what the person decided in Tralala; in rule 11a's form mode

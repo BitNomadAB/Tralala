@@ -538,6 +538,10 @@ def _read_board(
         active_keys = services.board_work.active_keys(board_id, readable_board_ids=readable_ids)
     else:
         active_keys = services.board_work.active_keys(board_id)
+    # Imported here: the reference tool's module reads this one's argument helpers.
+    from .agent_tools_reference import reference_summary
+
+    reference = reference_summary(services.board_reference.read(actor, board_id))
     return {
         "board": {
             "id": board["id"],
@@ -550,6 +554,7 @@ def _read_board(
         "people": services.agent.assignable_people(),
         "agents": services.agent.askable_agents(board_id),
         "active_keys": active_keys,
+        "reference_material": reference,
         "next_step": (
             "Call loop_summaries for where each Loop stands and what comes next, list_tickets for "
             "the Tickets, or read_loop with a loop id (or key) for one Loop's overview."

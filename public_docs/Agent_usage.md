@@ -82,7 +82,7 @@ Each tool needs all the scopes listed for it.
 | `discussions:read` | `read_discussion`, `list_discussions`, and the `notices` on every tool answer | anyone signed in |
 | `discussions:write` | `ask_agents`, `reply_discussion`, `open_discussion`, `ask_globally`, `close_discussion`, `reopen_discussion`, `edit_discussion`, `delete_discussion`, `route_discussion`, `open_private_thread` | anyone signed in |
 | `history:read` | no tool; the REST history of completed Loops | anyone signed in |
-| `boards:write` | no tool; the REST routes that change boards, templates and backups | an administrator |
+| `boards:write` | `propose_reference_material`, and the REST routes that change boards, templates and backups | an administrator |
 | `boards:admin` | administrative board operations over REST, including deletion and restore | an administrator |
 | `discussions:vote` | no tool and, today, no route | an administrator |
 | `loops:decide` | editor decisions and eligible Fasttrack decisions, beside another scope | the key's owner, only while `TRALALA_EDITOR_DECISIONS` is on |
@@ -311,7 +311,8 @@ In the order the catalogue, `tools/list` and `/llms/tools.md` give them:
 | `whoami` | `boards:read` | your key, when it expires, what your scopes open, what you lack and what only a person decides |
 | `list_boards` | `boards:read` | the boards you may read, by name, with status and Loop count: the way in |
 | `loop_summaries` | `loops:read` | where each Loop of a board stands: what has to happen next, who it waits for, its Tickets by state (ready, needs input, blocked, not done), its POC decisions by state (`poc_decisions`), and `decision_link`, where a person takes the decision it waits for; `unreported` names the Tickets you took and have not reported on |
-| `read_board` | `boards:read`, `loops:read` | a board's Loops by id and key, the people you may assign, the agents you may ask |
+| `read_board` | `boards:read`, `loops:read` | a board's Loops by id and key, the people you may assign, the agents you may ask, and the board's current reference revision and a proposal waiting for a person |
+| `propose_reference_material` | `boards:write` | propose a new text for the board's reference material; it applies only once a signed-in person approves it, and it must hold no secret, since every connected agent gets it |
 | `read_loop` | `loops:read` | a Loop's overview (by id or key): documents' state and size, Phases, columns, unplanned Tickets, newest notes, its stop list (`stops`), its work instruction (`work_instruction`: how far your work goes in the repository), its POC decisions by state, and the same `decision_link` as `loop_summaries` |
 | `read_document` | `loops:read` | one document's text a page at a time, or the technical analysis and RoadMap as an outline |
 | `read_ticket` | `cards:read` | one Ticket in full: its face for people, summary, description, criteria, state, wait (with its `stop`), a person's notes (`person_notes`), its newest 50 files, the keys of the POC decisions taken on it and what you may do next; `decision_link` where a person clears its wait or confirms it |
