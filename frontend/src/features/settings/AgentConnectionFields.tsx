@@ -85,7 +85,9 @@ export function AgentConnectionFields({
           value={form.baseUrl}
           onChange={(event) => onChange({ baseUrl: event.target.value })}
           placeholder={
-            connectionType === "a2a" ? "http://127.0.0.1:9001" : "http://127.0.0.1:8080/v1"
+            connectionType === "a2a"
+              ? "http://host.docker.internal:9001"
+              : "http://host.docker.internal:<port>/v1"
           }
           readOnly={endpointLocked}
           required

@@ -57,6 +57,7 @@ The one exception is data from before the Loop schema, which is not migrated: re
 | install and run it | [public_docs/Installation.md](public_docs/Installation.md) |
 | start, stop, test, update it day to day | [public_docs/practical_commands.md](public_docs/practical_commands.md) |
 | do the first hour: my account, a person, an agent, a repository, one Loop | [public_docs/Onboarding.md](public_docs/Onboarding.md) |
+| connect my own model: Ollama, llama.cpp, vLLM, LM Studio or a gateway | [public_docs/Models.md](public_docs/Models.md) |
 | let an analysis read code from GitHub or any HTTPS Git host | [public_docs/Repositories.md](public_docs/Repositories.md) |
 | fix something that broke | [public_docs/Troubleshooting.md](public_docs/Troubleshooting.md) |
 | know what is protected and what is my decision | [public_docs/Security_defaults.md](public_docs/Security_defaults.md) |
@@ -65,12 +66,12 @@ The one exception is data from before the Loop schema, which is not migrated: re
 | understand the design | [public_docs/Architecture.md](public_docs/Architecture.md) |
 | call the API | [public_docs/API.md](public_docs/API.md) |
 
-Prerequisites and the installation of Python, Node, pnpm and Docker live in the installation guide,
-with links to each tool's own documentation — those change more often than this repository does.
+Everyone runs Tralala with Docker, on Windows, macOS and Linux. What you need (Docker Desktop on
+Windows and macOS, Docker Engine with the Compose plugin on Linux, and Git) is in the installation
+guide, with links to each tool's own documentation — those change more often than this repository
+does.
 
 ## Quick start
-
-With Docker:
 
 ```bash
 git clone https://github.com/BitNomadAB/Tralala.git
@@ -79,37 +80,20 @@ cp .env.example .env                 # set TRALALA_SECRET_KEY and TRALALA_BOOTST
 docker compose up -d --build         # UI on http://localhost:8080
 ```
 
-From source:
-
-```bash
-python -m venv .venv && .venv/bin/activate
-pip install -r backend/requirements-dev.txt
-(cd backend && ../.venv/bin/python -m tools.dbgen)   # typed rows from the migrations; again after a pull
-(cd frontend && pnpm install)
-
-# terminal 1
-cd backend && ../.venv/bin/python -m uvicorn app.main:create_app --factory --port 8000
-
-# terminal 2
-cd frontend && pnpm dev              # UI on http://localhost:5173
-```
-
-Windows uses `.venv\Scripts` paths; the installation guide lists the differences for each shell.
+The same lines work in PowerShell, Git Bash and a macOS or Linux terminal.
+[Install with Docker](public_docs/Installation.md#install-with-docker) has a command for each
+system that makes the secret key. Working on Tralala's own code instead? Running it from source is
+in [For development](public_docs/Installation.md#for-development).
 
 ### Your first sign-in
 
-There is no ready-made password. Every installation gets its own, and you sign in as `admin`.
+There is no ready-made password. Before the first start, open `.env` and write a password of your
+own after `TRALALA_BOOTSTRAP_PASSWORD=`. Then sign in as `admin` with that password.
 
-- **Docker:** before the first start, open `.env` and write a password of your own after
-  `TRALALA_BOOTSTRAP_PASSWORD=`. That is the password you sign in with.
-- **From source:** leave `TRALALA_BOOTSTRAP_PASSWORD` empty. On the first start Tralala makes up a
-  password and saves it in the file `backend/data/.bootstrap-password`. Open the file and sign in
-  with what it says.
-
-Don't use `admin` or `password`: Tralala ignores well-known passwords and makes up its own instead.
-The password is set only on the very first start, so changing `.env` afterwards does nothing.
-Change it under **Settings → Your password**. More in
-[the first sign-in](public_docs/Installation.md#first-sign-in).
+Don't use `admin` or `password`: Tralala ignores well-known passwords and makes up its own instead,
+which `docker compose exec backend cat /data/.bootstrap-password` shows. The password is set only on
+the very first start, so changing `.env` afterwards does nothing. Change it under
+**Settings → Your password**. More in [the first sign-in](public_docs/Installation.md#first-sign-in).
 
 ## Layout
 

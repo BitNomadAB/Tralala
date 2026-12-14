@@ -18,7 +18,7 @@ The stack has three layers; the commands below are grouped by layer, with the st
 
 ## The stack: start, stop, watch
 
-### Docker (the way to run it on a server)
+### Docker (how everyone runs Tralala)
 
 Run these from the repository root, where `docker-compose.yml` lives.
 
@@ -39,9 +39,10 @@ Run these from the repository root, where `docker-compose.yml` lives.
 `restart: unless-stopped` is set, so containers come back after a reboot or a Docker restart; on a
 server that is the whole supervision story unless you wrap it in your own service unit.
 
-### From source (the way to work on the code)
+### From source (for developing Tralala)
 
-Two processes, two terminals; `Ctrl+C` in each to stop.
+Only for working on Tralala's own code ([For development](Installation.md#for-development)). Two
+processes, two terminals; `Ctrl+C` in each to stop.
 
 | Command | What it does |
 | --- | --- |
@@ -175,10 +176,10 @@ Notes worth knowing before you type any of these:
 | `git pull --ff-only` | Fast-forward to the newest `master`; refuses if your branch diverged. |
 | `git tag --sort=-v:refname \| head -5` | Show the newest release tags; an empty answer means this repository has none yet, so `master` is the version. |
 | `git checkout <tag>` | Pin your server to a release; `git checkout master` returns to the tip. |
-| `pip install -r backend/requirements-dev.txt` | Install any backend dependency the update added. |
-| `(cd backend && ../.venv/bin/python -m tools.dbgen)` | Regenerate the typed database rows for any migration the update added. |
-| `(cd frontend && pnpm install)` | Install any frontend dependency the update added. |
 | `docker compose up -d --build` | Apply it in Docker; migrations run during backend startup. |
+| `pip install -r backend/requirements-dev.txt` | From source only: install any backend dependency the update added. |
+| `(cd backend && ../.venv/bin/python -m tools.dbgen)` | From source only: regenerate the typed database rows for any migration the update added. |
+| `(cd frontend && pnpm install)` | From source only: install any frontend dependency the update added. |
 | `curl -s localhost:8080/api/v1/health` | Confirm the new version answers before you walk away. |
 
 Before an update on anything you care about: take a backup (`docker compose exec backend ls /data/backups`

@@ -91,10 +91,11 @@ def _literal_address(host: str) -> Address | None:
 # What a connection test adds when it could not connect for a reason the operator can fix: the
 # address is the backend container itself, or https was used against an endpoint without TLS.
 CONTAINER_HINT = (
-    "From the Tralala container, 127.0.0.1 is the container. Use host.docker.internal for a model "
-    "on the same machine, or the machine's LAN address for another one; the model server must "
-    "then listen on all interfaces (0.0.0.0) or on the Docker bridge address, not only on "
-    "127.0.0.1."
+    "From the Tralala container, 127.0.0.1 is the container itself. Use host.docker.internal for a "
+    "model on the same machine, or the machine's LAN address for another one. If the test still "
+    "cannot connect, open the model server one step at a time: on Linux let it listen on the "
+    "Docker bridge address (usually 172.17.0.1), and only if nothing narrower works on all "
+    "interfaces (0.0.0.0), which opens the model to every network the machine is on."
 )
 PLAIN_HTTP_HINT = (
     "The endpoint answered without TLS: it speaks plain HTTP, so use http:// instead of https://."

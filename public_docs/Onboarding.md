@@ -13,9 +13,12 @@ repository, then run one Loop end to end. Each section is short on purpose; the 
 
 ## 1. Make the administrator account yours
 
-**Settings → Your password.** Enter the current password (from `<data>/.bootstrap-password` on a
-fresh install) and a new one of at least 8 characters. Every other session is signed out, including
-yours, so sign in again. The change also deletes `<data>/.bootstrap-password`: it is a delivery
+**Settings → Your password.** Enter the current password and a new one of at least 8 characters.
+With Docker the current password is the one you wrote in `.env` as `TRALALA_BOOTSTRAP_PASSWORD`.
+Only if you left a well-known placeholder there did Tralala make one up, and
+`docker compose exec backend cat /data/.bootstrap-password` shows it
+([First sign-in](Installation.md#first-sign-in)). Every other session is signed out, including
+yours, so sign in again. The change also deletes a generated password file: it is a delivery
 mechanism, not a credential, and Settings tells an administrator as long as it is still there.
 
 Nothing else on this page is required to start working. The theme kits, backups and appearance
@@ -64,9 +67,9 @@ second if you want your own coding agent to drive Tralala.
    selection of files (see section 4). Test again after you change the model.
 
    A model on the machine that runs Tralala is `http://host.docker.internal:<port>/v1` from inside
-   the container, not `127.0.0.1`; see
-   [Reaching a model that runs on the host](Installation.md#reaching-a-model-that-runs-on-the-host).
-   A model running on your own machine or network — `http://192.168.0.10:8080` — usually has no key:
+   the container, not `127.0.0.1`; [Connect your own model](Models.md) has the address and the port
+   of each model server and how open the server has to be on your system.
+   A model running on your own machine or network — `http://192.168.1.20:11434/v1` — usually has no key:
    tick **This endpoint needs no key** and nothing is sent, in the test or in a generation. The known
    local presets tick it for you; hosted providers keep it unticked and cannot be saved without one.
 
@@ -293,6 +296,7 @@ wait for you. More in [Ask the agents](Loops.md#ask-the-agents).
 ## If something looks wrong
 
 [Troubleshooting.md](Troubleshooting.md) covers the generated password, throttling, a stuck
-migration, a board that will not delete, an agent that is not reachable and a coding agent that
-`/mcp` refuses. Security defaults and what only you can decide:
+migration, a board that will not delete, a model the connection test cannot reach
+([Connecting a model](Troubleshooting.md#connecting-a-model)) and a coding agent that `/mcp`
+refuses. Security defaults and what only you can decide:
 [Security_defaults.md](Security_defaults.md).

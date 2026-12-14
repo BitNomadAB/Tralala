@@ -2,10 +2,10 @@
 
 ``/llms.txt`` is the short entry: how a client connects and what it asks its person for. What a
 connected client reads when it needs more lives in three documents, each a pure function of the
-settings: ``workflow_md`` (Boards, Loops and Tickets, the rules and the agents), ``tools_md`` (the
-two MCP revisions, ``ask_person`` and every tool of the catalogue, generated from it) and
-``rest_md`` (authentication, the envelope, the routes and the limits). None holds an id, data or a
-secret, and none writes an address.
+settings: ``workflow_md`` (Boards, Loops and Tickets, where things run, the rules and the
+agents), ``tools_md`` (the two MCP revisions, ``ask_person`` and every tool of the catalogue,
+generated from it) and ``rest_md`` (authentication, the envelope, the routes and the limits).
+None holds an id, data or a secret, and none writes an address.
 """
 
 from __future__ import annotations
@@ -29,9 +29,42 @@ from .mcp_protocol import LEGACY_VERSION, PROTOCOL_VERSION
 BACK_TO_ENTRY = "How to connect and where a key comes from: `/llms.txt` at this address."
 """The line under each document's H1 that points back at the entry."""
 
+WHERE_THINGS_RUN: tuple[str, ...] = (
+    "## Where things run",
+    "",
+    "This is the standard Docker install, the way Tralala is installed on every operating",
+    "system; an installation run from source, for developing Tralala, differs where it says so.",
+    "",
+    "- Tralala runs as two containers behind one address: the backend (the service and its",
+    "  databases) and the web tier, which serves the pages and passes the API, `/mcp` and these",
+    "  documents on to the backend.",
+    "- The board's role agents are called from the backend container. Inside it the loopback",
+    "  address is the container itself, not your person's machine: a model on the machine",
+    "  Tralala runs on is `host.docker.internal`, a model on another machine is that machine's",
+    "  address on the network, and a gateway is its own address. Run from source, the loopback",
+    "  address is the machine again. How open the model server has to be, one step at a time",
+    "  from the least open choice, is in the guide Connect your own model",
+    "  (`public_docs/Models.md` in Tralala's repository) and in the hint a failed connection",
+    "  test gives.",
+    "- You run on your person's machine and reach Tralala at the address you read this",
+    "  document from, with `/mcp` in place of its path.",
+    "- Tralala reads a board's repositories from their Git host (GitHub, or its mirror of",
+    "  another HTTPS Git host) at the newest commit of the linked branch, never from your",
+    "  person's disk. You read your person's own checkout, which may be ahead of or behind that",
+    "  commit; `read_instructions` lists the repositories Tralala reads under `check_first`,",
+    "  with the commit it read last.",
+    "- A key never configures agents: no key can hold the `agents:*` scopes. When your person",
+    "  wants a model connected, guide them through Settings -> Agents -> New agent, the provider",
+    "  preset for their model server and Test connection, and leave the form to them.",
+    "",
+)
+"""``## Where things run`` of ``/llms/workflow.md``: the install, the role agents' models, the
+coding agent, the repositories and the agent settings, with no address, id or data."""
+
 
 def workflow_md(_settings: Settings) -> str:
-    """``/llms/workflow.md``: the shared workspace, the rules that never change, the agents."""
+    """``/llms/workflow.md``: the shared workspace, where things run, the rules that never change,
+    the agents."""
     lines = [
         "# Working in Tralala",
         "",
@@ -239,6 +272,7 @@ def workflow_md(_settings: Settings) -> str:
         "  `422 title_invalid` names each rule it broke. A thread on a Ticket may leave it out",
         "  and is named after the Ticket; there only the length counts.",
         "",
+        *WHERE_THINGS_RUN,
         "## Rules that never change",
         "",
         "- Planning decisions are a person's: approving or resetting an analysis or a RoadMap,",

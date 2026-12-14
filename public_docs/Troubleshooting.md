@@ -7,7 +7,8 @@ facts that explain most surprises:
    is held. That is deliberate: the rate limiter, the per-board locks and the session secret live
    inside that process.
 2. **The administrator password is your own or generated, never published.** With Docker it is the
-   one in `.env`; a generated one is in `<data>/.bootstrap-password` until you change it.
+   one in `.env`; only a well-known placeholder there makes Tralala generate one, which
+   `docker compose exec backend cat /data/.bootstrap-password` shows until you change it.
 3. **A board is a directory.** `<data>/boards/<uuid>/` holds the database and the uploaded files; if
    one is removed without the other, the board is broken. Use the API, never `rm`.
 
@@ -28,10 +29,13 @@ facts that explain most surprises:
 ## Sign-in and accounts
 
 - **Login fails after a fresh install** — the bootstrap password only applies while no account
-  exists. If it was empty or a placeholder, read the generated one from `<data>/.bootstrap-password`.
+  exists, so a password written into `.env` after the first start changes nothing. If it was a
+  placeholder, read the generated one with
+  `docker compose exec backend cat /data/.bootstrap-password` (from source:
+  `<data>/.bootstrap-password`).
 - **Set a password in `.env` but it does not work** — `admin`, `password`, `change-me`, `changeme`,
   `tralala-dev-1` and an empty value are all treated as "no password chosen", so a generated one was
-  written instead. Read the file.
+  written instead. Read it with the command above.
 - **Locked out after repeated attempts** — the sign-in throttle answers `429` with
   `details.retry_after_seconds`. Wait that long. Restarting the backend clears it, which also means a
   restart forgives an attacker; the throttle is a brake, not a lockout policy.
@@ -90,6 +94,63 @@ installation's address and the key: `/llms.txt` at that address opens with how t
 - **`403` with "Forbidden: the Origin '…' is not allowed"** — the request carried an `Origin` header
   that is neither the origin of `TRALALA_PUBLIC_URL` nor one in `TRALALA_CORS_ORIGINS`. A request
   without one passes.
+
+## Connecting a model
+
+**Test connection** in the agent form (**Settings → Agents**) says what went wrong in one line.
+The messages below are quoted as the test writes them, so you can search this page for the words
+you see. Tralala calls the model from its backend container, and
+[Connect your own model](Models.md) has the addresses, the ports and the steps from the least open
+network choice to the widest.
+
+- **"Could not reach the endpoint (ConnectError). From the Tralala container, 127.0.0.1 is the
+  container itself. …"** — the address is `127.0.0.1` or `localhost`, which inside the container
+  is the container, not your machine. Use `http://host.docker.internal:<port>/v1` for a model on
+  the same machine (the presets do), or the other machine's address on your network. When the test
+  then gives the next message, follow the steps the hint names.
+- **"Could not reach the endpoint (ConnectError)"** with nothing after it — nothing answered at
+  that address and port. Check, in this order: that the model server runs; that the port in the
+  address is the one it listens on (Ollama 11434, llama.cpp 8081 as the guide starts it, vLLM 8000,
+  LM Studio 1234); that it listens on an address the container reaches (on Linux with Docker
+  Engine a server that listens only on `127.0.0.1` does not answer `host.docker.internal`: let it
+  listen on the Docker bridge, step 2 of
+  [How open the model server is](Models.md#how-open-the-model-server-is-one-step-at-a-time)); and,
+  for another machine, that its firewall lets the port through. "The model call did not reach the
+  endpoint (ConnectError)" means the same for the trial completion.
+- **"Could not reach the endpoint (ConnectTimeout)"** — the connection was neither answered nor
+  refused, which is what a firewall that drops traffic looks like. On Linux, a firewall such as
+  `ufw` or `firewalld` may block traffic from Docker's networks to the model server's port: let the
+  Docker networks through to that one port. For a model on another machine, check that machine's
+  firewall.
+- **"The endpoint answered without TLS: it speaks plain HTTP, so use http:// instead of
+  https://."** — the address starts with `https://`, but the model server has no certificate. Change
+  it to `http://`.
+- **"Connected; 0 model(s) reported"**, and then the model call is refused or answers with
+  something that is not a chat completion — the address probably reaches Tralala's own web page,
+  not a model. That happens with port 8080, where Tralala's web tier is published by default
+  (`TRALALA_HTTP_PORT`) and where llama.cpp's server starts unless told otherwise. Start the model
+  server on another port (`llama-server --port 8081`, as the **llama.cpp (local)** preset expects)
+  and use that port in the address.
+- **"Endpoint answered HTTP 404"** — something answered, but not with a model list at that path.
+  The API base URL of an OpenAI-compatible server usually ends in `/v1`; check it against the
+  server's documentation.
+- **"Endpoint rejected the credentials (HTTP 401)"** (or `403`) — the endpoint wants a key. Untick
+  **This endpoint needs no key** and paste the key the gateway or the provider gave you.
+- **"The model did not answer within 30 s, the connection test's own limit; a generation waits as
+  long as the agent's timeout allows"** — the server was reached, but the model took longer than the
+  test waits. A large or reasoning model on a small machine can need minutes for its first answer;
+  a generation waits for the agent's own **Timeout**. Leave **Maximum answer length (tokens)**
+  empty while you test: a tiny limit can fail a reasoning model before it answers.
+- **"Private network endpoints are disabled"** — the installation sets
+  `TRALALA_AGENTS_ALLOW_PRIVATE_ENDPOINTS=false`, which refuses every private and loopback address,
+  `host.docker.internal` included. Set it back to `true` (the default) in `.env` and recreate the
+  backend with `docker compose up -d backend`, or use a model at a public address.
+- **The model server runs inside WSL 2, not in Windows** — Microsoft documents that Windows reaches
+  a server in WSL 2 at `localhost`, so start as for a server in Windows, at step 1 of
+  [the steps](Models.md#how-open-the-model-server-is-one-step-at-a-time), and climb them inside WSL
+  when the test does not connect.
+- **Tralala runs from source, not in Docker** — `127.0.0.1` is your machine again and
+  `host.docker.internal` does not resolve there: use `http://127.0.0.1:<port>/v1`.
 
 ## Boards, backups and files
 

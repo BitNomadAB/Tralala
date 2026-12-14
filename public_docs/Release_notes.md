@@ -104,6 +104,17 @@ Read this one before upgrading an installation that a coding agent connects to:
   agent opens one with `open_private_thread`, and the REST calls are `POST` and
   `GET .../discussions/{id}/private` ([API](API.md)).
 
+Worth knowing when you connect a model of your own:
+
+- **The llama.cpp preset proposes port 8081, and vLLM and LM Studio have presets of their own.**
+  Tralala's web page is published on port 8080, which is also llama.cpp's own default port, so the
+  preset **llama.cpp (local)** now points at `http://host.docker.internal:8081/v1`: start
+  `llama-server` with `--port 8081`. **vLLM (local)** points at port 8000 and **LM Studio (local)**
+  at port 1234. An agent saved with the old address keeps it, and nothing about it changes; the
+  agent form then shows it under **Custom / self-hosted (OpenAI-compatible)**. The address example
+  in the agent form starts from `host.docker.internal`, and the hint after a failed connection test
+  gives the least open network choice first. [Connect your own model](Models.md) has the steps.
+
 Worth knowing when you work on the code:
 
 - **The CI workflow runs only when a person starts it.** No push and no pull request starts it any

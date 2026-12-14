@@ -19,9 +19,37 @@ A role agent whose connection test found tool calling (Settings lists it as *rea
 with tools*) reads the board's repositories itself during an analysis or RoadMap run, through three
 read-only tools that Tralala answers from the run's commit. Those are not the worker tools below and
 need no key; any other role agent gets a fixed selection of files. See
-[How a run reads the code](Repositories.md#how-a-run-reads-the-code).
+[How a run reads the code](Repositories.md#how-a-run-reads-the-code). How a role agent is connected
+to a model of your own is in [Connect your own model](Models.md).
 
 This page is about the outside one.
+
+## Where things run
+
+A coding agent that helps its person set Tralala up needs the same picture of the installation as
+the person. This is the standard Docker install, the way Tralala is installed on every operating
+system ([Installation](Installation.md)); an installation run from source, for developing
+Tralala, differs where it says so. `/llms/workflow.md` tells a connected agent the same.
+
+- Tralala runs as two containers behind one address: the backend (the service and its databases)
+  and the web tier, which serves the pages and passes the API, `/mcp`, `/llms.txt` and the
+  documents under `/llms/` on to the backend.
+- The board's role agents are called from the backend container. Inside it `127.0.0.1` is the
+  container itself, not the person's machine: a model on the machine Tralala runs on is
+  `host.docker.internal`, a model on another machine is that machine's address on the network, and
+  a gateway is its own address. Run from source, `127.0.0.1` is the machine again. How open the
+  model server has to be, one step at a time from the least open choice, is in
+  [Connect your own model](Models.md) and in the hint a failed connection test gives.
+- The coding agent runs on the person's machine and reaches Tralala at `<your URL>/mcp`
+  ([Connect](#2-connect)).
+- Tralala reads a board's repositories from their Git host (GitHub, or its mirror of another HTTPS
+  Git host) at the newest commit of the linked branch, never from the person's disk
+  ([Repositories](Repositories.md)). The coding agent reads the person's own checkout, which may be
+  ahead of or behind that commit; `read_instructions` lists the repositories Tralala reads under
+  `check_first`, with the commit it read last.
+- A key never configures agents: no key can hold the `agents:*` scopes. When the person wants a
+  model connected, the coding agent guides them through **Settings → Agents → New agent**, the
+  provider preset for their model server and **Test connection**, and leaves the form to them.
 
 ## 1. Get a key
 

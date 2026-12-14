@@ -238,7 +238,48 @@ def test_the_workflow_and_the_instructions_describe_both_paths(workflow: str) ->
     assert "work in a Loop without a plan" in CATALOGUE["create_ticket"].description
 
 
+WHERE_THINGS_RUN = (
+    "two containers behind one address",
+    "called from the backend container",
+    "`host.docker.internal`",
+    "on your person's machine",
+    "never from your person's disk",
+    "`check_first`",
+    "no key can hold the `agents:*` scopes",
+    "Settings -> Agents -> New agent",
+    "Test connection",
+)
+"""The five points of ``## Where things run``: the install, the role agents' models, the coding
+agent, the repositories and the agent settings that a key never changes."""
+
+
+def test_the_workflow_says_where_things_run_and_the_instructions_point_at_it(
+    settings: Settings, workflow: str
+) -> None:
+    where = _section(workflow, "Where things run")
+    assert where.startswith("This is the standard Docker install")
+    for part in WHERE_THINGS_RUN:
+        assert part in where, part
+    assert "Connect your own model" in where and "`public_docs/Models.md`" in where
+    order = ("## The shared workspace", "## Where things run", "## Rules that never change")
+    assert [workflow.index(heading) for heading in order] == sorted(
+        workflow.index(heading) for heading in order
+    )
+    assert "under Where things run in /llms/workflow.md" in INSTRUCTIONS
+    entry = llms_txt(settings)
+    assert "where Tralala, its models and the repositories run" in " ".join(entry.split())
+
+
 AGENT_USAGE = Path(__file__).resolve().parents[3] / "public_docs" / "Agent_usage.md"
+
+
+def test_agent_usage_says_where_things_run_and_links_the_model_guide() -> None:
+    text = AGENT_USAGE.read_text(encoding="utf-8")
+    where = " ".join(text.split("\n## Where things run\n", 1)[1].split("\n## ", 1)[0].split())
+    for part in WHERE_THINGS_RUN:
+        assert part.replace("your person", "the person").replace("->", "→") in where, part
+    assert "[Connect your own model](Models.md)" in where
+    assert text.index("## Where things run") < text.index("## 1. Get a key")
 TOOL_ROW = re.compile(r"^\| `(\w+)` \| (.+?) \| ", re.MULTILINE)
 
 
