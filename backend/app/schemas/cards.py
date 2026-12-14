@@ -185,6 +185,15 @@ class TicketFaceOut(OutModel):
     steps: list[str]
 
 
+class TicketReturnedOut(OutModel):
+    """A Ticket's open return: why a person sent the work back from the review column, who and
+    when."""
+
+    reason: str
+    actor_name: str
+    created_at: str
+
+
 class CardOut(OutModel):
     id: str
     board_id: str
@@ -258,6 +267,13 @@ class CardOut(OutModel):
             "When a key (an API token) took the Ticket and has not reported on it since (a "
             "comment, a wait or a completion): the earliest such key's first move, ISO 8601 UTC; "
             "null otherwise and for a person's move. Computed on every read, never stored"
+        ),
+    )
+    returned: TicketReturnedOut | None = Field(
+        default=None,
+        description=(
+            "The open return: a person sent the work back from the review column with this "
+            "reason and it was not completed since; null otherwise"
         ),
     )
 

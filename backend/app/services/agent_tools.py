@@ -231,8 +231,9 @@ def tool_catalog() -> dict[str, AgentTool]:
                 "Read one Ticket with acceptance criteria, evidence, checklist, comments, the "
                 "notes a person wrote on it (person_notes, which no key can write), its "
                 "newest 50 attachments (read_attachment reads a text one), current column, "
-                "version, the keys of the POC decisions recorded on it (poc_decisions) and the "
-                "actions that are allowed right now."
+                "version, the keys of the POC decisions recorded on it (poc_decisions), "
+                "returned (why a person sent the work back from review, who and when; null "
+                "unless it was) and the actions that are allowed right now."
             ),
             scopes=("cards:read",),
             input_schema=_object(

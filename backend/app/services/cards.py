@@ -164,6 +164,8 @@ class CardService:
         counts = repos.cards.counts(ids)
         # One read for every listed card: when a key took each one and has not reported since.
         unreported = repos.cards.unreported_since(ids)
+        # One read for every listed card: the open return of each that was sent back.
+        returns = repos.returns.open_for_cards(ids)
         readiness: dict[str, ReadinessItem] = {}
         if loop.current_plan_id:
             for item in self.plans.readiness(repos, loop)["items"]:
@@ -179,6 +181,7 @@ class CardService:
                 readiness.get(row.id),
                 loop_closed=closed,
                 unreported_since=unreported[row.id],
+                returned=returns.get(row.id),
             )
             for row in rows
         ]

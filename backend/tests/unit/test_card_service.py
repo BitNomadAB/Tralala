@@ -177,7 +177,7 @@ def test_an_entry_is_the_row_its_labels_counts_and_readiness_in_the_former_key_o
     }
     entry = w.service.get(BOARD_ID, LOOP, "c")
     assert list(entry)[:2] == ["id", "list_id"]
-    assert list(entry)[-23:] == [
+    assert list(entry)[-24:] == [
         "workplace",
         "waiting_for",
         "waiting_reason",
@@ -201,7 +201,9 @@ def test_an_entry_is_the_row_its_labels_counts_and_readiness_in_the_former_key_o
         "state",
         "needs_person",
         "unreported_since",
+        "returned",
     ]
+    assert entry["returned"] is None
     assert entry["labels"] == [
         {"id": "bug", "name": "Bug", "color": "#ff0000"},
         {"id": "idea", "name": "Idea", "color": "#00ff00"},

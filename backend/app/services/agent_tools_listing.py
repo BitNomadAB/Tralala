@@ -1,9 +1,10 @@
 """The Ticket list a worker chooses from, and the summaries a person reads.
 
 ``list_tickets`` answers which Tickets there are and where each stands, never what one says: a row
-is its id, key, title, Loop, column, Phase, owner, state (ready, needs input, blocked) and
-workplace. Filters narrow it (a Loop, a column, an owner, a Phase, the state, the workplace, the
-wait, what needs a person, whether the task is a person's, a label, a priority, a due date, a
+is its id, key, title, Loop, column, Phase, owner, state (ready, needs input, blocked), workplace
+and whether a person sent its work back. Filters narrow it (a Loop, a column, an owner, a Phase,
+the state, the workplace, the wait, what needs a person, whether the task is a person's, whether
+it was sent back, a label, a priority, a due date, a
 missing or stale summary, words; ``agent_tools_filters``), and a worker reads the one it chose
 with ``read_ticket``, so a list costs the same whatever the Tickets say. Whatever the filters and
 the page, ``unreported`` names the Tickets on the board the calling key took and has not reported on
@@ -111,6 +112,7 @@ def ticket_row(card: CardEntry, *, loop_key: str, column: str, brief: bool = Fal
         "human_action_required": card["human_action_required"],
         "assignee": card["assignee_name"],
         "completed": card["completed_at"] is not None,
+        "returned": card["returned"] is not None,
     }
 
 
@@ -369,7 +371,8 @@ def listing_tools(board_id: ArgumentSchema) -> list[AgentTool]:
                 "key, title, Loop, column, Phase, state (ready, needs_input or blocked; not_done "
                 "when its Loop was closed before it was done), "
                 "workplace (codebase, outside or unknown), whether the task is a person's, and "
-                "who has it. Work for a coding session: workplace codebase, state ready, "
+                "who has it, and whether a person sent its work back (returned; read_ticket says "
+                "why). Work for a coding session: workplace codebase, state ready, "
                 "human_action_required false. What needs a person: needs_person true. Choose "
                 "one, then read it with read_ticket. The open Loops' open Tickets unless "
                 "include_completed is true. Whatever the filters, unreported names the Tickets on "
@@ -407,6 +410,10 @@ def listing_tools(board_id: ArgumentSchema) -> list[AgentTool]:
                     ),
                     "human_action_required": _boolean(
                         "Optional: only Tickets a person must do (true) or only the others (false)"
+                    ),
+                    "returned": _boolean(
+                        "Optional: only Tickets a person sent back from review and that were not "
+                        "completed since (true), or only the others (false)"
                     ),
                     "label": string_argument("Optional label name"),
                     "priority": string_argument("Optional: " + ", ".join(PRIORITIES)),
