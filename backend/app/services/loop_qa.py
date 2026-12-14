@@ -40,6 +40,7 @@ from ..schemas.loops import (
     QaScenario,
 )
 from .boards import board_workflow_mode
+from .cards_writes import complete_at_acceptance
 from .decision_requests import AskedThrough, open_questions, with_asked_through
 from .idempotency import remember, request_fingerprint, stored_answer
 from .lists import BoardChecks
@@ -94,21 +95,28 @@ def _check_version(loop: LoopsRow, expected: int) -> None:
 
 def check_unfinished_seen(
     unfinished: list[OpenDeliveryTicket], payload: ImplementationAcceptance
-) -> None:
-    """Accepting without the unfinished Tickets applies to the ones the person saw: with
-    ``accept_unfinished``, ``unfinished_ids`` must be exactly the Tickets not completed now, as an
-    approval is bound to the revisions it read. Another set (one completed, reopened or added
-    since) is ``409 unfinished_changed`` with the current list under ``details.open``, so the
-    person decides on that one."""
-    if not payload.accept_unfinished:
-        return
-    seen = set(payload.unfinished_ids or ())
-    if seen != {ticket["id"] for ticket in unfinished}:
+) -> list[OpenDeliveryTicket]:
+    """What the person says of the Tickets not completed applies to the ones they saw: the ones
+    they call done (``completed_tickets``) and, with ``accept_unfinished``, the ones they leave
+    (``unfinished_ids``) must together be exactly the Tickets not completed now, as an approval is
+    bound to the revisions it read. Another set (one completed, reopened or added since, or one
+    left out) is ``409 unfinished_changed`` with the current list under ``details.open``, so the
+    person decides on that one. Returns the Tickets called done, in the Loop's order."""
+    done = set(payload.completed_tickets)
+    if not payload.accept_unfinished and not done:
+        return []
+    left = set(payload.unfinished_ids or ()) if payload.accept_unfinished else set[str]()
+    if done | left != {ticket["id"] for ticket in unfinished}:
         raise Conflict(
             "The Tickets that are not done have changed since you saw them",
             code=UNFINISHED_CHANGED,
             details={"open": unfinished},
         )
+    return [ticket for ticket in unfinished if ticket["id"] in done]
+
+
+def _keys(tickets: list[OpenDeliveryTicket]) -> list[str]:
+    return [ticket["ticket_key"] or ticket["id"] for ticket in tickets]
 
 
 class LoopQaService:
@@ -155,6 +163,58 @@ class LoopQaService:
 
     _delivery_baseline = staticmethod(delivery_baseline)
 
+    def _settle_open(
+        self,
+        repos: BoardRepositories,
+        loop: LoopsRow,
+        actor: ActorContext,
+        payload: ImplementationAcceptance,
+        *,
+        refusal: str,
+    ) -> tuple[list[OpenDeliveryTicket], list[OpenDeliveryTicket]]:
+        """The Tickets not completed, settled as the person said, inside the caller's writer:
+        the ones called done are completed (``complete_at_acceptance``) and the rest are left.
+        Anything not accounted for refuses before a Ticket is written (``409 unfinished_changed``
+        or ``409 ticket_blocked``). Returns the ones completed and the ones left."""
+        still_open = open_delivery(repos, loop)
+        done = check_unfinished_seen(still_open, payload)
+        unfinished = [ticket for ticket in still_open if ticket not in done]
+        if unfinished and not payload.accept_unfinished:
+            raise Conflict(refusal, code="ticket_blocked", details={"open": unfinished})
+        for ticket in done:
+            card = repos.cards.get(ticket["id"])
+            if card is not None:
+                complete_at_acceptance(repos, actor, card, new_id=self._new_id, now=self._now)
+        return done, unfinished
+
+    def _name_settled(
+        self,
+        repos: BoardRepositories,
+        actor: ActorContext,
+        loop_id: str,
+        done: list[OpenDeliveryTicket],
+        unfinished: list[OpenDeliveryTicket],
+    ) -> None:
+        """The Loop's activity names the Tickets the decision completed and the ones it left."""
+        if done:
+            self._log(
+                repos,
+                actor,
+                "loop.accepted_as_done",
+                loop_id,
+                {"tickets": _keys(done)},
+                self._now(),
+            )
+        if unfinished:
+            self._log(
+                repos,
+                actor,
+                "loop.accepted_unfinished",
+                loop_id,
+                {"tickets": _keys(unfinished)},
+                self._now(),
+            )
+
     # --- implementation acceptance ---------------------------------------------
 
     def accept_implementation(
@@ -164,7 +224,9 @@ class LoopQaService:
         loop_id: str,
         payload: ImplementationAcceptance,
     ) -> Entry:
-        """A person accepts the implementation. Delivery Tickets that are not completed refuse it
+        """A person accepts the implementation and says what happened to each delivery Ticket
+        that is not completed (``_settle_open``). The ones they call done (``completed_tickets``)
+        are completed by this decision, whatever the plan's order. The rest refuse it
         (``409 ticket_blocked``, naming them) unless the person accepts it without them
         (``accept_unfinished``) that they saw (``unfinished_ids``, ``check_unfinished_seen``):
         they stay as they are, the decision and the activity name them, and once the Loop is
@@ -175,9 +237,15 @@ class LoopQaService:
 
         A person may also accept it in the editor through a key with the right (AGENTS.md rule
         11a), but only the plain acceptance that hands the Loop to its QA: closing a Loop, passing
-        QA with it or leaving Tickets unfinished stays a decision in Tralala."""
+        QA with it or leaving Tickets unfinished stays a decision in Tralala. Calling Tickets done
+        is a signed-in person's own session only (``require_human``): no key carries it, the
+        editor form and a Fasttrack key included."""
         actor.require_person_or_editor_decision("Accepting implementation as complete")
         actor.require("loops:review")
+        if payload.completed_tickets:
+            # Completing Tickets out of the plan's order, and confirming a person's Ticket, by
+            # this decision: refused to every context that came through a key.
+            actor.require_human("Completing Tickets with the acceptance")
         if not payload.accepted:
             raise ValidationFailure("Implementation was not accepted by the reviewer")
         board = self.board_service.ensure_active(board_id)
@@ -238,14 +306,9 @@ class LoopQaService:
                     through,
                     workflow_mode=workflow_mode,
                 )
-            unfinished = open_delivery(repos, loop)
-            check_unfinished_seen(unfinished, payload)
-            if unfinished and not payload.accept_unfinished:
-                raise Conflict(
-                    "Delivery Tickets are still open",
-                    code="ticket_blocked",
-                    details={"open": unfinished},
-                )
+            done, unfinished = self._settle_open(
+                repos, loop, actor, payload, refusal="Delivery Tickets are still open"
+            )
             accepted_poc_keys = (
                 self._accept_open_poc_decisions(repos, loop_id, actor, self._now())
                 if payload.accept_open_poc_decisions
@@ -257,14 +320,16 @@ class LoopQaService:
                 for ticket in unplanned_tickets(repos, loop)
                 if ticket["completed_at"] is None and ticket["archived_at"] is None
             ]
-            unfinished_keys = [ticket["ticket_key"] or ticket["id"] for ticket in unfinished]
             extra: dict[str, object] = {
                 "qa_status": payload.qa_status,
                 "attestation": payload.attestation,
             }
-            if unfinished_keys:
-                # The decision names what it left unfinished, so the history snapshot holds it.
-                extra["unfinished"] = unfinished_keys
+            # The decision names what it completed and what it left unfinished, so the history
+            # snapshot holds both.
+            if done:
+                extra["completed"] = _keys(done)
+            if unfinished:
+                extra["unfinished"] = _keys(unfinished)
             if accepted_poc_keys:
                 extra["accepted_poc_decisions"] = accepted_poc_keys
             extra = with_asked_through(extra, through, actor)
@@ -277,15 +342,7 @@ class LoopQaService:
                 feedback=payload.note,
                 extra=extra,
             )
-            if unfinished_keys:
-                self._log(
-                    repos,
-                    actor,
-                    "loop.accepted_unfinished",
-                    loop_id,
-                    {"tickets": unfinished_keys},
-                    self._now(),
-                )
+            self._name_settled(repos, actor, loop_id, done, unfinished)
             if payload.qa_status in {"passed", "fasttrack_verified"}:
                 if payload.qa_status == "passed":
                     self._validate_attestation(payload.attestation)
@@ -336,6 +393,7 @@ class LoopQaService:
                     workflow_mode=workflow_mode,
                 )
                 finalized["unplanned_open"] = unplanned_open
+                finalized["completed"] = done
                 finalized["unfinished"] = unfinished
                 if payload.accept_open_poc_decisions:
                     finalized["accepted_poc_decisions"] = accepted_poc_keys
@@ -363,6 +421,7 @@ class LoopQaService:
             result["finalized"] = False
             result["stage"] = loop.stage
             result["unplanned_open"] = unplanned_open
+            result["completed"] = done
             result["unfinished"] = unfinished
             if payload.accept_open_poc_decisions:
                 result["accepted_poc_decisions"] = accepted_poc_keys
@@ -422,27 +481,24 @@ class LoopQaService:
     ) -> Entry:
         """A person closes a Loop without a plan in one decision, inside the caller's writer: no
         QA cycle, no QA Task and no QA decision. Its Tickets that are neither completed nor
-        archived refuse it (``409 ticket_blocked``, naming them) unless the person accepts it
-        without the ones they saw (``check_unfinished_seen``); the decision says the Loop had no
-        plan and names what it left, and the history records ``qa_status`` ``not_run``. The
-        payload's ``qa_status`` and ``attestation`` are not read: there is no QA to report on."""
-        unfinished = open_delivery(repos, loop)
-        check_unfinished_seen(unfinished, payload)
-        if unfinished and not payload.accept_unfinished:
-            raise Conflict(
-                "The Loop's Tickets are still open",
-                code="ticket_blocked",
-                details={"open": unfinished},
-            )
+        archived refuse it (``409 ticket_blocked``, naming them) unless the person calls them done
+        or accepts it without the ones they saw (``_settle_open``); the decision says the Loop had
+        no plan and names what it completed and what it left, and the history records
+        ``qa_status`` ``not_run``. The payload's ``qa_status`` and ``attestation`` are not read:
+        there is no QA to report on."""
+        done, unfinished = self._settle_open(
+            repos, loop, actor, payload, refusal="The Loop's Tickets are still open"
+        )
         accepted_poc_keys = (
             self._accept_open_poc_decisions(repos, loop.id, actor, self._now())
             if payload.accept_open_poc_decisions
             else []
         )
-        unfinished_keys = [ticket["ticket_key"] or ticket["id"] for ticket in unfinished]
         extra: dict[str, object] = {"without_plan": True}
-        if unfinished_keys:
-            extra["unfinished"] = unfinished_keys
+        if done:
+            extra["completed"] = _keys(done)
+        if unfinished:
+            extra["unfinished"] = _keys(unfinished)
         if accepted_poc_keys:
             extra["accepted_poc_decisions"] = accepted_poc_keys
         extra = with_asked_through(extra, through, actor)
@@ -455,15 +511,7 @@ class LoopQaService:
             feedback=payload.note,
             extra=extra,
         )
-        if unfinished_keys:
-            self._log(
-                repos,
-                actor,
-                "loop.accepted_unfinished",
-                loop.id,
-                {"tickets": unfinished_keys},
-                self._now(),
-            )
+        self._name_settled(repos, actor, loop.id, done, unfinished)
         # No refresh_stage: the history records the stage the Loop was closed in, and the Loop
         # goes straight to completed.
         repos.loops.set_approval(
@@ -480,6 +528,7 @@ class LoopQaService:
         )
         # Every Ticket of such a Loop is its work, so none is named again as work outside a plan.
         finalized["unplanned_open"] = []
+        finalized["completed"] = done
         finalized["unfinished"] = unfinished
         if payload.accept_open_poc_decisions:
             finalized["accepted_poc_decisions"] = accepted_poc_keys

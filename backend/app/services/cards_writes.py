@@ -410,6 +410,38 @@ def invalidate_after_reopen(
     )
 
 
+def complete_at_acceptance(
+    repos: BoardRepositories,
+    actor: ActorContext,
+    card: CardsRow,
+    *,
+    new_id: Callable[[], str],
+    now: Callable[[], str],
+) -> None:
+    """A person says, while accepting the implementation, that an open delivery Ticket is done.
+    What they say stands: the Ticket is completed whatever the plan's order, an open wait or the
+    archive say, it goes where a completion puts it (``placement``), and one only a person can do
+    counts as confirmed by them. Its activity keeps how it was completed (``at_acceptance``) and
+    the wait it was completed past, which is left as it was. The caller has checked that the actor
+    is a signed-in person in their own session (``require_human``) and that the Ticket is one of
+    the Loop's open delivery Tickets."""
+    timestamp = now()
+    changes: CardChanges = placement(repos, card, done=True)
+    changes.update(completed_at=timestamp, version=card.version + 1, updated_at=timestamp)
+    logged: dict[str, object] = {"completed": {"before": False, "after": True}}
+    if "list_id" in changes:
+        logged["list_id"] = {"before": card.list_id, "after": changes["list_id"]}
+    logged["at_acceptance"] = True
+    if card.required_actor == "human":
+        changes["human_confirmed_at"] = timestamp
+        changes["human_confirmed_by_actor_id"] = actor.actor_id
+        logged["human_confirmation"] = {"actor_id": actor.actor_id}
+    if card.waiting_for != "nothing":
+        logged["waiting_for"] = card.waiting_for
+    repos.cards.update(card.id, changes)
+    log_card(repos, actor, "card.updated", card.id, logged, new_id=new_id, now=now)
+
+
 def apply_update(
     repos: BoardRepositories,
     actor: ActorContext,

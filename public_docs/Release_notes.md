@@ -130,6 +130,16 @@ Worth knowing when you work on the code:
 
 Worth knowing when you look at the dashboard:
 
+- **Closing a Loop says, for each open Ticket, whether it is done.** The dialog that accepts the
+  implementation, or closes a Loop without a plan, lists every Ticket not completed with **Done**
+  and **Not done**, and **All done** and **All not done** answer for all of them. The Tickets
+  marked **Done** are completed by that one decision, whatever the plan's order or a wait say, and
+  a Ticket only a person can do counts as confirmed by them; the rest read **Not done** in the
+  completed Loop. Until now each Ticket had to be completed one at a time, in the plan's order, or
+  every open one was left. `POST .../completion` takes the ids as `completed_tickets`; together
+  with `unfinished_ids` they must be exactly the Tickets not completed (`409 unfinished_changed`
+  otherwise). Only a signed-in person in Tralala can call Tickets done: a key, the editor's form
+  and `fasttrack_decide` included, gets `403 human_action_required`.
 - **An agent that could not answer says why, and the others' answers stand.** A role or a board
   agent whose call failed leaves an entry under its name in the thread: its provider could not be
   reached, did not answer in time or answered with an error status, its answer could not be read,
@@ -256,7 +266,7 @@ Worth knowing when you look at the dashboard:
   `discussions:read` for the notices and `discussions:write` for the new tools that write.
 - **A Loop can be closed without the Tickets that are not done.** Accepting the implementation
   was refused while a delivery Ticket was open, with no way past it. The dialog now names those
-  Tickets and a person may choose **Accept without them**; in the completed Loop each one reads
+  Tickets and a person may mark them **Not done**; in the completed Loop each one reads
   **Not done** (`state: not_done`) and never counts as done. The same state now shows on every
   Ticket that was not completed before its Loop was completed or cancelled, where it read Ready.
 - **A page of a board updates itself.** What an agent or another person changes shows within five

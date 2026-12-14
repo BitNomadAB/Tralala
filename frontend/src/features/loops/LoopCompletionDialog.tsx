@@ -53,8 +53,8 @@ function PlannedCompletionDialog({
   const [results, setResults] = useState("");
   const [note, setNote] = useState("");
   const [acceptOpenPoc, setAcceptOpenPoc] = useState(true);
-  // Delivery Tickets that are not done hold the acceptance up until the person accepts without the
-  // ones shown; the choice lapses when the list changes.
+  // Delivery Tickets that are not completed hold the acceptance up until the person has said for
+  // each one shown whether it is done; the choices lapse when the list changes.
   const facts = useClosingFacts(boardId, loop.id);
   const { unfinished } = facts;
   // Who accepted the implementation and how, once someone has.
@@ -68,7 +68,7 @@ function PlannedCompletionDialog({
   );
   const queries = [...facts.queries, documents, ...(loop.qa ? [cycle] : [])];
   const choice = useUnfinishedChoice(unfinished);
-  const heldByUnfinished = isHuman && unfinished.length > 0 && !choice.accepted;
+  const heldByUnfinished = isHuman && unfinished.length > 0 && !choice.decided;
   const unfinishedId = useId();
   const isFasttrackQuickClose = workflowMode === "fasttrack";
   const reviewing = loop.qa?.open === true && loop.stage === "awaiting_qa";
@@ -183,8 +183,8 @@ function PlannedCompletionDialog({
                   ) : null}
                   <OpenDelivery
                     tickets={unfinished}
-                    accepted={choice.accepted}
-                    onAcceptedChange={choice.setAccepted}
+                    choices={choice.choices}
+                    onChoicesChange={choice.setChoices}
                     reasonId={unfinishedId}
                     disabled={!isHuman}
                   />

@@ -155,19 +155,19 @@ test.describe("loop planning and completion", () => {
     await expect(page.getByRole("dialog", { name: "Email verification" })).toBeVisible();
   });
 
-  test("closes a Loop without the Tickets that are not done, and marks them Not done", async ({
+  test("closes a Loop by saying which open Tickets are done and which are not", async ({
     page,
   }) => {
     await login(page);
     const { candidates, headers } = await approvedAnalysis(page, "Unfinished journey");
     const plan = await page.request.post(candidates, {
       headers,
-      data: roadmap(["Write the mail", "Send the link"]),
+      data: roadmap(["Write the mail", "Send the link", "Confirm the address"]),
     });
     expect(plan.status()).toBe(201);
     await approveRoadmap(page, "Write the mail");
 
-    // One Ticket is done, the other is never started.
+    // One Ticket is completed the usual way; the other two are never started.
     await ticketRow(page, "Write the mail")
       .getByRole("button", { name: "Write the mail", exact: true })
       .click();
@@ -177,31 +177,35 @@ test.describe("loop planning and completion", () => {
     await expect(cardDialog.getByRole("region", { name: "Status" })).toContainText("Completed");
     await page.getByRole("button", { name: "Close dialog" }).click();
 
-    // The dialog names the Ticket that is not done and holds the acceptance up.
+    // The dialog names the Tickets that are not completed and holds the acceptance up.
     await loopAction(page, "Finalize Loop");
     const completion = page.getByRole("dialog", { name: /completion and QA/ });
-    await expect(completion.getByText("1 delivery Ticket is not done.")).toBeVisible();
-    await expect(
-      completion.getByRole("listitem").filter({ hasText: "Send the link" }),
-    ).toBeVisible();
+    await expect(completion.getByText(/^2 delivery Tickets are not completed\./)).toBeVisible();
+    const sent = completion.getByRole("radiogroup", { name: /Send the link/ });
+    const confirmed = completion.getByRole("radiogroup", { name: /Confirm the address/ });
     await completion.getByLabel("QA status").selectOption("passed");
     await completion.getByLabel("What was tested").fill("Manual smoke test");
     await completion.getByLabel("Results").fill("All checks passed");
     const accept = completion.getByRole("button", { name: "Accept and complete the Loop" });
     await expect(accept).toHaveAttribute("aria-disabled", "true");
 
-    // The person accepts without it, and the Loop is completed.
-    await completion.getByRole("button", { name: "Accept without it" }).click();
-    await expect(completion.getByText("Accepting without 1 delivery Ticket.")).toBeVisible();
+    // The person says one was done after all and the other was not, and the Loop is completed.
+    await sent.getByRole("radio", { name: "Done", exact: true }).check();
+    await expect(accept).toHaveAttribute("aria-disabled", "true");
+    await confirmed.getByRole("radio", { name: "Not done" }).check();
+    await expect(completion.getByText("1 done, 1 not done.")).toBeVisible();
     await accept.click();
-    await expect(page.getByRole("dialog")).toContainText("is completed");
-    await page.getByRole("button", { name: "Close dialog" }).click();
+    // By its title: the list's own note says "once the Loop is completed" before the answer came.
+    await expect(page.getByRole("dialog", { name: /is completed$/ })).toBeVisible();
+    await closeDialog(page);
     await expect(page.getByText(/Read-only: this Loop is completed/)).toBeVisible();
 
-    // The Ticket was not completed by that: it says Not done, and the other one says done.
-    await expect(ticketRow(page, "Send the link")).toContainText("Not done");
-    await expect(ticketRow(page, "Write the mail")).toContainText("done");
-    await expect(ticketRow(page, "Write the mail")).not.toContainText("Not done");
+    // The Ticket called done is completed by that; the one left says Not done.
+    await expect(ticketRow(page, "Confirm the address")).toContainText("Not done");
+    for (const title of ["Write the mail", "Send the link"]) {
+      await expect(ticketRow(page, title)).toContainText("done");
+      await expect(ticketRow(page, title)).not.toContainText("Not done");
+    }
   });
 
   test("runs a small change without a plan and closes it in one decision", async ({ page }) => {
