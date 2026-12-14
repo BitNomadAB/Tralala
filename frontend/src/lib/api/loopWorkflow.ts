@@ -198,11 +198,17 @@ export const loopWorkflowApi = {
       note?: string;
       /** Atomically approve all open POC decisions (kind 'decision') on the Loop before closing. */
       accept_open_poc_decisions?: boolean;
+      /**
+       * The ids of the Tickets not completed that the person says are done: the acceptance
+       * completes them. A signed-in person only.
+       */
+      completed_tickets?: string[];
       /** Accept although delivery Tickets are not completed; each then reads `not_done`. */
       accept_unfinished?: boolean;
       /**
-       * With `accept_unfinished`, the ids of the Tickets the person saw as not done; another set
-       * on the server is `409 unfinished_changed` with the current list.
+       * With `accept_unfinished`, the ids of the Tickets the person saw as not done. With
+       * `completed_tickets` they must be every Ticket not completed; another set on the server is
+       * `409 unfinished_changed` with the current list.
        */
       unfinished_ids?: string[];
     },

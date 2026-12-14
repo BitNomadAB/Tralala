@@ -85,7 +85,8 @@ message broker.
     answering call) through `ActorContext.require_person_or_editor_decision`, which only those four
     service methods call, and its history names the key (`taken_through`). `require_human` keeps
     refusing every context that came through a key, so a reset, QA, closing or cancelling a Loop,
-    replacing a wait, editing Info and issuing keys never take it. Tralala cannot tell that a
+    calling open Tickets done with the acceptance (`completed_tickets`), replacing a wait, editing
+    Info and issuing keys never take it. Tralala cannot tell that a
     person gave the answer; `public_docs/Security_defaults.md` states that risk.
     On a Fasttrack board (`workflow_mode = "fasttrack"`), a second opt-in exception opens
     chat-driven daily decisions through `fasttrack_decide` when all three server-side gates hold:

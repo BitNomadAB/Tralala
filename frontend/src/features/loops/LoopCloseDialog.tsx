@@ -30,9 +30,9 @@ export interface CompletionDialogProps {
  * The completion dialog of a Loop without a plan (`without_plan`): one decision of a signed-in
  * person closes it. It asks no QA question and has no QA section, and it warns about no work outside
  * a plan, since every Ticket of such a Loop is its work. The Tickets still open (`open_delivery`)
- * hold "Close the Loop" up until the person closes it without the ones shown; each one left then
- * reads Not done. The server reads only the version, the acceptance, the note and that choice with
- * the Tickets it was made for. The body waits, under one placeholder, for the Tickets still open and
+ * hold "Close the Loop" up until the person has said for each one shown whether it is done: the
+ * ones called done are completed by the closing, and each one left reads Not done. The server reads
+ * only the version, the acceptance, the note and those choices with the Tickets they were made for. The body waits, under one placeholder, for the Tickets still open and
  * the POC decisions not answered, so Close is never offered before the list it decides on has come
  * and no warning comes in above it later.
  */
@@ -51,7 +51,7 @@ export function LoopCloseDialog({
   const facts = useClosingFacts(boardId, loop.id);
   const { unfinished } = facts;
   const choice = useUnfinishedChoice(unfinished);
-  const heldByUnfinished = isHuman && unfinished.length > 0 && !choice.accepted;
+  const heldByUnfinished = isHuman && unfinished.length > 0 && !choice.decided;
   const unfinishedId = useId();
   const pocCheckboxId = useId();
 
@@ -115,8 +115,8 @@ export function LoopCloseDialog({
                 ) : null}
                 <OpenDelivery
                   tickets={unfinished}
-                  accepted={choice.accepted}
-                  onAcceptedChange={choice.setAccepted}
+                  choices={choice.choices}
+                  onChoicesChange={choice.setChoices}
                   reasonId={unfinishedId}
                   disabled={!isHuman}
                 />

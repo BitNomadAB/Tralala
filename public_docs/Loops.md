@@ -248,12 +248,13 @@ the path.
 - **Closing it.** Once every Ticket is done, the header says "Waits for you to close the Loop" and
   offers **Close Loop**; while Tickets are open, **Close Loop** is in **Loop actions**. The dialog
   **Close** *key* is one decision: "One decision closes a Loop without a plan. No QA is asked for."
-  It lists the Tickets that are still open, and **Close the Loop** waits until they are done or
-  the person chooses **Accept without it** (**Accept without them** for several). Such a Ticket
-  stays as it is and reads **Not done** in the closed Loop. The choice holds for the Tickets the
-  dialog showed: when another Ticket is open by the time the person closes, or one of them is done,
-  the Loop is not closed, the dialog shows the new list and the person chooses again. Only a
-  signed-in person closes a Loop; a key is refused (`403 human_action_required`).
+  It lists the Tickets that are still open, each with **Done** and **Not done** (and **All done**,
+  **All not done** for several), and **Close the Loop** waits until each one has an answer. A
+  Ticket marked **Done** is completed by the closing; one marked **Not done** stays as it is and
+  reads **Not done** in the closed Loop. The choices hold for the Tickets the dialog showed: when
+  another Ticket is open by the time the person closes, or one of them is done, the Loop is not
+  closed, the dialog shows the new list and the person chooses again. Only a signed-in person
+  closes a Loop; a key is refused (`403 human_action_required`).
 - **Its history.** Closing completes the Loop, which is read-only from then on, and Board history
   shows its record with **Closed without a plan** in place of the QA result. The record says
   `qa_status: not_run`, and a Ticket the Loop was closed without is kept with the disposition
@@ -901,15 +902,22 @@ plan.
 
 Accepting implementation is refused while a delivery Ticket is not completed. The dialog (**Loop
 actions**, **Finalize Loop**) names each of them: every Ticket a plan published that is not done,
-an archived one and one an earlier plan left on the Kanban included. A person either completes
-them first or chooses **Accept without them**. Nothing is changed on those Tickets by that; the
-decision and the Loop's activity record which they were, and once the Loop is completed each one
-that is still not done reads **Not done**, its history keeps it as `not_done`, and the Loop's row
-on the board page says how many there were (**2 not done** beside the Tickets done). The choice
-holds for the Tickets the dialog showed:
-when the Tickets that are not done are others by the time the person accepts (one reopened, added
-or completed meanwhile), nothing is accepted, the dialog shows the new list and holds **Accept**
-until the person chooses for that one. A token can never make this choice.
+an archived one and one an earlier plan left on the Kanban included. The plan and the work part
+ways, so the person who closes the work says for each one what happened, one at a time or with
+**All done** and **All not done**, and **Accept** waits until each one has an answer:
+
+- **Done** completes the Ticket with the acceptance, whatever the plan's order or a wait say, and
+  counts as the person's confirmation where the work is a person's. Nobody has to walk the plan's
+  order Ticket by Ticket to record work that was done.
+- **Not done** changes nothing on the Ticket. Once the Loop is completed it reads **Not done**, its
+  history keeps it as `not_done`, and the Loop's row on the board page says how many there were
+  (**2 not done** beside the Tickets done).
+
+The decision and the Loop's activity record both groups. The choices hold for the Tickets the
+dialog showed: when the Tickets that are not done are others by the time the person accepts (one
+reopened, added or completed meanwhile), nothing is accepted, the dialog shows the new list and
+holds **Accept** until the person chooses for that one. Only a signed-in person in Tralala makes
+these choices: a token, the editor's form and a Fasttrack key never do.
 
 Accepting implementation records the decision and asks whether QA was performed. If it passed
 outside Tralala, a human attestation is captured and the Loop is finalized in the same transaction.

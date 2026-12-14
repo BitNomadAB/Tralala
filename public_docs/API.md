@@ -387,7 +387,7 @@ document slots; there is no Board-level Kanban.
 | GET | `/boards/{board_id}/loops/{loop_id}/generation-runs[/{run_id}]` | Durable run state and failures |
 | POST | `/boards/{board_id}/loops/{loop_id}/generation-runs/{run_id}/cancel` | Cancels a queued or running run |
 | POST | `/boards/{board_id}/loops/{loop_id}/generation-runs/{run_id}/retry` | Starts a new run with the same inputs |
-| POST | `/boards/{board_id}/loops/{loop_id}/completion` | Human-only implementation acceptance and QA outcome; `accept_unfinished: true` with `unfinished_ids` (the Tickets the person saw) accepts although delivery Tickets are not completed. In a Loop without a plan it is the one decision that closes the Loop, with no QA ([A Loop without a plan](#a-loop-without-a-plan)) |
+| POST | `/boards/{board_id}/loops/{loop_id}/completion` | Human-only implementation acceptance and QA outcome; `completed_tickets` names the delivery Tickets not completed that are done (a signed-in person's session only), and `accept_unfinished: true` with `unfinished_ids` (the Tickets the person saw) accepts without the rest. In a Loop without a plan it is the one decision that closes the Loop, with no QA ([A Loop without a plan](#a-loop-without-a-plan)) |
 | GET | `/boards/{board_id}/loops/{loop_id}/qa` | Active or latest QA cycle with both instruction views |
 | PUT | `/boards/{board_id}/loops/{loop_id}/qa/instructions` | Supplies a scenario set (human or agent) |
 | POST | `/boards/{board_id}/loops/{loop_id}/qa/results` | Records scenario outcomes; agents may submit |
@@ -522,10 +522,12 @@ person's: a token's `PUT .../documents/info` answers `403 human_action_required`
 `POST .../completion` closes such a Loop in one decision of a signed-in person (a token gets
 `403 human_action_required`): no QA cycle, QA Task or QA decision, and the payload's `qa_status`
 and `attestation` are not read. A Ticket that is neither completed nor archived refuses it
-(`409 ticket_blocked`, the Tickets under `details.open`) unless `accept_unfinished: true` with
-`unfinished_ids` naming exactly those Tickets (otherwise `409 unfinished_changed`, as below); it
-then stays as it is and reads `state: not_done`. The decision records `without_plan: true` and the keys
-it left (`unfinished`). The answer is the completed history record: `qa_status` `not_run`,
+(`409 ticket_blocked`, the Tickets under `details.open`) unless the person says for each one
+whether it is done, as below: `completed_tickets` and, with `accept_unfinished: true`,
+`unfinished_ids` together naming exactly those Tickets (otherwise `409 unfinished_changed`). One
+called done is completed by the decision; one left stays as it is and reads `state: not_done`.
+The decision records `without_plan: true` and the keys it completed (`completed`) and left
+(`unfinished`). The answer is the completed history record: `qa_status` `not_run`,
 `without_plan: true`, the envelope's `loop.without_plan` `true`, and a Ticket left open with the
 disposition `not_done`. Once every Ticket is done, the Loop's `loop-summaries` row says "Every
 Ticket is done: a person closes the Loop with one decision; no QA." with `waiting_on: person`.
@@ -1838,16 +1840,27 @@ completed, archived or cancelled Loop refuses a completion with `409 loop_read_o
 Accepting the implementation (`POST .../completion`, a person only) is refused while a delivery
 Ticket is not completed: `409 ticket_blocked`, with the Tickets under `details.open`. Readiness
 lists the same Tickets as `open_delivery`: every Ticket a plan published that is not completed, an
-archived one and one an earlier plan left on the Kanban included. With `accept_unfinished: true`
-the person accepts without them, and `unfinished_ids` (required with it, else `422
-validation_failed`) names the Tickets the person saw as not done. The decision applies to that list
-only, as an approval applies to the revisions it read: when the Tickets not completed at the save
-are others (one reopened, added or completed since), the call is refused with `409
-unfinished_changed`, the current list under `details.open`, and nothing is recorded, so the person
-decides on the list as it is. Nothing is changed on those Tickets: the decision records their
-keys (`unfinished`), the Loop's activity names them (`loop.accepted_unfinished`), the answer lists
-them as `unfinished`, and once the Loop is completed each one that is still not completed reads
-`state: not_done`. The history snapshot keeps them with the disposition `not_done`; a snapshot
+archived one and one an earlier plan left on the Kanban included. The person says in the same
+request what happened to each of them:
+
+- `completed_tickets` lists the ids of the ones that are done. Each is completed by the
+  acceptance, whatever the plan's order, an open wait or the archive say (the wait is left as it
+  was), and a Ticket only a person can do counts as confirmed by that person. The Ticket's
+  activity says so (`at_acceptance`), the decision records the keys (`completed`), the Loop's
+  activity names them (`loop.accepted_as_done`) and the answer lists them as `completed`. Only a
+  signed-in person's own session may send it: a token, the editor's form of `ask_person` and
+  `fasttrack_decide` get `403 human_action_required`.
+- With `accept_unfinished: true` the person accepts without the rest, and `unfinished_ids`
+  (required with it, else `422 validation_failed`) names the Tickets the person saw as not done.
+  A Ticket in both lists is `422 validation_failed`.
+
+The two lists together must be exactly the Tickets not completed at the save, as an approval
+applies to the revisions it read: when they are others (one reopened, added or completed since,
+or one left out), the call is refused with `409 unfinished_changed`, the current list under
+`details.open`, and nothing is recorded, so the person decides on the list as it is. Nothing is
+changed on the Tickets left: the decision records their keys (`unfinished`), the Loop's activity
+names them (`loop.accepted_unfinished`), the answer lists them as `unfinished`, and once the Loop
+is completed each one that is still not completed reads `state: not_done`. The history snapshot keeps them with the disposition `not_done`; a snapshot
 written before this was recorded for a Loop with a plan says `open` and is never rewritten. In a
 Loop without a plan the same decision closes the Loop and its own open Tickets take the place of
 the delivery Tickets ([A Loop without a plan](#a-loop-without-a-plan)).

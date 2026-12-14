@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
@@ -63,11 +63,19 @@ function renderDialog({ withoutPlan = false } = {}) {
   return { sent, user: userEvent.setup() };
 }
 
-describe("accepting without the Tickets that are not done, when they changed meanwhile", () => {
+/** The choice `name` of the open Ticket whose key matches `key`. */
+function radio(key: RegExp, name: "Done" | "Not done") {
+  return within(screen.getByRole("radiogroup", { name: key })).getByRole("radio", { name });
+}
+
+const NEW_LIST = "2 delivery Tickets are not completed. Say for each whether it is done.";
+
+describe("saying which Tickets are done, when they changed meanwhile", () => {
   it("shows the new list after the refusal and asks the person again", async () => {
     const { sent, user } = renderDialog();
     const accept = () => screen.getByRole("button", { name: "Accept implementation" });
-    await user.click(await screen.findByRole("button", { name: "Accept without it" }));
+    await screen.findByRole("radiogroup", { name: /SES-1-PH02-003/ });
+    await user.click(radio(/SES-1-PH02-003/, "Not done"));
     await user.click(accept());
 
     expect(await screen.findByText("Could not accept")).toBeInTheDocument();
@@ -75,19 +83,22 @@ describe("accepting without the Tickets that are not done, when they changed mea
       screen.getByText("The Tickets that are not done have changed since you saw them"),
     ).toBeInTheDocument();
     // The new list is shown, and the choice made for the old one no longer holds.
-    expect(await screen.findByText("2 delivery Tickets are not done.")).toBeInTheDocument();
-    expect(screen.getByText("SES-1-PH02-004").parentElement).toHaveTextContent(
-      "SES-1-PH02-004 Turn the old export off",
-    );
+    expect(await screen.findByText(NEW_LIST)).toBeInTheDocument();
+    expect(
+      screen.getByRole("radiogroup", { name: "SES-1-PH02-004 Turn the old export off" }),
+    ).toBeInTheDocument();
+    expect(radio(/SES-1-PH02-003/, "Not done")).not.toBeChecked();
     expect(accept()).toHaveAttribute("aria-disabled", "true");
     expect(sent[0]).toMatchObject({ accept_unfinished: true, unfinished_ids: ["card-7"] });
 
-    await user.click(screen.getByRole("button", { name: "Accept without them" }));
+    await user.click(radio(/SES-1-PH02-003/, "Not done"));
+    await user.click(radio(/SES-1-PH02-004/, "Done"));
     await user.click(accept());
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]).toMatchObject({
+      completed_tickets: ["card-9"],
       accept_unfinished: true,
-      unfinished_ids: ["card-7", "card-9"],
+      unfinished_ids: ["card-7"],
     });
     expect(await screen.findByText("Implementation accepted")).toBeInTheDocument();
   });
@@ -95,11 +106,13 @@ describe("accepting without the Tickets that are not done, when they changed mea
   it("does the same when closing a Loop without a plan", async () => {
     const { sent, user } = renderDialog({ withoutPlan: true });
     const close = () => screen.getByRole("button", { name: "Close the Loop" });
-    await user.click(await screen.findByRole("button", { name: "Accept without it" }));
+    await screen.findByRole("radiogroup", { name: /SES-1-PH02-003/ });
+    await user.click(radio(/SES-1-PH02-003/, "Done"));
     await user.click(close());
 
     expect(await screen.findByText("Could not close the Loop")).toBeInTheDocument();
-    expect(await screen.findByText("2 delivery Tickets are not done.")).toBeInTheDocument();
+    expect(await screen.findByText(NEW_LIST)).toBeInTheDocument();
+    expect(sent[0]).toMatchObject({ completed_tickets: ["card-7"], accept_unfinished: false });
     expect(close()).toHaveAttribute("aria-disabled", "true");
     expect(sent).toHaveLength(1);
   });

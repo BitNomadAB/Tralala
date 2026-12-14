@@ -85,56 +85,97 @@ function renderDialog(open: OpenDeliveryTicket[], { isHuman = true, withoutPlan 
 
 const accept = () => screen.getByRole("button", { name: "Accept implementation" });
 
-describe("accepting the implementation with delivery Tickets that are not done", () => {
-  it("names them and holds Accept up until the person accepts without them", async () => {
+/** The Done and Not done choices of the Ticket whose key and title match `name`. */
+function choicesOf(name: RegExp) {
+  const group = within(screen.getByRole("radiogroup", { name }));
+  return {
+    done: group.getByRole("radio", { name: "Done" }),
+    notDone: group.getByRole("radio", { name: "Not done" }),
+  };
+}
+
+const UNDECIDED = "2 delivery Tickets are not completed. Say for each whether it is done.";
+
+describe("accepting the implementation with delivery Tickets that are not completed", () => {
+  it("names them and holds Accept up until each one has an answer", async () => {
     const { sent, user } = renderDialog(OPEN);
-    const reason = await screen.findByText("2 delivery Tickets are not done.");
-    expect(screen.getByText("SES-1-PH02-003").parentElement).toHaveTextContent(
-      "SES-1-PH02-003 Switch payments off",
-    );
-    expect(screen.getByText("SES-1-PH03-001").parentElement).toHaveTextContent(
-      "SES-1-PH03-001 Write the runbook (archived)",
-    );
+    const reason = await screen.findByText(UNDECIDED);
+    expect(
+      screen.getByRole("radiogroup", { name: "SES-1-PH02-003 Switch payments off" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("radiogroup", { name: /^SES-1-PH03-001 Write the runbook\s*\(archived\)$/ }),
+    ).toBeInTheDocument();
     // Held, not disabled: it stays in the tab order and says why (WCAG 2.4.3, 3.3.2).
     expect(accept()).toHaveAttribute("aria-disabled", "true");
     expect(accept()).not.toBeDisabled();
     expect(accept()).toHaveAttribute("aria-describedby", reason.id);
     await user.click(accept());
     expect(sent).toEqual([]);
+
+    // One answer is not enough: the other Ticket still holds it up.
+    await user.click(choicesOf(/SES-1-PH02-003/).done);
+    expect(screen.getByText(UNDECIDED)).toBeInTheDocument();
+    expect(accept()).toHaveAttribute("aria-disabled", "true");
   });
 
-  it("accepts without them once the person says so, and can take that back", async () => {
+  it("completes the ones called done and leaves the rest, in one acceptance", async () => {
     const { sent, user } = renderDialog(OPEN);
-    const without = await screen.findByRole("button", { name: "Accept without them" });
-    await user.click(without);
-    expect(screen.getByText("Accepting without 2 delivery Tickets.")).toBeInTheDocument();
-    expect(screen.getByText(/marked Not done and never\s+counts as done/)).toBeInTheDocument();
-    // The same button, now Undo, kept the focus.
-    const undo = screen.getByRole("button", { name: "Undo" });
-    expect(undo).toBe(without);
-    expect(undo).toHaveFocus();
+    await screen.findByText(UNDECIDED);
+    await user.click(choicesOf(/SES-1-PH02-003/).done);
+    await user.click(choicesOf(/SES-1-PH03-001/).notDone);
+    expect(screen.getByText("1 done, 1 not done.")).toBeInTheDocument();
+    expect(screen.getByText(/marked Not done and never counts as done/)).toBeInTheDocument();
     expect(accept()).not.toHaveAttribute("aria-disabled");
-
-    await user.click(undo);
-    expect(screen.getByText("2 delivery Tickets are not done.")).toBeInTheDocument();
-    expect(accept()).toHaveAttribute("aria-disabled", "true");
-
-    await user.click(screen.getByRole("button", { name: "Accept without them" }));
+    // A choice can be changed until the acceptance is sent.
+    await user.click(choicesOf(/SES-1-PH03-001/).done);
+    await user.click(choicesOf(/SES-1-PH03-001/).notDone);
     await user.click(accept());
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({
       accepted: true,
+      completed_tickets: ["card-7"],
       accept_unfinished: true,
-      unfinished_ids: ["card-7", "card-8"],
+      unfinished_ids: ["card-8"],
     });
     expect(await screen.findByText("Implementation accepted")).toBeInTheDocument();
   });
 
-  it("speaks of one Ticket as one", async () => {
-    const { user } = renderDialog(OPEN.slice(0, 1));
-    expect(await screen.findByText("1 delivery Ticket is not done.")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Accept without it" }));
-    expect(screen.getByText("Accepting without 1 delivery Ticket.")).toBeInTheDocument();
+  it("answers for every Ticket at once with All done, and with All not done", async () => {
+    const { sent, user } = renderDialog(OPEN);
+    await user.click(await screen.findByRole("button", { name: "All done" }));
+    expect(screen.getByText("2 done, 0 not done.")).toBeInTheDocument();
+    expect(choicesOf(/SES-1-PH02-003/).done).toBeChecked();
+    expect(choicesOf(/SES-1-PH03-001/).done).toBeChecked();
+    await user.click(accept());
+    await waitFor(() => expect(sent).toHaveLength(1));
+    // Nothing is left, so nothing is accepted without.
+    expect(sent[0]).toMatchObject({
+      completed_tickets: ["card-7", "card-8"],
+      accept_unfinished: false,
+    });
+    expect(sent[0]).not.toHaveProperty("unfinished_ids");
+
+    await user.click(screen.getByRole("button", { name: "All not done" }));
+    expect(screen.getByText("0 done, 2 not done.")).toBeInTheDocument();
+    expect(choicesOf(/SES-1-PH03-001/).notDone).toBeChecked();
+    await user.click(accept());
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toMatchObject({
+      accept_unfinished: true,
+      unfinished_ids: ["card-7", "card-8"],
+    });
+    expect(sent[1]).not.toHaveProperty("completed_tickets");
+  });
+
+  it("speaks of one Ticket as one, without the buttons for all", async () => {
+    renderDialog(OPEN.slice(0, 1));
+    expect(
+      await screen.findByText(
+        "1 delivery Ticket is not completed. Say for each whether it is done.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "All done" })).not.toBeInTheDocument();
   });
 
   it("asks for nothing when every delivery Ticket is done", async () => {
@@ -143,13 +184,14 @@ describe("accepting the implementation with delivery Tickets that are not done",
     await user.click(await screen.findByRole("button", { name: "Accept implementation" }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ accept_unfinished: false });
-    expect(screen.queryByText(/not done\.$/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Accept without/ })).not.toBeInTheDocument();
+    expect(sent[0]).not.toHaveProperty("completed_tickets");
+    expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
   });
 
   it("leaves the choice to a signed-in person", async () => {
     renderDialog(OPEN, { isHuman: false });
-    expect(await screen.findByRole("button", { name: "Accept without them" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "All done" })).toBeDisabled();
+    expect(choicesOf(/SES-1-PH02-003/).done).toBeDisabled();
     expect(accept()).toBeDisabled();
   });
 
@@ -168,7 +210,7 @@ describe("accepting the implementation with delivery Tickets that are not done",
     );
     await user.click(accept());
     expect(await screen.findByText("Could not accept")).toBeInTheDocument();
-    expect(await screen.findByText("1 delivery Ticket is not done.")).toBeInTheDocument();
+    expect(await screen.findByRole("radiogroup", { name: /SES-1-PH02-003/ })).toBeInTheDocument();
     expect(asked).toBeGreaterThan(0);
   });
 });
@@ -199,32 +241,33 @@ describe("closing a Loop without a plan", () => {
     expect(dialog).toHaveAccessibleDescription(
       "One decision closes a Loop without a plan. No QA is asked for.",
     );
-    expect(await within(dialog).findByText("2 delivery Tickets are not done.")).toBeVisible();
-    expect(within(dialog).getByText("SES-1-UNP-001").parentElement).toHaveTextContent(
-      "SES-1-UNP-001 Fix the typo",
-    );
+    expect(await within(dialog).findByText(UNDECIDED)).toBeVisible();
+    expect(
+      within(dialog).getByRole("radiogroup", { name: "SES-1-UNP-001 Fix the typo" }),
+    ).toBeVisible();
     // Every Ticket is the Loop's work, so none is named again as work outside a plan.
     expect(within(dialog).getAllByText("SES-1-UNP-002")).toHaveLength(1);
     expect(within(dialog).queryByText(/outside the plan are still open/)).toBeNull();
     expect(within(dialog).queryByText("Was QA performed?")).toBeNull();
     expect(within(dialog).queryByRole("combobox")).toBeNull();
     expect(within(dialog).queryByRole("heading", { name: /Quality assurance/ })).toBeNull();
-    expect(within(dialog).getByRole("button", { name: "Accept without them" })).toBeVisible();
+    expect(within(dialog).getByRole("button", { name: "All not done" })).toBeVisible();
     expect(
       within(dialog).queryByRole("button", { name: /^Accept (implementation|QA)/ }),
     ).toBeNull();
   });
 
-  it("holds Close the Loop up until the person closes it without them, then sends one decision", async () => {
+  it("holds Close the Loop up until each open Ticket has an answer, then sends one decision", async () => {
     const { sent, user } = renderDialog(FAST, { withoutPlan: true });
-    const reason = await screen.findByText("2 delivery Tickets are not done.");
+    const reason = await screen.findByText(UNDECIDED);
     expect(close()).toHaveAttribute("aria-disabled", "true");
     expect(close()).toHaveAttribute("aria-describedby", reason.id);
     await user.click(close());
     expect(sent).toEqual([]);
 
-    await user.click(screen.getByRole("button", { name: "Accept without them" }));
-    expect(screen.getByText("Accepting without 2 delivery Tickets.")).toBeInTheDocument();
+    await user.click(choicesOf(/SES-1-UNP-001/).done);
+    await user.click(choicesOf(/SES-1-UNP-002/).notDone);
+    expect(screen.getByText("1 done, 1 not done.")).toBeInTheDocument();
     expect(close()).not.toHaveAttribute("aria-disabled");
     await user.type(screen.getByRole("textbox", { name: "Note (optional)" }), "Small fixes only");
     await user.click(close());
@@ -234,8 +277,9 @@ describe("closing a Loop without a plan", () => {
       version: 1,
       accepted: true,
       note: "Small fixes only",
+      completed_tickets: ["card-11"],
       accept_unfinished: true,
-      unfinished_ids: ["card-11", "card-12"],
+      unfinished_ids: ["card-12"],
     });
     expect(await screen.findByText("Loop closed")).toBeInTheDocument();
   });
@@ -245,12 +289,14 @@ describe("closing a Loop without a plan", () => {
     await user.click(await screen.findByRole("button", { name: "Close the Loop" }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ accepted: true, accept_unfinished: false });
-    expect(screen.queryByText(/not done\.$/)).toBeNull();
+    expect(sent[0]).not.toHaveProperty("completed_tickets");
+    expect(screen.queryByRole("radiogroup")).toBeNull();
   });
 
   it("leaves the decision to a signed-in person", async () => {
     renderDialog(FAST, { withoutPlan: true, isHuman: false });
-    expect(await screen.findByRole("button", { name: "Accept without them" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "All done" })).toBeDisabled();
+    expect(choicesOf(/SES-1-UNP-002/).notDone).toBeDisabled();
     expect(close()).toBeDisabled();
     expect(screen.getByText("Only a signed-in person can close a Loop.")).toBeInTheDocument();
   });

@@ -555,8 +555,20 @@ class ImplementationAcceptance(StrictModel):
         max_length=1000,
         description=(
             "With accept_unfinished, required: the ids of the Tickets the person saw as not "
-            "completed. The decision applies to that list only; when the Tickets not completed "
-            "now are others, it is refused with 409 unfinished_changed and the current list"
+            "completed and leaves as not done. The decision applies to that list only; when the "
+            "Tickets not completed now are others than these and completed_tickets together, it "
+            "is refused with 409 unfinished_changed and the current list"
+        ),
+    )
+
+    completed_tickets: list[Id] = Field(
+        default_factory=list,
+        max_length=1000,
+        description=(
+            "A signed-in person only: the ids of the Tickets not completed that the person says "
+            "are done. Each is completed by this decision, whatever the plan's order, and one only "
+            "a person can do counts as confirmed by them. With unfinished_ids it must name exactly "
+            "the Tickets not completed now, or it is refused with 409 unfinished_changed"
         ),
     )
 
@@ -564,6 +576,8 @@ class ImplementationAcceptance(StrictModel):
     def _unfinished_seen(self) -> Self:
         if self.accept_unfinished and self.unfinished_ids is None:
             raise ValueError("accept_unfinished needs unfinished_ids: the Tickets the person saw")
+        if set(self.completed_tickets) & set(self.unfinished_ids or ()):
+            raise ValueError("A Ticket is either done (completed_tickets) or not (unfinished_ids)")
         return self
 
 

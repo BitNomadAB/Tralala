@@ -142,13 +142,17 @@ describe("the dialogs that close a Loop while what they decide on has not answer
     await whileHeld(answers);
 
     expect(button("Accept implementation")).toBeNull();
-    expect(screen.queryByText("1 delivery Ticket is not done.")).toBeNull();
+    expect(
+      screen.queryByText("1 delivery Ticket is not completed. Say for each whether it is done."),
+    ).toBeNull();
     expect(screen.getByText("Loading what is still open…")).toBeInTheDocument();
 
     answers.release();
     const accept = await screen.findByRole("button", { name: "Accept implementation" });
     // The warnings came with the button, not after it: it is held by the open Ticket already.
-    const reason = screen.getByText("1 delivery Ticket is not done.");
+    const reason = screen.getByText(
+      "1 delivery Ticket is not completed. Say for each whether it is done.",
+    );
     expect(accept).toHaveAttribute("aria-disabled", "true");
     expect(accept).toHaveAttribute("aria-describedby", reason.id);
     expect(screen.getByText(/2 POC decisions are not answered\./)).toBeInTheDocument();
@@ -166,6 +170,8 @@ describe("the dialogs that close a Loop while what they decide on has not answer
     answers.release();
     const close = await screen.findByRole("button", { name: "Close the Loop" });
     expect(close).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByText("1 delivery Ticket is not done.")).toBeInTheDocument();
+    expect(
+      screen.getByText("1 delivery Ticket is not completed. Say for each whether it is done."),
+    ).toBeInTheDocument();
   });
 });
