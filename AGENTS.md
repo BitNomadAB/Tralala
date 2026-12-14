@@ -333,9 +333,12 @@ affect the next (`E2E_KEEP_DATA=1` keeps the directory); see `scripts/run-playwr
   never judged by a model. The face's rules live in `services/ticket_face.py`, the brief's sign in
   `services/loop_documents_human_limits.py`, the discussion answer's sign in
   `services/discussion_answers.py`, and the plain-text rules all three share in
-  `services/plain_text.py`; change a limit there, with its unit tests, and nowhere else. Files,
-  routes and symbols belong in the text for the AI (acceptance criteria, evidence, findings, a
-  discussion answer's reasoning), which the UI shows as it is behind Raw text.
+  `services/plain_text.py`; change a limit there, with its unit tests, and nowhere else. A
+  thread's title is held to its short form in `services/discussion_titles.py`: at most 80
+  characters, one line, no code fence, code span, file path, file name or UUID
+  (`422 title_invalid`), and on a Ticket the length alone. Files, routes and symbols belong in the
+  text for the AI (acceptance criteria, evidence, findings, a discussion answer's reasoning), which
+  the UI shows as it is behind Raw text.
 - What stands in the way of work is one of three kinds, and only the last stops it. A choice that
   can be changed afterwards is a POC decision: whoever works takes the one good practice points to,
   records it and goes on. Something only a person can provide (a key, an account, access, a file, a

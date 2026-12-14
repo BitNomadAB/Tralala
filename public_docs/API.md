@@ -879,7 +879,8 @@ Opening a thread on a Ticket of a completed, archived or cancelled Loop answers
 characters, on one line, without a code fence, a code span, a file path, a file name or a UUID. A
 name that looks like code (`GitHub`, `JavaScript`) is allowed. The rule holds for every thread
 without a Ticket (on a board, in the global threads, a private thread) on `POST`, on
-`POST .../private` and on `PATCH .../{id}` of its `title`, from a person and a key alike. A thread
+`POST .../private` and on `PATCH .../{id}` of its `title`, from a person and a key alike, except
+that a `PATCH` whose `title` equals the stored one (both trimmed) keeps it unchecked. A thread
 on a Ticket keeps a title taken from its question and is held to the 80 characters only; left
 out, it is named after the Ticket (`<Ticket title> — discussion`, the Ticket's title cut so the
 whole stays within 80). A breach is `422 title_invalid`: the message names every rule broken, and
@@ -888,6 +889,7 @@ rule (`"title: 95 characters, at most 80."`) and `fields` one `{field, rule}` pe
 being `chars`, `line_break`, `code_fence`, `code_span`, `file_path` or `id`. The request schema
 still takes up to 200 characters, so the longer title gets this refusal rather than a
 `validation_failed`. Titles stored before the rule are read as they are.
+
 Participants keep an immutable role snapshot, so later template edits never rewrite what an agent
 was told.
 
