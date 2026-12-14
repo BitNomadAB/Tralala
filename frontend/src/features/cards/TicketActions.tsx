@@ -1,4 +1,4 @@
-import { CircleCheck, Clock, Ellipsis, MessageSquare, Paperclip, Play } from "lucide-react";
+import { CircleCheck, Clock, Ellipsis, MessageSquare, Paperclip, Play, Undo2 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { ReasonButton } from "@/components/ui/reason-button";
@@ -13,6 +13,8 @@ export type PrimaryAction =
  * The actions row under the title: one primary decision (Start work, or Mark complete), then Mark
  * as waiting, Comment, Add file, and a quiet "more" with Copy link, Ask the agents, Mark
  * incomplete for a completed Ticket, and Archive. A read-only Ticket keeps Comment and Copy link.
+ * "Send back" follows the primary decision when `onSendBack` is given: only while the Ticket stands
+ * in the Loop's review column and a signed-in person may send it back (`canSendBack`).
  * A button that cannot be pressed says why beside it (what holds completion back, the wait that is
  * set, a change still being saved) and stays focusable.
  */
@@ -30,6 +32,7 @@ export function TicketActions({
   onAsk,
   onReopen,
   onArchive,
+  onSendBack,
 }: {
   primary: PrimaryAction;
   qa?: boolean;
@@ -44,6 +47,8 @@ export function TicketActions({
   onAsk: () => void;
   onReopen: () => void;
   onArchive: () => void;
+  /** Opens "Send back"; absent where the server would not take it. */
+  onSendBack?: (() => void) | undefined;
 }) {
   return (
     <div className="mb-4 mt-[18px] flex flex-wrap gap-2">
@@ -65,6 +70,17 @@ export function TicketActions({
           onClick={primary.onComplete}
         >
           <CircleCheck size={15} aria-hidden="true" /> Mark complete
+        </ReasonButton>
+      ) : null}
+      {onSendBack && !readOnly ? (
+        <ReasonButton
+          variant="secondary"
+          size="sm"
+          data-focus-target="send-back"
+          disabledReason={pending ? SAVING : null}
+          onClick={onSendBack}
+        >
+          <Undo2 size={15} aria-hidden="true" /> Send back
         </ReasonButton>
       ) : null}
       {qa || completed || readOnly ? null : (

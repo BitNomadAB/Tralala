@@ -21,6 +21,17 @@ export interface TicketFace {
   steps: string[];
 }
 
+/**
+ * A Ticket's open return: a person sent the work back from the Loop's review column with this
+ * reason, and it was not completed since (`POST .../cards/{id}/return`).
+ */
+export interface TicketReturn {
+  /** The person's own words; plain text, never Markdown. */
+  reason: string;
+  actor_name: string;
+  created_at: string;
+}
+
 export interface Card {
   id: string;
   board_id: string;
@@ -91,6 +102,8 @@ export interface Card {
    * or a completion): the earliest such key's first move. Derived on every read; null otherwise.
    */
   unreported_since: string | null;
+  /** The open return; null for a Ticket never sent back, or completed again since. */
+  returned: TicketReturn | null;
 }
 
 export interface ChecklistItem {

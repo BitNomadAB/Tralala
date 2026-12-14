@@ -94,6 +94,7 @@ function card(extra: Partial<Card>): Card {
     state: "ready",
     needs_person: false,
     unreported_since: null,
+    returned: null,
     ...extra,
   };
 }
