@@ -77,6 +77,10 @@ export const keys = {
     ["discussion", boardId, discussionId, "events"] as const,
 };
 
+/**
+ * The boards, as the dashboard lists them. It refetches every 30 s while the tab is visible, so a
+ * board made, renamed or archived elsewhere shows without Refresh.
+ */
 export function useBoards(filters: {
   q?: string | undefined;
   status?: string | undefined;
@@ -87,6 +91,7 @@ export function useBoards(filters: {
   return useQuery({
     queryKey: keys.boards(filters),
     queryFn: () => api.listBoards(filters),
+    refetchInterval: LIST_REFRESH_MS,
     // A new search or filter keeps the boards found until its own answer comes: the grid does not
     // empty on every key the person types.
     placeholderData: keepPreviousData,

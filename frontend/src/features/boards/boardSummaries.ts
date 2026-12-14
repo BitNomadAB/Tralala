@@ -3,6 +3,7 @@ import { isFinished, loopNextAction, type LoopNextAction } from "@/features/loop
 import { pocAction } from "@/features/loops/pocDecisions";
 import { api } from "@/lib/api";
 import { keys } from "@/lib/queries";
+import { LIST_REFRESH_MS } from "@/lib/refresh";
 import type { Board, LoopSummary } from "@/lib/types";
 
 /** One board's Loop summaries as the dashboard holds them while they load. */
@@ -46,7 +47,9 @@ export function groupBoards(boards: readonly Board[]): { inUse: Board[]; readOnl
 /**
  * The Loop summaries of every board given, one request a board and all of them in parallel; a
  * board listed twice (a tile and the waiting list) is asked once. The map fills in as each answer
- * arrives, so a tile renders before the slowest board has answered.
+ * arrives, so a tile renders before the slowest board has answered. Each is asked again every 30 s
+ * while the tab is visible, so what an agent or another person changed shows on the dashboard
+ * without Refresh.
  */
 export function useBoardSummaries(boards: readonly Board[]): Map<string, BoardSummaries> {
   const ids = [...new Set(boards.filter(summarisable).map((board) => board.id))];
@@ -54,6 +57,7 @@ export function useBoardSummaries(boards: readonly Board[]): Map<string, BoardSu
     queries: ids.map((id) => ({
       queryKey: keys.loopSummaries(id),
       queryFn: () => api.listLoopSummaries(id),
+      refetchInterval: LIST_REFRESH_MS,
     })),
   });
   const byBoard = new Map<string, BoardSummaries>();

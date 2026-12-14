@@ -1,9 +1,9 @@
 /**
- * How often a view of discussions asks the server again while the tab is visible (TanStack Query
- * pauses a `refetchInterval` in a hidden tab, as long as `refetchIntervalInBackground` is not set).
+ * How often a list asks the server again while the tab is visible (TanStack Query pauses a
+ * `refetchInterval` in a hidden tab, as long as `refetchIntervalInBackground` is not set).
  */
 
-/** The inbox and the lists of threads: what changed comes within half a minute. */
+/** The inbox, the lists of threads and the dashboard: what changed comes within half a minute. */
 export const LIST_REFRESH_MS = 30_000;
 
 /** A thread whose round runs, and a list that shows one, while no event stream says it moved. */
