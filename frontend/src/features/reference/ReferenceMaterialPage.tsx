@@ -16,10 +16,9 @@ import { useBoard } from "@/lib/queries";
 import type { ReferenceRevision } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
 import { ReferenceEditor, ReferencePreview, SECRET_WARNING } from "./ReferenceEditor";
+import { ReferenceProposal } from "./ReferenceProposal";
+import { useProposalDecision } from "./useProposalDecision";
 import { useReferenceMaterial } from "./useReferenceDraft";
-
-/** The id of the page's main section, which a link from "Waits for you" may open at. */
-export const REFERENCE_SECTION = "reference-material";
 
 /** Which revision the agents get now, who wrote it and when; and who approved it, if anyone. */
 export function RevisionLine({ revision }: { revision: ReferenceRevision | null }) {
@@ -44,8 +43,8 @@ export function RevisionLine({ revision }: { revision: ReferenceRevision | null 
 
 /**
  * A board's reference material: the board's own guidance to every agent that works on it. A
- * signed-in person on a board in use writes it here beside its preview; anyone else reads the
- * current text.
+ * signed-in person on a board in use writes it here beside its preview, and decides on a key's
+ * proposal shown above it; anyone else reads the current text and the proposal.
  */
 export function ReferenceMaterialPage() {
   const { boardId = "" } = useParams();
@@ -56,6 +55,7 @@ export function ReferenceMaterialPage() {
   const material = materialQuery.data;
   const isPerson = auth?.actor?.type === "user";
   const active = boardQuery.data?.status === "active";
+  const decision = useProposalDecision(boardId);
 
   return (
     <section className="flex flex-col gap-4">
@@ -95,7 +95,21 @@ export function ReferenceMaterialPage() {
           {describeError(materialQuery.error, "Could not read the reference material.")}
         </p>
       ) : (
-        <div id={REFERENCE_SECTION} className="flex flex-col gap-6">
+        <div className="flex flex-col gap-6">
+          {decision.problem ? (
+            <p role="alert" className="m-0 text-sm text-[var(--destructive)]">
+              {decision.problem}
+            </p>
+          ) : null}
+          {material.pending ? (
+            <ReferenceProposal
+              material={material}
+              proposal={material.pending}
+              canDecide={isPerson && active}
+              deciding={decision.deciding}
+              onDecide={decision.decide}
+            />
+          ) : null}
           <Section title="Current text" size="lg" level={2}>
             <div className="flex flex-col gap-3">
               <RevisionLine revision={material.current} />

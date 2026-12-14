@@ -26,4 +26,22 @@ export const referenceApi = {
       }),
     );
   },
+
+  /**
+   * A person's decision on the open proposal `revisionId`: `approve` makes it current, `reject`
+   * keeps the current text. A key is refused (`403 human_action_required`), and a proposal that
+   * was replaced or decided meanwhile is `409 reference_proposal_closed`.
+   */
+  async decideReferenceProposal(
+    boardId: string,
+    revisionId: string,
+    decision: "approve" | "reject",
+  ): Promise<ReferenceMaterial> {
+    return json(
+      await request<ReferenceMaterial>(
+        `${materialPath(boardId)}/${encodeURIComponent(revisionId)}/${decision}`,
+        { method: "POST" },
+      ),
+    );
+  },
 };

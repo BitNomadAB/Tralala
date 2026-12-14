@@ -92,7 +92,12 @@ export function referenceHandlers(
         );
       }
       if (decision === "approve") {
-        state.current = { ...state.pending, status: "current", decided_by_name: "Ada Member" };
+        state.current = {
+          ...state.pending,
+          status: "current",
+          decided_by_name: "Ada Member",
+          decided_at: NOW,
+        };
       }
       state.pending = null;
       return ok(material(String(params.boardId)));
