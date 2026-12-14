@@ -36,7 +36,8 @@ DOCUMENTS: tuple[LlmsDocument, ...] = (
     LlmsDocument(
         "/llms/workflow.md",
         "Working in Tralala",
-        "Strict and Fasttrack planning, POC decisions, stops, Ticket completion and QA.",
+        "Strict and Fasttrack planning, POC decisions, stops, Ticket completion, QA, and where "
+        "Tralala, its models and the repositories run.",
         workflow_md,
     ),
     LlmsDocument(

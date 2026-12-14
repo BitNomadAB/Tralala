@@ -133,6 +133,9 @@ INSTRUCTIONS = (
     + CLOSE_DISCUSSION_RULE
     + " "
     + PRIVATE_THREAD_RULE
+    + " Where Tralala, its models and the repositories run, and why you guide your person "
+    "through Settings -> Agents instead of configuring an agent yourself, is under Where things "
+    "run in /llms/workflow.md."
 )
 
 SERVER = ServerIdentity(SERVER_NAME, SERVER_VERSION, INSTRUCTIONS)
