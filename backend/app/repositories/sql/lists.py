@@ -6,10 +6,12 @@ from collections.abc import Sequence
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import IntegrityError
 
 from ...core import sql
 from ...db import values
 from ...db.generated.board import LISTS_COLUMNS, ListsRow
+from ..errors import ConstraintViolationError
 
 _COLUMNS = sql.column_list(LISTS_COLUMNS)
 _GET = text(f"SELECT {_COLUMNS} FROM lists WHERE id = :id")  # noqa: S608 - from LISTS_COLUMNS
@@ -111,9 +113,12 @@ class SqlListRepository:
         return None if row is None else ListsRow.from_mapping(row)
 
     def set_review(self, list_id: str, is_review: bool, *, now: str) -> None:
-        self._connection.execute(
-            _SET_REVIEW, {"is_review": 1 if is_review else 0, "now": now, "id": list_id}
-        )
+        try:
+            self._connection.execute(
+                _SET_REVIEW, {"is_review": 1 if is_review else 0, "now": now, "id": list_id}
+            )
+        except IntegrityError as exc:
+            raise ConstraintViolationError(str(exc.orig)) from exc
 
     def rename(self, list_id: str, name: str, *, now: str) -> None:
         self._connection.execute(_RENAME, {"name": name, "now": now, "id": list_id})

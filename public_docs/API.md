@@ -1388,7 +1388,7 @@ lists render without a cross-database join; every change is written to the activ
 | GET | `/boards/{board_id}/loops/{loop_id}/lists?include_archived=` | `boards:read` |
 | POST | `/boards/{board_id}/loops/{loop_id}/lists` | `cards:write` |
 | GET | `/boards/{board_id}/loops/{loop_id}/lists/{list_id}` | `boards:read` |
-| PATCH | `/boards/{board_id}/loops/{loop_id}/lists/{list_id}` | `cards:write` |
+| PATCH | `/boards/{board_id}/loops/{loop_id}/lists/{list_id}` (`{name?, is_review?}`) | `cards:write` |
 | POST | `/boards/{board_id}/loops/{loop_id}/lists/{list_id}/move` (`{"position": n}`) | `cards:write` |
 | POST | `/boards/{board_id}/loops/{loop_id}/lists/{list_id}/archive` | `cards:write` |
 | POST | `/boards/{board_id}/loops/{loop_id}/lists/{list_id}/restore` | `cards:write` |
@@ -1400,6 +1400,15 @@ most one active review column. A new Loop marks its column named `Review` (trimm
 it has exactly one, and upgrading to this version marked the existing Loops the same way; a column
 created or renamed later is not marked. Restoring an archived review column while another column
 is marked drops its own mark.
+
+Choosing the review column is a column setting like its name, with the same scope. `PATCH` with
+`"is_review": true` makes the column the Loop's review column and clears the mark on the column
+that had it, in one transaction; `"is_review": false` clears the column's own mark, leaving the
+Loop without a review column. A column named `Done` (trimmed, any case) or an archived column is
+never marked (`409 review_column_invalid`, with `reason` `named_done` or `archived` in `details`),
+and renaming the review column to `Done` drops its mark. A completed, cancelled or archived Loop is
+read-only (`409 loop_read_only`), and a write the one-review-column rule refuses answers
+`409 review_column_taken`.
 
 ### Cards (Loop-scoped: `/boards/{board_id}/loops/{loop_id}/cards`)
 

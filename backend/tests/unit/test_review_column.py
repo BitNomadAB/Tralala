@@ -11,6 +11,7 @@ import pytest
 from app.core.config import Settings
 from app.core.context import ActorContext
 from app.db.generated.board import TicketReturnsRow
+from app.repositories.errors import ConstraintViolationError
 from app.schemas.loops import LoopCreate
 from app.services.cards import CardService
 from app.services.lists import ListService
@@ -130,7 +131,7 @@ def test_the_fake_holds_at_most_one_active_review_column_per_loop() -> None:
     lists = FakeBoardRepositories(state).lists
     review = lists.review_column(LOOP)
     assert review is not None and review.id == "review"
-    with pytest.raises(ConstraintError):
+    with pytest.raises(ConstraintViolationError):
         lists.set_review("check", True, now=STAMP)
     with pytest.raises(ConstraintError):
         lists.add(list_row("again", LOOP, 4096, is_review=True))

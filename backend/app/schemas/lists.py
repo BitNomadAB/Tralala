@@ -14,6 +14,14 @@ class ListCreate(StrictModel):
 
 class ListUpdate(StrictModel):
     name: Name | None = None
+    is_review: bool | None = Field(
+        default=None,
+        description=(
+            "true makes the column the Loop's review column (the mark leaves the column that had "
+            "it); false clears the column's mark. A column named Done or an archived column cannot "
+            "be marked (409 review_column_invalid)"
+        ),
+    )
 
 
 class ListMove(StrictModel):

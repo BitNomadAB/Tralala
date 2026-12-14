@@ -90,6 +90,7 @@ from app.repositories.discussions import (
     DiscussionThreadRepository,
     DiscussionVoteRepository,
 )
+from app.repositories.errors import ConstraintViolationError
 from app.repositories.events import EventRepository, NewEvent
 from app.repositories.generation_runs import GenerationRunRepository
 from app.repositories.idempotency import BoardIdempotencyRepository
@@ -720,6 +721,12 @@ class FakeListRepository:
 
     def set_review(self, list_id: str, is_review: bool, *, now: str) -> None:
         row = self._state.lists[list_id]
+        if is_review and row.archived_at is None:
+            marked = self.review_column(row.loop_id)
+            if marked is not None and marked.id != row.id:
+                # The partial unique index ``ux_lists_review``, which the SQL repository answers
+                # with ``ConstraintViolationError`` here, as the Protocol says.
+                raise ConstraintViolationError(f"lists {row.id} breaks ux_lists_review")
         self._change(row.__replace__(is_review=1 if is_review else 0, updated_at=now))
 
     def rename(self, list_id: str, name: str, *, now: str) -> None:
