@@ -10,6 +10,7 @@ Running Tralala from its source code is for developing Tralala itself; it is des
 
 - Once it runs: [Onboarding](Onboarding.md) for the first hour, and
   [Practical commands](practical_commands.md) for start/stop, database checks and updates.
+- Connecting a model of your own: [Connect your own model](Models.md).
 - Something failing: [Troubleshooting](Troubleshooting.md).
 - Before you expose it: [Security defaults](Security_defaults.md).
 
@@ -222,55 +223,13 @@ same address; this request asks in 2026-07-28, so it carries that version in its
 its headers, and with a wrong key it answers `401`. [Agent usage](Agent_usage.md#2-connect) shows
 the same request in 2025-06-18, which coding agents can connect and how.
 
-### Reaching a model that runs on the host
+### Connecting your own model
 
-Tralala calls a model from its backend container, and inside that container `127.0.0.1` is the
-container itself, not your machine. A model server on `127.0.0.1` therefore answers a connection
-test with "Could not reach the endpoint (ConnectError)", and the test adds which address to use
-instead. The Compose file maps `host.docker.internal` to the host (`extra_hosts`), and the
-**Ollama (local)** and **llama.cpp / vLLM (local)** presets start from it.
-
-| Where the model runs | API base URL in the agent form | What the model server needs |
-| --- | --- | --- |
-| On the same machine as Tralala | `http://host.docker.internal:11434/v1` (Ollama) or `http://host.docker.internal:8080/v1` (llama.cpp, vLLM) | Listen on all interfaces (`OLLAMA_HOST=0.0.0.0`, `--host 0.0.0.0`), or at least on the Docker bridge; a server bound to `127.0.0.1` only is not reachable from a container. |
-| On another machine on your network | `http://192.168.1.20:8080/v1` (that machine's LAN address) | Listen on its LAN address and let the port through its firewall. |
-| Behind a gateway that wants a key | The gateway's address, for example `https://llm.example.com/v1` | Untick **This endpoint needs no key** and paste the gateway's key. |
-
-Private addresses are allowed by default (`TRALALA_AGENTS_ALLOW_PRIVATE_ENDPOINTS`). Use `http://`
-for a server without TLS: `https://` against a plain HTTP port fails the handshake, and the
-connection test says the endpoint speaks plain HTTP. When Tralala runs from source instead of in
-Docker, `127.0.0.1` is your machine again and the presets' host name does not resolve: use
-`http://127.0.0.1:<port>/v1`.
-
-The connection test leaves sampling, thinking and maximum answer length to the provider,
-just as an agent with blank generation settings does. Its brief schema and tool requests each
-keep the test's own 30-second timeout. A reasoning model needs room to think before its answer;
-a tiny output limit can fail the test even though the model supports schemas and tools.
-
-### How much a generation sends the model
-
-`TRALALA_GENERATION_CONTEXT_CHARS` (default 400 000 characters, about 100 k tokens) is what one
-analysis or RoadMap run sends: the Loop's documents first, then the repository snapshot cut to what
-remains. With several repositories each gets an even share of what is left, and what one does not use
-carries over to the next. When the documents leave less than 20 000 characters, the previous AI drafts
-are sent without their content so the code fits; the Info is always sent whole. Raise the value for a
-model with a larger context window, lower it for a small one. The run shows what it sent: "based on
-`<repository>` @ `<commit>`, N files, M KB".
-
-An agent whose connection test found tool calling gets no snapshot: the model reads the repositories
-itself with three read-only tools, as often as it needs, and the whole conversation stays under
-`TRALALA_GENERATION_CONTEXT_CHARS` (the oldest tool answers are set aside first; the model can read
-them again). Three more settings bound such a run:
-
-| Variable | Default | What it does |
-| --- | --- | --- |
-| `TRALALA_GENERATION_TOOL_STEPS` | `60` | The tool calls one run answers; then the model is asked for its answer from what it has read |
-| `TRALALA_GENERATION_TOOL_RESULT_CHARS` | `60000` | The characters of one tool answer; a longer file comes in parts |
-| `TRALALA_REPOSITORY_ARCHIVE_MAX_BYTES` | `134217728` (128 MiB) | The largest repository archive a run downloads from GitHub or a mirror writes, held in memory while the run reads it; it applies to the snapshot too |
-
-Such a run makes several provider calls instead of one, so it takes longer and, on a hosted provider,
-costs more. [Repositories.md](Repositories.md#how-a-run-reads-the-code) has the tools, the limits and
-the run's steps.
+Tralala calls a model from its backend container, where `127.0.0.1` is the container itself, not
+your machine: a model on the same machine is `host.docker.internal` from there. Connecting your
+own model (Ollama, llama.cpp, vLLM, LM Studio or any OpenAI-compatible server), how open the model
+server has to be on Windows, macOS and Linux, and how much a generation sends the model are in
+[Connect your own model](Models.md).
 
 ## First sign-in
 

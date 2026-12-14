@@ -19,7 +19,8 @@ A role agent whose connection test found tool calling (Settings lists it as *rea
 with tools*) reads the board's repositories itself during an analysis or RoadMap run, through three
 read-only tools that Tralala answers from the run's commit. Those are not the worker tools below and
 need no key; any other role agent gets a fixed selection of files. See
-[How a run reads the code](Repositories.md#how-a-run-reads-the-code).
+[How a run reads the code](Repositories.md#how-a-run-reads-the-code). How a role agent is connected
+to a model of your own is in [Connect your own model](Models.md).
 
 This page is about the outside one.
 
