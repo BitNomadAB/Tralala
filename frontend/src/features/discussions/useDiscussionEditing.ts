@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useToast } from "@/components/ui/useToast";
 import type { Confirmation } from "@/features/settings/ConfirmDialog";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { describeError, fieldErrors } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
 import type { Discussion } from "@/lib/types";
 
@@ -61,6 +61,8 @@ export function useDiscussionEditing(
       toast.push({ title: "Discussion updated", variant: "success" });
     },
     onError: (error: Error) => {
+      // A refusal that names a field shows under it in the dialog (`saveEdit`'s `onRefused`).
+      if (fieldErrors(error).some(({ field }) => field === "title" || field === "goal")) return;
       toast.push({
         title: "Could not update the discussion",
         description: describeError(error, undefined),
@@ -127,8 +129,8 @@ export function useDiscussionEditing(
     closeEdit: () => {
       setEditOpen(false);
     },
-    saveEdit: (title: string, goal: string) => {
-      editThread.mutate({ title, goal });
+    saveEdit: (title: string, goal: string, onRefused?: (error: Error) => void) => {
+      editThread.mutate({ title, goal }, { onError: (error) => onRefused?.(error) });
     },
     savingEdit: editThread.isPending,
     deleteAsking,

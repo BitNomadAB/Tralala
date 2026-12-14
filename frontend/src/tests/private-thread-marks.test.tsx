@@ -49,9 +49,9 @@ describe("the mark Private on a thread's row", () => {
     );
     renderWith(<DiscussionsPage />);
     const decisions = await screen.findByRole("list", { name: "Waits for your decision" });
-    expect(within(decisions).getByRole("link", { name: /Private Question p-1\?/ })).toBeVisible();
-    expect(within(await rowLink("Question p-1?")).getByText("Private")).toBeVisible();
-    expect(within(await rowLink("Question o-1?")).queryByText("Private")).toBeNull();
+    expect(within(decisions).getByRole("link", { name: /Private Title p-1/ })).toBeVisible();
+    expect(within(await rowLink("Title p-1")).getByText("Private")).toBeVisible();
+    expect(within(await rowLink("Title o-1")).queryByText("Private")).toBeNull();
     expect(within(await rowLink("Only between us")).getByText("Private")).toBeVisible();
     expect(within(await rowLink("Open to everyone")).queryByText("Private")).toBeNull();
   });

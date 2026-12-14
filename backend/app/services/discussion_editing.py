@@ -23,6 +23,7 @@ from ..repositories.board import BoardRepositories
 from .activity import discussion_activity
 from .discussion_closing import DECIDED, is_opener
 from .discussion_privacy import effective, readable, signed_in_person
+from .discussion_titles import checked_title
 from .events import STATUS_CHANGED, Event, EventService
 from .loops import ensure_ticket_writable
 
@@ -111,7 +112,9 @@ def edit_thread(
     now: str,
     new_id: Callable[[], str],
 ) -> DiscussionThreadsRow:
-    """Edit a discussion thread's title, goal and optional human_goal."""
+    """Edit a discussion thread's title, goal and optional human_goal. A new title is a short
+    title for people (``discussion_titles``; on a Ticket its length alone), else ``422
+    title_invalid``."""
     thread = _writable_thread(repos, actor, discussion_id, now)
     messages = repos.messages.for_thread(discussion_id)
     has_other = any(m.author_actor_id != thread.created_by_actor_id for m in messages)
@@ -119,7 +122,11 @@ def edit_thread(
     ensure_may_modify_thread(
         actor, thread, has_other_messages=has_other, has_runs=has_runs, action="edited"
     )
-    next_title = thread.title if title is None else title
+    next_title = (
+        thread.title
+        if title is None
+        else checked_title(title, on_ticket=thread.card_id is not None)
+    )
     next_goal = thread.goal if goal is None else goal
     next_human = thread.human_goal if keep_human_goal else human_goal
     repos.threads.edit(

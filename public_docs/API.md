@@ -874,6 +874,20 @@ and needs a `title` (`422 validation_failed` without one); those fields are `nul
 briefs its agents with the board's name, its description and the title in place of a Ticket.
 Opening a thread on a Ticket of a completed, archived or cancelled Loop answers
 `409 loop_read_only`.
+
+**A thread's title** is what every list shows a person, so it is a few plain words: at most 80
+characters, on one line, without a code fence, a code span, a file path, a file name or a UUID. A
+name that looks like code (`GitHub`, `JavaScript`) is allowed. The rule holds for every thread
+without a Ticket (on a board, in the global threads, a private thread) on `POST`, on
+`POST .../private` and on `PATCH .../{id}` of its `title`, from a person and a key alike. A thread
+on a Ticket keeps a title taken from its question and is held to the 80 characters only; left
+out, it is named after the Ticket (`<Ticket title> — discussion`, the Ticket's title cut so the
+whole stays within 80). A breach is `422 title_invalid`: the message names every rule broken, and
+`details` is `{field: "title", errors, error_count, fields}`, where `errors` holds one sentence per
+rule (`"title: 95 characters, at most 80."`) and `fields` one `{field, rule}` per rule, `rule`
+being `chars`, `line_break`, `code_fence`, `code_span`, `file_path` or `id`. The request schema
+still takes up to 200 characters, so the longer title gets this refusal rather than a
+`validation_failed`. Titles stored before the rule are read as they are.
 Participants keep an immutable role snapshot, so later template edits never rewrite what an agent
 was told.
 
@@ -957,13 +971,17 @@ question as its first message; the answer is the new thread (`201`). It has no r
 Every thread answers `visibility` (`open` or `private`), `parent_discussion_id` (the question a
 private thread came out of, else `null`), `parent_title` (that question's title, else `null`),
 `state` (`open` or `closed`), `closed_by_silence`, `closed_by_type` (`person`, `key` or `agent`
-for whoever closed it, `null` while it is open and for a thread closed by its silence) and
+for whoever closed it, `null` while it is open and for a thread closed by its silence),
+`created_by_type` (`person`, `key` or `agent` for whoever opened it, in the same words: a private
+thread's opener by its own member row, a local agent for an organisation role's step, and any
+other thread's by its actor, a person or a key) and
 `members`: who takes part in a private thread, every kind, as
 `[{kind, participant_id, name, joined_at}]`, empty for any other thread. `participants` and
 `participant_count` stay the local agents a round asks. A question's detail lists its private
 threads in `private_threads`, and `GET .../discussions/{id}/private` answers the same as
 `{items, total}`, oldest first: `[{discussion_id, title, status, state, closed_by_silence,
-created_by_name, created_at, last_activity_at, participants}]` with `participants` as `members`.
+created_by_name, created_by_type, created_at, last_activity_at, reply_count, participants}]` with
+`participants` as `members` and `reply_count` as a thread's own.
 Inbox rows carry `visibility` and `parent_discussion_id` too. For a signed-in person, the detail of
 a routed question in the global threads also lists the keys its route reaches in `route_keys`:
 `[{actor_id, name, boards}]`, each key that worked with one of the routed boards within
@@ -1007,9 +1025,12 @@ too. The worker tool `read_discussion` sets it as it reads.
 `GET /discussions/inbox` is the Discussions page: every thread that is not cancelled, on every
 board that is not archived, as `{items, total}`. An archived board refuses a decision
 (`409 board_archived`), so none of its threads waits for anyone; they are read on its Tickets. A row is `{discussion_id, board_id, board_name, loop_id, loop_key,
-loop_name, card_id, ticket_key, card_title, question, status, run_state, verdict, counts,
-participant_count, round_count, max_rounds, asked_by_name, last_activity_at, decided_by_name,
-waits_for, unread, opened_by_me}`: `question` is the thread's goal, `verdict` the newest round's
+loop_name, card_id, ticket_key, card_title, title, question, status, run_state, verdict, counts,
+participant_count, reply_count, last_reply_by, round_count, max_rounds, asked_by_name,
+asked_by_type, created_at, last_activity_at, decided_by_name, waits_for, unread, opened_by_me}`:
+`title` is the thread's title, `question` the thread's goal (the whole opening question),
+`asked_by_type` the opener's kind as `created_by_type` names it, `created_at` when the thread was
+opened, `verdict` the newest round's
 suggested verdict (`null` before a round), `counts` how its answers stand (`go`, `stop`, `unclear`,
 `missing`), and `waits_for` is `nobody` (closed by its opener, without any of the board's agents,
 or approved, vetoed or rework requested), `agents` (a run is running or paused) or

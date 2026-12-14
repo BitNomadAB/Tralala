@@ -33,6 +33,7 @@ from app.services.discussion_inbox import (
 from app.services.discussions import DiscussionService
 from tests.unit.fakes.board import (
     BOARD_ID,
+    CREATED,
     BoardState,
     FakeBoardChecks,
     FakeBoardUnitOfWork,
@@ -224,6 +225,7 @@ def row(discussion_id: str, waits: str, at: str, *, unread: bool = False) -> Inb
         "card_id": None,
         "ticket_key": None,
         "card_title": None,
+        "title": "A title",
         "question": "?",
         "status": "open",
         "visibility": "open",
@@ -237,6 +239,8 @@ def row(discussion_id: str, waits: str, at: str, *, unread: bool = False) -> Inb
         "round_count": 0,
         "max_rounds": 3,
         "asked_by_name": "Ada",
+        "asked_by_type": "person",
+        "created_at": at,
         "last_activity_at": at,
         "decided_by_name": None,
         "waits_for": waits,
@@ -330,6 +334,13 @@ def test_the_inbox_reads_every_board_it_can_open_and_leaves_out_cancelled_thread
     )
     assert (wait["participant_count"], wait["round_count"], wait["max_rounds"]) == (2, 1, 3)
     assert (wait["asked_by_name"], wait["decided_by_name"]) == ("Ada", None)
+    # What the row shows a person: the title, never the whole question, who opened it by kind
+    # (an older row's actor type ``user`` reads as a person) and when.
+    assert (wait["title"], wait["asked_by_type"], wait["created_at"]) == (
+        "Discussion wait",
+        "person",
+        CREATED,
+    )
     done = page["items"][2]
     assert (done["decided_by_name"], done["verdict"], done["board_name"]) == (
         "Grace",
@@ -337,6 +348,26 @@ def test_the_inbox_reads_every_board_it_can_open_and_leaves_out_cancelled_thread
         "Homepage",
     )
     assert page["items"][1]["board_name"] == "Memorial"
+
+
+def test_a_private_threads_opener_is_named_by_its_member_row_in_the_inbox() -> None:
+    state = board_state()
+    state.discussions["by-role"] = discussion_row("by-role").__replace__(
+        visibility="private", created_by_actor_id="agent-coord", created_by_type="agent"
+    )
+    state.participants.append(
+        participant("agent-coord").__replace__(id="p-coord", discussion_id="by-role")
+    )
+    state.discussions["by-key"] = discussion_row("by-key").__replace__(
+        created_by_actor_id="key-1", created_by_type="agent"
+    )
+    registry = RegistryState()
+    registry.boards[BOARD_ID] = board_row(BOARD_ID, name="Homepage")
+    boards = Boards({BOARD_ID: FakeBoardUnitOfWork(state)})
+    page = read_inbox(registry_unit_of_work(registry), boards, READER, now=NOW)
+    kinds = {row["discussion_id"]: row["asked_by_type"] for row in page["items"]}
+    # An organisation role's step opened the private thread; a key opened the other one.
+    assert kinds == {"by-role": "agent", "by-key": "key"}
 
 
 def test_an_archived_board_is_left_out_because_nothing_can_be_decided_there() -> None:

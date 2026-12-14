@@ -33,11 +33,23 @@ describe("private thread rules", () => {
     expect(mayHavePrivateThreads(privateThread())).toBe(false);
   });
 
-  it("reads a private thread under its question as Open or Closed with the members' names", () => {
-    const row = privateThreadRow(privateSummary("p-1", "Between us", { state: "closed" }));
+  it("reads a private thread under its question as a row: Open or Closed, who opened it, when", () => {
+    const summary = privateSummary("p-1", "Between us", {
+      state: "closed",
+      created_by_name: "codex-desktop",
+      created_by_type: "key",
+      reply_count: 2,
+    });
+    const row = privateThreadRow(summary);
     expect(row.mark.word).toBe("Closed");
-    expect(row.question).toBe("Between us");
-    expect(row.meta).toBe("With Ada Member, Grace Hopper, codex-desktop, Coordinator");
+    expect(row).toMatchObject({
+      id: "p-1",
+      threadId: "p-1",
+      title: "Between us",
+      openedBy: { name: "codex-desktop", kind: "key" },
+      openedAt: summary.created_at,
+      replies: 2,
+    });
     expect(privateThreadRow(privateSummary("p-2", "Open one")).mark.word).toBe("Open");
   });
 

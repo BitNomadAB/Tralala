@@ -115,6 +115,7 @@ from .conversation_plain import (
     FOR_AI_DESCRIPTION,
     FOR_YOU_DESCRIPTION,
 )
+from .discussion_titles import TITLE_RULE
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
     from . import Services
@@ -554,8 +555,8 @@ def tool_catalog() -> dict[str, AgentTool]:
                         "it the question is a discussion on the board and needs title"
                     ),
                     "title": _string(
-                        "What the thread is about, at most 200 characters; required without "
-                        "card_id"
+                        TITLE_RULE + "; required without card_id. On a Ticket it may be left "
+                        "out, and only its length counts"
                     ),
                     "for_ai": _string(FOR_AI_DESCRIPTION),
                     "for_you": _string(FOR_YOU_DESCRIPTION),

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { ToastProvider } from "@/components/ui/toast";
 import { DiscussionsPage } from "@/features/discussions/DiscussionsPage";
 import type { DiscussionInboxRow } from "@/lib/types";
-import { formatDate } from "@/lib/utils";
+import { formatDate, formatDateTime } from "@/lib/utils";
 import { LocationProbe } from "./LocationProbe";
 import { inboxHandler, inboxRow } from "./msw/discussionInbox";
 import { globalThreadHandlers } from "./msw/globalThreads";
@@ -35,11 +35,22 @@ function renderInbox(rows: DiscussionInboxRow[], total = rows.length) {
   return { api, user: userEvent.setup(), queryClient };
 }
 
+/** The row (list item) in `list` whose link's name matches `name`. */
+function rowWith(list: HTMLElement, name: RegExp): HTMLElement {
+  const found = within(list)
+    .getAllByRole("listitem")
+    .find((item) => within(item).queryByRole("link", { name }) !== null);
+  if (!found) throw new Error(`no row with a link named ${String(name)}`);
+  return found;
+}
+
 const WAITING = inboxRow("wait-1", {
+  title: "The assumption for a skipped question",
   question: "Should the agent write the assumption for a skipped question?",
   counts: { go: 2, stop: 1, unclear: 0, missing: 0 },
 });
 const TALKING = inboxRow("talk-1", {
+  title: "Which Loops the Memorial imports first",
   question: "Which Loops should the Memorial import first?",
   status: "discussing",
   run_state: "running",
@@ -50,6 +61,7 @@ const TALKING = inboxRow("talk-1", {
   board_name: "Memorial",
 });
 const DECIDED = inboxRow("done-1", {
+  title: "Skip the audit entry on a rewrite",
   question: "Can we skip the audit entry when a person rewrites an assumption?",
   status: "vetoed",
   verdict: "no",
@@ -77,29 +89,38 @@ describe("the Discussions inbox", () => {
       "Global threads",
     ]);
     const decided = screen.getByRole("list", { name: "Decided" });
-    expect(within(decided).getByRole("link")).toHaveTextContent(DECIDED.question);
+    // A row shows the thread's title, never its whole question.
+    expect(within(decided).getByRole("link")).toHaveTextContent(DECIDED.title);
+    expect(decided).not.toHaveTextContent(DECIDED.question);
     expect(screen.queryByRole("button", { name: /New discussion/ })).toBeNull();
   });
 
-  it("shows a row's mark, question, the text at the right and the meta line, and opens the Ticket's discussion", async () => {
+  it("shows a row's mark, title, the text at the right, its id, opener, time, replies and place, and opens the Ticket's discussion", async () => {
     const { user } = renderInbox([WAITING, TALKING, DECIDED]);
 
-    const waiting = within(await screen.findByRole("list", { name: "Waits for your decision" }));
-    const link = waiting.getByRole("link", { name: new RegExp(WAITING.question.slice(0, 20)) });
+    const waitingList = await screen.findByRole("list", { name: "Waits for your decision" });
+    const link = within(waitingList).getByRole("link", { name: /The assumption/ });
     expect(link).toHaveAttribute("href", ROUTE);
     expect(link).toHaveTextContent("Yes, with conditions");
-    expect(link).toHaveTextContent(formatDate(WAITING.last_activity_at));
-    expect(link).toHaveTextContent(
-      "SES-1-PH01-001 · Session expiry · Platform · 3 agents · 2 for · 1 against · round 2 of 4",
-    );
+    const row = rowWith(waitingList, /The assumption/);
+    expect(row).toHaveTextContent(formatDate(WAITING.last_activity_at));
+    expect(within(row).getByRole("button", { name: "Copy thread id wait-1" })).toBeVisible();
+    expect(row).toHaveTextContent("Opened by Ada Member (person)");
+    expect(row).toHaveTextContent(formatDateTime(WAITING.created_at));
+    expect(row).toHaveTextContent("3 replies");
+    expect(row).toHaveTextContent("SES-1-PH01-001 · Session expiry · Platform");
+    // The agents, the sides and the rounds stay in the thread's own view.
+    expect(row).not.toHaveTextContent("3 agents");
+    expect(row).not.toHaveTextContent("2 for");
+    expect(row).not.toHaveTextContent("round 2 of 4");
 
-    const talking = within(screen.getByRole("list", { name: "Agents are talking" }));
-    expect(talking.getByRole("link")).toHaveTextContent("Round 2 of 3");
-    expect(talking.getByRole("link")).toHaveTextContent("Answering now");
+    const talkingList = screen.getByRole("list", { name: "Agents are talking" });
+    expect(within(talkingList).getByRole("link")).toHaveTextContent("Round 2 of 3");
+    expect(talkingList).toHaveTextContent("Answering now");
 
-    const decided = within(screen.getByRole("list", { name: "Decided" }));
-    expect(decided.getByRole("link")).toHaveTextContent("No");
-    expect(decided.getByRole("link")).toHaveTextContent(
+    const decidedList = screen.getByRole("list", { name: "Decided" });
+    expect(within(decidedList).getByRole("link")).toHaveTextContent("No");
+    expect(decidedList).toHaveTextContent(
       `Vetoed by Grace Hopper · ${formatDate(DECIDED.last_activity_at)}`,
     );
 
@@ -113,14 +134,14 @@ describe("the Discussions inbox", () => {
       inboxRow("key-1", {
         ...people,
         waits_for: "nobody",
-        question: "Who touches the login routes?",
+        title: "Who touches the login routes?",
         reply_count: 1,
         last_reply_by: { name: "codex-desktop", type: "user" },
       }),
       inboxRow("none-1", {
         ...people,
         waits_for: "nobody",
-        question: "Which week suits the release?",
+        title: "Which week suits the release?",
         reply_count: 0,
         last_reply_by: null,
       }),
@@ -134,7 +155,7 @@ describe("the Discussions inbox", () => {
 
   it("marks a row with something new for the person Unread, and opens a board's discussion", async () => {
     const onBoard = inboxRow("board-d", {
-      question: "Where should the export live?",
+      title: "Where should the export live?",
       unread: true,
       loop_id: null,
       loop_key: null,
@@ -144,12 +165,16 @@ describe("the Discussions inbox", () => {
       card_title: null,
     });
     renderInbox([onBoard, WAITING]);
-    const waiting = within(await screen.findByRole("list", { name: "Waits for your decision" }));
+    const waitingList = await screen.findByRole("list", { name: "Waits for your decision" });
+    const waiting = within(waitingList);
     const unread = waiting.getByRole("link", { name: /Where should the export live\?/ });
     expect(unread).toHaveAccessibleName(/^Unread /);
     expect(unread).toHaveAttribute("href", "/boards/board-1/discussions/board-d");
-    expect(unread).toHaveTextContent("Platform · 3 agents");
-    const read = waiting.getByRole("link", { name: new RegExp(WAITING.question.slice(0, 20)) });
+    // A thread on the board belongs to its board alone.
+    expect(rowWith(waitingList, /Where should the export live/)).toHaveTextContent(
+      "3 replies · Platform",
+    );
+    const read = waiting.getByRole("link", { name: /The assumption/ });
     expect(read).not.toHaveTextContent("Unread");
   });
 
@@ -189,13 +214,15 @@ describe("the Discussions inbox", () => {
     await act(() => queryClient.invalidateQueries());
 
     // The row says what it is now, where it was: the link under focus is the same one.
-    await waitFor(() => expect(link).toHaveTextContent("Vetoed by Grace Hopper"));
+    await waitFor(() =>
+      expect(within(waiting).getByRole("listitem")).toHaveTextContent("Vetoed by Grace Hopper"),
+    );
     expect(link).toHaveFocus();
     expect(screen.getByText("Nothing decided yet.")).toBeInTheDocument();
 
     act(() => link.blur());
     const decided = await screen.findByRole("list", { name: "Decided" });
-    expect(decided).toHaveTextContent(WAITING.question);
+    expect(decided).toHaveTextContent(WAITING.title);
     expect(screen.queryByRole("list", { name: "Waits for your decision" })).toBeNull();
   });
 

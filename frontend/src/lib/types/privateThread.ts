@@ -24,8 +24,12 @@ export interface PrivateThreadSummary {
   state: "open" | "closed";
   closed_by_silence: boolean;
   created_by_name: string;
+  /** Who opened it, by kind. */
+  created_by_type: ParticipantKind;
   created_at: string;
   last_activity_at: string;
+  /** Messages anyone but the opener wrote, not deleted. */
+  reply_count: number;
   participants: DiscussionMember[];
 }
 

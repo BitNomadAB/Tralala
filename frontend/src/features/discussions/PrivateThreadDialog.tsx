@@ -10,6 +10,7 @@ import { describeError } from "@/lib/describeError";
 import { fieldProblems, problemAt } from "@/lib/fieldProblems";
 import type { Discussion } from "@/lib/types";
 import { NO_QUESTION, NO_TITLE } from "./boardDiscussionRules";
+import { TITLE_HINT, TITLE_MAX } from "./discussionRowRules";
 import {
   candidateKey,
   OPEN_PRIVATE_SUBMIT,
@@ -98,11 +99,11 @@ export function PrivateThreadDialog({
             if (reason === null) submit();
           }}
         >
-          <Field label="Title" htmlFor={titleId} error={errors.errorOf(titleId)}>
+          <Field label="Title" htmlFor={titleId} hint={TITLE_HINT} error={errors.errorOf(titleId)}>
             <Input
               id={titleId}
               required
-              maxLength={200}
+              maxLength={TITLE_MAX}
               value={title}
               onChange={(event) => {
                 setTitle(event.target.value);

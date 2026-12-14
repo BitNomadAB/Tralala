@@ -96,7 +96,7 @@ describe("the lists of threads follow the server", () => {
     );
     const after = screen.getByText(QUESTION).closest("a");
     expect(after).toHaveTextContent("Unread");
-    expect(after).toHaveTextContent("3 messages");
+    expect(screen.getByText(QUESTION).closest("li")).toHaveTextContent("2 replies");
   });
 
   it("reads again every 1.5 s while a thread on screen has a round running", async () => {

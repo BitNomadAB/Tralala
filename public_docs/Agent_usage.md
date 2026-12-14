@@ -702,8 +702,12 @@ reopen_discussion                   -> open a closed thread again
 
 `ask_agents` asks the agents you name in `agent_ids`, or every agent the board may ask (at most
 12), and runs one round; `rounds` (at most 4) sets the thread's round cap for later runs. Without
-`card_id` it needs a `title` of at most 200 characters, and the agents are briefed with the board's
-name, its description and that title in place of a Ticket. With `background: true` the answer comes
+`card_id` it needs a `title`, and the agents are briefed with the board's name, its description and
+that title in place of a Ticket. Every list shows a thread's title to a person, so a title is a few
+plain words: at most 80 characters, one line, no file path, file name, code or id. A title that
+breaks it is refused with `422 title_invalid`, which names each rule; `open_discussion`,
+`ask_globally`, `open_private_thread` and `edit_discussion` hold a title to the same rule. On a
+Ticket the title may be left out (the thread is named after the Ticket) and only its length counts. With `background: true` the answer comes
 at once with the `discussion_id`, the run and a `next_step`: read the answers with
 `read_discussion` in a while. A board where no agent can answer refuses it with
 `422 no_agents_available`.
@@ -760,10 +764,10 @@ route_discussion(boards, repositories, agents) -> where your global thread belon
 open_private_thread(discussion_id, ...)        -> a follow-up out of a question, for named participants
 ```
 
-`ask_globally` takes a `title` of at most 200 characters and the `question`, and answers with the
-thread's `discussion_id` and `board_id`. The organisation's roles, every enabled agent whose role is
-an organisation profile (the Coordinator, the Architect), answer it in one round that starts at
-once. `roles` in the answer, in `list_discussions` and in `read_discussion` says where they stand:
+`ask_globally` takes a short `title` for people (at most 80 characters) and the `question`, and
+answers with the thread's `discussion_id` and `board_id`. The organisation's roles, every enabled
+agent whose role is an organisation profile (the Coordinator, the Architect), answer it in one
+round that starts at once. `roles` in the answer, in `list_discussions` and in `read_discussion` says where they stand:
 `answering`, `answered`, `failed` with the `reason`, `no_roles` (none is set up: people and other
 keys answer) or `not_started` (the round could not start, with the `reason`), each with a `message`
 for people. A role that could not answer leaves a message under its name that says why, in plain

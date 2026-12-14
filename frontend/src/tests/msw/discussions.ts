@@ -235,6 +235,7 @@ export function discussion(extra: Partial<Discussion> = {}): Discussion {
     status: "discussing",
     run_state: "idle",
     created_by_name: MEMBER.name,
+    created_by_type: "person",
     max_rounds: 4,
     round_count: 2,
     tokens_used: 12400,

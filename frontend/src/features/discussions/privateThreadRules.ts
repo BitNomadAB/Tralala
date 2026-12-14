@@ -1,4 +1,3 @@
-import type { MarkTone } from "@/components/ui/chip";
 import { ApiError } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import type {
@@ -13,6 +12,7 @@ import type {
   PrivateThreadSummary,
 } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
+import type { DiscussionRowItem } from "./discussionRowRules";
 
 /**
  * The words of private threads: a follow-up out of a question between named participants (local
@@ -76,22 +76,19 @@ export function membersLine(members: readonly DiscussionMember[]): string {
 }
 
 /**
- * A private thread as a row under its question (`DiscussionRows`): Open or Closed, the title, the
- * members' names and when it last moved.
+ * A private thread as a row under its question (`DiscussionRows`): Open or Closed, the title, when
+ * it last moved, and the id, who opened it, when and the replies.
  */
-export function privateThreadRow(thread: PrivateThreadSummary): {
-  id: string;
-  mark: { word: string; tone: MarkTone };
-  question: string;
-  aside: string;
-  meta: string;
-} {
+export function privateThreadRow(thread: PrivateThreadSummary): DiscussionRowItem {
   return {
     id: thread.discussion_id,
+    threadId: thread.discussion_id,
     mark: { word: thread.state === "closed" ? "Closed" : "Open", tone: "neutral" },
-    question: thread.title,
+    title: thread.title,
     aside: formatDate(thread.last_activity_at),
-    meta: `With ${thread.participants.map((member) => member.name).join(", ")}`,
+    openedBy: { name: thread.created_by_name, kind: thread.created_by_type },
+    openedAt: thread.created_at,
+    replies: thread.reply_count,
   };
 }
 

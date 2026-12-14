@@ -219,6 +219,8 @@ test("a global question is answered by a role, routed, and followed up in a priv
     .getByRole("listitem")
     .filter({ hasText: privateTitle });
   await expect(listed).toContainText("Open");
-  await expect(listed).toContainText(worker.name);
+  // The row names who opened it, the person, and says nobody has replied yet.
+  await expect(listed).toContainText(/Opened by .+ \(person\)/);
+  await expect(listed).toContainText("No replies");
   await member.context().close();
 });

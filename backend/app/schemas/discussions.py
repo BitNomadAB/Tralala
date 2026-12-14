@@ -160,8 +160,12 @@ class DiscussionPrivateThreadOut(OutModel):
     state: str
     closed_by_silence: bool = False
     created_by_name: str
+    # The opener's kind: person, key or agent.
+    created_by_type: str
     created_at: str
     last_activity_at: str
+    # What anyone but the opener wrote, not deleted.
+    reply_count: int = 0
     participants: list[DiscussionMemberOut] = Field(default_factory=list[DiscussionMemberOut])
 
 
@@ -404,6 +408,8 @@ class DiscussionOut(OutModel):
     run_state: str = "idle"
     created_by_actor_id: str
     created_by_name: str
+    # The kind of whoever opened it (person, key or agent), as ``closed_by_type`` names a close.
+    created_by_type: str
     max_rounds: int
     round_count: int = 0
     tokens_used: int = 0
@@ -508,6 +514,8 @@ class DiscussionInboxRowOut(OutModel):
     card_id: str | None = None
     ticket_key: str | None = None
     card_title: str | None = None
+    # The thread's title, a few plain words; ``question`` is the whole opening question.
+    title: str
     question: str
     status: str
     visibility: str = "open"
@@ -521,6 +529,10 @@ class DiscussionInboxRowOut(OutModel):
     round_count: int = 0
     max_rounds: int
     asked_by_name: str
+    # The kind of whoever opened it: person, key or agent.
+    asked_by_type: str
+    # When it was opened.
+    created_at: str
     last_activity_at: str
     decided_by_name: str | None = None
     waits_for: str

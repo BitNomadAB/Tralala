@@ -51,6 +51,7 @@ from .agent_tools_discussions import (
 from .agent_tools_read import ToolArguments, ToolResult, _require, _text, _whole_number
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
 from .conversation_plain import CONVERSATION_PLAIN_RULE, FOR_AI_DESCRIPTION, FOR_YOU_DESCRIPTION
+from .discussion_titles import TITLE_RULE
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
     from .discussions import DiscussionService
@@ -314,7 +315,7 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
             input_schema=object_schema(
                 {
                     "board_id": board_id,
-                    "title": string_argument("What the thread is about, at most 200 characters"),
+                    "title": string_argument(TITLE_RULE),
                     "for_ai": string_argument(FOR_AI_DESCRIPTION),
                     "for_you": string_argument(FOR_YOU_DESCRIPTION),
                     "ticket": string_argument(
@@ -350,7 +351,7 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
             scopes=("discussions:write",),
             input_schema=object_schema(
                 {
-                    "title": string_argument("What the thread is about, at most 200 characters"),
+                    "title": string_argument(TITLE_RULE),
                     "for_ai": string_argument(FOR_AI_DESCRIPTION),
                     "for_you": string_argument(FOR_YOU_DESCRIPTION),
                 },
@@ -433,7 +434,9 @@ def board_discussion_tools(board_id: ArgumentSchema) -> list[AgentTool]:
                 {
                     "board_id": board_id,
                     "discussion_id": discussion_id,
-                    "title": string_argument("Optional new title, at most 200 characters"),
+                    "title": string_argument(
+                        "Optional new title. " + TITLE_RULE + "; on a Ticket only the length counts"
+                    ),
                     "for_ai": string_argument(
                         "Optional new technical version. " + FOR_AI_DESCRIPTION
                     ),

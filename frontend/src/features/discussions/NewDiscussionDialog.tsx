@@ -11,6 +11,7 @@ import { fieldProblems, problemAt } from "@/lib/fieldProblems";
 import { useAskableAgents } from "@/lib/queries";
 import { AgentsPending } from "./AgentsPending";
 import { NEW_DISCUSSION_SENTENCE, NO_QUESTION, NO_TITLE } from "./boardDiscussionRules";
+import { TITLE_HINT, TITLE_MAX } from "./discussionRowRules";
 import { ASK_GLOBALLY, ASK_GLOBALLY_SENTENCE } from "./globalThreadRules";
 import { AGENTS_NOT_YET, MOST_ASKED } from "./inboxRules";
 import { useNewDiscussion } from "./useBoardDiscussions";
@@ -116,11 +117,11 @@ export function NewDiscussionDialog({
             if (reason === null) submit();
           }}
         >
-          <Field label="Title" htmlFor={titleId} error={errors.errorOf(titleId)}>
+          <Field label="Title" htmlFor={titleId} hint={TITLE_HINT} error={errors.errorOf(titleId)}>
             <Input
               id={titleId}
               required
-              maxLength={200}
+              maxLength={TITLE_MAX}
               value={title}
               onChange={(event) => {
                 setTitle(event.target.value);

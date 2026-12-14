@@ -27,6 +27,7 @@ from .agent_tools_discussions import OTHERS_WORDS, thread_view, validated
 from .agent_tools_read import ToolArguments, ToolResult, _require, _text
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
 from .conversation_plain import CONVERSATION_PLAIN_RULE, FOR_AI_DESCRIPTION, FOR_YOU_DESCRIPTION
+from .discussion_titles import TITLE_RULE
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
     from .discussions import DiscussionService
@@ -133,7 +134,7 @@ def private_thread_tools(board_id: ArgumentSchema) -> list[AgentTool]:
                         "Optional parent question id, from list_discussions or notices; omit to "
                         "open a standalone direct private thread on the board"
                     ),
-                    "title": string_argument("What the thread is about, at most 200 characters"),
+                    "title": string_argument(TITLE_RULE),
                     "for_ai": string_argument(FOR_AI_DESCRIPTION),
                     "for_you": string_argument(FOR_YOU_DESCRIPTION),
                     "participants": _participants_argument(),

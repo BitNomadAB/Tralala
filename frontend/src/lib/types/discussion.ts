@@ -2,6 +2,7 @@ import type { DiscussionRoles, DiscussionRoute, DiscussionRouting } from "./disc
 import type {
   DiscussionMember,
   DiscussionVisibility,
+  ParticipantKind,
   PrivateThreadSummary,
   RouteKey,
 } from "./privateThread";
@@ -219,7 +220,9 @@ export interface DiscussionInboxRow {
   card_id: string | null;
   ticket_key: string | null;
   card_title: string | null;
-  /** The question the person asked (the thread's goal). */
+  /** The thread's title, a few plain words for people. */
+  title: string;
+  /** The question the person asked (the thread's goal), whole. */
   question: string;
   status: string;
   /** `private` for a follow-up between named participants, out of `parent_discussion_id`. */
@@ -238,6 +241,10 @@ export interface DiscussionInboxRow {
   round_count: number;
   max_rounds: number;
   asked_by_name: string;
+  /** Who opened it, by kind. */
+  asked_by_type: ParticipantKind;
+  /** When it was opened. */
+  created_at: string;
   last_activity_at: string;
   decided_by_name: string | null;
   waits_for: DiscussionWaitsFor;
@@ -269,6 +276,8 @@ export interface Discussion {
   status: string;
   run_state: string;
   created_by_name: string;
+  /** Who opened it, by kind (`person` or `key`; `agent` for a local agent). */
+  created_by_type: ParticipantKind;
   max_rounds: number;
   round_count: number;
   tokens_used: number;

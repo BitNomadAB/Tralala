@@ -309,7 +309,16 @@ def test_a_private_thread_is_opened_out_of_a_question_with_an_agent_a_key_and_a_
     assert child["discussion_id"] == thread_id
     assert child["state"] == "open"
     assert [p["name"] for p in child["participants"]] == ["Claude", "Lead", "Codex", "Ada"]
+    # The row a person reads names who opened it by kind, and counts what the others wrote.
+    assert (child["created_by_name"], child["created_by_type"], child["reply_count"]) == (
+        "Claude",
+        "key",
+        0,
+    )
     assert question["private_threads"] == [child]
+    say(w, ADA, thread_id)
+    (replied,) = w.discussions.private_threads(GLOBAL, w.question, reader=ADA)
+    assert replied["reply_count"] == 1
     # A question is no private thread and names no parent; it has no members of its own.
     assert (question["visibility"], question["parent_discussion_id"]) == ("open", None)
     assert question["members"] == []

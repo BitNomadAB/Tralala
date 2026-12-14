@@ -2,10 +2,10 @@ import type { MarkTone } from "@/components/ui/chip";
 import { loopPagePath } from "@/features/cards/ticketRules";
 import type { Discussion, DiscussionInboxRow, DiscussionWaitsFor } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
+import { shortTitle } from "./discussionRowRules";
 import {
   answersWord,
   by,
-  countText,
   discussionAddress,
   discussionPagePath,
   isTalking,
@@ -16,9 +16,10 @@ import {
 
 /**
  * The words of the lists of discussions: the Discussions inbox, the dashboard's discussion rows
- * and a Ticket's Discussions tab (the sections, the mark, the text at the right, the meta line
- * and where a row leads), and of asking the agents from a Ticket. Split from
- * `discussionRules.ts`, which holds the words of one discussion.
+ * and a Ticket's Discussions tab (the sections, the mark, the text at the right, where a thread
+ * belongs and where a row leads), and of asking the agents from a Ticket. Split from
+ * `discussionRules.ts`, which holds the words of one discussion; `discussionRowRules.ts` holds
+ * the rest of a row.
  */
 
 /** The inbox's sections in order, each with its heading and what it says while empty. */
@@ -97,24 +98,11 @@ export function inboxAside(row: DiscussionInboxRow): string {
   return when;
 }
 
-/**
- * The line under an inbox row: "SES-1-PH01-001 · Session expiry · Platform · 3 agents · 2 for ·
- * 1 against · round 2 of 4". A side nobody took is left out.
- */
-export function inboxMeta(row: DiscussionInboxRow): string {
-  const parts = [row.ticket_key, row.loop_name, row.board_name].filter((part): part is string =>
-    Boolean(part),
-  );
-  parts.push(countText(row.participant_count, "agent"));
-  if (row.counts.go > 0) parts.push(`${String(row.counts.go)} for`);
-  if (row.counts.stop > 0) parts.push(`${String(row.counts.stop)} against`);
-  if (row.counts.unclear > 0) parts.push(`${String(row.counts.unclear)} cannot tell`);
-  parts.push(
-    row.round_count === 0
-      ? "no round yet"
-      : `round ${String(row.round_count)} of ${String(row.max_rounds)}`,
-  );
-  return parts.join(" · ");
+/** Where an inbox row's thread belongs: "SES-1-PH01-001 · Session expiry · Platform". */
+export function inboxWhere(row: DiscussionInboxRow): string {
+  return [row.ticket_key, row.loop_name, row.board_name]
+    .filter((part): part is string => Boolean(part))
+    .join(" · ");
 }
 
 /** Where an inbox row leads: the discussion as a page of its Ticket, else of its board. */
@@ -193,29 +181,6 @@ export function ticketDiscussionAside(discussion: Discussion): string {
 }
 
 /**
- * The line under a row of a Ticket's Discussions tab: "3 agents · 2 for · 1 against · round 2 of
- * 4 · asked by Mike · Nov 8, 2026". A side nobody took is left out.
- */
-export function ticketDiscussionMeta(discussion: Discussion): string {
-  const parts = [countText(discussion.participant_count, "agent")];
-  const synthesis = discussion.synthesis;
-  if (synthesis) {
-    if (synthesis.go.length > 0) parts.push(`${String(synthesis.go.length)} for`);
-    if (synthesis.stop.length > 0) parts.push(`${String(synthesis.stop.length)} against`);
-    if (synthesis.unclear.length > 0) {
-      parts.push(`${String(synthesis.unclear.length)} cannot tell`);
-    }
-  }
-  parts.push(
-    discussion.round_count === 0
-      ? "no round yet"
-      : `round ${String(discussion.round_count)} of ${String(discussion.max_rounds)}`,
-  );
-  parts.push(`asked by ${discussion.created_by_name}`, formatDate(discussion.created_at));
-  return parts.join(" · ");
-}
-
-/**
  * Where a row of a Ticket's Discussions tab leads: over the Kanban the Ticket's dialog shows it
  * (`?card=` and `?discussion=`); on the Ticket's page, the discussion as a page of its Ticket.
  */
@@ -260,8 +225,7 @@ export function askBlocked(question: string, selected: number, agents: number): 
 
 /** The question's first 80 characters, as the thread's title (the server derives none from it). */
 export function askTitle(question: string): string {
-  const flat = question.replace(/\s+/g, " ").trim();
-  return flat.length <= 80 ? flat : `${flat.slice(0, 79).trimEnd()}…`;
+  return shortTitle(question);
 }
 
 /** What "Ask" creates: a roundtable on the Ticket with the chosen agents and the default cap. */

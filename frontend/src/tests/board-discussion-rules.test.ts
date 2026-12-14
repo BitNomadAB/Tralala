@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   boardDiscussionMark,
-  boardDiscussionMeta,
   newDiscussionRequest,
   newestFirst,
   noBoardDiscussion,
@@ -43,13 +42,7 @@ describe("the words of the board's discussions", () => {
     );
   });
 
-  it("says who asked, how many agents and messages, and what an empty filter holds", () => {
-    expect(boardDiscussionMeta(boardThread({ participant_count: 1, message_count: 1 }))).toBe(
-      "Asked by Ada Member · 1 agent · 1 message",
-    );
-    expect(boardDiscussionMeta(boardThread({ participant_count: 0, message_count: 3 }))).toBe(
-      "Asked by Ada Member · no agents · 3 messages",
-    );
+  it("says what an empty filter holds", () => {
     expect(noBoardDiscussion("open", false)).toBe(
       "No open discussion on this board. Start one with New discussion.",
     );
