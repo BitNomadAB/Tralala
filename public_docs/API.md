@@ -36,7 +36,7 @@ Error codes: `unauthorized`, `invalid_credentials`, `invalid_session`, `invalid_
 `token_revoked`, `token_expired`, `forbidden`, `csrf_failed`, `not_found`, `conflict`,
 `version_conflict`, `checklist_stale`, `board_archived`, `board_migration_failed`, `board_schema_outdated`,
 `board_files_busy`, `board_import_invalid`, `board_backup_invalid`, `board_database_unreadable`,
-`idempotency_key_reused`,
+`idempotency_key_reused`, `invalid_idempotency_key`,
 `creation_in_progress`, `creation_failed`,
 `validation_failed`, `payload_too_large`, `rate_limited`, and the Loop workflow codes
 `loop_not_found`,
@@ -1868,6 +1868,9 @@ Content-Type: application/json
   "request_id": "…"
 }
 ```
+
+An `Idempotency-Key` holds 1 to 200 characters after surrounding spaces are trimmed. An empty or
+longer one is refused with `422 invalid_idempotency_key` before anything is written.
 
 ## Status codes
 

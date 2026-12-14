@@ -7,7 +7,7 @@ from typing import Annotated, TypedDict
 from fastapi import Header, Query, Request
 
 from ..core.context import ActorContext
-from ..core.errors import NO_CREDENTIAL_MESSAGE, Forbidden, Unauthorized
+from ..core.errors import NO_CREDENTIAL_MESSAGE, Forbidden, Unauthorized, ValidationFailure
 from ..core.responses import envelope, page_meta
 from ..core.security import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE, csrf_satisfied
 from ..services import Services
@@ -56,8 +56,10 @@ def idempotency_key(
     if value is None:
         return None
     cleaned = value.strip()
+    # A malformed header is a validation failure, not a missing sign-in: a 401 would sign the web
+    # client out.
     if not cleaned or len(cleaned) > 200:
-        raise Unauthorized("Invalid idempotency key", code="invalid_idempotency_key")
+        raise ValidationFailure("Invalid idempotency key", code="invalid_idempotency_key")
     return cleaned
 
 
