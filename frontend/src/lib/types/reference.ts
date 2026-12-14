@@ -32,3 +32,20 @@ export interface ReferenceMaterial {
 export interface ReferenceWritten extends ReferenceMaterial {
   written: ReferenceRevision;
 }
+
+/** A board in use whose material has a proposal waiting for a person's decision. */
+export interface WaitingReferenceProposal {
+  board_id: string;
+  board_name: string;
+  revision_id: string;
+  revision_number: number;
+  author_name: string;
+  author_type: string;
+  created_at: string;
+}
+
+/** `GET /reference-material/proposals`: one row a board; none for a key, which decides nothing. */
+export interface WaitingReferenceProposals {
+  items: WaitingReferenceProposal[];
+  total: number;
+}

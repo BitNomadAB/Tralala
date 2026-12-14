@@ -17,6 +17,9 @@ one is refused with ``409 document_stale``, as ``save_info`` refuses an Info wri
 text. A person must name it once the board has material; a key may leave it out. The text holds at
 most ``REFERENCE_MAX_CHARACTERS`` characters (``422 reference_too_long``).
 
+``ReferenceProposalService.waiting`` lists, across the boards in use, the proposals that wait for
+a person, one row a board, so "Waits for you" names each board whose material waits for a decision.
+
 The material reaches the agents through ``prompt_material``: an analysis or RoadMap run, a
 discussion when its thread is opened, and ``read_instructions`` read the current revision there.
 
@@ -33,10 +36,17 @@ from uuid import uuid4
 
 from ..core.context import ActorContext
 from ..core.dates import utcnow
-from ..core.errors import Conflict, NotFound, ValidationFailure, VersionConflict
+from ..core.errors import (
+    Conflict,
+    NotFound,
+    ServiceUnavailable,
+    ValidationFailure,
+    VersionConflict,
+)
 from ..db.generated.board import BoardReferenceRevisionsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.board_reference import ReferenceStatus
+from ..repositories.registry import RegistryUnitOfWork
 from .activity import activity_entry
 from .lists import BoardChecks
 
@@ -86,6 +96,23 @@ class ReferenceWritten(ReferenceMaterial):
     again, the one that already held it): ``current`` for a person, ``proposed`` for a key."""
 
     written: ReferenceRevision
+
+
+class WaitingProposal(TypedDict):
+    """A board whose reference material has a proposal that waits for a person's decision."""
+
+    board_id: str
+    board_name: str
+    revision_id: str
+    revision_number: int
+    author_name: str
+    author_type: str
+    created_at: str
+
+
+class WaitingProposals(TypedDict):
+    items: list[WaitingProposal]
+    total: int
 
 
 class PromptMaterial(TypedDict):
@@ -354,6 +381,45 @@ class BoardReferenceService:
             return self._material(board_id, repos)
 
 
+class ReferenceProposalService:
+    """The proposals for the reference material that wait for a person, across the boards."""
+
+    def __init__(self, registry: RegistryUnitOfWork, store: BoardUnitOfWork) -> None:
+        self.registry = registry
+        self.store = store
+
+    def waiting(self, actor: ActorContext) -> WaitingProposals:
+        """One row for each board in use (``active``, the only status a decision is taken in)
+        whose material has an open proposal, in the boards' order. Only a signed-in person decides
+        on a proposal, so a key gets no rows. A board whose database cannot be read now (missing,
+        or its schema under repair) is left out, as the discussion inbox leaves it out."""
+        actor.require("boards:read")
+        if not _person(actor):
+            return {"items": [], "total": 0}
+        with self.registry.reader() as repos:
+            boards = repos.boards.with_status("active")
+        items: list[WaitingProposal] = []
+        for board in boards:
+            try:
+                with self.store.reader(board.id) as repos:
+                    pending = repos.reference.pending()
+            except (NotFound, ServiceUnavailable):
+                continue
+            if pending is not None:
+                items.append(
+                    {
+                        "board_id": board.id,
+                        "board_name": board.name,
+                        "revision_id": pending.id,
+                        "revision_number": pending.revision_number,
+                        "author_name": pending.author_name,
+                        "author_type": pending.author_type,
+                        "created_at": pending.created_at,
+                    }
+                )
+        return {"items": items, "total": len(items)}
+
+
 __all__ = [
     "APPROVING",
     "MATERIAL_HEADER",
@@ -364,8 +430,11 @@ __all__ = [
     "BoardReferenceService",
     "PromptMaterial",
     "ReferenceMaterial",
+    "ReferenceProposalService",
     "ReferenceRevision",
     "ReferenceWritten",
+    "WaitingProposal",
+    "WaitingProposals",
     "capture_for_thread",
     "content_hash",
     "current_material",

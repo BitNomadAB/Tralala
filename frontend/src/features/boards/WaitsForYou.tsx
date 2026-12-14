@@ -8,17 +8,24 @@ import { useOptionalAuth } from "@/features/auth/useAuth";
 import { BulkCloseLoopsDialog } from "@/features/loops/BulkCloseLoopsDialog";
 import { isReadyToQuickClose, toCloseableTarget } from "@/features/loops/fasttrackReady";
 import { ReadyToVerifyList } from "@/features/loops/ReadyToVerifyList";
-import type { DiscussionInboxRow } from "@/lib/types";
+import type { DiscussionInboxRow, WaitingReferenceProposal } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import type { WaitingRow } from "./boardSummaries";
 import { useAnnounceResults } from "./resultAnnouncements";
 import { useWaitsCollapsed } from "./waitsCollapsed";
-import { WaitingDiscussionItem, WaitingLoopItem, WaitsPlaceholder } from "./WaitsForYouRows";
+import {
+  WaitingDiscussionItem,
+  WaitingLoopItem,
+  WaitingReferenceItem,
+  WaitsPlaceholder,
+} from "./WaitsForYouRows";
 import { pageItems, pageWindow, rangeText, type PageWindow } from "./waitsPaging";
 
-/** One row of the section: a Loop's decision, or a discussion that waits for one. */
+/** One row of the section: a Loop's decision, a board's reference proposal, or a discussion. */
 type WaitsItem =
-  { kind: "loop"; row: WaitingRow } | { kind: "discussion"; row: DiscussionInboxRow };
+  | { kind: "loop"; row: WaitingRow }
+  | { kind: "reference"; row: WaitingReferenceProposal }
+  | { kind: "discussion"; row: DiscussionInboxRow };
 
 /**
  * About five rows and the top of a sixth, so it shows there is more: the list scrolls inside this
@@ -32,7 +39,9 @@ const FULL_HEIGHT = "h-[27rem]";
  * decision only a person makes. Each row names the board and the Loop (marked "Without a plan" when
  * it runs without one), says what it waits for and offers the link that opens the Loop page where
  * the decision is made; a Loop whose POC decisions wait for a review, or that misses something from a
- * person, has a row of its own leading to its Decisions tab. After the Loops come the discussions that wait for the person's decision,
+ * person, has a row of its own leading to its Decisions tab. After the Loops come the boards whose
+ * reference material has a proposal waiting, each leading to the board's reference material page,
+ * and then the discussions that wait for the person's decision,
  * each opening the discussion on its Ticket or on its board. While `pending` (a board, the inbox or
  * a board's Loops have not answered) the list is drawn as rows in its usual size and the count and
  * the line about boards that could not be read wait too, so the list does not grow row by row and
@@ -44,11 +53,14 @@ const FULL_HEIGHT = "h-[27rem]";
  */
 export function WaitsForYou({
   rows,
+  proposals = [],
   discussions,
   pending,
   failed,
 }: {
   rows: readonly WaitingRow[];
+  /** Boards whose reference material has a proposal waiting for the person. */
+  proposals?: readonly WaitingReferenceProposal[] | undefined;
   /** Inbox rows that wait for the person's decision. */
   discussions: readonly DiscussionInboxRow[];
   pending: boolean;
@@ -88,6 +100,7 @@ export function WaitsForYou({
 
   const items: WaitsItem[] = [
     ...rows.map((row) => ({ kind: "loop" as const, row })),
+    ...proposals.map((row) => ({ kind: "reference" as const, row })),
     ...discussions.map((row) => ({ kind: "discussion" as const, row })),
   ];
   const count = items.length;
@@ -209,6 +222,11 @@ function PagedList({
         )}
       >
         {pageItems(items, shown).map((item) => {
+          if (item.kind === "reference") {
+            return (
+              <WaitingReferenceItem key={`reference/${item.row.board_id}`} proposal={item.row} />
+            );
+          }
           if (item.kind === "discussion") {
             return (
               <WaitingDiscussionItem

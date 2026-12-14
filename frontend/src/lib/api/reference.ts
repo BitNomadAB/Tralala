@@ -1,4 +1,4 @@
-import type { ReferenceMaterial, ReferenceWritten } from "../types";
+import type { ReferenceMaterial, ReferenceWritten, WaitingReferenceProposals } from "../types";
 import { json, request } from "./client";
 
 const materialPath = (boardId: string): string =>
@@ -10,6 +10,11 @@ const materialPath = (boardId: string): string =>
  * the limit is `422 reference_too_long`.
  */
 export const referenceApi = {
+  /** The boards in use whose material has a proposal waiting for a person, one row a board. */
+  async listWaitingReferenceProposals(): Promise<WaitingReferenceProposals> {
+    return json(await request<WaitingReferenceProposals>("/reference-material/proposals"));
+  },
+
   async getReferenceMaterial(boardId: string): Promise<ReferenceMaterial> {
     return json(await request<ReferenceMaterial>(materialPath(boardId)));
   },

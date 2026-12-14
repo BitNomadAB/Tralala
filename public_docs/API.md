@@ -265,6 +265,7 @@ the installation.
 | PUT | `/boards/{board_id}/reference-material` | `boards:write` |
 | POST | `/boards/{board_id}/reference-material/{revision_id}/approve` | Human-only |
 | POST | `/boards/{board_id}/reference-material/{revision_id}/reject` | Human-only |
+| GET | `/reference-material/proposals` | `boards:read` |
 
 One board is not a project: the board of the global threads, the questions that belong to no
 project ([Discussions](#discussions)). The application creates it at its first start, and
@@ -379,6 +380,11 @@ Approving or rejecting the proposal is a signed-in person's decision: every key 
 `403 human_action_required`. Both name the proposal's `revision_id`; one that was replaced or decided
 meanwhile is `409 reference_proposal_closed`. Approving makes it current; rejecting keeps the current
 text. Every write and decision is in the board's activity with the actor, never with the text.
+
+`GET /reference-material/proposals` answers `{items, total}`: one row for each board in use whose
+material has a proposal waiting, with the board's id and name, the proposal's `revision_id` and
+`revision_number`, its author and when it was proposed. Only a signed-in person decides on a
+proposal, so a key gets no rows.
 
 ### Loops
 
