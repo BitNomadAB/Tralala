@@ -65,12 +65,12 @@ The one exception is data from before the Loop schema, which is not migrated: re
 | understand the design | [public_docs/Architecture.md](public_docs/Architecture.md) |
 | call the API | [public_docs/API.md](public_docs/API.md) |
 
-Prerequisites and the installation of Python, Node, pnpm and Docker live in the installation guide,
-with links to each tool's own documentation — those change more often than this repository does.
+Everyone runs Tralala with Docker, on Windows, macOS and Linux. What you need (Docker Desktop on
+Windows and macOS, Docker Engine with the Compose plugin on Linux, and Git) is in the installation
+guide, with links to each tool's own documentation — those change more often than this repository
+does.
 
 ## Quick start
-
-With Docker:
 
 ```bash
 git clone https://github.com/BitNomadAB/Tralala.git
@@ -79,22 +79,10 @@ cp .env.example .env                 # set TRALALA_SECRET_KEY and TRALALA_BOOTST
 docker compose up -d --build         # UI on http://localhost:8080
 ```
 
-From source:
-
-```bash
-python -m venv .venv && .venv/bin/activate
-pip install -r backend/requirements-dev.txt
-(cd backend && ../.venv/bin/python -m tools.dbgen)   # typed rows from the migrations; again after a pull
-(cd frontend && pnpm install)
-
-# terminal 1
-cd backend && ../.venv/bin/python -m uvicorn app.main:create_app --factory --port 8000
-
-# terminal 2
-cd frontend && pnpm dev              # UI on http://localhost:5173
-```
-
-Windows uses `.venv\Scripts` paths; the installation guide lists the differences for each shell.
+The same lines work in PowerShell, Git Bash and a macOS or Linux terminal.
+[Install with Docker](public_docs/Installation.md#install-with-docker) has a command for each
+system that makes the secret key. Working on Tralala's own code instead? Running it from source is
+in [For development](public_docs/Installation.md#for-development).
 
 ### Your first sign-in
 

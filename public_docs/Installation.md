@@ -1,41 +1,38 @@
 # Installing Tralala
 
-Tralala runs as one backend process (FastAPI + SQLite) and one web tier (Caddy serving the built
-React app and proxying the API). There are two supported ways to get there: **Docker** and **from
-source**.
+Everyone installs Tralala with Docker, on Windows, macOS and Linux alike. Docker runs two
+containers on your machine, one backend (FastAPI + SQLite) and one web tier (Caddy serving the
+built React app and proxying the API), and you open Tralala in your browser. The commands on this
+page are the same on every system unless a line says otherwise.
 
-- In a hurry: [Docker](#docker-recommended).
-- Developing or debugging the code: [From source](#from-source).
+Running Tralala from its source code is for developing Tralala itself; it is described last, in
+[For development](#for-development).
+
 - Once it runs: [Onboarding](Onboarding.md) for the first hour, and
-  [Practical commands](practical_commands.md) for start/stop, tests, database checks and updates.
+  [Practical commands](practical_commands.md) for start/stop, database checks and updates.
 - Something failing: [Troubleshooting](Troubleshooting.md).
 - Before you expose it: [Security defaults](Security_defaults.md).
 
-## Prerequisites
+## What you need
 
-Tralala needs these; install them with their own official guides, because those change more often
-than this document:
+Install Docker and Git with their own official guides, because those change more often than this
+document:
 
-| Component | Version | Official install guide |
+| System | What to install | Official install guide |
 | --- | --- | --- |
-| Python | 3.13 (3.13 and 3.14 are tested; 3.13 is the version of record) | <https://www.python.org/downloads/> |
-| Node.js | 22 LTS or newer | <https://nodejs.org/en/download> |
-| pnpm | the version in `frontend/package.json` (`packageManager`) | <https://pnpm.io/installation> |
-| Git | recent | <https://git-scm.com/downloads> |
-| Docker + Compose | optional, for the container route | <https://docs.docker.com/get-docker/> |
+| Windows 10 or 11 | Docker Desktop, with the WSL 2 backend it offers when it installs | <https://docs.docker.com/desktop/setup/install/windows-install/> |
+| macOS | Docker Desktop | <https://docs.docker.com/desktop/setup/install/mac-install/> |
+| Linux | Docker Engine with the Compose plugin (Docker Desktop for Linux works too) | <https://docs.docker.com/engine/install/> and <https://docs.docker.com/compose/install/linux/> |
+| Every system | Git, to download Tralala and later its updates | <https://git-scm.com/downloads> |
 
-`backend/pyproject.toml` accepts Python `>=3.13,<3.15`. Use **3.13** unless you have a reason not
-to: it is what the container image runs, so the container route and a local venv then behave
-identically. On Ubuntu 24.04 the system interpreter is older than 3.13, so install one first, for
-example with `uv python install 3.13` or the deadsnakes PPA, and create the venv with that
-interpreter. The shortest route to the pinned pnpm is `corepack enable`; on Windows that may need
-an elevated shell.
+Without Git you can download the repository as a zip from its page and unpack it; an upgrade then
+means downloading it again. Check that Docker is ready with `docker compose version`, which prints
+the version of the Compose plugin. On Windows and macOS, Docker Desktop must be running.
 
-The interpreter's SQLite must be 3.37.0 or newer, because new tables are created `STRICT`; check it
-with `python -c "import sqlite3; print(sqlite3.sqlite_version)"`. The backend build stops with a
-message on an older one. On Linux this is the system library, which Ubuntu 22.04 and newer provide.
+Python, Node.js and pnpm are not needed to run Tralala: the images bring what they use. They are
+needed only for [development](#for-development).
 
-## Docker (recommended)
+## Install with Docker
 
 ```bash
 git clone https://github.com/BitNomadAB/Tralala.git
@@ -43,11 +40,25 @@ cd Tralala
 cp .env.example .env
 ```
 
-Edit `.env` and set at least:
+The same three lines work in PowerShell, in Git Bash and in a macOS or Linux terminal. Edit `.env`
+and set at least:
 
 ```ini
 TRALALA_SECRET_KEY=<a long random value>
 TRALALA_BOOTSTRAP_PASSWORD=<your own strong password>
+```
+
+A long random value for `TRALALA_SECRET_KEY` (64 hexadecimal characters) comes from one command.
+On macOS and Linux:
+
+```bash
+openssl rand -hex 32
+```
+
+On Windows, in PowerShell (Windows PowerShell 5.1 or PowerShell 7, no extra tool needed):
+
+```powershell
+$bytes = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes); -join ($bytes | ForEach-Object { $_.ToString('x2') })
 ```
 
 `TRALALA_SECRET_KEY` signs sessions and seals provider keys. Keep it stable: changing it invalidates
@@ -60,7 +71,8 @@ docker compose up -d --build
 docker compose ps          # backend and frontend should both be "healthy"
 ```
 
-The UI is at <http://localhost:8080>. Two containers run:
+The UI is at <http://localhost:8080>; <http://localhost:8080/api/v1/health> answers
+`{"success": true, "data": {"status": "ok"}, ...}` once the backend is up. Two containers run:
 
 | Container | Job |
 | --- | --- |
@@ -109,6 +121,13 @@ fault report says which version it is about. Build with it from the checkout:
 TRALALA_BUILD="$(git log -1 --format='%h %cs')" docker compose up -d --build
 ```
 
+In PowerShell, set the variable for the session first:
+
+```powershell
+$env:TRALALA_BUILD = git log -1 --format='%h %cs'
+docker compose up -d --build
+```
+
 or, building the backend image by hand:
 
 ```bash
@@ -120,8 +139,8 @@ Without it the build is `unknown`, and Tralala works the same. The stamp is a bu
 from the environment variable `TRALALA_BUILD` at start, so set it in the shell for the build rather
 than in `.env`, where it would stay behind after the next `git pull`. A stamp that is not a commit
 (7 to 40 hexadecimal characters), one space and a date (`YYYY-MM-DD`) never stops the backend: the
-build is then `unknown`, and the start logs the warning `build_stamp_refused`. From source, set `TRALALA_BUILD` the same way before you start the backend, or leave
-it out.
+build is then `unknown`, and the start logs the warning `build_stamp_refused`. From source, set
+`TRALALA_BUILD` the same way before you start the backend, or leave it out.
 
 ### TLS
 
@@ -182,6 +201,8 @@ docker compose up -d --build
 sudo tailscale serve --bg 8080      # https://<host>.<tailnet>.ts.net -> 127.0.0.1:8080
 tailscale serve status
 ```
+
+`sudo` is for Linux and macOS; on Windows, run the same command without it.
 
 Then verify the three surfaces through the tunnel, because they take different paths:
 
@@ -251,11 +272,116 @@ Such a run makes several provider calls instead of one, so it takes longer and, 
 costs more. [Repositories.md](Repositories.md#how-a-run-reads-the-code) has the tools, the limits and
 the run's steps.
 
-## From source
+## First sign-in
 
-Use this when you want to change the code, run the test suites, or work offline. The commands below
+There is no shared password. On first start the backend creates the account `admin`, and its
+password is one of two:
+
+- **The one you wrote in `.env`** as `TRALALA_BOOTSTRAP_PASSWORD`. Docker requires one, so with
+  Docker this is your password.
+- **A generated one** when the value was empty or a well-known placeholder (`admin`, `password`,
+  `change-me`, `changeme`, `tralala-dev-1`). The backend writes it to `<data>/.bootstrap-password`
+  with owner-only permissions, where `<data>` is the data folder:
+
+```bash
+cat data/.bootstrap-password    # from source, in the repository root; Windows: Get-Content data\.bootstrap-password
+docker compose exec backend cat /data/.bootstrap-password    # Docker with a placeholder
+```
+
+The password is set only while no account exists, so changing `.env` later changes nothing. Sign in
+as `admin`, then change the password under **Settings → Your password**; that deletes the file. A
+password change revokes every session, including your own.
+
+To bring other people in, create the account under **Settings → Users** and hand over the
+**invitation link** (`/enrol?token=…`) once. Tralala sends no e-mail. Details and the rules around
+keys: [Security defaults](Security_defaults.md).
+
+## Upgrading
+
+```bash
+git pull
+TRALALA_BUILD="$(git log -1 --format='%h %cs')" docker compose up -d --build
+```
+
+In PowerShell:
+
+```powershell
+git pull
+$env:TRALALA_BUILD = git log -1 --format='%h %cs'
+docker compose up -d --build
+```
+
+Setting `TRALALA_BUILD` stamps the new images with their version, as
+[The build stamp](#the-build-stamp) explains.
+
+Schema migrations run at startup before requests are served, each board is snapshotted first, and a
+board that fails is marked `migration_failed` with an admin retry endpoint. There is no ad-hoc DDL
+and no manual migration step; schema changes are Alembic revisions. The workflow itself is in
+[Loops.md](Loops.md).
+
+Revision `0008_loops` is a structural redesign: a populated pre-Loop database is refused rather than
+converted. [Release notes](Release_notes.md#unreleased) say what that means for an older
+installation.
+
+Rolling an upgrade back with the pre-migration snapshots is described in
+[Operations.md](Operations.md#rolling-back).
+
+## Where the data lives
+
+With Docker, `<data>` below is `/data` inside the backend container: the volume `tralala-data`, or
+the folder on your machine that `TRALALA_DATA_PATH` names. `docker compose exec backend ls /data`
+shows it. From source it is `TRALALA_DATA_DIR`.
+
+| Path | Contents |
+| --- | --- |
+| `<data>/registry.sqlite` | board metadata, board templates, role templates, actors, credentials |
+| `<data>/boards/<uuid>/board.sqlite` | one database per board (schema revision in `alembic_version`) |
+| `<data>/boards/<uuid>/attachments/` | uploaded files, named by attachment id |
+| `<data>/backups/<board>/` | snapshots; each `backup-<UTC>.sqlite` may have a `-attachments.zip` partner |
+| `<data>/exports/` | reserved for generated exports |
+| `<data>/.session-secret` | generated session secret when `TRALALA_SECRET_KEY` is unset |
+| `<data>/.bootstrap-password` | generated first-administrator password; deleted when that account changes its password |
+| `<data>/.process.lock` | OS file lock proving one backend process owns this directory |
+
+A board is its directory: deleting a board removes its database and its files together, duplicating
+it copies both, and a backup is the database plus its files.
+
+Keeping a server install running (start on boot, the data directory on a disk of your choice,
+backups and restoring a board, upgrading and rolling back, disk housekeeping, outbound connections,
+trusting a private certificate) is in [Operations.md](Operations.md).
+
+Read [Architecture.md](Architecture.md) for how the pieces fit together, and
+[Onboarding.md](Onboarding.md) for what to do in the first hour.
+
+## For development
+
+This section is for working on Tralala's own code: changing it, running its test suites, or
+working offline. It runs the backend and the frontend as two processes on your machine, without
+Docker. To use Tralala, install it [with Docker](#install-with-docker) instead. The commands below
 are the same on Windows, macOS and Linux apart from the shell syntax noted in
 [Shell differences](#shell-differences).
+
+### What development needs
+
+Install these with their own official guides, because those change more often than this document:
+
+| Component | Version | Official install guide |
+| --- | --- | --- |
+| Python | 3.13 (3.13 and 3.14 are tested; 3.13 is the version of record) | <https://www.python.org/downloads/> |
+| Node.js | 22 LTS or newer | <https://nodejs.org/en/download> |
+| pnpm | the version in `frontend/package.json` (`packageManager`) | <https://pnpm.io/installation> |
+| Git | recent | <https://git-scm.com/downloads> |
+
+`backend/pyproject.toml` accepts Python `>=3.13,<3.15`. Use **3.13** unless you have a reason not
+to: it is what the container image runs, so the container and a local venv then behave
+identically. On Ubuntu 24.04 the system interpreter is older than 3.13, so install one first, for
+example with `uv python install 3.13` or the deadsnakes PPA, and create the venv with that
+interpreter. The shortest route to the pinned pnpm is `corepack enable`; on Windows that may need
+an elevated shell.
+
+The interpreter's SQLite must be 3.37.0 or newer, because new tables are created `STRICT`; check it
+with `python -c "import sqlite3; print(sqlite3.sqlite_version)"`. The backend build stops with a
+message on an older one. On Linux this is the system library, which Ubuntu 22.04 and newer provide.
 
 ```bash
 git clone https://github.com/BitNomadAB/Tralala.git
@@ -344,50 +470,17 @@ does, so a probe for OAuth metadata or for `robots.txt` gets the backend's `404`
 | Set a variable for one command | `$env:VITE_API_PROXY = "http://127.0.0.1:8010"` | `VITE_API_PROXY=http://127.0.0.1:8010` |
 | Allow local scripts once | `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` | not applicable |
 
-## First sign-in
-
-There is no shared password. On first start the backend creates the account `admin`, and its
-password is one of two:
-
-- **The one you wrote in `.env`** as `TRALALA_BOOTSTRAP_PASSWORD`. Docker requires one, so with
-  Docker this is your password.
-- **A generated one** when the value was empty or a well-known placeholder (`admin`, `password`,
-  `change-me`, `changeme`, `tralala-dev-1`). The backend writes it to `<data>/.bootstrap-password`
-  with owner-only permissions, where `<data>` is the data folder:
-
-```bash
-cat data/.bootstrap-password    # from source, in the repository root; Windows: Get-Content data\.bootstrap-password
-docker compose exec backend cat /data/.bootstrap-password    # Docker with a placeholder
-```
-
-The password is set only while no account exists, so changing `.env` later changes nothing. Sign in
-as `admin`, then change the password under **Settings → Your password**; that deletes the file. A
-password change revokes every session, including your own.
-
-To bring other people in, create the account under **Settings → Users** and hand over the
-**invitation link** (`/enrol?token=…`) once. Tralala sends no e-mail. Details and the rules around
-keys: [Security defaults](Security_defaults.md).
-
-## Upgrading
+### Upgrading from source
 
 ```bash
 git pull
 pip install -r backend/requirements-dev.txt    # backend dependencies
 (cd backend && ../.venv/bin/python -m tools.dbgen)  # rows for any new migration
 cd frontend && pnpm install && cd ..           # frontend dependencies
-TRALALA_BUILD="$(git log -1 --format='%h %cs')" docker compose up -d --build   # Docker installs only
 ```
 
-The first part of the last line stamps the new images with their version, as
-[The build stamp](#the-build-stamp) explains.
-
-Schema migrations run at startup before requests are served, each board is snapshotted first, and a
-board that fails is marked `migration_failed` with an admin retry endpoint. There is no ad-hoc DDL
-and no manual migration step; schema changes are Alembic revisions. The workflow itself is in
-[Loops.md](Loops.md).
-
-Revision `0008_loops` is a structural redesign: a populated pre-Loop database is refused rather than
-converted. For a throwaway development install, reset explicitly and deliberately:
+Revision `0008_loops` refuses a populated pre-Loop database rather than converting it. For a
+throwaway development install, reset explicitly and deliberately:
 
 ```bash
 cd backend
@@ -397,10 +490,7 @@ cd backend
 
 The session secret is kept, and the next start recreates a clean schema.
 
-Rolling an upgrade back with the pre-migration snapshots is described in
-[Operations.md](Operations.md#rolling-back).
-
-## Verify the installation
+### Verify the installation
 
 ```bash
 curl -s http://127.0.0.1:8000/api/v1/health        # {"success": true, "data": {"status": "ok"}}
@@ -429,26 +519,3 @@ pnpm test:e2e       # the browser journeys against an isolated stack
 an empty data directory every run (`E2E_KEEP_DATA=1` keeps it). It runs the Playwright that
 `pnpm install` installed (a development dependency) and only downloads Chromium when no browser
 build is present (`PLAYWRIGHT_CLI=<path to cli.js>` overrides).
-
-## Where the data lives
-
-| Path | Contents |
-| --- | --- |
-| `<data>/registry.sqlite` | board metadata, board templates, role templates, actors, credentials |
-| `<data>/boards/<uuid>/board.sqlite` | one database per board (schema revision in `alembic_version`) |
-| `<data>/boards/<uuid>/attachments/` | uploaded files, named by attachment id |
-| `<data>/backups/<board>/` | snapshots; each `backup-<UTC>.sqlite` may have a `-attachments.zip` partner |
-| `<data>/exports/` | reserved for generated exports |
-| `<data>/.session-secret` | generated session secret when `TRALALA_SECRET_KEY` is unset |
-| `<data>/.bootstrap-password` | generated first-administrator password; deleted when that account changes its password |
-| `<data>/.process.lock` | OS file lock proving one backend process owns this directory |
-
-A board is its directory: deleting a board removes its database and its files together, duplicating
-it copies both, and a backup is the database plus its files.
-
-Keeping a server install running (start on boot, the data directory on a disk of your choice,
-backups and restoring a board, upgrading and rolling back, disk housekeeping, outbound connections,
-trusting a private certificate) is in [Operations.md](Operations.md).
-
-Read [Architecture.md](Architecture.md) for how the pieces fit together, and
-[Onboarding.md](Onboarding.md) for what to do in the first hour.
