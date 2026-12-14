@@ -69,7 +69,7 @@ and who worked with it.
 | Table | Columns |
 | --- | --- |
 | `board_metadata` | id, description, created_at, updated_at, schema_version |
-| `lists` | id, name, position, created_at, updated_at, archived_at |
+| `lists` | id, name, position, created_at, updated_at, archived_at, loop_id → loops, is_review (0/1: the Loop's review column; at most one marked active column per Loop, held by a partial unique index) |
 | `cards` | id, list_id → lists, title, description, position, priority, due_at, completed_at, created_at, updated_at, archived_at, version, assignee_actor_id, assignee_type, assignee_name, assigned_at, assigned_by_actor_id |
 | `attachments` | id, card_id → cards, discussion_id, message_id, original_filename, stored_filename (uuid), content_type, size_bytes, sha256, uploaded_by_actor_id, created_at, deleted_at |
 | `labels` | id, name (unique), color |
@@ -92,6 +92,7 @@ and who worked with it.
 | `poc_decisions` (STRICT) | id, loop_id → loops (CASCADE), card_id → cards (SET NULL: the Ticket it was taken on), sequence (unique per Loop), key (`<LoopKey>-POC-<nnn>`, unique), kind (`decision`, `missing`), title, chosen, reason, alternative, change_path, missing, builds_on, details, status (`open`, `ok`, `feedback`), feedback, feedback_card_id → cards (SET NULL: the Ticket the feedback became), created_by_actor_id, created_by_type, created_by_name, created_at, answered_by_actor_id, answered_by_name, answered_at (NULL exactly while the status is `open`) |
 | `board_reference_revisions` (STRICT) | id, revision_number (unique), content (at most 20 000 characters), content_hash, status (`current`, `proposed`, `rejected`, `superseded`; at most one `current` and one `proposed`, held by partial unique indexes), author_actor_id, author_type, author_name, decided_by_actor_id, decided_by_name, decided_at (NULL for an open proposal, set for a rejection), created_at |
 | `discussion_reference` (STRICT) | discussion_id → discussion_threads (PK, CASCADE), reference_revision_id → board_reference_revisions (RESTRICT), captured_at: the revision that was current when the thread was opened |
+| `ticket_returns` (STRICT) | id, card_id → cards (CASCADE), loop_id → loops (CASCADE), from_list_id → lists (SET NULL: the column it was sent back from), reason (1 to 2 000 characters), actor_id, actor_name, created_at, resolved_at (NULL while the return is open; at most one open return per Ticket, held by a partial unique index) |
 | `idempotency_records` | actor_id, idempotency_key, request_hash, response_json, created_at, expires_at |
 | `cards_fts` | FTS5 external-content index over `cards.title`/`cards.description` (when supported) |
 
@@ -113,7 +114,10 @@ Indexes: `lists(position,id)`, `cards(list_id,position,id)`, `cards(updated_at)`
 `board_reference_revisions(revision_number)` (unique), `board_reference_revisions(status)` (two
 partial unique indexes, `status = 'current'` and `status = 'proposed'`),
 `board_reference_revisions(author_actor_id)`, `board_reference_revisions(decided_by_actor_id)`,
-`discussion_reference(reference_revision_id)`.
+`discussion_reference(reference_revision_id)`, `lists(loop_id)` (partial unique,
+`is_review = 1 AND archived_at IS NULL`), `ticket_returns(card_id,created_at)`,
+`ticket_returns(card_id)` (partial unique, `resolved_at IS NULL`), `ticket_returns(loop_id)`,
+`ticket_returns(from_list_id)`, `ticket_returns(actor_id)`.
 
 Revision `0023_poc_decisions` also adds `loops.stops_json` (TEXT, NULL): the Loop's stop list as a
 JSON array of strings, NULL for the default list and `[]` for a list a person emptied (nothing
@@ -162,6 +166,15 @@ records who and when (`services/board_reference.py`). `discussion_reference` rem
 a thread was opened with, so every round of the thread gives its agents the same text. The actor
 ids name registry rows, which no constraint of a board database can reach.
 
+Revision `0032_review_column_and_returns` adds `lists.is_review` (INTEGER 0/1, NOT NULL, default 0,
+CHECK `ck_lists_is_review`): the column where a Loop's finished work is reviewed. The revision marks,
+in every Loop, the one active column named `Review` (trimmed, any case), and none in a Loop with no
+such column or with several; a new Loop marks its column the same way when it is created. Restoring
+an archived marked column next to another marked one drops its own mark. `ticket_returns` records
+each time a person sent a Ticket's work back from the review column, with the reason, who and when;
+completing the Ticket again sets `resolved_at`. `actor_id` names a registry row, which no
+constraint of a board database can reach.
+
 ### Schema migrations (Alembic)
 
 Two independent Alembic chains live under `backend/migrations`:
@@ -169,7 +182,7 @@ Two independent Alembic chains live under `backend/migrations`:
 | Chain | Database | Version table | Head (current) |
 | --- | --- | --- | --- |
 | `registry` | `data/registry.sqlite` | `alembic_version` | `0026_credential_changes` |
-| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0031_board_reference_material` |
+| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0032_review_column_and_returns` |
 
 - The baseline revisions (`0001_registry_initial`, `0001_board_initial`) reproduce the schema that
   shipped before Alembic. A database that predates version tracking (no `alembic_version`) is

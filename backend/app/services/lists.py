@@ -122,6 +122,7 @@ class ListService:
                     updated_at=now,
                     archived_at=None,
                     loop_id=loop_id,
+                    is_review=0,
                 )
             )
             self._log(
@@ -202,10 +203,17 @@ class ListService:
         with self.store.writer(board_id) as repos:
             self._require_writable(self._loop(repos, loop_id))
             existing = self._list(repos, loop_id, list_id)
+            changes: dict[str, object] | None = None
             if existing.archived_at is not None:
+                marked = repos.lists.review_column(loop_id)
+                if existing.is_review and marked is not None:
+                    # The Loop marked another review column meanwhile; it keeps its mark, as the
+                    # schema holds one marked active column per Loop.
+                    repos.lists.set_review(list_id, False, now=now)
+                    changes = {"review_mark_dropped": True}
                 position = self._position(repos, loop_id, None)
                 repos.lists.restore(list_id, position, now=now)
-            self._log(repos, actor, "list.restored", list_id)
+            self._log(repos, actor, "list.restored", list_id, changes)
             row = self._list(repos, loop_id, list_id)
         return self.serialize(board_id, row)
 

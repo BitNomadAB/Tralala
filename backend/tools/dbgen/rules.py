@@ -220,6 +220,7 @@ CROSS_DATABASE: Final = _board(
         ("loops", "created_by_actor_id"): REGISTRY,
         ("poc_decisions", "answered_by_actor_id"): REGISTRY,
         ("poc_decisions", "created_by_actor_id"): REGISTRY,
+        ("ticket_returns", "actor_id"): REGISTRY,
     }
 )
 

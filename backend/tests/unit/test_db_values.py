@@ -75,6 +75,7 @@ def test_a_generated_row_reads_its_columns_by_name_and_ignores_others() -> None:
         "created_at": "2026-11-01T09:00:00Z",
         "updated_at": "2026-11-02T09:00:00Z",
         "archived_at": None,
+        "is_review": 0,
         "card_count": 3,
     }
 
@@ -88,6 +89,7 @@ def test_a_generated_row_reads_its_columns_by_name_and_ignores_others() -> None:
         updated_at="2026-11-02T09:00:00Z",
         archived_at=None,
         loop_id="loop-1",
+        is_review=0,
     )
     with pytest.raises(values.ColumnTypeError, match=r"^position: expected int, got str$"):
         ListsRow.from_mapping({**mapping, "position": "1024"})

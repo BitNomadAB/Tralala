@@ -54,6 +54,7 @@ from app.db.generated.board import (
     LoopQaResultsRow,
     LoopsRow,
     PocDecisionsRow,
+    TicketReturnsRow,
 )
 from app.db.generated.registry import BoardsRow
 from app.repositories.activity import ActivityQuery, ActivityRepository
@@ -111,6 +112,7 @@ from app.repositories.loops import ApprovalColumn, LoopChanges, LoopRepository
 from app.repositories.mention_jobs import MentionJobRepository
 from app.repositories.poc_decisions import PocDecisionRepository
 from app.repositories.search import CardSearch, CardSearchRepository, FoundIn, MentioningCard
+from app.repositories.ticket_returns import TicketReturnRepository
 from app.services.boards import GLOBAL_BOARD_RESERVED
 from tests.unit.fakes.board_reference import FakeBoardReferenceRepository
 from tests.unit.fakes.card_notes import FakeCardNoteRepository
@@ -130,6 +132,7 @@ from tests.unit.fakes.history import FakeLoopArchiveRepository, FakeLoopHistoryR
 from tests.unit.fakes.loop_notes import FakeLoopNoteRepository
 from tests.unit.fakes.poc_decisions import FakePocDecisionRepository
 from tests.unit.fakes.registry import ConstraintError, like, nocase
+from tests.unit.fakes.ticket_returns import FakeTicketReturnRepository
 
 BOARD_ID = "0b6f3c1e-7a52-4d8e-9c41-2f5a6b7c8d9e"
 CREATED = "2026-11-01T09:00:00Z"
@@ -205,6 +208,7 @@ class BoardState:
     discussion_reference: dict[str, DiscussionReferenceRow] = field(
         default_factory=dict[str, DiscussionReferenceRow]
     )
+    returns: list[TicketReturnsRow] = field(default_factory=list[TicketReturnsRow])
 
     def snapshot(self) -> BoardState:
         return BoardState(
@@ -249,6 +253,7 @@ class BoardState:
             poc_decisions=list(self.poc_decisions),
             reference=list(self.reference),
             discussion_reference=dict(self.discussion_reference),
+            returns=list(self.returns),
         )
 
     def restore(self, snapshot: BoardState) -> None:
@@ -293,6 +298,7 @@ class BoardState:
         self.poc_decisions = snapshot.poc_decisions
         self.reference = snapshot.reference
         self.discussion_reference = snapshot.discussion_reference
+        self.returns = snapshot.returns
 
 
 # --- rows for a test to start from ---------------------------------------------------------------
@@ -338,7 +344,13 @@ def loop_row(
 
 
 def list_row(
-    list_id: str, loop_id: str, position: int, *, name: str = "", archived_at: str | None = None
+    list_id: str,
+    loop_id: str,
+    position: int,
+    *,
+    name: str = "",
+    archived_at: str | None = None,
+    is_review: bool = False,
 ) -> ListsRow:
     return ListsRow(
         id=list_id,
@@ -348,6 +360,7 @@ def list_row(
         updated_at=CREATED,
         archived_at=archived_at,
         loop_id=loop_id,
+        is_review=1 if is_review else 0,
     )
 
 
@@ -676,13 +689,38 @@ class FakeListRepository:
             if row.id != exclude
         ]
 
+    def review_column(self, loop_id: str) -> ListsRow | None:
+        return next(
+            (
+                row
+                for row in self._state.lists.values()
+                if row.loop_id == loop_id and row.archived_at is None and row.is_review == 1
+            ),
+            None,
+        )
+
+    def _check(self, row: ListsRow) -> None:
+        """``ck_lists_is_review`` and the partial unique index ``ux_lists_review``."""
+        if row.is_review not in (0, 1):
+            raise ConstraintError(f"lists {row.id} breaks ck_lists_is_review")
+        if row.is_review == 1 and row.archived_at is None:
+            marked = self.review_column(row.loop_id)
+            if marked is not None and marked.id != row.id:
+                raise ConstraintError(f"lists {row.id} breaks ux_lists_review")
+
     def add(self, row: ListsRow) -> None:
         if row.id in self._state.lists:
             raise Conflict(f"lists.id {row.id} exists")  # the primary key
+        self._check(row)
         self._state.lists[row.id] = row
 
     def _change(self, row: ListsRow) -> None:
+        self._check(row)
         self._state.lists[row.id] = row
+
+    def set_review(self, list_id: str, is_review: bool, *, now: str) -> None:
+        row = self._state.lists[list_id]
+        self._change(row.__replace__(is_review=1 if is_review else 0, updated_at=now))
 
     def rename(self, list_id: str, name: str, *, now: str) -> None:
         self._change(self._state.lists[list_id].__replace__(name=name, updated_at=now))
@@ -703,6 +741,11 @@ class FakeListRepository:
 
     def delete(self, list_id: str) -> None:
         del self._state.lists[list_id]
+        # ON DELETE SET NULL: a return keeps its reason when the column it came from goes.
+        self._state.returns = [
+            row.__replace__(from_list_id=None) if row.from_list_id == list_id else row
+            for row in self._state.returns
+        ]
 
     def active_card_counts(self, loop_id: str) -> dict[str, int]:
         return dict(
@@ -1787,6 +1830,7 @@ class FakeCardRepository:
             key: row for key, row in state.attachments.items() if row.card_id != card_id
         }
         state.card_notes = [row for row in state.card_notes if row.card_id != card_id]
+        state.returns = [row for row in state.returns if row.card_id != card_id]
         # A POC decision outlives the Ticket it was taken on and the one its feedback became.
         state.poc_decisions = [
             row.__replace__(
@@ -2412,6 +2456,7 @@ class FakeBoardRepositories:
         self.notes: LoopNoteRepository = FakeLoopNoteRepository(state.notes)
         self.poc_decisions: PocDecisionRepository = FakePocDecisionRepository(state)
         self.reference: BoardReferenceRepository = FakeBoardReferenceRepository(state)
+        self.returns: TicketReturnRepository = FakeTicketReturnRepository(state)
         self.attachments: AttachmentRepository = FakeAttachmentRepository(state)
         self.search: CardSearchRepository = FakeCardSearchRepository(state)
         self.loop_agents: LoopAgentRepository = FakeLoopAgentRepository(state)

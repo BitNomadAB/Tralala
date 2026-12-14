@@ -2,11 +2,26 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from ..core.errors import Conflict
 from ..db.generated.board import CardsRow
 from ..repositories.board import BoardRepositories
 from ..repositories.cards import CardChanges
 from .ordering import POSITION_GAP
+
+
+def is_review_name(name: str) -> bool:
+    """A column named Review (trimmed, any case): the column a new Loop marks as its review column
+    when it has exactly one such column (revision 0032 marked the existing Loops the same way)."""
+    return name.strip().casefold() == "review"
+
+
+def review_index(names: Sequence[str]) -> int | None:
+    """Which of a new Loop's column names is its review column: the one named Review, and none
+    when no column or several are."""
+    found = [index for index, name in enumerate(names) if is_review_name(name)]
+    return found[0] if len(found) == 1 else None
 
 
 def require_delivery_card(card: CardsRow) -> None:

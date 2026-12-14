@@ -21,6 +21,10 @@ _ACTIVE_FOR_LOOP = text(
     f"SELECT {_COLUMNS} FROM lists"  # noqa: S608 - from LISTS_COLUMNS
     " WHERE loop_id = :loop_id AND archived_at IS NULL ORDER BY position, id"
 )
+_REVIEW_COLUMN = text(
+    f"SELECT {_COLUMNS} FROM lists"  # noqa: S608 - from LISTS_COLUMNS
+    " WHERE loop_id = :loop_id AND archived_at IS NULL AND is_review = 1"
+)
 _ACTIVE_NAMES = text(
     "SELECT name FROM lists WHERE loop_id = :loop_id AND archived_at IS NULL"
     " ORDER BY position, created_at"
@@ -34,9 +38,12 @@ _POSITIONS_EXCEPT = text(
     " AND id != :id ORDER BY position, id"
 )
 _INSERT = text(
-    "INSERT INTO lists (id, loop_id, name, position, created_at, updated_at, archived_at)"
-    " VALUES (:id, :loop_id, :name, :position, :created_at, :updated_at, :archived_at)"
+    "INSERT INTO lists (id, loop_id, name, position, created_at, updated_at, archived_at,"
+    " is_review)"
+    " VALUES (:id, :loop_id, :name, :position, :created_at, :updated_at, :archived_at,"
+    " :is_review)"
 )
+_SET_REVIEW = text("UPDATE lists SET is_review = :is_review, updated_at = :now WHERE id = :id")
 _RENAME = text("UPDATE lists SET name = :name, updated_at = :now WHERE id = :id")
 _MOVE = text("UPDATE lists SET position = :position, updated_at = :now WHERE id = :id")
 _RENUMBER = text("UPDATE lists SET position = :position WHERE id = :id")
@@ -95,7 +102,17 @@ class SqlListRepository:
                 "created_at": row.created_at,
                 "updated_at": row.updated_at,
                 "archived_at": row.archived_at,
+                "is_review": row.is_review,
             },
+        )
+
+    def review_column(self, loop_id: str) -> ListsRow | None:
+        row = self._connection.execute(_REVIEW_COLUMN, {"loop_id": loop_id}).mappings().first()
+        return None if row is None else ListsRow.from_mapping(row)
+
+    def set_review(self, list_id: str, is_review: bool, *, now: str) -> None:
+        self._connection.execute(
+            _SET_REVIEW, {"is_review": 1 if is_review else 0, "now": now, "id": list_id}
         )
 
     def rename(self, list_id: str, name: str, *, now: str) -> None:

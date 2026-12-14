@@ -50,6 +50,7 @@ from .loops import LoopRepository
 from .mention_jobs import MentionJobRepository
 from .poc_decisions import PocDecisionRepository
 from .search import CardSearchRepository
+from .ticket_returns import TicketReturnRepository
 
 
 class BoardRepositories(Protocol):
@@ -123,6 +124,9 @@ class BoardRepositories(Protocol):
 
     @property
     def reference(self) -> BoardReferenceRepository: ...
+
+    @property
+    def returns(self) -> TicketReturnRepository: ...
 
     @property
     def attachments(self) -> AttachmentRepository: ...
