@@ -356,10 +356,12 @@ class LoopQaService:
                 if ticket["completed_at"] is None and ticket["archived_at"] is None
             ]
             settling = payload
+            left_outside: list[str] = []
             if actor.through_fasttrack_key and unplanned_open:
                 # Through a Fasttrack key this acceptance is a close (checked above), which
                 # leaves those Tickets not done for good: it names them.
                 settling = outside_plan_seen(open_delivery(repos, loop), unplanned_open, payload)
+                left_outside = [ticket["key"] or ticket["id"] for ticket in unplanned_open]
             done, unfinished = self._settle_open(
                 repos, loop, actor, settling, refusal="Delivery Tickets are still open"
             )
@@ -378,6 +380,10 @@ class LoopQaService:
                 extra["completed"] = _keys(done)
             if unfinished:
                 extra["unfinished"] = _keys(unfinished)
+            if left_outside:
+                # The Tickets outside the plan the close named and left: the record holds them
+                # beside the plan's own, so the history says what the person let go.
+                extra["unfinished_outside_plan"] = left_outside
             if accepted_poc_keys:
                 extra["accepted_poc_decisions"] = accepted_poc_keys
             extra = with_asked_through(extra, through, actor)

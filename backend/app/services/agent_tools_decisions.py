@@ -548,7 +548,14 @@ def _ask_in_form(
     if decision in ("wait", "confirmation", "implementation"):
         subject["version"] = situation.version
     state = services.request_state.seal(actor, _call(request, situation), subject)
-    question = form_request(decision, situation.loop_key, situation.ticket_key, situation.revision)
+    stop = situation.subject.get("waiting_stop")
+    question = form_request(
+        decision,
+        situation.loop_key,
+        situation.ticket_key,
+        situation.revision,
+        stop=stop if isinstance(stop, str) else None,
+    )
     return InputRequired({REQUEST_KEY: question}, state)
 
 
