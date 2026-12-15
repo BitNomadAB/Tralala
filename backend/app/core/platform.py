@@ -36,6 +36,17 @@ _POSIX_TRANSIENT = frozenset({errno.ENOTEMPTY, errno.EBUSY, errno.EAGAIN})
 ATTEMPTS = 4
 DELAY_SECONDS = 0.1
 
+# A file being written carries this suffix after its final name and is moved onto that name only
+# once it is complete, so a glob for the final names or a pattern that matches them in full never
+# picks it up halfway.
+PARTIAL_SUFFIX = ".partial"
+
+
+def partial_path(target: Path) -> Path:
+    """Where a file that will be ``target`` is written: beside it, in the same directory, so the
+    move onto ``target`` is a rename within one filesystem."""
+    return target.with_name(target.name + PARTIAL_SUFFIX)
+
 
 def resolve_profile(configured: str | None) -> str:
     """The profile in force: the configured value, or the operating system's own semantics."""

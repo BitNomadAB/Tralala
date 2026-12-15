@@ -4,6 +4,8 @@ the scheduler backs up the active boards that are due."""
 
 from __future__ import annotations
 
+import fnmatch
+import logging
 import os
 import zipfile
 from dataclasses import dataclass, field
@@ -15,13 +17,23 @@ import pytest
 from app.core.context import ActorContext
 from app.core.errors import Forbidden, NotFound, ValidationFailure
 from app.core.integrity import SnapshotProblem
+from app.core.platform import partial_path
 from app.repositories.backups import BoardHealth, BoardSnapshots, FileVerification
 from app.services.backup_scheduler import Backups, BackupScheduler
-from app.services.backups import BackupCreated, BackupService, BoardChecks, is_backup_name
+from app.services.backups import (
+    LEFTOVER_AFTER,
+    BackupCreated,
+    BackupService,
+    BoardChecks,
+    final_name,
+    is_backup_name,
+    leftovers,
+)
 from app.services.boards import BoardService
 from tests.unit.fakes.board import BOARD_ID, FakeBoardChecks
 from tests.unit.fakes.board_files import FakeBoardDatabases, as_files
 from tests.unit.fakes.registry import RegistryState, board_row, registry_unit_of_work
+from tests.unit.log_lines import events
 
 MOMENT = datetime(2026, 11, 3, 10, 0, 0, tzinfo=UTC)
 ADMIN = ActorContext(
@@ -120,6 +132,64 @@ def test_only_this_services_names_are_backups() -> None:
     assert not is_backup_name("my-copy.sqlite")
     arabic_digits = "".join(chr(0x660 + int(digit)) for digit in "20261103")
     assert not is_backup_name(f"backup-{arabic_digits}T100000Z.sqlite")
+
+
+def test_a_snapshot_being_written_has_a_name_nothing_lists() -> None:
+    final = "backup-20261103T100000Z.sqlite"
+    temporary = partial_path(Path(final)).name
+    assert temporary == "backup-20261103T100000Z.sqlite.partial"
+    # Restore and pruning take only what is_backup_name accepts; the listing globs for *.sqlite.
+    assert not is_backup_name(temporary)
+    assert not fnmatch.fnmatch(temporary, "*.sqlite")
+    assert final_name(temporary) == final
+    # create stages the snapshot as <name>.partial and the copy writes <name>.partial.partial.
+    assert final_name(partial_path(Path(temporary)).name) == final
+    assert final_name(final) is None
+
+
+def test_leftovers_are_old_temporary_files_and_archives_without_their_snapshot() -> None:
+    now = MOMENT
+    old = MOMENT - LEFTOVER_AFTER
+    recent = MOMENT - LEFTOVER_AFTER + timedelta(seconds=1)
+    files = {
+        "backup-20261101T000000Z.sqlite.partial": old,
+        "backup-20261101T000000Z.sqlite.partial.partial": old,
+        "backup-20261101T000000Z-attachments.zip.partial": old,
+        "backup-20261101T000000Z-attachments.zip": old,
+        "backup-20261102T000000Z-pre-migration.sqlite.partial": recent,
+        "backup-20261102T000000Z.sqlite": old,
+        "backup-20261102T000000Z-attachments.zip": old,
+        "my-copy.sqlite.partial": old,
+        "my-copy-attachments.zip": old,
+        "notes.txt": old,
+    }
+    assert leftovers(files, now) == [
+        "backup-20261101T000000Z-attachments.zip",
+        "backup-20261101T000000Z-attachments.zip.partial",
+        "backup-20261101T000000Z.sqlite.partial",
+        "backup-20261101T000000Z.sqlite.partial.partial",
+    ]
+
+
+def test_the_next_backup_removes_a_stopped_runs_leftovers_and_keeps_one_being_written(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    service, _, _, _, _ = make(tmp_path)
+    directory = tmp_path / "backups" / BOARD_ID
+    directory.mkdir(parents=True)
+    stopped = directory / "backup-20261101T000000Z.sqlite.partial"
+    running = directory / "backup-20261103T095959Z-pre-migration.sqlite.partial"
+    for file, moment in ((stopped, MOMENT - timedelta(hours=1)), (running, MOMENT)):
+        file.write_bytes(b"half")
+        os.utime(file, (moment.timestamp(), moment.timestamp()))
+    with caplog.at_level(logging.INFO, logger="tralala.backups"):
+        service.create(WRITER, BOARD_ID)
+    left = sorted(path.name for path in directory.iterdir())
+    assert left == [running.name, "backup-20261103T100000Z.sqlite"]
+    assert [entry["name"] for entry in service.list(BOARD_ID)] == ["backup-20261103T100000Z.sqlite"]
+    assert service.prune(BOARD_ID, 1) == []
+    line = {"event": "backup_leftover_removed", "board_id": BOARD_ID, "backup_name": stopped.name}
+    assert line in events(caplog.records)
 
 
 def test_create_names_the_snapshot_by_its_utc_moment_and_verifies_it(tmp_path: Path) -> None:

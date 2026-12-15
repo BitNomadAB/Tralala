@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import contextlib
 import io
+import logging
 import re
 import zipfile
-from collections.abc import Callable
-from datetime import UTC, datetime
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import NotRequired, Protocol, TypedDict
 
@@ -14,12 +15,19 @@ from ..core.dates import iso_utc
 from ..core.errors import NotFound, ValidationFailure
 from ..core.identifiers import canonical_board_id
 from ..core.integrity import SNAPSHOT_REFUSALS
-from ..core.platform import remove_file, retry_io
+from ..core.platform import PARTIAL_SUFFIX, partial_path, remove_file, replace_file, retry_io
+from ..core.trace import error_fields
 from ..repositories.backups import BoardSnapshots, FileVerification
 from ..repositories.board_files import BoardFiles
 from .common import archive_file_name
 
+logger = logging.getLogger("tralala.backups")
+
 BACKUP_PATTERN = re.compile(r"backup-[0-9]{8}T[0-9]{6}Z(?:-[a-z0-9-]+)?\.sqlite")
+SIDECAR_SUFFIX = "-attachments.zip"
+# A temporary file nobody has written to for this long belongs to a run that stopped: a snapshot
+# being taken is written to as it is copied and moved onto its final name the moment it is complete.
+LEFTOVER_AFTER = timedelta(minutes=15)
 
 
 def is_backup_name(name: str) -> bool:
@@ -29,6 +37,48 @@ def is_backup_name(name: str) -> bool:
     are ``[0-9]`` because Python's digit class also matches other scripts' digits.
     """
     return BACKUP_PATTERN.fullmatch(name) is not None
+
+
+def is_sidecar_name(name: str) -> bool:
+    """Whether ``name`` is the file archive beside a snapshot this service wrote."""
+    snapshot = name.removesuffix(SIDECAR_SUFFIX) + ".sqlite"
+    return name.endswith(SIDECAR_SUFFIX) and is_backup_name(snapshot)
+
+
+def final_name(name: str) -> str | None:
+    """The name a temporary file will be moved onto, or None when ``name`` is not temporary.
+
+    ``create`` stages a snapshot as ``<name>.partial``, which the copy itself writes as
+    ``<name>.partial.partial`` first, so every suffix comes off.
+    """
+    if not name.endswith(PARTIAL_SUFFIX):
+        return None
+    final = name
+    while final.endswith(PARTIAL_SUFFIX):
+        final = final.removesuffix(PARTIAL_SUFFIX)
+    return final
+
+
+def leftovers(files: Mapping[str, datetime], now: datetime) -> list[str]:
+    """What a stopped run left in a board's backup directory, from each file's name and when it was
+    last written: a temporary file over a name this service writes, and a file archive whose
+    snapshot is not there.
+
+    Only a file untouched for ``LEFTOVER_AFTER`` counts, so a backup still being taken beside this
+    one (the scheduler's and a person's, or the Migration Manager's before a migration) is never
+    removed under it. Anything else, a hand-made copy included, stays.
+    """
+    found: list[str] = []
+    for name, modified in sorted(files.items()):
+        if now - modified < LEFTOVER_AFTER:
+            continue
+        final = final_name(name)
+        if final is not None:
+            if is_backup_name(final) or is_sidecar_name(final):
+                found.append(name)
+        elif is_sidecar_name(name) and name.removesuffix(SIDECAR_SUFFIX) + ".sqlite" not in files:
+            found.append(name)
+    return found
 
 
 class BoardChecks(Protocol):
@@ -140,9 +190,19 @@ class BackupService:
         name = f"backup-{moment.astimezone(UTC).strftime('%Y%m%dT%H%M%SZ')}.sqlite"
         directory = self._directory(board_id)
         directory.mkdir(parents=True, exist_ok=True)
+        self._remove_leftovers(board_id, directory)
         target = directory / name
-        self.files.snapshot(board_id, target)
-        attachments = self._archive_attachments(board_id, target)
+        # The snapshot waits under its temporary name until its file archive is in place, so a
+        # snapshot under its final name is complete and never lacks the archive it should have.
+        staged = partial_path(target)
+        try:
+            self.files.snapshot(board_id, staged)
+            attachments = self._archive_attachments(board_id, target)
+            replace_file(staged, target, profile=self.file_profile)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                staged.unlink(missing_ok=True)
+            raise
         return {
             "name": name,
             "size_bytes": target.stat().st_size,
@@ -151,10 +211,29 @@ class BackupService:
             "verification": self.snapshots.verify_file(target),
         }
 
+    def _remove_leftovers(self, board_id: str, directory: Path) -> None:
+        """Remove what a stopped backup of this board left behind (``leftovers``), best effort: a
+        file the host still holds stays for the next backup."""
+        files: dict[str, datetime] = {}
+        for file in directory.iterdir():
+            with contextlib.suppress(OSError):
+                if file.is_file():
+                    files[file.name] = datetime.fromtimestamp(file.stat().st_mtime, tz=UTC)
+        for name in leftovers(files, self._now()):
+            # "name" is a LogRecord attribute, so the file's name is "backup_name".
+            fields = {"board_id": canonical_board_id(board_id), "backup_name": name}
+            try:
+                removed = remove_file(directory / name, profile=self.file_profile)
+            except OSError as exc:
+                logger.warning("backup_leftover_kept", extra={**fields, **error_fields(exc)})
+                continue
+            if removed:
+                logger.info("backup_leftover_removed", extra=fields)
+
     @staticmethod
     def _attachments_sidecar(snapshot: Path) -> Path:
         """The files that belong to a snapshot, as one zip next to it."""
-        return snapshot.with_name(f"{snapshot.stem}-attachments.zip")
+        return snapshot.with_name(f"{snapshot.stem}{SIDECAR_SUFFIX}")
 
     def _archive_attachments(self, board_id: str, snapshot: Path) -> ArchivedFiles:
         directory = self.files.attachments_dir(board_id)
@@ -176,7 +255,14 @@ class BackupService:
                     self.file_profile,
                     lambda file=file: archive.write(file, f"attachments/{file.name}"),
                 )
-        sidecar.write_bytes(buffer.getvalue())
+        partial = partial_path(sidecar)
+        try:
+            partial.write_bytes(buffer.getvalue())
+            replace_file(partial, sidecar, profile=self.file_profile)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                partial.unlink(missing_ok=True)
+            raise
         return {"files": len(files), "size_bytes": sidecar.stat().st_size}
 
     def _restore_attachments(self, board_id: str, snapshot_name: str) -> RestoredFiles:

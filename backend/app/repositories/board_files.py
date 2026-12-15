@@ -50,7 +50,9 @@ class BoardFiles(Protocol):
         ...
 
     def snapshot(self, board_id: str, target: Path) -> None:
-        """A consistent copy of the board's database at ``target``, taken while it is in use."""
+        """A consistent copy of the board's database at ``target``, taken while it is in use. It is
+        written beside ``target`` under a temporary name (``core.platform.partial_path``) and
+        appears under ``target`` only once complete."""
         ...
 
     def locked(self, board_id: str) -> AbstractContextManager[None]:

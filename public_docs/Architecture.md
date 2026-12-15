@@ -88,6 +88,11 @@ planning groups, not Kanban columns.
   `board_repositories` and `board_agents` links between a board and what works on it, which key
   worked with which project board lately (`board_work`) and registry-level idempotency records.
   Secrets live here rather than in a board database, so a board export never carries one.
+- The installation's own log lives in the registry too (`log_entries`, and the days it keeps in
+  `log_settings`): every line the backend logs becomes a row, written in the background by
+  `services/log_store.py` so logging never waits on it, with the columns `services/log_rows.py`
+  decides, which never hold an IP address, a header, a body or a user name. Only a signed-in
+  administrator reads it, and nothing in it is sent out of the installation.
 - `data/boards/{uuid}/board.sqlite` holds Loops, their documents, approvals, plans, QA cycles,
   history, Loop-owned lists, Tickets (cards), labels, checklists, comments, discussions, the per-Loop
   agent preference per purpose and activity.
@@ -100,7 +105,10 @@ planning groups, not Kanban columns.
   and an export carries both.
 - `data/backups/{uuid}/backup-YYYYMMDDTHHMMSSZ.sqlite` holds consistent snapshots, each with an
   optional `backup-YYYYMMDDTHHMMSSZ-attachments.zip` partner that carries the board's files at that
-  moment. Restoring and pruning treat the pair as one.
+  moment. Restoring and pruning treat the pair as one. A snapshot or archive being written carries
+  the suffix `.partial` and is moved onto its name only when complete, the archive before the
+  snapshot; listing, restoring and pruning ignore such a file, and the board's next backup removes
+  one a stopped run left behind.
 - `data/exports/` is reserved for generated exports; the export endpoint streams the archive instead.
 - `data/.session-secret` holds the generated per-install session secret when `TRALALA_SECRET_KEY` is
   unset (owner-only permissions); `data/.bootstrap-password` holds a generated first-administrator
