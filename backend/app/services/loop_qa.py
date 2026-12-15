@@ -73,6 +73,7 @@ from .loops import (
     without_plan,
 )
 from .plan_views import OpenDeliveryTicket, open_delivery, unplanned_tickets
+from .poc_decisions import named_open
 
 UNFINISHED_CHANGED = "unfinished_changed"
 
@@ -310,7 +311,7 @@ class LoopQaService:
                 repos, loop, actor, payload, refusal="Delivery Tickets are still open"
             )
             accepted_poc_keys = (
-                self._accept_open_poc_decisions(repos, loop_id, actor, self._now())
+                self._accept_open_poc_decisions(repos, loop_id, actor, self._now(), payload)
                 if payload.accept_open_poc_decisions
                 else []
             )
@@ -433,15 +434,27 @@ class LoopQaService:
         loop_id: str,
         actor: ActorContext,
         now: str,
+        payload: ImplementationAcceptance,
     ) -> list[str]:
         """Mark every open POC decision (``kind == "decision"``) on the Loop as ``ok`` inside
         the caller's writer transaction. Missing-from-person records (``kind == "missing"``) stay
-        open so items that require human input are never dismissed silently."""
+        open so items that require human input are never dismissed silently.
+
+        A close leaves what it does not answer unanswerable, so the decisions named
+        (``poc_decision_ids``) must be exactly the open ones (``409 poc_decisions_changed``
+        otherwise); a decision through a Fasttrack key must name them."""
         open_decisions = [
             row
             for row in repos.poc_decisions.for_loop(loop_id)
             if row.status == "open" and row.kind == "decision"
         ]
+        if payload.poc_decision_ids is not None:
+            named_open(open_decisions, payload.poc_decision_ids, exactly=True)
+        elif actor.through_fasttrack_key:
+            raise ValidationFailure(
+                "A decision through a Fasttrack key names the POC decisions the person saw",
+                details={"field": "poc_decision_ids"},
+            )
         if not open_decisions:
             return []
         answer = PocDecisionAnswer(
@@ -490,7 +503,7 @@ class LoopQaService:
             repos, loop, actor, payload, refusal="The Loop's Tickets are still open"
         )
         accepted_poc_keys = (
-            self._accept_open_poc_decisions(repos, loop.id, actor, self._now())
+            self._accept_open_poc_decisions(repos, loop.id, actor, self._now(), payload)
             if payload.accept_open_poc_decisions
             else []
         )

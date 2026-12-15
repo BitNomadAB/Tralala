@@ -161,6 +161,10 @@ class PocDecisionListOut(OutModel):
 class PocDecisionBulkAnswerOut(OutModel):
     answered_count: int
     answered_keys: list[str]
+    left_open_keys: list[str] = Field(
+        default_factory=list[str],
+        description="Open records the call did not name, left as they were",
+    )
     counts: PocCountsOut
 
 

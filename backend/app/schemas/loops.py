@@ -444,6 +444,17 @@ class HumanConfirmation(StrictModel):
 class BulkHumanConfirmation(StrictModel):
     note: ShortText = ""
     evidence: BodyText = ""
+    card_ids: list[Id] | None = Field(
+        default=None,
+        max_length=1000,
+        description=(
+            "The ids of the Tickets the person saw and confirms. Only these are confirmed; a "
+            "ready Ticket that is not named is left and reported under not_named, and an id that "
+            "is no longer an open Ticket of a person's is refused with 409 tickets_changed. "
+            "Required for a decision through a Fasttrack key; without it a signed-in person "
+            "confirms every ready Ticket"
+        ),
+    )
 
 
 class BulkHumanConfirmationItem(OutModel):
@@ -466,6 +477,10 @@ class BulkHumanConfirmationOut(OutModel):
         default_factory=list[BulkHumanConfirmationItem]
     )
     blocked: list[BulkHumanBlockedItem] = Field(default_factory=list[BulkHumanBlockedItem])
+    not_named: list[BulkHumanConfirmationItem] = Field(
+        default_factory=list[BulkHumanConfirmationItem],
+        description="Open Tickets of a person's that the call did not name, left as they were",
+    )
 
 
 # --- Generation -------------------------------------------------------------------
@@ -541,6 +556,15 @@ class ImplementationAcceptance(StrictModel):
         description=(
             "Approve all open POC decisions (kind 'decision') on the Loop as 'ok' in the same "
             "transaction before closing; missing-from-person records stay open"
+        ),
+    )
+    poc_decision_ids: list[Id] | None = Field(
+        default=None,
+        max_length=1000,
+        description=(
+            "With accept_open_poc_decisions through a Fasttrack key, required: the ids of the "
+            "open POC decisions the person saw. They must be exactly the POC decisions open now, "
+            "or the decision is refused with 409 poc_decisions_changed and the current list"
         ),
     )
     accept_unfinished: bool = Field(

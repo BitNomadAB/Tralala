@@ -29,14 +29,14 @@ in a unit test on the fakes.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TypedDict
 from uuid import uuid4
 
 from ..core.context import ActorContext
 from ..core.dates import iso_utc
-from ..core.errors import Conflict, NotFound
+from ..core.errors import Conflict, NotFound, ValidationFailure
 from ..db.generated.board import CardsRow, LoopsRow, PocDecisionsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.poc_decisions import PocDecisionAnswer, PocDecisionMark
@@ -127,7 +127,35 @@ class PocDecisionBulkResult(TypedDict):
 
     answered_count: int
     answered_keys: list[str]
+    left_open_keys: list[str]
     counts: PocCounts
+
+
+POC_DECISIONS_CHANGED = "poc_decisions_changed"
+
+
+def named_open(
+    open_rows: Sequence[PocDecisionsRow], named: Sequence[str], *, exactly: bool = False
+) -> tuple[list[PocDecisionsRow], list[str]]:
+    """The open records a decision names (``named``, record ids), in their order, and the keys of
+    the open ones it leaves. A named id that is not among the open ones, or with ``exactly`` an
+    open one that is not named, is ``409 poc_decisions_changed`` with the open records: the
+    person decided on a list that is no longer the list."""
+    wanted = set(named)
+    open_ids = {row.id for row in open_rows}
+    if wanted - open_ids or (exactly and open_ids - wanted):
+        raise Conflict(
+            "The open POC decisions have changed since you saw them",
+            code=POC_DECISIONS_CHANGED,
+            details={
+                "not_open": sorted(wanted - open_ids),
+                "open": [{"id": row.id, "key": row.key, "title": row.title} for row in open_rows],
+            },
+        )
+    return (
+        [row for row in open_rows if row.id in wanted],
+        [row.key for row in open_rows if row.id not in wanted],
+    )
 
 
 def decision_entry(
@@ -392,16 +420,28 @@ class PocDecisionService:
         loop_id: str,
         *,
         include_missing: bool = False,
+        only: Sequence[str] | None = None,
     ) -> PocDecisionBulkResult:
         """Atomically mark every open POC decision in the Loop as ``ok``. Missing-from-person
         records (``kind == "missing"``) stay open unless ``include_missing`` is true. Idempotent
-        when nothing matches."""
+        when nothing matches.
+
+        With ``only`` (record ids) just those are answered, as a decision applies to what the
+        person saw: an open record that is not named is left and reported (``left_open_keys``),
+        and an id that is not open now, or that ``include_missing`` leaves out, refuses the whole
+        call (``409 poc_decisions_changed`` with the open ones). A decision through a Fasttrack
+        key must name them, because the server cannot see what the person was shown."""
         actor.require_person_or_fasttrack_decision("Answering POC decisions")
         actor.require("cards:write")
         board = self.boards.ensure_active(board_id)
         actor.require_person_or_fasttrack_decision(
             "Answering POC decisions", workflow_mode=board_workflow_mode(board)
         )
+        if only is None and actor.through_fasttrack_key:
+            raise ValidationFailure(
+                "A decision through a Fasttrack key names the POC decisions the person saw",
+                details={"field": "decision_ids"},
+            )
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             ensure_writable(loop)
@@ -411,6 +451,9 @@ class PocDecisionService:
                 for row in rows
                 if row.status == "open" and (include_missing or row.kind == "decision")
             ]
+            left_open: list[str] = []
+            if only is not None:
+                targets, left_open = named_open(targets, only)
             keys: list[str] = []
             if targets:
                 now = iso_utc(self._clock())
@@ -449,6 +492,7 @@ class PocDecisionService:
             return {
                 "answered_count": len(keys),
                 "answered_keys": keys,
+                "left_open_keys": left_open,
                 "counts": poc_counts((mark_of(row) for row in updated_rows), progress),
             }
 
