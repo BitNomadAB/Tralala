@@ -293,8 +293,10 @@ class DiscussionMessageRepository(Protocol):
 
     def add(self, row: DiscussionMessagesRow) -> None: ...
 
-    def edit(self, message_id: str, *, content: str, human_content: str | None) -> None:
-        """Update the live message's content and human_content."""
+    def edit(
+        self, message_id: str, *, content: str, human_content: str | None, edited_at: str
+    ) -> None:
+        """Update the live message's content and human_content and stamp ``edited_at``."""
         ...
 
     def soft_delete(self, message_id: str, *, now: str) -> None:

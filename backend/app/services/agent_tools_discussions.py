@@ -4,9 +4,10 @@ A thread answers as data: the newest round's decision support (``synthesis``), e
 current position (``positions``) and the messages, where a participant's structured answer
 (``answer``) stands in for its prose unless the worker asks for the prose (``include_prose``). A
 person's message and an answer kept as prose always carry their ``content``. Each message says
-whether it was written after the thread was closed (``after_closed``) and which Ticket it points at
-(``ref_ticket``); the thread says whether it is ``open`` or ``closed`` (``state``) and whether the
-caller opened it (``opened_by_me``).
+whether it was written after the thread was closed (``after_closed``), when it was last edited
+(``edited_at``, null while it never was) and which Ticket it points at (``ref_ticket``); the
+thread says whether it is ``open`` or ``closed`` (``state``) and whether the caller opened it
+(``opened_by_me``).
 
 A thread lives on a Ticket (``card_id``) or on the board itself, with a title and no Ticket. A
 round asks the board's local agents; it starts only in a thread that has them and that is neither
@@ -115,6 +116,8 @@ def _message(message: Mapping[str, object], *, include_prose: bool) -> ToolResul
         "author_type": message["author_type"],
         "round_number": message.get("round_number"),
         "created_at": message["created_at"],
+        # When the message was last edited; null while it never was.
+        "edited_at": message.get("edited_at"),
         "after_closed": bool(message.get("after_closed")),
         "ref_ticket": message.get("ref_ticket"),
         "answer": answer,

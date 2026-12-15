@@ -130,14 +130,22 @@ export function roundLines(discussion: Discussion, actorId: string | null): Roun
   });
 }
 
+/** "Edited 15 Dec 2026, 10:00" on a message someone changed after writing it; null otherwise. */
+export function editedText(message: DiscussionMessage): string | null {
+  return message.edited_at ? `Edited ${formatDateTime(message.edited_at)}` : null;
+}
+
 /**
- * A message's heading in the transcript: author, role, round, time, then "After closing" on a
- * comment written while the thread was closed and the Ticket a message points at.
+ * A message's heading in the transcript: author, role, round, time, then "Edited" with its time on
+ * a message changed after it was written, "After closing" on a comment written while the thread
+ * was closed and the Ticket a message points at.
  */
 export function messageHeading(message: DiscussionMessage): string {
   const parts = [message.author_name, message.author_role ?? message.author_type];
   if (message.round_number > 0) parts.push(`round ${String(message.round_number)}`);
   parts.push(formatDateTime(message.created_at));
+  const edited = editedText(message);
+  if (edited) parts.push(edited);
   if (message.after_closed) parts.push(AFTER_CLOSING);
   const ref = ticketRefText(message);
   if (ref) parts.push(`about ${ref}`);

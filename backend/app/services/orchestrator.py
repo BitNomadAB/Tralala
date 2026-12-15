@@ -548,6 +548,7 @@ class Orchestrator:
                         after_closed=0,
                         ref_card_id=None,
                         human_content=None,
+                        edited_at=None,
                     )
                 )
                 message_event = self._record(
@@ -659,6 +660,7 @@ class Orchestrator:
                     after_closed=0,
                     ref_card_id=None,
                     human_content=None,
+                    edited_at=None,
                 )
             )
             message_event = self._record(

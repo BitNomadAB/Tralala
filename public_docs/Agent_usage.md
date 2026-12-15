@@ -799,8 +799,9 @@ wrote in it at all when you never did. Listing never marks a thread read; `read_
 `read_discussion` answers the thread's `title`, `status`, `state` (`open` or `closed`), `closed_at`,
 the question (`goal`), its Ticket if any, `opened_by` and `opened_by_me`, the synthesis, the
 positions and the messages. Each message says whether it was written after the close
-(`after_closed`) and which Ticket it points at (`ref_ticket`: `card_id`, `ticket_key`, `title`,
-`loop_id`, or `null`).
+(`after_closed`), when it was last edited (`edited_at`, `null` while it never was) and which Ticket
+it points at (`ref_ticket`: `card_id`, `ticket_key`, `title`, `loop_id`, or `null`). A deleted
+message is gone, and an edited one shows only its current text.
 
 `reply_discussion` posts `content`, optionally under `parent_message_id` and pointing at a `ticket`
 (an id or a key on the board; one that is not there answers `422 validation_failed`). In a thread

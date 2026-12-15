@@ -512,6 +512,7 @@ def message(discussion_id: str, author: str, at: str) -> DiscussionMessagesRow:
         after_closed=0,
         ref_card_id=None,
         human_content=None,
+        edited_at=None,
     )
 
 

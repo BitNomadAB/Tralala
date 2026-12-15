@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import Field, ValidationInfo, field_validator
 
-from .common import Id, LongText, Name, OutModel, StrictModel
+from .common import DeclaredOutModel, Id, LongText, Name, StrictModel
 
 DiscussionStatus = str
 # Which threads a board's list keeps: those on the board itself (no Ticket) or those on a Ticket.
@@ -128,7 +128,7 @@ class DiscussionReview(StrictModel):
     reason: LongText = ""
 
 
-class DiscussionParticipantOut(OutModel):
+class DiscussionParticipantOut(DeclaredOutModel):
     id: str
     participant_id: str
     participant_type: str
@@ -140,7 +140,7 @@ class DiscussionParticipantOut(OutModel):
     snapshot_at: str
 
 
-class DiscussionMemberOut(OutModel):
+class DiscussionMemberOut(DeclaredOutModel):
     """Who takes part in a private thread: a local agent, a key or a person, by id and name."""
 
     kind: str
@@ -149,7 +149,7 @@ class DiscussionMemberOut(OutModel):
     joined_at: str
 
 
-class DiscussionPrivateThreadOut(OutModel):
+class DiscussionPrivateThreadOut(DeclaredOutModel):
     """A private thread as the question it came out of lists it: its title, whether it is open or
     closed (``state``; ``closed_by_silence`` when its days of silence ran out), who opened it,
     its last activity and who takes part."""
@@ -169,7 +169,7 @@ class DiscussionPrivateThreadOut(OutModel):
     participants: list[DiscussionMemberOut] = Field(default_factory=list[DiscussionMemberOut])
 
 
-class DiscussionRouteKeyOut(OutModel):
+class DiscussionRouteKeyOut(DeclaredOutModel):
     """A key a global question's route reaches: it worked with one of the routed boards within the
     window. Its actor id (what a private thread names it by), its name and the names of those
     routed boards, in the route's order."""
@@ -179,12 +179,12 @@ class DiscussionRouteKeyOut(OutModel):
     boards: list[str] = Field(default_factory=list[str])
 
 
-class DiscussionPrivateListOut(OutModel):
+class DiscussionPrivateListOut(DeclaredOutModel):
     items: list[DiscussionPrivateThreadOut]
     total: int
 
 
-class DiscussionAnswerOut(OutModel):
+class DiscussionAnswerOut(DeclaredOutModel):
     """A participant's answer in the standard (version 1), stored beside its prose.
 
     ``format``: ``structured`` (valid at once), ``repaired`` (valid after one repair) or ``prose``
@@ -203,14 +203,14 @@ class DiscussionAnswerOut(OutModel):
     problem: str | None = None
 
 
-class DiscussionRoutePointOut(OutModel):
+class DiscussionRoutePointOut(DeclaredOutModel):
     """A board, repository or agent a route names: its id and its name when it was routed."""
 
     id: str
     name: str
 
 
-class DiscussionRouteOut(OutModel):
+class DiscussionRouteOut(DeclaredOutModel):
     """Where a global thread is routed, who set it (``role``, ``opener`` or ``person``; null
     before anyone did) and when. Three empty lists: the thread is not routed and stays global."""
 
@@ -223,7 +223,7 @@ class DiscussionRouteOut(OutModel):
     changed_at: str | None = None
 
 
-class DiscussionRoutingOut(OutModel):
+class DiscussionRoutingOut(DeclaredOutModel):
     """What an organisation role's answer on a global thread said about where the question
     belongs: its guidance in plain words, the route as Tralala checked it against the overview,
     and the names that were struck because the overview does not hold them."""
@@ -233,7 +233,7 @@ class DiscussionRoutingOut(OutModel):
     struck: list[str] = Field(default_factory=list[str])
 
 
-class DiscussionRolesOut(OutModel):
+class DiscussionRolesOut(DeclaredOutModel):
     """Where the organisation's roles stand on a global thread: ``no_roles``, ``answering``,
     ``answered``, ``failed`` or ``not_started``, why, and a plain sentence for people."""
 
@@ -242,7 +242,7 @@ class DiscussionRolesOut(OutModel):
     message: str
 
 
-class DiscussionStanceOut(OutModel):
+class DiscussionStanceOut(DeclaredOutModel):
     """One participant's latest answer: where it stands and what it recommends."""
 
     participant_id: str
@@ -255,17 +255,17 @@ class DiscussionStanceOut(OutModel):
     round_number: int = 0
 
 
-class DiscussionPointOut(OutModel):
+class DiscussionPointOut(DeclaredOutModel):
     text: str
     participants: list[str] = Field(default_factory=list[str])
 
 
-class DiscussionSuggestionOut(OutModel):
+class DiscussionSuggestionOut(DeclaredOutModel):
     verdict: str
     reason: str
 
 
-class DiscussionSynthesisOut(OutModel):
+class DiscussionSynthesisOut(DeclaredOutModel):
     """Decision support Tralala computes after a round from the latest answers; a suggestion,
     never a decision."""
 
@@ -285,7 +285,7 @@ class DiscussionSynthesisOut(OutModel):
     missing: list[str] = Field(default_factory=list[str])
 
 
-class DiscussionVoteOut(OutModel):
+class DiscussionVoteOut(DeclaredOutModel):
     participant_id: str
     display_name: str | None = None
     position: str
@@ -294,7 +294,7 @@ class DiscussionVoteOut(OutModel):
     created_at: str
 
 
-class DiscussionRefTicketOut(OutModel):
+class DiscussionRefTicketOut(DeclaredOutModel):
     """The Ticket a message points at."""
 
     card_id: str
@@ -303,7 +303,7 @@ class DiscussionRefTicketOut(OutModel):
     loop_id: str
 
 
-class DiscussionMessageOut(OutModel):
+class DiscussionMessageOut(DeclaredOutModel):
     id: str
     parent_message_id: str | None = None
     author_actor_id: str
@@ -316,6 +316,8 @@ class DiscussionMessageOut(OutModel):
     model: str | None = None
     round_number: int = 0
     created_at: str
+    # When the message was last edited; null while it never was.
+    edited_at: str | None = None
     # A participant's structured answer; null for a person's message and an answer before it.
     answer: DiscussionAnswerOut | None = None
     # Written while the thread was closed: a comment after its opener closed it.
@@ -326,7 +328,7 @@ class DiscussionMessageOut(OutModel):
     routing: DiscussionRoutingOut | None = None
 
 
-class DiscussionRoundOut(OutModel):
+class DiscussionRoundOut(DeclaredOutModel):
     id: str
     run_id: str
     round_number: int
@@ -341,7 +343,7 @@ class DiscussionRoundOut(OutModel):
     synthesis: DiscussionSynthesisOut | None = None
 
 
-class DiscussionRunOut(OutModel):
+class DiscussionRunOut(DeclaredOutModel):
     id: str
     discussion_id: str
     status: str
@@ -361,12 +363,12 @@ class DiscussionRunOut(OutModel):
     rounds: list[DiscussionRoundOut] = Field(default_factory=list[DiscussionRoundOut])
 
 
-class DiscussionRunListOut(OutModel):
+class DiscussionRunListOut(DeclaredOutModel):
     items: list[DiscussionRunOut]
     total: int
 
 
-class DiscussionEventOut(OutModel):
+class DiscussionEventOut(DeclaredOutModel):
     seq: int
     id: str
     discussion_id: str
@@ -378,12 +380,12 @@ class DiscussionEventOut(OutModel):
     created_at: str
 
 
-class DiscussionEventListOut(OutModel):
+class DiscussionEventListOut(DeclaredOutModel):
     items: list[DiscussionEventOut]
     total: int
 
 
-class DiscussionReplyAuthorOut(OutModel):
+class DiscussionReplyAuthorOut(DeclaredOutModel):
     """Who wrote a thread's newest reply: a name and an actor type (``user`` for a person and a
     person's key, ``agent`` for a local agent, ``service``)."""
 
@@ -391,7 +393,7 @@ class DiscussionReplyAuthorOut(OutModel):
     type: str
 
 
-class DiscussionOut(OutModel):
+class DiscussionOut(DeclaredOutModel):
     id: str
     # Null for a thread on the board itself.
     card_id: str | None = None
@@ -472,12 +474,12 @@ class DiscussionOut(OutModel):
     runs: list[DiscussionRunOut] = Field(default_factory=list[DiscussionRunOut])
 
 
-class DiscussionListOut(OutModel):
+class DiscussionListOut(DeclaredOutModel):
     items: list[DiscussionOut]
     total: int
 
 
-class DiscussionReadOut(OutModel):
+class DiscussionReadOut(DeclaredOutModel):
     """The reader's marker on a thread, set at ``last_read_at``: every message the thread held
     then is read, and anything written after it is new, in the same second too."""
 
@@ -486,7 +488,7 @@ class DiscussionReadOut(OutModel):
     last_read_at: str
 
 
-class DiscussionInboxCountsOut(OutModel):
+class DiscussionInboxCountsOut(DeclaredOutModel):
     """How the newest round's answers stand; before a round every participant is missing."""
 
     go: int = 0
@@ -495,7 +497,7 @@ class DiscussionInboxCountsOut(OutModel):
     missing: int = 0
 
 
-class DiscussionInboxRowOut(OutModel):
+class DiscussionInboxRowOut(DeclaredOutModel):
     """One thread in the Discussions inbox, on any board the person may read.
 
     ``waits_for``: ``nobody`` (closed by its opener, or no local agent takes part, or approved,
@@ -540,7 +542,7 @@ class DiscussionInboxRowOut(OutModel):
     opened_by_me: bool = False
 
 
-class DiscussionInboxOut(OutModel):
+class DiscussionInboxOut(DeclaredOutModel):
     """At most 200 rows: those that wait for a decision, then those the agents are talking in,
     then those that wait for nobody, each group unread first, then newest activity first;
     ``total`` counts every row."""

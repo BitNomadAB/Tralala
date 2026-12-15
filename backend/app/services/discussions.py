@@ -198,6 +198,38 @@ def message_entry(row: DiscussionMessagesRow, ref: CardsRow | None = None) -> di
     return entry
 
 
+class ParticipantEntry(TypedDict):
+    """A participant as a thread's detail answers it: who it is and which role it ran with, by
+    name and by digest. The role text itself (``system_prompt``) never leaves the board: it may be
+    an agent's private override, and reading a thread needs only ``discussions:read``."""
+
+    id: str
+    participant_id: str
+    participant_type: str
+    display_name: str
+    role_template_id: str | None
+    role_template_name: str | None
+    role_source: str
+    system_prompt_sha256: str
+    snapshot_at: str
+
+
+def participant_entry(row: DiscussionParticipantsRow) -> ParticipantEntry:
+    """A participant row as the detail answers it: the fields ``DiscussionParticipantOut``
+    declares, taken one by one, never the whole row."""
+    return {
+        "id": row.id,
+        "participant_id": row.participant_id,
+        "participant_type": row.participant_type,
+        "display_name": row.display_name,
+        "role_template_id": row.role_template_id,
+        "role_template_name": row.role_template_name,
+        "role_source": row.role_source,
+        "system_prompt_sha256": row.system_prompt_sha256,
+        "snapshot_at": row.snapshot_at,
+    }
+
+
 def resolve_ticket(repos: BoardRepositories, reference: str) -> CardsRow:
     """The Ticket a message points at, by its id or its key, on this board; unknown is ``422``."""
     card = repos.cards.get(reference) or repos.cards.by_key(reference)
@@ -229,7 +261,7 @@ def detail(
         for card_id in {row.ref_card_id for row in messages if row.ref_card_id is not None}
     }
     return {
-        "participants": [asdict(row) for row in participants],
+        "participants": [participant_entry(row) for row in participants],
         "messages": [
             message_entry(row, refs.get(row.ref_card_id) if row.ref_card_id else None)
             for row in messages
@@ -908,6 +940,7 @@ class DiscussionService:
                     after_closed=0,
                     ref_card_id=ref.id if ref is not None else None,
                     human_content=human_goal,
+                    edited_at=None,
                 )
             )
             self._log(
@@ -1036,6 +1069,7 @@ class DiscussionService:
                     after_closed=0,
                     ref_card_id=None,
                     human_content=human_goal,
+                    edited_at=None,
                 )
             )
             self._log(
@@ -1197,7 +1231,7 @@ class DiscussionService:
             else:
                 human_goal = None
                 keep_human_goal = True
-            update_thread(
+            recorded = update_thread(
                 repos,
                 actor,
                 discussion_id,
@@ -1207,7 +1241,9 @@ class DiscussionService:
                 keep_human_goal=keep_human_goal,
                 now=self._clock(),
                 new_id=self._new_id,
+                events=self.events,
             )
+        self._publish(board_id, *recorded)
         return self.get(board_id, discussion_id, reader=actor)
 
     def delete(
@@ -1256,7 +1292,7 @@ class DiscussionService:
                 payload.human_content,
                 known=[board_name, *install_names, thread.title],
             )
-            update_message(
+            recorded = update_message(
                 repos,
                 actor,
                 discussion_id,
@@ -1266,7 +1302,9 @@ class DiscussionService:
                 keep_human_content=False,
                 now=self._clock(),
                 new_id=self._new_id,
+                events=self.events,
             )
+        self._publish(board_id, *recorded)
         return self.get(board_id, discussion_id, reader=actor)
 
     def delete_message(
@@ -1282,14 +1320,16 @@ class DiscussionService:
         reach = self._write_reach(actor, board_id)
         with self.store.writer(board_id) as repos:
             ensure_may_write(repos, actor, _thread(repos, discussion_id), reach)
-            soft_delete_message(
+            recorded = soft_delete_message(
                 repos,
                 actor,
                 discussion_id,
                 message_id,
                 now=self._clock(),
                 new_id=self._new_id,
+                events=self.events,
             )
+        self._publish(board_id, *recorded)
         return self.get(board_id, discussion_id, reader=actor)
 
     def add_message(
@@ -1357,6 +1397,7 @@ class DiscussionService:
                     after_closed=int(closed),
                     ref_card_id=ref.id if ref is not None else None,
                     human_content=human_content,
+                    edited_at=None,
                 )
             )
             # A closed thread keeps its status: only an open one becomes ``discussing``.

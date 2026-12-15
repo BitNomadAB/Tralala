@@ -28,6 +28,9 @@ from ..repositories.events import NewEvent
 from .discussion_privacy import readable
 
 MESSAGE_CREATED = "message_created"
+# A message was edited (its ids, its new text and ``edited_at``) or deleted (its ids alone).
+MESSAGE_UPDATED = "message_updated"
+MESSAGE_DELETED = "message_deleted"
 AGENT_STARTED = "agent_started"
 AGENT_COMPLETED = "agent_completed"
 AGENT_FAILED = "agent_failed"
@@ -41,6 +44,8 @@ ROUND_COMPLETED = "round_completed"
 
 EVENT_TYPES = (
     MESSAGE_CREATED,
+    MESSAGE_UPDATED,
+    MESSAGE_DELETED,
     AGENT_STARTED,
     AGENT_COMPLETED,
     AGENT_FAILED,
@@ -311,6 +316,8 @@ __all__ = [
     "EVENT_TYPES",
     "HUMAN_REVIEW_COMPLETED",
     "MESSAGE_CREATED",
+    "MESSAGE_DELETED",
+    "MESSAGE_UPDATED",
     "ROUND_COMPLETED",
     "RUN_FINISHED",
     "RUN_STARTED",

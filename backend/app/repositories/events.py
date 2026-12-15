@@ -37,3 +37,13 @@ class EventRepository(Protocol):
     def card_events(self, card_id: str, *, after: int, limit: int) -> list[CardEventsRow]:
         """The ticket's events with a sequence number above ``after``, oldest first."""
         ...
+
+    def message_events(self, discussion_id: str, message_id: str) -> list[DiscussionEventsRow]:
+        """The thread's stored events whose payload names the message (``$.message_id``), oldest
+        first; a payload that is not JSON names none."""
+        ...
+
+    def set_payload(self, seq: int, payload_json: str) -> None:
+        """Replace one stored thread event's payload: an edit or a delete of a message rewrites
+        the text its events still hold."""
+        ...

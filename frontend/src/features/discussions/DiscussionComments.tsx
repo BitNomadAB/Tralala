@@ -10,11 +10,13 @@ import { renderMarkdown } from "@/lib/markdown";
 import type { DiscussionMessage } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
 import { AFTER_CLOSING, ticketRefText } from "./closingRules";
+import { editedText } from "./discussionData";
 
 /**
- * What people and AIs that joined by their key wrote in the thread, oldest first: who, when, the
- * mark "After closing" on a comment written while it was closed, a link to the Ticket a message
- * points at, and the text as Markdown, which never runs as HTML. Absent while there is none.
+ * What people and AIs that joined by their key wrote in the thread, oldest first: who, when,
+ * "Edited" with its time on a comment changed after it was written, the mark "After closing" on a
+ * comment written while it was closed, a link to the Ticket a message points at, and the text as
+ * Markdown, which never runs as HTML. Absent while there is none.
  */
 export function DiscussionComments({
   boardId,
@@ -48,6 +50,7 @@ export function DiscussionComments({
           const isEditing = editingId === message.id;
           const editable = canModify && message.round_number === 0;
           const shownText = message.human_content ?? message.content;
+          const edited = editedText(message);
           return (
             <li
               key={message.id}
@@ -63,6 +66,7 @@ export function DiscussionComments({
                   <span className="text-[var(--foreground-faint)]">
                     {formatDateTime(message.created_at)}
                   </span>
+                  {edited ? <span className="text-[var(--foreground-faint)]">{edited}</span> : null}
                   {message.after_closed ? <Badge>{AFTER_CLOSING}</Badge> : null}
                   {editable && !isEditing && onEditMessage ? (
                     <Button

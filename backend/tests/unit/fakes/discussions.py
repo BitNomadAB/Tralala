@@ -411,11 +411,13 @@ class FakeDiscussionMessageRepository:
             raise ConstraintError("FOREIGN KEY constraint failed")
         self._state.discussion_messages.append(row)
 
-    def edit(self, message_id: str, *, content: str, human_content: str | None) -> None:
+    def edit(
+        self, message_id: str, *, content: str, human_content: str | None, edited_at: str
+    ) -> None:
         for index, row in enumerate(self._state.discussion_messages):
             if row.id == message_id and row.deleted_at is None:
                 self._state.discussion_messages[index] = row.__replace__(
-                    content=content, human_content=human_content
+                    content=content, human_content=human_content, edited_at=edited_at
                 )
                 return
 
