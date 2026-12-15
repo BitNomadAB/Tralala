@@ -21,17 +21,16 @@ from app.services.discussion_answers import (
 )
 from app.services.discussion_ask import (
     ANSWER_REPAIR,
-    FAILURE_REASONS,
     MAX_REPAIRS,
     STANDARD,
     AnswerFor,
     ask_participant,
     could_not_answer,
-    failure_kind,
     kept_answer,
     repair_message,
     usage_tokens,
 )
+from app.services.failure_kinds import FAILURE_REASONS, failure_kind
 from app.services.role_answers import ROLE_FORM
 from app.services.runtime import Completion, ResponseSchema, timeout_error
 from app.services.runtime_tools import Message

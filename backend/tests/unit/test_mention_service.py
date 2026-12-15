@@ -4,6 +4,8 @@ and the prompt carries the ticket's context."""
 
 from __future__ import annotations
 
+import json
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,6 +21,7 @@ from app.db.generated.board import (
     CommentsRow,
 )
 from app.services.agents import AgentService, RoleSnapshot
+from app.services.events import AGENT_FAILED, EventService
 from app.services.mentions import MentionAgents, MentionService, serialize_job
 from tests.unit.fakes.board import (
     BOARD_ID,
@@ -30,6 +33,7 @@ from tests.unit.fakes.board import (
     loop_row,
 )
 from tests.unit.fakes.registry import RegistryState, actor_row, agent_row, registry_unit_of_work
+from tests.unit.log_lines import events
 
 NOW = "2026-11-03T10:00:00Z"
 CARD = "card-1"
@@ -206,7 +210,8 @@ def test_a_failed_call_fails_the_job_and_a_person_may_retry_it(tmp_path: Path) -
     comment(w, "c-1", "@Alpha")
     (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
     failed = w.state.mention_jobs[job_id]
-    assert (failed.status, failed.error) == ("failed", "unreachable")
+    # The call reported an exception's name; the job keeps the class of the failure.
+    assert (failed.status, failed.error) == ("failed", "could_not_connect")
     assert serialize_job(failed)["can_retry"] is True
     w.calls.answers = [ok("Second try.")]
     retried = w.service.retry(ADA, BOARD_ID, CARD, job_id)
@@ -285,3 +290,66 @@ def test_list_needs_the_ticket(tmp_path: Path) -> None:
     with pytest.raises(NotFound):
         w.service.list(BOARD_ID, "missing")
     assert w.service.list(BOARD_ID, CARD) == []
+
+
+PROVIDER_WORDS = "HTTP 401: invalid key sk-live-1234 for account acme at 10.0.0.9"
+
+
+def test_a_failed_call_stores_and_sends_its_kind_and_logs_the_providers_words(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The job's row, its activity entry and its Ticket's ``agent_failed`` event carry the class
+    of the failure; the provider's words go to the server's log alone."""
+    w = world(tmp_path)
+    w.service.events = EventService(
+        FakeBoardChecks(), FakeBoardUnitOfWork(w.state), clock=lambda: NOW
+    )
+    w.calls.answers = [{"ok": False, "error": PROVIDER_WORDS}]
+    comment(w, "c-1", "@Alpha")
+    with caplog.at_level(logging.WARNING, logger="tralala"):
+        (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    job = w.state.mention_jobs[job_id]
+    assert (job.status, job.error) == ("failed", "error_status")
+    answered = serialize_job(job)
+    assert (answered["error"], answered["error_reason"]) == (
+        "error_status",
+        "its provider answered with an error status",
+    )
+    [entry] = [row for row in w.state.activity if row.action == "comment.agent_failed"]
+    assert json.loads(entry.changes_json)["error"] == "error_status"
+    [failed] = [row for row in w.state.card_events if row.type == AGENT_FAILED]
+    assert json.loads(failed.payload_json)["error"] == "error_status"
+    stored = [entry.changes_json, failed.payload_json, job.error or ""]
+    assert not any("sk-live" in text for text in stored)
+    [line] = [line for line in events(caplog.records) if line["event"] == "mention_agent_failed"]
+    assert line == {
+        "event": "mention_agent_failed",
+        "board_id": BOARD_ID,
+        "card_id": CARD,
+        "job_id": job_id,
+        "agent_id": "alpha",
+        "kind": "error_status",
+        "detail": PROVIDER_WORDS,
+    }
+
+
+def test_a_job_stored_with_the_providers_words_is_answered_with_its_kind(tmp_path: Path) -> None:
+    """A job that failed before the rule keeps the call's own error in its row; every reader is
+    answered its class, and an error Tralala wrote itself as it is."""
+    w = world(tmp_path)
+    comment(w, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    stored = w.state.mention_jobs[job_id]
+    old = serialize_job(stored.__replace__(error=PROVIDER_WORDS))
+    assert (old["error"], old["error_reason"]) == (
+        "error_status",
+        "its provider answered with an error status",
+    )
+    restarted = serialize_job(stored.__replace__(error="process_restart"))
+    assert (restarted["error"], restarted["error_reason"]) == (
+        "process_restart",
+        "the server restarted while it ran",
+    )
+    running = serialize_job(stored.__replace__(status="running", error=None))
+    assert (running["error"], running["error_reason"]) == (None, None)
+    assert [w.service.list(BOARD_ID, CARD)[0]["error"]] == ["could_not_connect"]
