@@ -186,7 +186,8 @@ def test_the_next_backup_removes_a_stopped_runs_leftovers_and_keeps_one_being_wr
         service.create(WRITER, BOARD_ID)
     left = sorted(path.name for path in directory.iterdir())
     assert left == [running.name, "backup-20261103T100000Z.sqlite"]
-    assert [entry["name"] for entry in service.list(BOARD_ID)] == ["backup-20261103T100000Z.sqlite"]
+    listed = [entry["name"] for entry in service.list(ADMIN, BOARD_ID)]
+    assert listed == ["backup-20261103T100000Z.sqlite"]
     assert service.prune(BOARD_ID, 1) == []
     line = {"event": "backup_leftover_removed", "board_id": BOARD_ID, "backup_name": stopped.name}
     assert line in events(caplog.records)
