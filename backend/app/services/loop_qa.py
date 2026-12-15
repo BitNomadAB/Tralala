@@ -73,7 +73,7 @@ from .loops import (
     without_plan,
 )
 from .plan_views import OpenDeliveryTicket, open_delivery, unplanned_tickets
-from .poc_decisions import named_open
+from .poc_decisions import named_open, through_channel, through_key_name
 
 UNFINISHED_CHANGED = "unfinished_changed"
 
@@ -464,6 +464,8 @@ class LoopQaService:
             answered_by_actor_id=actor.actor_id,
             answered_by_name=actor.actor_name or actor.actor_id,
             answered_at=now,
+            answered_through_channel=through_channel(actor),
+            answered_through_key_name=through_key_name(actor),
         )
         keys: list[str] = []
         for row in open_decisions:
