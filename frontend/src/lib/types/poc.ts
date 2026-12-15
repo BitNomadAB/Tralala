@@ -51,6 +51,17 @@ export interface PocDecision {
   created_by: { name: string; type: string };
   answered_at: string | null;
   answered_by_name: string | null;
+  /** The key the person's answer came through; null for an answer given in Tralala. */
+  taken_through: PocTakenThrough | null;
+}
+
+/**
+ * The key a person's answer came through: its name, and how it carried the answer (the form in
+ * the person's editor, or chat on a Fasttrack board).
+ */
+export interface PocTakenThrough {
+  key_name: string;
+  channel: "editor_form" | "fasttrack_key";
 }
 
 /** A Loop's records counted, as the list and each Loop summary give them. */

@@ -35,6 +35,14 @@ const ANSWERED = pocDecision(4, {
   answered_at: "2026-11-03T10:00:00Z",
   answered_by_name: "Ada Member",
 });
+/** An OK the person gave through a Fasttrack key in chat. */
+const THROUGH_KEY = pocDecision(5, {
+  title: "The menu opens on hover",
+  status: "ok",
+  answered_at: "2026-11-03T10:00:00Z",
+  answered_by_name: "Ada Member",
+  taken_through: { key_name: "Desktop", channel: "fasttrack_key" },
+});
 
 async function renderDecisions(
   items: PocDecision[],
@@ -131,6 +139,16 @@ describe("the Decisions tab", () => {
     expect(within(again).queryByRole("button", { name: "OK" })).toBeNull();
     expect(within(again).getByRole("button", { name: "Give feedback…" })).toBeInTheDocument();
     expect(await within(panel).findByText("1 waits for an answer.")).toBeInTheDocument();
+  });
+
+  it("says when an OK came through a key, and not for one given here", async () => {
+    const { panel, user } = await renderDecisions([ANSWERED, THROUGH_KEY]);
+    await user.click(within(panel).getByText("Answered"));
+    const keyed = article(panel, THROUGH_KEY.title);
+    expect(within(keyed).getByText(/^by Ada Member, through the key Desktop · /)).toBeVisible();
+    const here = article(panel, ANSWERED.title);
+    expect(within(here).getByText(/^by Ada Member · /)).toBeVisible();
+    expect(within(here).queryByText(/through the key/)).toBeNull();
   });
 
   it("sends feedback and shows it with a link to the Ticket it became", async () => {

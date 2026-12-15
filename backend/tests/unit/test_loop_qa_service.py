@@ -901,6 +901,8 @@ def _poc_row(
         answered_by_actor_id="actor-1" if status != "open" else None,
         answered_by_name="Ada" if status != "open" else None,
         answered_at=NOW if status != "open" else None,
+        answered_through_channel=None,
+        answered_through_key_name=None,
     )
 
 

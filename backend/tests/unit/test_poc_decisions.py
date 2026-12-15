@@ -23,6 +23,7 @@ from app.schemas.poc_decisions import (
     PocDecisionBulkAnswerRequest,
     PocDecisionCreate,
 )
+from app.services.agent_tools_poc_decisions import listed_item
 from app.services.cards import CardService
 from app.services.plan_views import PhaseView, PlanView, Readiness, ReadinessItem
 from app.services.poc_decision_rules import PocDecisionRefusal
@@ -214,6 +215,7 @@ def test_a_key_records_a_decision_keyed_in_its_loop_and_the_log_says_so(
         "created_by": {"name": "Worker", "type": "agent"},
         "answered_at": None,
         "answered_by_name": None,
+        "taken_through": None,
         "deduplicated": False,
     }
     (entry,) = world.state.activity
@@ -745,3 +747,93 @@ def test_fasttrack_key_can_answer_ok_on_fasttrack_board_but_never_on_strict_or_w
         "key_name": "Desktop",
         "via": "fasttrack_key",
     }
+
+
+# --- an answer through a key says so -------------------------------------------------------------
+
+FASTTRACK_DESKTOP = ActorContext(
+    actor_id="user-ada",
+    actor_type="user",
+    actor_name="Ada",
+    scopes=WRITE | {DECIDE_SCOPE},
+    credential_id="key-ft",
+    editor_decision=EditorDecision(
+        credential_id="key-ft", key_name="Desktop", channel="fasttrack_key"
+    ),
+)
+
+
+def test_an_ok_through_a_key_says_so_on_the_record_and_a_persons_does_not(
+    settings: Settings,
+) -> None:
+    world = poc_world(settings)
+    world.checks.workflow_modes = {BOARD_ID: "fasttrack"}
+    by_key = world.service.record(KEY, BOARD_ID, LOOP, decision(title="First"))
+    by_person = world.service.record(KEY, BOARD_ID, LOOP, decision(title="Second"))
+    assert by_key["taken_through"] is None
+
+    keyed = world.service.answer(
+        FASTTRACK_DESKTOP, BOARD_ID, LOOP, by_key["id"], PocDecisionAnswerCreate(answer="ok")
+    )
+    assert keyed["answered_by_name"] == "Ada"
+    assert keyed["taken_through"] == {"key_name": "Desktop", "channel": "fasttrack_key"}
+    personal = world.service.answer(
+        ADA, BOARD_ID, LOOP, by_person["id"], PocDecisionAnswerCreate(answer="ok")
+    )
+    assert personal["answered_by_name"] == "Ada"
+    assert personal["taken_through"] is None
+
+    # The mark is on the row, so every later read says it, a worker's list included.
+    listed = {item["key"]: item for item in world.service.list(ADA, BOARD_ID, LOOP)["items"]}
+    assert listed[by_key["key"]]["taken_through"] == keyed["taken_through"]
+    assert listed[by_person["key"]]["taken_through"] is None
+    worker = {
+        item["key"]: listed_item(item, include_details=False)
+        for item in world.service.list(KEY, BOARD_ID, LOOP)["items"]
+    }
+    assert worker[by_key["key"]]["taken_through"] == {
+        "key_name": "Desktop",
+        "channel": "fasttrack_key",
+    }
+    assert worker[by_person["key"]]["taken_through"] is None
+
+
+def test_a_persons_feedback_after_a_keys_ok_drops_the_mark(settings: Settings) -> None:
+    world = poc_world(settings)
+    world.checks.workflow_modes = {BOARD_ID: "fasttrack"}
+    recorded = world.service.record(KEY, BOARD_ID, LOOP, decision())
+    world.service.answer(
+        FASTTRACK_DESKTOP, BOARD_ID, LOOP, recorded["id"], PocDecisionAnswerCreate(answer="ok")
+    )
+    feedback = world.service.answer(
+        ADA,
+        BOARD_ID,
+        LOOP,
+        recorded["id"],
+        PocDecisionAnswerCreate(answer="feedback", feedback="Keep it on the server."),
+    )
+    assert feedback["status"] == "feedback"
+    assert feedback["taken_through"] is None
+
+
+def test_the_bulk_ok_through_a_key_marks_every_record_it_answers(settings: Settings) -> None:
+    world = poc_world(settings)
+    world.checks.workflow_modes = {BOARD_ID: "fasttrack"}
+    first = world.service.record(KEY, BOARD_ID, LOOP, decision(title="First"))
+    second = world.service.record(KEY, BOARD_ID, LOOP, decision(title="Second"))
+    world.service.answer_all_open(FASTTRACK_DESKTOP, BOARD_ID, LOOP)
+    rows = {row.id: row for row in world.state.poc_decisions}
+    for recorded in (first, second):
+        row = rows[recorded["id"]]
+        assert (row.answered_through_channel, row.answered_through_key_name) == (
+            "fasttrack_key",
+            "Desktop",
+        )
+    third = world.service.record(KEY, BOARD_ID, LOOP, decision(title="Third"))
+    world.service.answer_all_open(ADA, BOARD_ID, LOOP)
+    entry = next(
+        item
+        for item in world.service.list(ADA, BOARD_ID, LOOP)["items"]
+        if item["id"] == third["id"]
+    )
+    assert entry["status"] == "ok" and entry["taken_through"] is None
