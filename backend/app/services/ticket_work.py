@@ -9,7 +9,9 @@ closes it, whether it waited for a decision, information, access or a third part
 the line of the Loop's stop list it is for (``stop``, by the line's text or its number,
 ``loop_stops.match_stop``); the line is stored in ``waiting_stop`` and cleared with the wait, and
 a wait that names something not on the list is ``422 not_a_stop``. A wait without a stop works as
-it always did.
+it always did. Clearing a wait that names a stop records which stop was passed, and a decision
+through a Fasttrack key must name that stop itself (``409 stop_not_named``): the server cannot see
+the conversation the decision was taken in, so the call says which stop the person let pass.
 
 Every write is version-checked (``409 version_conflict``), refused on a read-only Loop (``409
 loop_read_only``) and on a completed Ticket (``409 ticket_completed``), and logged on the card.
@@ -39,7 +41,7 @@ from .cards_writes import check_version, log_card, require_writable, ticket_in_l
 from .decision_outcomes import AskedDecision
 from .decision_requests import add_answer_comment, open_questions, with_asked_through
 from .lists import BoardChecks
-from .loop_stops import require_stop
+from .loop_stops import STOP_NOT_NAMED, require_stop, same_stop
 from .loops import require_loop
 
 
@@ -139,13 +141,30 @@ class TicketWorkService:
         payload: TicketWaitClear,
     ) -> CardEntry:
         """The wait is answered: a person's act, whatever the Ticket waited for, in Tralala or
-        in the editor through a key with the right (AGENTS.md rule 11a)."""
+        in the editor through a key with the right (AGENTS.md rule 11a). When the wait names a
+        line of the stop list, the history row says which stop was passed (``stop``), and a
+        Fasttrack key clears it only by naming that line (``409 stop_not_named`` with the line)."""
         actor.require_person_or_editor_decision("Clearing a Ticket's wait")
         actor.require("cards:write")
+        logged: dict[str, object] = {}
 
         def change(_loop: LoopsRow, card: CardsRow) -> CardChanges:
             if card.waiting_for == "nothing":
                 return {}
+            named = card.waiting_stop
+            if named is not None:
+                if actor.through_fasttrack_key and not same_stop(named, payload.stop):
+                    raise Conflict(
+                        "This wait is for a line of the Loop's stop list; name that stop to "
+                        "clear it",
+                        code=STOP_NOT_NAMED,
+                        details={
+                            "stop": named,
+                            "ticket_id": card.id,
+                            "ticket_key": card.ticket_key,
+                        },
+                    )
+                logged["stop"] = named
             return {
                 "waiting_for": "nothing",
                 "waiting_reason": "",
@@ -160,7 +179,7 @@ class TicketWorkService:
             payload.version,
             change,
             "card.wait_cleared",
-            {},
+            logged,
             answers="wait",
         )
 
