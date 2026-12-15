@@ -87,7 +87,7 @@ member may grant the scopes in `member_token_scopes`, an administrator also thos
 | --- | --- | --- |
 | `boards:read` | read boards, their columns and activity | member-issued |
 | `boards:write` | create, change, duplicate, archive and restore boards, templates and a Loop's agent choice; take a backup | admin-issued |
-| `boards:admin` | delete boards and templates, manage repositories, restore a backup, retry a migration | admin-issued |
+| `boards:admin` | delete boards and templates, manage repositories, list and restore backups, validate a board's database, retry a migration | admin-issued |
 | `cards:read` | read Tickets, labels, checklists, comments, attachments and search | member-issued |
 | `cards:write` | create, change, move, assign and archive Tickets; labels, checklists and attachments; a Ticket's workplace and wait | member-issued |
 | `comments:write` | comment on a Ticket, edit or delete a comment, retry a mention | member-issued |
@@ -118,7 +118,7 @@ same way even when it could hold the scope.
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/health` | Liveness |
-| GET | `/meta` | API version, `scopes`, `token_scopes` (the subset a token may hold), `member_token_scopes` and `member_token_limits` (what a person may grant themselves), `editor_decisions` (whether `TRALALA_EDITOR_DECISIONS` is on, so a person may give their own key `loops:decide`), feature flags, and for an administrator only `bootstrap_password_file_present` (authenticated) |
+| GET | `/meta` | API version, `scopes`, `token_scopes` (the subset a token may hold), `member_token_scopes` and `member_token_limits` (what a person may grant themselves), `editor_decisions` (whether `TRALALA_EDITOR_DECISIONS` is on, so a person may give their own key `loops:decide`), feature flags, and for an administrator only (a signed-in person with the role admin, never a key) `migrations` (the schema heads the installation is on) and `bootstrap_password_file_present` (authenticated) |
 
 ### Auth and credentials
 
@@ -256,10 +256,10 @@ the installation.
 | DELETE | `/boards/{board_id}` (body `{"confirm_name": "…"}`, board must be archived) | `boards:admin` |
 | GET | `/boards/{board_id}/export` | `boards:write` — `application/zip` |
 | POST | `/boards/import` (raw zip body) | `boards:admin` |
-| GET | `/boards/{board_id}/validate` | `boards:read` |
+| GET | `/boards/{board_id}/validate` (integrity, broken references, schema revision, row counts per table) | `boards:admin` |
 | POST | `/boards/{board_id}/migrate` (retry a failed schema migration) | `boards:admin` |
 | GET | `/boards/{board_id}/actors` (`people` to assign, `agents` to ask) | `boards:read` |
-| GET/POST | `/boards/{board_id}/backups` | `boards:read` / `boards:write`; each item reports `has_attachments` and `attachments_size_bytes` |
+| GET/POST | `/boards/{board_id}/backups` | `boards:admin` / `boards:write`; each listed item reports `has_attachments` and `attachments_size_bytes`; a new snapshot's `verification.integrity` is `ok`, SQLite's first finding, or `unreadable` when SQLite could not check the file (what it raised is in the installation's log) |
 | POST | `/boards/{board_id}/backups/{name}/restore` (verifies the backup, then restores the database **and** its files) | `boards:admin` |
 | GET | `/boards/{board_id}/reference-material` ([Reference material](#reference-material)) | `boards:read` |
 | PUT | `/boards/{board_id}/reference-material` | `boards:write` |

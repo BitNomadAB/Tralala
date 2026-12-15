@@ -83,7 +83,7 @@ Each tool needs all the scopes listed for it.
 | `discussions:write` | `ask_agents`, `reply_discussion`, `open_discussion`, `ask_globally`, `close_discussion`, `reopen_discussion`, `edit_discussion`, `delete_discussion`, `route_discussion`, `open_private_thread` | anyone signed in |
 | `history:read` | no tool; the REST history of completed Loops | anyone signed in |
 | `boards:write` | `propose_reference_material`, and the REST routes that change boards, templates and backups | an administrator |
-| `boards:admin` | administrative board operations over REST, including deletion and restore | an administrator |
+| `boards:admin` | administrative board operations over REST, including deletion, the backup list and restore, and a board's validation | an administrator |
 | `discussions:vote` | no tool and, today, no route | an administrator |
 | `loops:decide` | editor decisions and eligible Fasttrack decisions, beside another scope | the key's owner, only while `TRALALA_EDITOR_DECISIONS` is on |
 

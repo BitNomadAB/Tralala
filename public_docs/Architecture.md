@@ -518,8 +518,10 @@ tool may do.
   `level`, `event`, `logger`, the `request_id` of the request being served, then the event's own
   fields (the `http_request` line: method, path, status, duration, actor, replay flag). A call names
   its event and passes its fields as `extra`; a guard test refuses a line built by hand.
-- `GET /api/v1/boards/{id}/validate` runs `PRAGMA integrity_check` and `foreign_key_check` and
-  reports the board's `alembic_version` revision.
+- `GET /api/v1/boards/{id}/validate` (`boards:admin`) runs `PRAGMA integrity_check` and
+  `foreign_key_check` and reports the board's `alembic_version` revision. Like the backup list and
+  `/meta`'s `migrations`, it describes the inside of the installation, so only board
+  administration reads it.
 - `POST /api/v1/boards/{id}/migrate` retries a failed board migration (admin only) and returns
   the structured migration report.
 - Backups use SQLite's online-backup API; restore snapshots the backup into the live database file,

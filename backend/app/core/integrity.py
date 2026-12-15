@@ -7,15 +7,21 @@ the COMMIT and refuses the change when it reports a row; ``foreign_key_problem``
 
 A backup is restored only when both checks pass on the snapshot (``storage/sqlite.check_snapshot``);
 ``snapshot_problem`` and ``unreadable_problem`` decide, and the refusal is
-``422 board_backup_invalid``. The module is pure, so the unit suite holds it to fixed rows without
-opening a database.
+``422 board_backup_invalid``. A snapshot SQLite could not even verify after it was taken answers
+the stable code :data:`UNREADABLE` (``unreadable_verification``), and what SQLite raised goes to the
+log. Nothing here opens a database, so the unit suite holds it to fixed rows and errors.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal
+
+from .trace import error_fields
+
+logger = logging.getLogger("tralala.backups")
 
 REPORTED_VIOLATIONS: Final = 20
 """How many offending rows a refusal names; the count covers all of them."""
@@ -34,6 +40,11 @@ SNAPSHOT_REFUSALS: Final[Mapping[SnapshotRefusal, str]] = {
     "foreign_key_check_failed": "Backup failed its foreign key check and was not restored",
 }
 """The error message for each reason."""
+
+UNREADABLE: Final = "unreadable"
+"""A snapshot's verification when SQLite could not open or check the file: a stable code."""
+UNREADABLE_EVENT: Final = "backup_verification_unreadable"
+"""The log line that says what SQLite raised while it verified a snapshot."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -103,6 +114,30 @@ def snapshot_problem(
     if keys is not None:
         return SnapshotProblem(reason="foreign_key_check_failed", detail=keys)
     return None
+
+
+def unreadable_verification(error: BaseException, *, snapshot: str) -> str:
+    """The stable answer of a snapshot's verification (``FileVerification.integrity``) when SQLite
+    raised instead of checking it: :data:`UNREADABLE`, never the error's text.
+
+    Whoever made the backup reads the answer; the administrator reads the log, so what SQLite said
+    goes there as one line (:data:`UNREADABLE_EVENT`): the snapshot's file name, SQLite's result
+    code and its name, and ``error_fields`` (the type and the frames). The message is not logged
+    either, as no error line carries one (AGENTS.md).
+    """
+    # The driver sets both on an error SQLite raised; an error the driver raised itself has none.
+    code = getattr(error, "sqlite_errorcode", None)
+    name = getattr(error, "sqlite_errorname", None)
+    logger.warning(
+        UNREADABLE_EVENT,
+        extra={
+            "snapshot": snapshot,
+            "sqlite_errorcode": code if isinstance(code, int) else None,
+            "sqlite_errorname": name if isinstance(name, str) else None,
+            **error_fields(error),
+        },
+    )
+    return UNREADABLE
 
 
 def unreadable_problem(error_code: int, message: str) -> SnapshotProblem:

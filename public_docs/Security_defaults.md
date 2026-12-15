@@ -21,6 +21,11 @@ decide. Every claim here is behaviour of this repository, not a promise about yo
   with a unique generated password, written owner-only to `<data>/.bootstrap-password`. When that
   account changes its password, the file is deleted; while it exists, Settings shows administrators
   a banner, and `/meta` reports `bootstrap_password_file_present` to administrators only.
+- What describes the inside of the installation is an administrator's to read: `/meta` names the
+  schema revisions (`migrations`) to a signed-in administrator only, and a board's validation
+  (tables, row counts, integrity findings) and its list of backups need `boards:admin`, which only
+  an administrator gives a key. A snapshot SQLite could not check answers `unreadable`; what SQLite
+  raised goes to the installation's log, never into an answer.
 - A password configured as `admin`, `password`, `change-me`, `changeme`, `tralala-dev-1` or empty is
   treated as "no password chosen", so a generated one is used. Copying an old `.env` cannot restore a
   known password.

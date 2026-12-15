@@ -187,9 +187,7 @@ def validate_board(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    # Table names, row counts and integrity findings describe the inside of the installation.
-    ctx.actor.require("boards:admin")
-    return ok(request, ctx.services.backup.validate(board_id))
+    return ok(request, ctx.services.backup.validate(ctx.actor, board_id))
 
 
 @router.post("/boards/{board_id}/migrate", response_model=Envelope[OpenObject])
@@ -209,8 +207,7 @@ def list_backups(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    ctx.actor.require("boards:admin")
-    return ok(request, ctx.services.backup.list(board_id))
+    return ok(request, ctx.services.backup.list(ctx.actor, board_id))
 
 
 @router.post("/boards/{board_id}/backups", response_model=Envelope[OpenObject], status_code=201)

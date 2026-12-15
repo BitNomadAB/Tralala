@@ -19,6 +19,16 @@ installation.
   documented setup. 3.14 is tested too; newer interpreters are refused by `install` rather than
   silently accepted.
 
+Read this one before upgrading an installation that a script reads:
+
+- **Validating a board and listing its backups need board administration.** `GET
+  /boards/{id}/validate` and `GET /boards/{id}/backups` answered any key with `boards:read`; they
+  now need `boards:admin`, and `/meta` names the schema revisions (`migrations`) to a signed-in
+  administrator only. An operator script that validated boards or listed backups with a member's
+  key now needs a key with board administration, which an administrator issues; taking a snapshot
+  still needs `boards:write`. A snapshot SQLite could not check reports `unreadable` instead of
+  SQLite's error text, which goes to the installation's log.
+
 Read this one before upgrading an installation that a coding agent connects to:
 
 - **A coding agent keeps its connection at the upgrade, and `/mcp` also speaks MCP 2026-07-28.**
