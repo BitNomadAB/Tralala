@@ -40,7 +40,10 @@ from app.services.agent_tools_decide import (
     FEEDBACK_MAX,
     FORM_NOTE,
     NEVER_ANSWER,
+    STOP_QUESTION,
     FormDecision,
+    form_message,
+    form_request,
     form_schema,
 )
 from app.services.decision_outcomes import AskedDecision
@@ -235,6 +238,47 @@ def test_the_message_names_the_keys_and_the_revision_in_plain_english(
     text = json.dumps(found)
     for forbidden in ("http", "/boards/", LOOP, CARD, BOARD_ID, "cred-1"):
         assert forbidden not in text
+
+
+WAIT_QUESTION = "Clear the wait on L-1-UNP-001 in L-1, or keep it."
+
+
+def test_the_wait_question_names_the_stop_it_is_for_and_nothing_else_of_the_wait(
+    settings: Settings,
+) -> None:
+    """A wait for a line of the stop list shows that line, which a person wrote; the wait's own
+    reason, which a key may have written, never goes into the person's question."""
+    w = deciding(settings, "wait")
+    w.state.cards[CARD] = w.state.cards[CARD].__replace__(waiting_stop=STOP_LINE)
+    found = params(asked(ask(w, "wait")))
+    stop = STOP_QUESTION.format(stop=STOP_LINE)
+    assert found["message"] == f"{WAIT_QUESTION} {stop} {FORM_NOTE}"
+    assert f'"{STOP_LINE}"' in str(found["message"])
+    assert w.state.cards[CARD].waiting_reason not in json.dumps(found)
+    # Without a stop the question is the one it always was.
+    w.state.cards[CARD] = w.state.cards[CARD].__replace__(waiting_stop=None)
+    assert params(asked(ask(w, "wait")))["message"] == f"{WAIT_QUESTION} {FORM_NOTE}"
+
+
+@pytest.mark.parametrize("decision", FIVE)
+def test_only_the_wait_question_carries_a_stop(decision: FormDecision) -> None:
+    without = form_message(decision, "L-1", "L-1-UNP-001", 1)
+    given = form_message(decision, "L-1", "L-1-UNP-001", 1, stop=STOP_LINE)
+    assert (STOP_LINE in given) is (decision == "wait")
+    assert (given == without) is (decision != "wait")
+    request = form_request(decision, "L-1", "L-1-UNP-001", 1, stop=STOP_LINE)
+    params_of = request["params"]
+    assert _is_fields(params_of)
+    assert params_of["message"] == given
+    # An empty stop is no stop.
+    assert form_message(decision, "L-1", "L-1-UNP-001", 1, stop="") == without
+
+
+def test_a_stop_line_is_shown_as_written_and_never_read_as_a_template() -> None:
+    line = "Deploy {loop} to production"
+    message = form_message("wait", "L-1", "L-1-UNP-001", None, stop=line)
+    assert f'"{line}"' in message
+    assert "Deploy L-1" not in message
 
 
 def test_the_schema_is_a_flat_object_with_a_titled_enum_and_a_bounded_text() -> None:
@@ -439,6 +483,42 @@ def test_a_ticket_changed_since_the_question_is_asked_again(settings: Settings) 
     w.state.cards[CARD] = w.state.cards[CARD].__replace__(version=w.state.cards[CARD].version + 1)
     assert params(asked(answer_with(w, "wait", state, "clear")))["mode"] == "form"
     assert w.state.cards[CARD].waiting_for == "decision"
+
+
+STOP_LINE = "Deploy to production"
+
+
+@pytest.mark.parametrize("stop", [None, STOP_LINE], ids=["no-stop", "stop"])
+def test_a_wait_cleared_in_the_editor_records_the_stop_it_named(
+    settings: Settings, stop: str | None
+) -> None:
+    w = deciding(settings, "wait")
+    w.state.cards[CARD] = w.state.cards[CARD].__replace__(waiting_stop=stop)
+    state = asked(ask(w, "wait")).request_state
+    reply = complete(answer_with(w, "wait", state, "clear"))
+    assert (reply["status"], reply["outcome"]) == ("decided", "cleared")
+    changes = logged(w, "card.wait_cleared")
+    assert changes.get("stop") == stop
+    assert w.state.cards[CARD].waiting_stop is None
+
+
+@pytest.mark.parametrize(
+    ("asked_about", "now"),
+    [(STOP_LINE, "Delete data"), (None, STOP_LINE)],
+    ids=["moved-to-another-stop", "asked-before-the-stop-was-in-the-subject"],
+)
+def test_a_wait_whose_stop_is_not_the_one_asked_about_is_asked_again(
+    settings: Settings, asked_about: str | None, now: str
+) -> None:
+    """The wait's stop is part of what the form asked about: the same wait, version and time,
+    for another stop (or a question sealed before the stop was part of it), is asked again."""
+    w = deciding(settings, "wait")
+    w.state.cards[CARD] = w.state.cards[CARD].__replace__(waiting_stop=asked_about)
+    state = asked(ask(w, "wait")).request_state
+    w.state.cards[CARD] = w.state.cards[CARD].__replace__(waiting_stop=now)
+    assert params(asked(answer_with(w, "wait", state, "clear")))["mode"] == "form"
+    assert (w.state.cards[CARD].waiting_for, w.state.cards[CARD].waiting_stop) == ("decision", now)
+    nothing_decided(w)
 
 
 @pytest.mark.parametrize("change", ["right-removed", "setting-off", "owner-disabled", "revoked"])

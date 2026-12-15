@@ -10,7 +10,12 @@ revision 0031). Who writes decides what the text becomes:
 * only a signed-in person approves a proposal (it becomes ``current``) or rejects it
   (``require_human``, ``403 human_action_required`` for every key), and the decision binds to the
   exact proposal it names: a proposal that was replaced or decided meanwhile is refused with ``409
-  reference_proposal_closed``.
+  reference_proposal_closed``;
+* a proposal names the current revision it was written over (``base_revision_id``, revision 0033),
+  and a person approves it only while that revision is still current: a text written after the
+  proposal (a person's edit) is never replaced unseen, and the approval is refused with ``409
+  reference_changed``, naming the current revision. The proposal stays open; the person rejects it,
+  or the key proposes again over the current text.
 
 A write names the current revision it was written over (``expected_revision_id``); a different
 one is refused with ``409 document_stale``, as ``save_info`` refuses an Info written over another
@@ -53,6 +58,7 @@ from .lists import BoardChecks
 REFERENCE_MAX_CHARACTERS = 20_000
 REFERENCE_TOO_LONG = "reference_too_long"
 PROPOSAL_CLOSED = "reference_proposal_closed"
+REFERENCE_CHANGED = "reference_changed"
 APPROVING = "Approving a board's reference material"
 REJECTING = "Rejecting a board's reference material"
 
@@ -79,6 +85,7 @@ class ReferenceRevision(TypedDict):
     created_at: str
     decided_by_name: str | None
     decided_at: str | None
+    base_revision_id: str | None
 
 
 class ReferenceMaterial(TypedDict):
@@ -141,6 +148,7 @@ def revision_entry(row: BoardReferenceRevisionsRow) -> ReferenceRevision:
         "created_at": row.created_at,
         "decided_by_name": row.decided_by_name,
         "decided_at": row.decided_at,
+        "base_revision_id": row.base_revision_id,
     }
 
 
@@ -313,6 +321,9 @@ class BoardReferenceService:
                 decided_by_name=None,
                 decided_at=None,
                 created_at=now,
+                # A proposal names the text it was written over; a person's text is current at
+                # once and replaces only what they saw (``expected_revision_id``).
+                base_revision_id=None if person else current_id,
             )
             repos.reference.add(row)
             action = "board.reference_revised" if person else "board.reference_proposed"
@@ -339,14 +350,42 @@ class BoardReferenceService:
             )
         return row
 
+    @staticmethod
+    def _require_base_current(
+        proposal: BoardReferenceRevisionsRow, current: BoardReferenceRevisionsRow | None
+    ) -> None:
+        """Refuse to approve ``proposal`` when the current material is no longer the text it was
+        written over. A proposal names its base (``base_revision_id``); one that names none was
+        written over no material, or before revision 0033 recorded the base, and either way a
+        current revision numbered after it was written after it."""
+        current_id = None if current is None else current.id
+        if proposal.base_revision_id is not None:
+            changed = current_id != proposal.base_revision_id
+        else:
+            changed = current is not None and current.revision_number > proposal.revision_number
+        if changed:
+            raise Conflict(
+                "The reference material changed after this proposal was written, so approving it"
+                " would replace a newer text. Reject it, or ask for a new proposal written over"
+                " the current text.",
+                code=REFERENCE_CHANGED,
+                details={
+                    "revision_id": proposal.id,
+                    "base_revision_id": proposal.base_revision_id,
+                    "current_revision_id": current_id,
+                },
+            )
+
     def approve(self, actor: ActorContext, board_id: str, revision_id: str) -> ReferenceMaterial:
-        """A person makes the open proposal ``revision_id`` the current material."""
+        """A person makes the open proposal ``revision_id`` the current material, while the text
+        it was written over is still current (``409 reference_changed`` otherwise)."""
         actor.require_human(APPROVING)
         self.boards.ensure_active(board_id)
         with self.store.writer(board_id) as repos:
             proposal = self._open_proposal(repos, revision_id)
-            now = self._clock()
             current = repos.reference.current()
+            self._require_base_current(proposal, current)
+            now = self._clock()
             if current is not None:
                 repos.reference.set_status(current.id, ReferenceStatus(status="superseded"))
             repos.reference.set_status(
@@ -424,6 +463,7 @@ __all__ = [
     "APPROVING",
     "MATERIAL_HEADER",
     "PROPOSAL_CLOSED",
+    "REFERENCE_CHANGED",
     "REFERENCE_MAX_CHARACTERS",
     "REFERENCE_TOO_LONG",
     "REJECTING",

@@ -1439,6 +1439,79 @@ def test_confirm_all_ready_human_tickets_confirms_ready_skips_blocked_and_qa(
     assert len(w.state.activity) == before_activity
 
 
+def test_confirm_all_ready_human_tickets_with_the_ids_shown_confirms_only_those(
+    settings: Settings,
+) -> None:
+    w = _human_ticket(settings)
+    w.state.cards["h2"] = card_row("h2", "list-a", LOOP).__replace__(
+        required_actor="human", ticket_key="L-1-P01-002"
+    )
+    w.views.items = [readiness_item("h", human=True), readiness_item("h2", human=True)]
+    result = w.service.confirm_all_ready_human_tickets(
+        HUMAN, BOARD_ID, LOOP, BulkHumanConfirmation(card_ids=["h"])
+    )
+    parsed = BulkHumanConfirmationOut.model_validate(result)
+    assert [item.id for item in parsed.confirmed] == ["h"]
+    assert [(item.id, item.ticket_key) for item in parsed.not_named] == [("h2", "L-1-P01-002")]
+    assert w.state.cards["h2"].completed_at is None
+    # A named Ticket that is no longer open, or never was a person's, refuses the whole call.
+    before = len(w.state.activity)
+    for named in (["h", "h2"], ["t-unknown"]):
+        with pytest.raises(Conflict) as changed:
+            w.service.confirm_all_ready_human_tickets(
+                HUMAN, BOARD_ID, LOOP, BulkHumanConfirmation(card_ids=named)
+            )
+        assert changed.value.code == "tickets_changed"
+        assert (changed.value.details or {}).get("open") == [
+            {"id": "h2", "ticket_key": "L-1-P01-002", "title": "Card h2"}
+        ]
+    assert w.state.cards["h2"].completed_at is None
+    assert len(w.state.activity) == before
+
+
+@pytest.mark.parametrize(
+    "versions", [{"h": 1, "h2": 1}, {"h": 2}], ids=["stale-version", "version-missing"]
+)
+def test_a_bulk_confirmation_with_versions_refuses_a_ticket_not_as_it_was_shown(
+    settings: Settings, versions: dict[str, int]
+) -> None:
+    w = _human_ticket(settings)
+    w.state.cards["h"] = w.state.cards["h"].__replace__(version=2, ticket_key="L-1-P01-001")
+    w.state.cards["h2"] = card_row("h2", "list-a", LOOP).__replace__(
+        required_actor="human", ticket_key="L-1-P01-002"
+    )
+    w.views.items = [readiness_item("h", human=True), readiness_item("h2", human=True)]
+    with pytest.raises(Conflict) as caught:
+        w.service.confirm_all_ready_human_tickets(
+            HUMAN, BOARD_ID, LOOP, BulkHumanConfirmation(card_ids=["h", "h2"], versions=versions)
+        )
+    expected_changed = (
+        [{"id": "h", "ticket_key": "L-1-P01-001", "title": "Card h", "version": 2}]
+        if "h2" in versions
+        else [{"id": "h2", "ticket_key": "L-1-P01-002", "title": "Card h2", "version": 1}]
+    )
+    assert caught.value.code == "tickets_changed"
+    assert (caught.value.details or {}).get("changed") == expected_changed
+    assert [w.state.cards[card].completed_at for card in ("h", "h2")] == [None, None]
+    assert w.state.activity == []
+    as_now = BulkHumanConfirmation(card_ids=["h", "h2"], versions={"h": 2, "h2": 1})
+    confirmed = w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, LOOP, as_now)
+    assert confirmed["confirmed_count"] == 2
+
+
+def test_versions_without_the_tickets_they_belong_to_are_refused(settings: Settings) -> None:
+    w = _human_ticket(settings)
+    w.views.items = [readiness_item("h", human=True)]
+    with pytest.raises(ValidationFailure) as caught:
+        w.service.confirm_all_ready_human_tickets(
+            HUMAN, BOARD_ID, LOOP, BulkHumanConfirmation(versions={"h": 1})
+        )
+    assert caught.value.details == {"field": "card_ids"}
+    assert w.state.cards["h"].completed_at is None
+    # A signed-in person who names nothing still confirms every ready Ticket, as before.
+    assert w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, LOOP)["confirmed_count"] == 1
+
+
 def test_confirm_all_ready_human_tickets_refuses_agents_archived_boards_and_read_only_loops(
     settings: Settings,
 ) -> None:
@@ -1490,11 +1563,27 @@ def test_fasttrack_key_confirms_human_tickets_only_on_fasttrack_boards_and_never
     # Fasttrack board allows bulk confirmation with honest taken_through + comment,
     # while cancel and execution_policy updates stay strictly human-only.
     w.checks.workflow_modes = {BOARD_ID: "fasttrack"}
+    # Through the key the bulk names the Tickets the person was shown.
+    with pytest.raises(ValidationFailure) as unnamed:
+        w.service.confirm_all_ready_human_tickets(fasttrack_actor, BOARD_ID, LOOP)
+    assert unnamed.value.details == {"field": "card_ids"}
+    # ... and the version of each, as it was shown.
+    with pytest.raises(ValidationFailure) as unversioned:
+        w.service.confirm_all_ready_human_tickets(
+            fasttrack_actor, BOARD_ID, LOOP, BulkHumanConfirmation(card_ids=["h"])
+        )
+    assert unversioned.value.details == {"field": "versions"}
+    assert w.state.cards["h"].completed_at is None
     with pytest.raises(Forbidden) as cancel_refused:
         w.service.cancel(fasttrack_actor, BOARD_ID, LOOP, LoopCancel(version=1, reason="nope"))
     assert cancel_refused.value.code == "human_action_required"
 
-    result = w.service.confirm_all_ready_human_tickets(fasttrack_actor, BOARD_ID, LOOP)
+    result = w.service.confirm_all_ready_human_tickets(
+        fasttrack_actor,
+        BOARD_ID,
+        LOOP,
+        BulkHumanConfirmation(card_ids=["h"], versions={"h": 1}),
+    )
     assert result["confirmed_count"] == 1
     assert changes(w.state.activity[-1])["taken_through"] == {
         "credential_id": "key-ft",

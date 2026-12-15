@@ -313,7 +313,7 @@ In the order the catalogue, `tools/list` and `/llms/tools.md` give them:
 | `loop_summaries` | `loops:read` | where each Loop of a board stands: what has to happen next, who it waits for, its Tickets by state (ready, needs input, blocked, not done), its POC decisions by state (`poc_decisions`), and `decision_link`, where a person takes the decision it waits for; `unreported` names the Tickets you took and have not reported on |
 | `read_board` | `boards:read`, `loops:read` | a board's Loops by id and key, the people you may assign, the agents you may ask, and the board's current reference revision and a proposal waiting for a person |
 | `propose_reference_material` | `boards:write` | propose a new text for the board's reference material; it applies only once a signed-in person approves it, and it must hold no secret, since every connected agent gets it |
-| `read_loop` | `loops:read` | a Loop's overview (by id or key): documents' state and size, Phases, columns, unplanned Tickets, newest notes, its stop list (`stops`), its work instruction (`work_instruction`: how far your work goes in the repository), its POC decisions by state, and the same `decision_link` as `loop_summaries` |
+| `read_loop` | `loops:read` | a Loop's overview (by id or key) with its version (`loop.version`): documents' state and size, Phases, columns, unplanned Tickets, newest notes, its stop list (`stops`), its work instruction (`work_instruction`: how far your work goes in the repository), its POC decisions by state, and the same `decision_link` as `loop_summaries` |
 | `read_document` | `loops:read` | one document's text a page at a time, or the technical analysis and RoadMap as an outline |
 | `read_ticket` | `cards:read` | one Ticket in full: its face for people, summary, description, criteria, state, wait (with its `stop`), a person's notes (`person_notes`), its newest 50 files, the keys of the POC decisions taken on it, `returned` (why a person sent the work back, who and when) and what you may do next; `decision_link` where a person clears its wait or confirms it |
 | `list_attachments` | `cards:read` | every file attached to a Ticket, newest first; `text` says whether `read_attachment` can read it |
@@ -341,7 +341,7 @@ In the order the catalogue, `tools/list` and `/llms/tools.md` give them:
 | `write_roadmap` | `loops:generate` | hand in your own RoadMap, every Ticket with its face for people; short Phase and Ticket ids become stable UUIDs |
 | `write_brief` | `loops:generate` | write the brief for people of the current analysis or RoadMap |
 | `ask_person` | `loops:read`, `cards:read` | ask your person for a decision only a person takes (an analysis or RoadMap to approve, a wait to clear, a person's task to confirm, the implementation or QA to accept) and later learn what they decided; only the person may answer an editor form |
-| `fasttrack_decide` | `loops:decide`, `loops:read`, `cards:read` | on a Fasttrack board with `TRALALA_EDITOR_DECISIONS=true` and `loops:decide`, carry out the person's explicitly approved daily decision (`approve_analysis`, `approve_roadmap`, `confirm_ticket`, `confirm_all_tickets`, `clear_wait`, `approve_poc_decisions`, `close_loop`); always refused on Strict boards |
+| `fasttrack_decide` | `loops:decide`, `loops:read`, `cards:read` | on a Fasttrack board with `TRALALA_EDITOR_DECISIONS=true` and `loops:decide`, carry out the person's explicitly approved daily decision (`approve_analysis`, `approve_roadmap`, `confirm_ticket`, `confirm_all_tickets`, `clear_wait`, `approve_poc_decisions`, `close_loop`), each call naming what the person was shown; always refused on Strict boards |
 | `ask_agents` | `discussions:write` | ask the board's agents about a Ticket, or under a title about the board, and run one round, inline or in the `background`; your person sees it on the Ticket or in the board's Discussions |
 | `read_discussion` | `discussions:read` | read a thread: whether it is open or closed, its synthesis and each agent's position, the reasoning with `include_prose`; reading marks it read for you |
 | `reply_discussion` | `discussions:write` | add to a thread, a closed one too; the agents answer in a new round by default only in a thread on a Ticket that can take one |
@@ -404,11 +404,26 @@ below applies, with separate reviews of the analysis and the RoadMap.
 On Fasttrack, `analysis_gate` requires analysis approval and automatically publishes a valid
 RoadMap. With `autopilot`, a complete current analysis is enough to start the RoadMap.
 The server approves the analysis when publishing the valid plan. Check the returned state
-before asking for another decision. Neither policy authorizes an agent to make decisions.
+before asking for another decision. The approval names whoever handed the RoadMap in as its
+approver, your key included, and needs no decision right: the person's consent is the policy,
+which only a signed-in person chooses. Neither policy authorizes an agent to take any other
+decision.
 
 With [Fasttrack decisions enabled](Security_defaults.md#fasttrack-boards-and-chat-driven-decisions),
 use `fasttrack_decide` only for a decision your person explicitly requested or approved.
 The tool can appear in the client's list even when the target board is Strict.
+Every call names what you showed the person, read before you asked and passed unchanged:
+`revisions` for an approval (every document of its scope, from `read_loop`), `version` for
+`confirm_ticket` and `clear_wait` (the Ticket's, from `read_ticket`) and for `close_loop` (the
+Loop's, `loop.version` in `read_loop`), `card_versions` for `confirm_all_tickets` (each Ticket's
+id with its version), `unfinished_ids` for `close_loop` with `accept_unfinished` (every open
+Ticket, those outside the plan too), `decision_ids` for
+an OK on several POC decisions and for a close with `accept_open_poc_decisions`, and `stop` for
+`clear_wait` when the wait names a line of the stop list. A call without it is refused with
+`422`; a `409` (`document_stale`, `version_conflict`, `tickets_changed`,
+`poc_decisions_changed`, `unfinished_changed`, `stop_not_named`) means something changed since,
+so show your person what holds now and ask again rather than reading the values afresh.
+A close is final: it finalizes the Loop, and nothing undoes it.
 Review QA in the Loop. A QA task is separate from delivery progress and cannot be finished
 with `complete_ticket`. A verified Fasttrack close on a planned Loop records
 `fasttrack_verified`. Formal QA stays in Tralala.
@@ -717,14 +732,20 @@ A Ticket explicitly left unfinished then reads `not_done`.
 ### Approving POC decisions on Fasttrack
 
 Check `list_poc_decisions` first. For one explicit OK use `approve_poc_decisions` with
-`decision_id`. Omitting the id approves **all open POC decisions**. Get explicit approval
-for that batch. Missing items stay open unless the person also approves including them
-with `include_missing: true`. Feedback is entered in Tralala and becomes a Ticket.
+`decision_id`. For several, pass the ids of the ones you showed the person in `decision_ids` and
+get explicit approval for that batch: only those are marked OK, an open record you did not name
+is left and reported under `left_open_keys`, and a named one answered since refuses the whole
+call (`409 poc_decisions_changed` with the open ones). Missing items stay open unless the person
+also approves including them with `include_missing: true`. Feedback is entered in Tralala and
+becomes a Ticket.
 
 The `close_loop` action leaves these records alone by default. With explicit approval,
-`accept_open_poc_decisions: true` accepts open POC decisions during closure and still
-excludes missing items. Leaving delivery Tickets unfinished requires explicit agreement
-on the exact `unfinished_ids` and `accept_unfinished: true`.
+`accept_open_poc_decisions: true` with `decision_ids` naming exactly the open POC decisions
+accepts them during closure and still excludes missing items; a list that is no longer exactly
+the open ones refuses the close. Leaving Tickets unfinished requires explicit agreement on the
+exact `unfinished_ids` and `accept_unfinished: true`; through `fasttrack_decide` they are every
+open Ticket, those outside the plan included, or the close is refused with
+`409 unfinished_changed` and the open ones. Those Tickets stay not done in a completed Loop. Calling open Tickets done with the close stays a signed-in person's in Tralala.
 
 ### The board's reference material
 
@@ -749,7 +770,9 @@ and, optionally, `expected_revision_id`, the current revision you wrote over; an
 `409 document_stale`. It needs `boards:write`, which only an administrator puts on a key, and
 whatever else your key may do, your text is only a proposal: it replaces an earlier open one, and
 every agent keeps the current text until a signed-in person approves it on the board's Reference
-material page. No key approves or rejects a proposal. Every agent connected to the board gets the
+material page. Your proposal names the text that was current when you wrote it; once a person
+edits the material after that, the proposal can no longer be approved, and you propose again over
+the new text. No key approves or rejects a proposal. Every agent connected to the board gets the
 text, hosted services included, so it never holds a password, a key, a token or another secret.
 
 ### Discussions on a Ticket and on the board
@@ -956,7 +979,8 @@ right is the question a form for your person to answer in their editor (below). 
   (`whoami` says both under `editor_decisions`) and your client declared the mode `form`, the
   analysis, the RoadMap, a wait, a person's task and the implementation of a Loop with a plan come
   as `elicitation/create` in mode `form` instead: a message naming the Loop's and the Ticket's keys
-  and the revision, and a `requestedSchema` with the choice `decision` (`approve` or
+  and the revision (for a wait for a line of the stop list, also that line, never the wait's
+  reason), and a `requestedSchema` with the choice `decision` (`approve` or
   `request_changes`, `clear` or `keep`, `confirm` or `not_yet`, `accept` or `reject`) and an
   optional `feedback` of at most 500 characters. Your client shows it to your person; their answer
   is their decision. Tralala cannot tell who sent the answer, so the rule is yours to keep: never

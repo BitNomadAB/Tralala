@@ -23,14 +23,20 @@ export function revision(
     created_at: NOW,
     decided_by_name: null,
     decided_at: null,
+    base_revision_id: null,
     ...extra,
   };
 }
 
-/** A key's proposal, as `propose_reference_material` stores one. */
-export function proposal(number: number, content: string): ReferenceRevision {
+/** A key's proposal, as `propose_reference_material` stores one, over the revision `base`. */
+export function proposal(
+  number: number,
+  content: string,
+  base: string | null = null,
+): ReferenceRevision {
   return revision(number, content, {
     status: "proposed",
+    base_revision_id: base,
     author_actor_id: "agent-1",
     author_type: "agent",
     author_name: "Coding agent",
@@ -46,7 +52,8 @@ interface Write {
  * One board's reference material, kept as the server keeps it (`services/board_reference.py`): a
  * person's PUT is current at once, but only over the revision it names (`409 document_stale`
  * otherwise) and within the limit (`422 reference_too_long`); approving or rejecting names the
- * open proposal (`409 reference_proposal_closed` for any other). `state.writes` are the bodies the
+ * open proposal (`409 reference_proposal_closed` for any other), and approving it needs the text it
+ * was written over to be current still (`409 reference_changed`). `state.writes` are the bodies the
  * PUT took, `state.decisions` the decisions in order.
  */
 export function referenceHandlers(
@@ -89,6 +96,14 @@ export function referenceHandlers(
           409,
           "reference_proposal_closed",
           "This proposal is no longer open: it was replaced or decided",
+        );
+      }
+      const base = state.pending.base_revision_id;
+      if (decision === "approve" && base !== null && base !== (state.current?.id ?? null)) {
+        return failure(
+          409,
+          "reference_changed",
+          "The reference material changed after this proposal was written, so approving it would replace a newer text.",
         );
       }
       if (decision === "approve") {

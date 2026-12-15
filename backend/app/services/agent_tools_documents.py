@@ -152,6 +152,8 @@ def read_loop(services: LoopReading, actor: ActorContext, args: ToolArguments) -
             "goal": context["goal"],
             "stage": context["stage"],
             "execution_policy": entry["execution_policy"],
+            # What a decision about the Loop itself binds to (fasttrack_decide close_loop).
+            "version": entry["version"],
         },
         "execution_allowed": readiness["execution_allowed"],
         "blocked_reason": readiness["blocked_reason"],

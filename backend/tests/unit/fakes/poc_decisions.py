@@ -1,5 +1,5 @@
 """``PocDecisionRepository`` over a ``BoardState``: a list kept in insertion order, with the keys
-and checks of ``poc_decisions`` (revision 0023) enforced as the database would."""
+and checks of ``poc_decisions`` (revisions 0023 and 0034) enforced as the database would."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
 _KINDS = ("decision", "missing")
 _STATUSES = ("open", "ok", "feedback")
+_CHANNELS = ("editor_form", "fasttrack_key")
 
 
 def _check(row: PocDecisionsRow, state: BoardState) -> None:
@@ -28,6 +29,12 @@ def _check(row: PocDecisionsRow, state: BoardState) -> None:
         raise ConstraintError("poc_decisions.details or feedback is too long")
     if (row.status == "open") != (row.answered_at is None):
         raise ConstraintError("poc_decisions: an answered decision has its answer, an open none")
+    if row.answered_through_channel not in (None, *_CHANNELS):
+        raise ConstraintError(
+            f"poc_decisions.answered_through_channel {row.answered_through_channel!r}"
+        )
+    if (row.answered_through_channel is None) != (row.answered_through_key_name is None):
+        raise ConstraintError("poc_decisions: a key's answer names its channel and its key")
     if row.loop_id not in state.loops:
         raise ConstraintError(f"poc_decisions.loop_id {row.loop_id} does not exist")
     for card_id in (row.card_id, row.feedback_card_id):
@@ -89,6 +96,8 @@ class FakePocDecisionRepository:
             answered_by_actor_id=answer.answered_by_actor_id,
             answered_by_name=answer.answered_by_name,
             answered_at=answer.answered_at,
+            answered_through_channel=answer.answered_through_channel,
+            answered_through_key_name=answer.answered_through_key_name,
         )
         _check(answered, self._state)
         self._state.poc_decisions[index] = answered

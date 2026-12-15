@@ -24,8 +24,18 @@ from app.schemas.loops import (
 )
 from app.services.loop_history import LoopHistoryService
 from app.services.loop_links import LoopWorkflowLinks
-from app.services.loop_qa import LoopQaService, render_qa_task
-from app.services.plan_views import open_delivery, unplanned_tickets
+from app.services.loop_qa import (
+    LoopQaService,
+    check_unfinished_seen,
+    outside_plan_seen,
+    render_qa_task,
+)
+from app.services.plan_views import (
+    OpenDeliveryTicket,
+    UnplannedTicket,
+    open_delivery,
+    unplanned_tickets,
+)
 from tests.unit.decision_questions import LAPTOP, changes, question_row, through
 from tests.unit.fakes.board import (
     BOARD_ID,
@@ -362,6 +372,81 @@ def test_unplanned_work_never_blocks_acceptance_and_the_answer_names_what_is_ope
         }
     ]
     assert len(state.qa_cycles) == 1
+
+
+PLAN_OPEN: OpenDeliveryTicket = {
+    "id": "t-1",
+    "ticket_key": "L-1-P01-001",
+    "title": "Card t-1",
+    "completed_at": None,
+    "archived_at": None,
+}
+OUTSIDE_OPEN: UnplannedTicket = {
+    "id": "u-1",
+    "key": "L-1-UNP-001",
+    "title": "Rename the export",
+    "completed_at": None,
+    "archived_at": None,
+    "workplace": "unknown",
+    "waiting_for": "nothing",
+    "state": "ready",
+}
+
+
+def test_a_close_that_names_the_tickets_outside_the_plan_leaves_the_plan_check_its_own() -> None:
+    payload = ImplementationAcceptance(
+        version=1, accept_unfinished=True, unfinished_ids=["t-1", "u-1"]
+    )
+    settling = outside_plan_seen([PLAN_OPEN], [OUTSIDE_OPEN], payload)
+    assert settling.unfinished_ids == ["t-1"]
+    assert settling.accept_unfinished
+    # The plan's own check sees exactly its own open Ticket named, and lets it be left.
+    assert check_unfinished_seen([PLAN_OPEN], settling) == []
+    assert payload.unfinished_ids == ["t-1", "u-1"]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        ImplementationAcceptance(version=1),
+        ImplementationAcceptance(version=1, accept_unfinished=True, unfinished_ids=["t-1"]),
+    ],
+    ids=["nothing-named", "only-the-plans"],
+)
+def test_a_close_that_leaves_out_a_ticket_outside_the_plan_is_refused_with_both_kinds(
+    payload: ImplementationAcceptance,
+) -> None:
+    with pytest.raises(Conflict) as caught:
+        outside_plan_seen([PLAN_OPEN], [OUTSIDE_OPEN], payload)
+    assert caught.value.code == "unfinished_changed"
+    assert caught.value.details == {
+        "open": [
+            PLAN_OPEN,
+            {
+                "id": "u-1",
+                "ticket_key": "L-1-UNP-001",
+                "title": "Rename the export",
+                "completed_at": None,
+                "archived_at": None,
+            },
+        ]
+    }
+
+
+def test_a_persons_close_with_an_open_ticket_outside_the_plan_is_unchanged(
+    tmp_path: Path,
+) -> None:
+    service, state, _ = make(tmp_path, workflow_mode="fasttrack")
+    state.cards["u-1"] = card_row("u-1", "list-a", LOOP).__replace__(
+        kind="manual", ticket_key="L-1-UNP-001", title="Rename the export"
+    )
+    record = accept(service, qa_status="fasttrack_verified")
+    assert record["qa_status"] == "fasttrack_verified"
+    assert record["unplanned_open"] == [OUTSIDE_OPEN]
+    assert state.cards["u-1"].completed_at is None
+    # Only a close through a Fasttrack key names them, so only it records them.
+    (decision,) = [row for row in state.approvals if row.scope == "implementation"]
+    assert "unfinished_outside_plan" not in json.loads(decision.revisions_json)
 
 
 def test_acceptance_without_an_active_plan_needs_approval(tmp_path: Path) -> None:
@@ -901,6 +986,8 @@ def _poc_row(
         answered_by_actor_id="actor-1" if status != "open" else None,
         answered_by_name="Ada" if status != "open" else None,
         answered_at=NOW if status != "open" else None,
+        answered_through_channel=None,
+        answered_through_key_name=None,
     )
 
 
@@ -1007,6 +1094,65 @@ def test_accept_open_poc_decisions_also_works_when_closing_without_plan(tmp_path
     }
 
 
+@pytest.mark.parametrize(
+    "named", [["p-1"], ["p-1", "p-2", "p-4"], ["p-1", "p-2", "p-3"]], ids=["fewer", "missing", "ok"]
+)
+def test_a_close_that_names_poc_decisions_must_name_exactly_the_open_ones(
+    tmp_path: Path, named: list[str]
+) -> None:
+    service, state, _ = make(tmp_path, workflow_mode="fasttrack")
+    state.poc_decisions.extend(
+        [
+            _poc_row("p-1", 1, kind="decision", status="open"),
+            _poc_row("p-2", 2, kind="decision", status="open"),
+            _poc_row("p-3", 3, kind="decision", status="ok"),
+            _poc_row("p-4", 4, kind="missing", status="open"),
+        ]
+    )
+    with pytest.raises(Conflict) as caught:
+        accept(
+            service,
+            qa_status="fasttrack_verified",
+            accept_open_poc_decisions=True,
+            poc_decision_ids=named,
+        )
+    assert caught.value.code == "poc_decisions_changed"
+    open_now = [
+        {"id": row.id, "key": row.key, "title": row.title}
+        for row in state.poc_decisions
+        if row.id in ("p-1", "p-2")
+    ]
+    assert (caught.value.details or {}).get("open") == open_now
+    assert [row.status for row in state.poc_decisions] == ["open", "open", "ok", "open"]
+    assert state.history == {}
+    record = accept(
+        service,
+        qa_status="fasttrack_verified",
+        accept_open_poc_decisions=True,
+        poc_decision_ids=["p-2", "p-1"],
+    )
+    assert record["accepted_poc_decisions"] == ["L-1-POC-001", "L-1-POC-002"]
+
+
+def test_a_close_through_a_fasttrack_key_names_the_poc_decisions_it_accepts(
+    tmp_path: Path,
+) -> None:
+    service, state, _ = make(tmp_path, workflow_mode="fasttrack")
+    state.poc_decisions.append(_poc_row("p-1", 1, kind="decision", status="open"))
+    with pytest.raises(ValidationFailure) as caught:
+        service.accept_implementation(
+            _fasttrack_key_actor(),
+            BOARD_ID,
+            LOOP,
+            ImplementationAcceptance(
+                version=1, qa_status="fasttrack_verified", accept_open_poc_decisions=True
+            ),
+        )
+    assert caught.value.details == {"field": "poc_decision_ids"}
+    assert state.poc_decisions[0].status == "open"
+    assert state.history == {}
+
+
 def _fasttrack_key_actor() -> ActorContext:
     return ActorContext(
         actor_id="actor-1",
@@ -1031,7 +1177,10 @@ def test_fasttrack_key_closes_fasttrack_loop_with_honest_taken_through_audit(
         BOARD_ID,
         LOOP,
         ImplementationAcceptance(
-            version=1, qa_status="fasttrack_verified", accept_open_poc_decisions=True
+            version=1,
+            qa_status="fasttrack_verified",
+            accept_open_poc_decisions=True,
+            poc_decision_ids=["p-1"],
         ),
     )
     assert record["qa_status"] == "fasttrack_verified"

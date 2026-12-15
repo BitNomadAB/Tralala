@@ -78,6 +78,23 @@ describe("a proposal for the reference material", () => {
     expect(within(proposalSection()).getByText(/^Version 3, proposed by/)).toBeVisible();
   });
 
+  it("says so when the text it was written over changed, and the proposal stays", async () => {
+    const based = proposal(2, "A proposal over version 1.", CURRENT.id);
+    const { user, state } = await renderReferencePage({ current: CURRENT, pending: based });
+    // A person edits the material after the key proposed: the proposal no longer fits.
+    state.current = revision(3, "A newer text by a person.");
+
+    await user.click(within(proposalSection()).getByRole("button", { name: "Approve" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "The reference material changed after this proposal was written, so approving it would replace a newer text.",
+    );
+    expect(state.decisions).toEqual(["approve rev-2"]);
+    expect(state.current.content).toBe("A newer text by a person.");
+    expect(within(proposalSection()).getByText(/^Version 2, proposed by/)).toBeVisible();
+  });
+
   it("offers no decision on a board that is not in use", async () => {
     await renderReferencePage({ current: CURRENT, pending: PROPOSED }, { status: "archived" });
     expect(within(proposalSection()).queryByRole("button")).toBeNull();

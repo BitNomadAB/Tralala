@@ -300,6 +300,8 @@ def poc(card_id: str | None) -> PocDecisionsRow:
         answered_by_actor_id="u-1",
         answered_by_name="Ada",
         answered_at=CREATED,
+        answered_through_channel=None,
+        answered_through_key_name=None,
     )
 
 

@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from ..core.context import DECIDE_SCOPE, MEMBER_TOKEN_SCOPES, ActorContext
 from .agent_tools_decide import FORM_RULE
-from .agent_tools_fasttrack import FASTTRACK_DECIDE, FASTTRACK_DECIDE_RULE
+from .agent_tools_fasttrack import FASTTRACK_DECIDE, FASTTRACK_DECIDE_RULE, FASTTRACK_SHOWN_RULE
 from .agent_tools_read import DECISION_LINK_RULE, ToolArguments, ToolResult
 from .agent_tools_schema import AgentTool, missing_scopes, object_schema
 
@@ -64,6 +64,8 @@ _EDITOR_DECISIONS_NOTE = (
     + FORM_RULE
     + " "
     + FASTTRACK_DECIDE_RULE
+    + " "
+    + FASTTRACK_SHOWN_RULE
     + " An unauthorized decision is refused with human_action_required."
 )
 

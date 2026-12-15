@@ -15,6 +15,7 @@ from app.core.config import Settings
 from app.core.context import DECIDE_SCOPE, ActorContext
 from app.core.errors import Forbidden
 from app.services.agent_tools import DECISION_LINK_RULE, tool_catalog, whoami
+from app.services.agent_tools_fasttrack import FASTTRACK_SHOWN_RULE
 from app.services.agent_tools_identity import HUMAN_DECISIONS
 from app.services.auth import AuthService
 from tests.unit.fakes.data_files import FakeBootstrapPasswordFile
@@ -196,6 +197,8 @@ def test_whoami_says_whether_the_installation_and_the_key_allow_deciding_in_the_
     assert (editor["installation_allows"], editor["key_has_right"]) == (allows, has_right)
     assert editor["scope"] == DECIDE_SCOPE
     assert "human_action_required" in str(editor["note"])
+    # A Fasttrack decision names what the person was shown, and the key reads that first.
+    assert FASTTRACK_SHOWN_RULE in str(editor["note"])
     # The right is reported on its own (never under missing_scopes) and opens fasttrack_decide
     # only when both switches (installation setting + key right) are on.
     assert DECIDE_SCOPE not in section(answer, "missing_scopes")

@@ -41,6 +41,7 @@ from .loops import (
 ANALYSIS_SCOPE_KINDS = ("info", "analysis_ai", "analysis")
 ROADMAP_SCOPE_KINDS = ("info", "analysis_ai", "analysis", "roadmap_ai", "roadmap")
 REVIEW_SCOPES = ("analysis", "roadmap")
+REVISIONS_REQUIRED = "revisions_required"
 
 
 def expected_revisions(documents: DocumentSlots, scope: str) -> dict[str, str]:
@@ -124,6 +125,16 @@ def record_review(
                 "There is nothing to approve; generate the document first",
                 code="document_empty",
                 details={"kind": kind},
+            )
+    if payload.decision == "approved":
+        # An approval is of text somebody read: it names the revision of every document of its
+        # scope, so it can never land on whatever happens to be current (AGENTS.md rule 11a).
+        unnamed = [kind for kind in expected if kind not in payload.revisions]
+        if unnamed:
+            raise ValidationFailure(
+                "An approval names the revision of every document it approves",
+                code=REVISIONS_REQUIRED,
+                details={"field": "revisions", "missing": unnamed},
             )
     if payload.revisions:
         for kind, revision_id in payload.revisions.items():

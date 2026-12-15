@@ -30,7 +30,7 @@ from ..core.config import Settings
 from ..core.context import ActorContext
 from ..core.dates import iso_utc
 from ..core.errors import Conflict, NotFound, ValidationFailure, VersionConflict
-from ..db.generated.board import ListsRow, LoopsRow
+from ..db.generated.board import CardsRow, ListsRow, LoopsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.loops import LoopChanges
 from ..schemas.loops import (
@@ -135,6 +135,14 @@ def _now() -> datetime:
 
 def _new_id() -> str:
     return str(uuid4())
+
+
+TICKETS_CHANGED = "tickets_changed"
+
+
+def _named_ticket(card: CardsRow) -> dict[str, object]:
+    """A Ticket as a bulk confirmation names it: enough for a person to recognise it."""
+    return {"id": card.id, "ticket_key": card.ticket_key, "title": card.title}
 
 
 def _column_names(raw: str) -> list[JsonValue]:
@@ -548,7 +556,15 @@ class LoopService:
         payload: BulkHumanConfirmation | None = None,
     ) -> dict[str, object]:
         """Atomically confirm every ready, unblocked, non-waiting human-only Ticket in the Loop.
-        QA tasks (``kind == "qa"``) are excluded. Idempotent when none are ready."""
+        QA tasks (``kind == "qa"``) are excluded. Idempotent when none are ready.
+
+        With ``card_ids`` only the Tickets named are confirmed, as a decision applies to what the
+        person saw: an open Ticket of a person's that is not named is left and reported
+        (``not_named``), and an id that is no longer one (completed since, or never one) refuses
+        the whole call (``409 tickets_changed`` with the current list). With ``versions`` a named
+        Ticket whose version is another one now refuses it the same way (``changed``), as the
+        single confirmation is bound to the Ticket's version. A decision through a Fasttrack key
+        must name both, because the server cannot see what the person was shown."""
         actor.require_person_or_fasttrack_decision("Confirming human-only Tickets")
         actor.require("cards:write")
         board = self.boards.ensure_active(board_id)
@@ -556,8 +572,29 @@ class LoopService:
             "Confirming human-only Tickets", workflow_mode=board_workflow_mode(board)
         )
         body = payload or BulkHumanConfirmation()
+        named = None if body.card_ids is None else set(body.card_ids)
+        if named is None and actor.through_fasttrack_key:
+            raise ValidationFailure(
+                "A decision through a Fasttrack key names the Tickets the person saw",
+                details={"field": "card_ids"},
+            )
+        # The version of each named Ticket as it was shown. An id without one compares unequal
+        # below, so a key cannot leave a Ticket's version out.
+        shown = body.versions
+        if shown is None and actor.through_fasttrack_key:
+            raise ValidationFailure(
+                "A decision through a Fasttrack key names the version of each Ticket the person "
+                "saw",
+                details={"field": "versions"},
+            )
+        if shown is not None and named is None:
+            raise ValidationFailure(
+                "versions belongs to the Tickets named in card_ids",
+                details={"field": "card_ids"},
+            )
         confirmed: list[dict[str, object]] = []
         blocked: list[dict[str, object]] = []
+        not_named: list[dict[str, object]] = []
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             ensure_writable(loop)
@@ -570,6 +607,37 @@ class LoopService:
                 and card.completed_at is None
                 and card.archived_at is None
             ]
+            if named is not None:
+                gone = sorted(named - {card.id for card in candidates})
+                if gone:
+                    raise Conflict(
+                        "The Tickets that wait for a person's confirmation have changed since "
+                        "you saw them",
+                        code=TICKETS_CHANGED,
+                        details={
+                            "not_open": gone,
+                            "open": [_named_ticket(card) for card in candidates],
+                        },
+                    )
+                # Every open one, named or not: what the person is shown when the call is refused.
+                open_now = [_named_ticket(card) for card in candidates]
+                not_named = [_named_ticket(card) for card in candidates if card.id not in named]
+                candidates = [card for card in candidates if card.id in named]
+                if shown is not None:
+                    changed = [card for card in candidates if shown.get(card.id) != card.version]
+                    if changed:
+                        raise Conflict(
+                            "A Ticket that waits for a person's confirmation has changed since "
+                            "you saw it",
+                            code=TICKETS_CHANGED,
+                            details={
+                                "changed": [
+                                    {**_named_ticket(card), "version": card.version}
+                                    for card in changed
+                                ],
+                                "open": open_now,
+                            },
+                        )
             readiness = self.plans.readiness(repos, loop)
             now = self._now()
             for card in candidates:
@@ -651,6 +719,7 @@ class LoopService:
             "confirmed_count": len(confirmed),
             "confirmed": confirmed,
             "blocked": blocked,
+            "not_named": not_named,
         }
 
     def _log(

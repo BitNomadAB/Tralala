@@ -19,7 +19,10 @@ even one that may decide in the editor): ``ok`` turns an open record into ``ok``
 turns an open or OK one into ``feedback`` and creates a Ticket in the Loop's first column, through
 ``CardService``, in the same transaction, so a Loop that cannot take a new Ticket in its stage
 refuses the answer with that Ticket's error and nothing is stored. A record answered with
-feedback is ``409 poc_decision_answered``.
+feedback is ``409 poc_decision_answered``. An answer a person gave through a key (the editor form,
+or a Fasttrack key in chat) stores how the key carried it and the key's name on the row
+(``answered_through_channel``, ``answered_through_key_name``, revision 0034), and the record
+answers them as ``taken_through``, so an OK through a key never reads as one given in Tralala.
 
 Every write adds an activity entry on the Loop. The rules (limits, order, due, counts, the
 feedback Ticket's text) are pure, in ``poc_decision_rules``; this service reaches the board only
@@ -29,14 +32,14 @@ in a unit test on the fakes.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TypedDict
 from uuid import uuid4
 
 from ..core.context import ActorContext
 from ..core.dates import iso_utc
-from ..core.errors import Conflict, NotFound
+from ..core.errors import Conflict, NotFound, ValidationFailure
 from ..db.generated.board import CardsRow, LoopsRow, PocDecisionsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.poc_decisions import PocDecisionAnswer, PocDecisionMark
@@ -78,6 +81,14 @@ class PocTicketRef(TypedDict):
     key: str | None
 
 
+class PocTakenThrough(TypedDict):
+    """The key a person's answer came through: its name at the time and how it carried the
+    answer (``editor_form`` or ``fasttrack_key``)."""
+
+    key_name: str
+    channel: str
+
+
 class PocDecisionEntry(TypedDict):
     """A record as the API answers it."""
 
@@ -107,6 +118,7 @@ class PocDecisionEntry(TypedDict):
     created_by: PocActor
     answered_at: str | None
     answered_by_name: str | None
+    taken_through: PocTakenThrough | None
 
 
 class PocDecisionRecorded(PocDecisionEntry):
@@ -127,7 +139,35 @@ class PocDecisionBulkResult(TypedDict):
 
     answered_count: int
     answered_keys: list[str]
+    left_open_keys: list[str]
     counts: PocCounts
+
+
+POC_DECISIONS_CHANGED = "poc_decisions_changed"
+
+
+def named_open(
+    open_rows: Sequence[PocDecisionsRow], named: Sequence[str], *, exactly: bool = False
+) -> tuple[list[PocDecisionsRow], list[str]]:
+    """The open records a decision names (``named``, record ids), in their order, and the keys of
+    the open ones it leaves. A named id that is not among the open ones, or with ``exactly`` an
+    open one that is not named, is ``409 poc_decisions_changed`` with the open records: the
+    person decided on a list that is no longer the list."""
+    wanted = set(named)
+    open_ids = {row.id for row in open_rows}
+    if wanted - open_ids or (exactly and open_ids - wanted):
+        raise Conflict(
+            "The open POC decisions have changed since you saw them",
+            code=POC_DECISIONS_CHANGED,
+            details={
+                "not_open": sorted(wanted - open_ids),
+                "open": [{"id": row.id, "key": row.key, "title": row.title} for row in open_rows],
+            },
+        )
+    return (
+        [row for row in open_rows if row.id in wanted],
+        [row.key for row in open_rows if row.id not in wanted],
+    )
 
 
 def decision_entry(
@@ -170,7 +210,30 @@ def decision_entry(
         "created_by": {"name": row.created_by_name, "type": row.created_by_type},
         "answered_at": row.answered_at,
         "answered_by_name": row.answered_by_name,
+        "taken_through": taken_through_of(row),
     }
+
+
+def taken_through_of(row: PocDecisionsRow) -> PocTakenThrough | None:
+    """The key the row's answer came through, or ``None`` for one a signed-in person gave in
+    Tralala, an open record and an answer stored before revision 0034."""
+    if row.answered_through_channel is None or row.answered_through_key_name is None:
+        return None
+    return {"key_name": row.answered_through_key_name, "channel": row.answered_through_channel}
+
+
+def through_channel(actor: ActorContext) -> str | None:
+    """How a key carried ``actor``'s answer (``editor_form`` or ``fasttrack_key``), or ``None``
+    for a signed-in person in Tralala."""
+    granted = actor.editor_decision
+    return None if granted is None else granted.channel
+
+
+def through_key_name(actor: ActorContext) -> str | None:
+    """The name of the key ``actor``'s answer came through, or ``None`` for a signed-in person in
+    Tralala."""
+    granted = actor.editor_decision
+    return None if granted is None else granted.key_name or "(unnamed)"
 
 
 def _texts(payload: PocDecisionCreate) -> dict[str, str]:
@@ -310,6 +373,8 @@ class PocDecisionService:
                 answered_by_actor_id=None,
                 answered_by_name=None,
                 answered_at=None,
+                answered_through_channel=None,
+                answered_through_key_name=None,
             )
             repos.poc_decisions.add(row)
             self._log(
@@ -368,6 +433,8 @@ class PocDecisionService:
                 answered_by_actor_id=actor.actor_id,
                 answered_by_name=actor.actor_name or actor.actor_id,
                 answered_at=now,
+                answered_through_channel=through_channel(actor),
+                answered_through_key_name=through_key_name(actor),
             )
             repos.poc_decisions.answer(row.id, answer)
             changes: dict[str, object] = {"answer": payload.answer, "before": row.status}
@@ -392,16 +459,28 @@ class PocDecisionService:
         loop_id: str,
         *,
         include_missing: bool = False,
+        only: Sequence[str] | None = None,
     ) -> PocDecisionBulkResult:
         """Atomically mark every open POC decision in the Loop as ``ok``. Missing-from-person
         records (``kind == "missing"``) stay open unless ``include_missing`` is true. Idempotent
-        when nothing matches."""
+        when nothing matches.
+
+        With ``only`` (record ids) just those are answered, as a decision applies to what the
+        person saw: an open record that is not named is left and reported (``left_open_keys``),
+        and an id that is not open now, or that ``include_missing`` leaves out, refuses the whole
+        call (``409 poc_decisions_changed`` with the open ones). A decision through a Fasttrack
+        key must name them, because the server cannot see what the person was shown."""
         actor.require_person_or_fasttrack_decision("Answering POC decisions")
         actor.require("cards:write")
         board = self.boards.ensure_active(board_id)
         actor.require_person_or_fasttrack_decision(
             "Answering POC decisions", workflow_mode=board_workflow_mode(board)
         )
+        if only is None and actor.through_fasttrack_key:
+            raise ValidationFailure(
+                "A decision through a Fasttrack key names the POC decisions the person saw",
+                details={"field": "decision_ids"},
+            )
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             ensure_writable(loop)
@@ -411,6 +490,9 @@ class PocDecisionService:
                 for row in rows
                 if row.status == "open" and (include_missing or row.kind == "decision")
             ]
+            left_open: list[str] = []
+            if only is not None:
+                targets, left_open = named_open(targets, only)
             keys: list[str] = []
             if targets:
                 now = iso_utc(self._clock())
@@ -421,6 +503,8 @@ class PocDecisionService:
                     answered_by_actor_id=actor.actor_id,
                     answered_by_name=actor.actor_name or actor.actor_id,
                     answered_at=now,
+                    answered_through_channel=through_channel(actor),
+                    answered_through_key_name=through_key_name(actor),
                 )
                 for row in targets:
                     repos.poc_decisions.answer(row.id, answer)
@@ -449,6 +533,7 @@ class PocDecisionService:
             return {
                 "answered_count": len(keys),
                 "answered_keys": keys,
+                "left_open_keys": left_open,
                 "counts": poc_counts((mark_of(row) for row in updated_rows), progress),
             }
 
@@ -504,6 +589,10 @@ __all__ = [
     "PocDecisionList",
     "PocDecisionRecorded",
     "PocDecisionService",
+    "PocTakenThrough",
     "PocTicketRef",
     "decision_entry",
+    "taken_through_of",
+    "through_channel",
+    "through_key_name",
 ]
