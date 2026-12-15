@@ -4,6 +4,7 @@ call replaced by a scripted answer: no model, no network, no database."""
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TypeIs
@@ -21,8 +22,10 @@ from app.services.discussions import (
     RoleSnapshots,
     requests_agent_reply,
 )
+from app.services.events import AGENT_FAILED, EventService
+from app.services.global_roles import failure_error, roles_view
 from app.services.orchestrator import Orchestrator, RoundOutcome, usage_tokens
-from app.services.runs import RunService, classify
+from app.services.runs import RunService, classify, serialize_run
 from app.services.runtime import Completion, CredentialUnusable, ResponseSchema, timeout_error
 from app.services.runtime_tools import Message
 from tests.unit.fakes.board import (
@@ -36,6 +39,7 @@ from tests.unit.fakes.board import (
     loop_row,
 )
 from tests.unit.fakes.registry import RegistryState, agent_row, board_row, registry_unit_of_work
+from tests.unit.log_lines import events
 
 NOW = "2026-11-03T10:00:00Z"
 THREAD = "thread-1"
@@ -310,8 +314,9 @@ def test_a_failed_or_missing_agent_is_a_failure_not_an_answer() -> None:
     del w.registry.agents["beta"]
     outcome = round_of(w)
     assert outcome["answers"] == 0
+    # Each failure is its kind, never what the call reported.
     assert outcome["failures"] == [
-        {"agent": "Alpha", "error": "unreachable"},
+        {"agent": "Alpha", "error": "could_not_connect"},
         {"agent": "Beta", "error": "agent_missing"},
     ]
     # Each one says so in the thread under its own name; no vote, no answer, no digest.
@@ -362,7 +367,8 @@ def test_one_participant_that_cannot_answer_leaves_the_others_answers_and_fails_
         "participant_failed",
         1,
     )
-    assert run.error == "Beta: HTTP 503: down at 10.0.0.9"
+    # The run keeps the kind of failure; the provider's words are not stored.
+    assert run.error == "Beta: error_status"
     # The entry is not an answer: a roundtable's next round still needs a real one first.
     with w.store.reader(BOARD_ID) as repos:
         assert repos.messages.agent_answers(THREAD) == 1
@@ -373,7 +379,7 @@ def test_a_participant_that_cannot_answer_on_a_board_thread_leaves_its_entry_too
     w.state.discussions[THREAD] = w.state.discussions[THREAD].__replace__(card_id=None)
     w.agents.scripts = {"alpha": [fails(timeout_error(60))]}
     outcome = round_of(w)
-    assert outcome["failures"] == [{"agent": "Alpha", "error": timeout_error(60)}]
+    assert outcome["failures"] == [{"agent": "Alpha", "error": "timed_out"}]
     (entry,) = w.state.discussion_messages
     assert (entry.author_name, entry.status, entry.content) == (
         "Alpha",
@@ -399,6 +405,70 @@ def test_a_role_whose_stored_key_cannot_be_used_says_so_and_the_round_goes_on() 
         "participant_failed",
         "Beta: credential_unusable",
     )
+
+
+def test_the_providers_words_go_to_the_log_and_every_reader_gets_the_kind_of_failure(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A provider's error status may carry its own words (an address, an account); a reader of the
+    thread, its run and its events is told the kind of failure, and the words go to the server's
+    log, which only an administrator reads."""
+    w = world("alpha", "beta")
+    w.engine.events = EventService(FakeBoardChecks(), w.store, clock=lambda: NOW)
+    w.agents.scripts = {
+        "alpha": [answer("Yes.")],
+        "beta": [fails("HTTP 401: invalid key sk-live-1234 for account acme at 10.0.0.9")],
+    }
+    with caplog.at_level(logging.WARNING, logger="tralala"):
+        summary = w.runs.start(ADA, BOARD_ID, THREAD, rounds=1, background=False)
+    assert summary["failures"] == [{"agent": "Beta", "error": "error_status"}]
+    [failed] = [e for e in w.state.discussion_events if e.type == AGENT_FAILED]
+    assert json.loads(failed.payload_json)["error"] == "error_status"
+    run = w.state.runs[next(iter(w.state.runs))]
+    with w.store.reader(BOARD_ID) as repos:
+        assert serialize_run(repos, run)["error"] == "Beta: error_status"
+    stored = [
+        *(e.payload_json for e in w.state.discussion_events),
+        *(m.content for m in w.state.discussion_messages),
+        run.error or "",
+    ]
+    assert not any("sk-live" in text for text in stored)
+    [line] = [
+        line for line in events(caplog.records) if line["event"] == "discussion_participant_failed"
+    ]
+    assert line == {
+        "event": "discussion_participant_failed",
+        "board_id": BOARD_ID,
+        "discussion_id": THREAD,
+        "participant_id": "beta",
+        "round_number": 1,
+        "kind": "error_status",
+        "detail": "HTTP 401: invalid key sk-live-1234 for account acme at 10.0.0.9",
+    }
+
+
+def test_a_run_stored_with_the_providers_words_is_answered_with_their_kind() -> None:
+    """A run that a participant's failure ended before the change kept each call's own error;
+    every reader is answered the kind instead, and a run's other errors pass as Tralala wrote
+    them."""
+    legacy = (
+        "Alpha: HTTP 503: down at 10.0.0.9; for maintenance; Beta: ConnectError; "
+        "Gamma: no answer at all"
+    )
+    assert failure_error("participant_failed", legacy) == (
+        "Alpha: error_status; Beta: could_not_connect; Gamma: failed"
+    )
+    assert failure_error("all_participants_failed", "Beta: credential_unusable") == (
+        "Beta: credential_unusable"
+    )
+    assert failure_error("participant_failed", "Beta: error_status") == "Beta: error_status"
+    assert failure_error("error", "round_failed:KeyError") == "round_failed:KeyError"
+    assert failure_error("participant_failed", None) is None
+    run = run_row(status="failed").__replace__(
+        stop_reason="participant_failed", error="Beta: HTTP 503: down at 10.0.0.9"
+    )
+    assert roles_view(2, run, 1)["reason"] == "Beta: error_status"
+    assert roles_view(2, run, 0)["reason"] == "Beta: error_status"
 
 
 def test_a_roundtable_cannot_agree_in_its_opening_round() -> None:

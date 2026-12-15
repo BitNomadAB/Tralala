@@ -8,10 +8,10 @@ from ..core.errors import NotFound
 from ..db.generated.board import DiscussionRoundsRow, DiscussionRunsRow
 from ..repositories.board import BoardRepositories
 from .discussion_synthesis import read_synthesis
+from .global_roles import failure_error
 
 RunEntry = dict[str, object]
 """A run as the API answers it: its columns, ``autonomy`` as a boolean and its rounds."""
-
 
 def round_entry(row: DiscussionRoundsRow) -> dict[str, object]:
     """A round as the API answers it: its columns, with its decision support as ``synthesis``."""
@@ -25,6 +25,7 @@ def serialize_run(
     repos: BoardRepositories, run: DiscussionRunsRow, *, with_rounds: bool = True
 ) -> RunEntry:
     entry: RunEntry = dict(asdict(run))
+    entry["error"] = failure_error(run.stop_reason, run.error)
     entry["autonomy"] = bool(run.autonomy)
     entry["rounds"] = (
         [round_entry(row) for row in repos.rounds.for_run(run.id)] if with_rounds else []

@@ -19,7 +19,32 @@ installation.
   documented setup. 3.14 is tested too; newer interpreters are refused by `install` rather than
   silently accepted.
 
+Read this one before upgrading an installation that a script reads:
+
+- **Validating a board and listing its backups need board administration.** `GET
+  /boards/{id}/validate` and `GET /boards/{id}/backups` answered any key with `boards:read`; they
+  now need `boards:admin`, and `/meta` names the schema revisions (`migrations`) to a signed-in
+  administrator only. An operator script that validated boards or listed backups with a member's
+  key now needs a key with board administration, which an administrator issues; taking a snapshot
+  still needs `boards:write`. A snapshot SQLite could not check reports `unreadable` instead of
+  SQLite's error text, which goes to the installation's log.
+
 Read this one before upgrading an installation that a coding agent connects to:
+
+- **A search across every board answers at most 200 Tickets and says when more matched.** `GET
+  /search` and `search_tickets` without a board read the open Loops of the 25 most recently changed
+  boards; they now stop at 200 hits in all, and `meta.has_more` (`truncated` for `search_tickets`,
+  whose `next_step` then says so first) is true when more Tickets matched. A board whose database
+  cannot be read is skipped there and in the search field, as the inbox already skips it, instead
+  of failing the whole search.
+- **The log's public export holds nothing a person typed.** The file says whether the administrator
+  searched for text, not the text, and an error from the browser keeps its name only when it is a
+  plain identifier and its route only when it is one of the web's route patterns; anything else
+  reads `[withheld]`. The full export is unchanged.
+- **The people a key may assign no longer carry a role.** `read_board` and `GET
+  /boards/{id}/actors` answer each person with an id, a name and a type; the role, which named the
+  installation's administrators to every key that reads a board, is gone. Assigning works as
+  before.
 
 - **A coding agent keeps its connection at the upgrade, and `/mcp` also speaks MCP 2026-07-28.**
   `/mcp` spoke MCP revision 2025-06-18, which opens with an `initialize` handshake, and it still
@@ -166,8 +191,12 @@ Worth knowing when you look at the dashboard:
   reached, did not answer in time or answered with an error status, its answer could not be read,
   the agent no longer exists, or its stored key could not be used. The run ends as failed
   (`participant_failed`) while the others' answers stand, and a global thread with at least one
-  answer reads as answered and says that some could not. The provider's own error text is only in
-  the run's error line under **Raw text**. For a coding agent, a failed run now comes first among
+  answer reads as answered and says that some could not. The provider's own error text is not
+  answered to anyone: the run's error line under **Raw text**, the `agent_failed` event and the
+  roles' `reason` name the kind of failure (`error_status`, `timed_out`, ...), and the provider's
+  words go to the installation's log, which an administrator reads (`discussion_participant_failed`).
+  A run stored earlier with the provider's words is answered with their kind too. For a coding
+  agent, a failed run now comes first among
   a thread's notices, whatever else is new in it.
 - **A discussion answer may use a name the thread already uses.** A name that looks like code, such
   as BitNomad, no longer costs an agent's answer its sign when the question, a person's or a key's

@@ -251,7 +251,8 @@ def tool_catalog() -> dict[str, AgentTool]:
                 "Ticket's id or its first eight characters, a Loop or POC decision key) answers "
                 "the Ticket that bears it first (match id), then the other Tickets that mention "
                 "it in a title, description or comment (match says where), in every Loop, "
-                "completed ones included. Each hit names its board, Loop, key and column."
+                "completed ones included. Each hit names its board, Loop, key and column; "
+                "truncated says that more Tickets matched than the answer holds."
             ),
             scopes=("cards:read",),
             input_schema=_object(

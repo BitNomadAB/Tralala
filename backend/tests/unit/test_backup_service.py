@@ -190,7 +190,7 @@ def test_list_answers_newest_first_with_the_sidecar(tmp_path: Path) -> None:
     service.create(WRITER, BOARD_ID)
     clock.moment = MOMENT + timedelta(hours=1)
     service.create(WRITER, BOARD_ID)
-    names = [entry["name"] for entry in service.list(BOARD_ID)]
+    names = [entry["name"] for entry in service.list(ADMIN, BOARD_ID)]
     assert names == ["backup-20261103T110000Z.sqlite", "backup-20261103T100000Z.sqlite"]
 
 
@@ -273,9 +273,37 @@ def test_restore_needs_the_board_admin_scope(tmp_path: Path) -> None:
 
 def test_validate_reports_a_broken_reference_as_not_ok(tmp_path: Path) -> None:
     service, _, snapshots, _, _ = make(tmp_path)
-    assert service.validate(BOARD_ID)["ok"] is True
+    assert service.validate(ADMIN, BOARD_ID)["ok"] is True
     snapshots.violations.append({"table": "cards", "rowid": 1, "parent": "lists"})
-    assert service.validate(BOARD_ID)["ok"] is False
+    assert service.validate(ADMIN, BOARD_ID)["ok"] is False
+
+
+@pytest.mark.parametrize(
+    "reader",
+    [
+        WRITER,
+        # A member's key holds at most boards:read, which no longer reads the diagnostics.
+        ActorContext(
+            actor_id="key", actor_type="agent", actor_name="Key", scopes=frozenset({"boards:read"})
+        ),
+    ],
+)
+def test_the_backup_list_and_the_validation_need_board_administration(
+    tmp_path: Path, reader: ActorContext
+) -> None:
+    service, _, _, checks, _ = make(tmp_path)
+    service.create(WRITER, BOARD_ID)
+    checks.calls.clear()
+    with pytest.raises(Forbidden) as listing:
+        service.list(reader, BOARD_ID)
+    with pytest.raises(Forbidden) as validation:
+        service.validate(reader, BOARD_ID)
+    assert listing.value.details == validation.value.details == {"required_scope": "boards:admin"}
+    # Refused before the board is looked up, so a refusal says nothing about whether it exists.
+    assert checks.calls == []
+    assert [entry["name"] for entry in service.list(ADMIN, BOARD_ID)] == [
+        "backup-20261103T100000Z.sqlite"
+    ]
 
 
 # --- the scheduler -------------------------------------------------------------------------------

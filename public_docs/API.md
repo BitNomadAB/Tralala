@@ -87,7 +87,7 @@ member may grant the scopes in `member_token_scopes`, an administrator also thos
 | --- | --- | --- |
 | `boards:read` | read boards, their columns and activity | member-issued |
 | `boards:write` | create, change, duplicate, archive and restore boards, templates and a Loop's agent choice; take a backup | admin-issued |
-| `boards:admin` | delete boards and templates, manage repositories, restore a backup, retry a migration | admin-issued |
+| `boards:admin` | delete boards and templates, manage repositories, list and restore backups, validate a board's database, retry a migration | admin-issued |
 | `cards:read` | read Tickets, labels, checklists, comments, attachments and search | member-issued |
 | `cards:write` | create, change, move, assign and archive Tickets; labels, checklists and attachments; a Ticket's workplace and wait | member-issued |
 | `comments:write` | comment on a Ticket, edit or delete a comment, retry a mention | member-issued |
@@ -118,7 +118,7 @@ same way even when it could hold the scope.
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/health` | Liveness |
-| GET | `/meta` | API version, `scopes`, `token_scopes` (the subset a token may hold), `member_token_scopes` and `member_token_limits` (what a person may grant themselves), `editor_decisions` (whether `TRALALA_EDITOR_DECISIONS` is on, so a person may give their own key `loops:decide`), feature flags, and for an administrator only `bootstrap_password_file_present` (authenticated) |
+| GET | `/meta` | API version, `scopes`, `token_scopes` (the subset a token may hold), `member_token_scopes` and `member_token_limits` (what a person may grant themselves), `editor_decisions` (whether `TRALALA_EDITOR_DECISIONS` is on, so a person may give their own key `loops:decide`), feature flags, and for an administrator only (a signed-in person with the role admin, never a key) `migrations` (the schema heads the installation is on) and `bootstrap_password_file_present` (authenticated) |
 
 ### Auth and credentials
 
@@ -227,8 +227,11 @@ the installation.
   more matched. Its head says when it was made, the form, the filters as applied and the
   installation (the build, the schema revisions, the Python and SQLite versions and the platform
   profile). `form=public`, the default, leaves out `actor_id`, `error_message` and `extra` and
-  turns every id in a path into `{id}`; `form=full` holds every field. Another form is
-  `422 validation_failed`.
+  turns every id in a path into `{id}`; its filters say only whether a text search was used
+  (`text_filter`), never the text (`q`). A row from the web (`source: "web"`) keeps its
+  `error_type` only when it is an identifier and its `path` only when it is one of the web's route
+  patterns (`/boards/:boardId`); otherwise each is `[withheld]`. `form=full` holds every field and
+  the filters' `q`. Another form is `422 validation_failed`.
 - **How long.** `GET /log/settings` answers `keep_days`, `default_keep_days`
   (`TRALALA_LOG_KEEP_DAYS`), `min_days` (1), `max_days` (3650) and `max_rows`
   (`TRALALA_LOG_MAX_ROWS`, 0 for no ceiling). `PUT` sets `keep_days` within those bounds
@@ -256,10 +259,10 @@ the installation.
 | DELETE | `/boards/{board_id}` (body `{"confirm_name": "…"}`, board must be archived) | `boards:admin` |
 | GET | `/boards/{board_id}/export` | `boards:write` — `application/zip` |
 | POST | `/boards/import` (raw zip body) | `boards:admin` |
-| GET | `/boards/{board_id}/validate` | `boards:read` |
+| GET | `/boards/{board_id}/validate` (integrity, broken references, schema revision, row counts per table) | `boards:admin` |
 | POST | `/boards/{board_id}/migrate` (retry a failed schema migration) | `boards:admin` |
-| GET | `/boards/{board_id}/actors` (`people` to assign, `agents` to ask) | `boards:read` |
-| GET/POST | `/boards/{board_id}/backups` | `boards:read` / `boards:write`; each item reports `has_attachments` and `attachments_size_bytes` |
+| GET | `/boards/{board_id}/actors` (`people` to assign, each with its `id`, `name` and `type` and never a role; `agents` to ask) | `boards:read` |
+| GET/POST | `/boards/{board_id}/backups` | `boards:admin` / `boards:write`; each listed item reports `has_attachments` and `attachments_size_bytes`; a new snapshot's `verification.integrity` is `ok`, SQLite's first finding, or `unreadable` when SQLite could not check the file (what it raised is in the installation's log) |
 | POST | `/boards/{board_id}/backups/{name}/restore` (verifies the backup, then restores the database **and** its files) | `boards:admin` |
 | GET | `/boards/{board_id}/reference-material` ([Reference material](#reference-material)) | `boards:read` |
 | PUT | `/boards/{board_id}/reference-material` | `boards:write` |
@@ -1238,6 +1241,10 @@ the log is always ahead of (never behind) the stream. `message_created` carries 
 `answer`, `agent_completed` its `position` and `format`, and `round_completed` the round's
 `synthesis`. `message_created` also carries `after_closed` and `ref_ticket`, and closing or
 reopening a thread records `discussion_status_changed` with its `status` and `closed_at`.
+`agent_failed` carries the kind of failure as `error` (`could_not_connect`, `timed_out`,
+`error_status`, `unreadable`, `credential_unusable`, `agent_missing` or `failed`), and a run that a
+participant's failure ended answers its `error` as `agent: kind` for each failed call; the
+provider's own words go only to the installation's log.
 
 The log never keeps text a message no longer has. Editing a message records `message_updated`
 (`message_id`, the new `content` and `human_content`, `edited_at`) and, in the same transaction,
@@ -1577,14 +1584,19 @@ counters and the error text only, so clients refetch the comment instead of read
 | Method | Path | Scope |
 | --- | --- | --- |
 | GET | `/boards/{board_id}/loops/{loop_id}/search?q=&label=&priority=&overdue=&completed=&list_id=&include_archived=` | `cards:read` |
-| GET | `/search?q=` (all active boards) | `cards:read` |
+| GET | `/search?q=&limit=` (all active boards; `limit` per Loop, 1 to 50, default 10) | `cards:read` |
 | GET | `/find?q=` (all active boards, in groups, and the project boards by name) | `cards:read`; discussions with `discussions:read` |
 | GET | `/boards/{board_id}/activity?entity_type=&entity_id=&actor_type=&action=` (a private thread's entries only for a signed-in person and its participants) | `boards:read` + `cards:read` |
 
 `q` is matched without the spaces around it. In a Loop's search a blank `q` (empty or only
 whitespace) is no text filter, so the other filters alone decide; `meta.engine` says whether the
 text was matched by the board's FTS5 index (`fts5`) or by `LIKE` (`like`). The App-wide search needs
-text and answers a blank `q` with `422 validation_failed`.
+text and answers a blank `q` with `422 validation_failed`. It reads the open Loops of the 25 most
+recently changed active boards and answers at most 200 hits in all, board by board and Loop by
+Loop; `meta.has_more` is true when more Tickets matched, because the 200 or a Loop's `limit` cut
+the answer, and `meta.loop_count` says how many Loops were searched. A board whose database is
+missing or cannot be read is skipped there and in `GET /find`, so one broken board never fails a
+search across boards.
 
 `GET /find` is the search field in the header. It reads `q` (at most 200 characters; blank is
 `422 validation_failed`) as an id first, letter case ignored: a Ticket key, a Loop key, a POC
@@ -1604,7 +1616,9 @@ without opening any board, so they are not bound by the 25. The answer:
 | `boards_truncated`, `discussions_truncated`, `tickets_truncated` | true when the group had more than the 8 rows it shows, the newest first |
 | `board_count`, `truncated` | how many boards were read, and true when more were left out |
 
-`search_tickets` finds an id the same way (below).
+`search_tickets` finds an id the same way (below). Across every board it answers what the
+App-wide search answers, cut to its `limit`, and `truncated` is true when more Tickets matched;
+`next_step` then says so first.
 
 ## Worker tools (MCP and `/llms.txt`)
 

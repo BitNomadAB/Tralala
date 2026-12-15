@@ -21,6 +21,11 @@ decide. Every claim here is behaviour of this repository, not a promise about yo
   with a unique generated password, written owner-only to `<data>/.bootstrap-password`. When that
   account changes its password, the file is deleted; while it exists, Settings shows administrators
   a banner, and `/meta` reports `bootstrap_password_file_present` to administrators only.
+- What describes the inside of the installation is an administrator's to read: `/meta` names the
+  schema revisions (`migrations`) to a signed-in administrator only, and a board's validation
+  (tables, row counts, integrity findings) and its list of backups need `boards:admin`, which only
+  an administrator gives a key. A snapshot SQLite could not check answers `unreadable`; what SQLite
+  raised goes to the installation's log, never into an answer.
 - A password configured as `admin`, `password`, `change-me`, `changeme`, `tralala-dev-1` or empty is
   treated as "no password chosen", so a generated one is used. Copying an old `.env` cannot restore a
   known password.
@@ -427,8 +432,11 @@ scope opens the log and no worker tool reads it.
 
 **Nothing is sent anywhere.** The log never leaves the installation. Export downloads a JSON file to
 the administrator's own browser, and they decide where it goes. The form for a public report leaves
-out who made each request, the error texts and the extra fields, and hides the ids in addresses;
-read it before you attach it anywhere. The complete form holds every field and belongs with the
+out who made each request, the error texts, the extra fields and the words the administrator
+searched for (it says only that there were some), and hides the ids in addresses. An error from the
+browser keeps its name only when it is a plain identifier (`TypeError`) and its route only when it
+is one of the web's own route patterns; anything else a member's browser sent reads `[withheld]`.
+Read it before you attach it anywhere. The complete form holds every field and belongs with the
 people who run the installation. **Open a new issue** on the log page only opens the project's
 page for a new issue; the person writes the report and attaches the file themselves.
 

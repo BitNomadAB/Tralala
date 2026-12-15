@@ -15,7 +15,9 @@ from ..core.integrity import SnapshotProblem
 
 
 class FileVerification(TypedDict):
-    """What SQLite's integrity check says about one snapshot file."""
+    """What SQLite's integrity check says about one snapshot file: ``ok``, its first finding, or
+    ``unreadable`` (``core.integrity.UNREADABLE``) when SQLite raised instead of checking; what it
+    raised goes to the log, never into the answer."""
 
     integrity: str
     ok: bool

@@ -26,6 +26,7 @@ from app.repositories.cards import CardCounts
 from app.repositories.search import FullTextIndex
 from app.services.agent_tools import ToolResult, list_boards, search_tickets, tool_catalog
 from app.services.agent_tools_read import (
+    MORE_HITS,
     refused_at,
     ticket_decision_link,
     ticket_plan,
@@ -40,7 +41,7 @@ from app.services.lists import ListService
 from app.services.loops import LoopService
 from app.services.plan_views import PhaseView, Readiness, ReadinessItem
 from app.services.repositories import RepositoryService
-from app.services.search import SearchService
+from app.services.search import GLOBAL_SEARCH_LIMIT, GlobalSearch, SearchService
 from tests.unit.fakes.board import (
     BOARD_ID,
     CREATED,
@@ -361,7 +362,45 @@ def test_search_tickets_without_a_board_reads_the_open_loops_of_every_active_boa
     ] == [(FIRST, "L-1", "c1", "L-1-PH01-001", "Todo"), (SECOND, "S-1", "s1", None, "Inbox")]
     # First has the index and Second does not.
     assert (answer["engine"], answer["truncated"]) == ("mixed", False)
-    assert search_tickets(world, READER, {"query": "docs", "limit": 1})["truncated"] is True
+    assert "More Tickets" not in str(answer["next_step"])
+    cut = search_tickets(world, READER, {"query": "docs", "limit": 1})
+    assert cut["truncated"] is True
+    assert str(cut["next_step"]).startswith(MORE_HITS)
+
+
+class Overflowing(SearchService):
+    """A search across boards that answers no hit and says that more matched: its total cut it."""
+
+    def __init__(self) -> None:  # reads no board, so it needs none of the real dependencies
+        pass
+
+    def global_search(
+        self,
+        *,
+        q: str,
+        limit_per_loop: int = 10,
+        max_boards: int = 25,
+        limit: int = GLOBAL_SEARCH_LIMIT,
+    ) -> GlobalSearch:
+        del limit_per_loop, max_boards, limit
+        return {
+            "items": [],
+            "board_count": 25,
+            "loop_count": 40,
+            "has_more": True,
+            "query": q,
+            "engine": "like",
+        }
+
+
+def test_search_tickets_across_boards_says_more_matched_when_the_search_was_cut(
+    settings: Settings, tmp_path: Path
+) -> None:
+    world = search_world(settings, tmp_path, indexed=set())
+    cut = SearchWorld(Overflowing(), world.find, world.card, world.loop, world.list)
+    answer = search_tickets(cut, READER, {"query": "docs"})
+    assert (rows(answer, "tickets"), answer["truncated"]) == ([], True)
+    assert str(answer["next_step"]).startswith(MORE_HITS)
 
 
 def test_search_tickets_refuses_a_bad_limit_a_loop_without_its_board_and_no_words_by_name(

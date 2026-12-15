@@ -468,8 +468,8 @@ class RunService:
                 status, reason = classify(run, outcome)
                 self._record_round(board_id, discussion_id, run, outcome, status)
                 if status != "completed" or reason == "consensus":
-                    # A run that a participant's failure ended keeps each failed call's error, so
-                    # the thread can say why that participant did not answer.
+                    # A run that a participant's failure ended keeps each failed call's kind of
+                    # failure, so the thread can say why that participant did not answer.
                     error = run_error(reason, outcome["failures"])
                     self._finish(board_id, discussion_id, run_id, status, reason, error=error)
                     break

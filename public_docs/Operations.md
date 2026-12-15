@@ -70,7 +70,8 @@ Snapshots live in `<data>/backups/<board id>/` as `backup-<UTC time>.sqlite`, wi
 `backup-<UTC time>-pre-migration.sqlite` before it changes a board's schema, and the registry gets the
 same under `<data>/backups/registry/`.
 
-Take a snapshot of one board now, and list what exists:
+Take a snapshot of one board now (`boards:write`), and list what exists (`boards:admin`, an
+administrator's key):
 
 ```bash
 curl -s -X POST -H "Authorization: Bearer $TOKEN" "$TRALALA/boards/<board id>/backups"

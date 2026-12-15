@@ -107,7 +107,13 @@ class BackupService:
     def _directory(self, board_id: str) -> Path:
         return self.backups_dir / canonical_board_id(board_id)
 
-    def list(self, board_id: str) -> list[BackupEntry]:
+    def list(self, actor: ActorContext, board_id: str) -> list[BackupEntry]:
+        """The board's snapshots, newest first. Their names, sizes and times describe the inside
+        of the installation, so only board administration (``boards:admin``) reads them."""
+        actor.require("boards:admin")
+        return self._entries(board_id)
+
+    def _entries(self, board_id: str) -> list[BackupEntry]:
         self.boards.require_row(board_id)
         directory = self._directory(board_id)
         if not directory.exists():
@@ -225,7 +231,7 @@ class BackupService:
 
     def newest_age_hours(self, board_id: str) -> float | None:
         """Hours since the newest snapshot, or None when the board has never been backed up."""
-        items = self.list(board_id)
+        items = self._entries(board_id)
         if not items:
             return None
         newest = datetime.fromisoformat(items[0]["created_at"].replace("Z", "+00:00"))
@@ -252,7 +258,7 @@ class BackupService:
             self.snapshots.restore_snapshot(source, board_id)
             self.snapshots.close(board_id)
             attachments = self._restore_attachments(board_id, name)
-        report = self.validate(board_id)
+        report = self._health(board_id)
         result: BackupRestored = {
             "restored_from": name,
             "board_id": board_id,
@@ -267,7 +273,14 @@ class BackupService:
             )
         return result
 
-    def validate(self, board_id: str) -> BoardValidation:
+    def validate(self, actor: ActorContext, board_id: str) -> BoardValidation:
+        """The board database's integrity, broken references, schema revision and row counts. Table
+        names, counts and findings describe the inside of the installation, so only board
+        administration (``boards:admin``) reads them."""
+        actor.require("boards:admin")
+        return self._health(board_id)
+
+    def _health(self, board_id: str) -> BoardValidation:
         self.boards.require_row(board_id)
         if not self.snapshots.exists(board_id):
             raise NotFound("Board database not found")

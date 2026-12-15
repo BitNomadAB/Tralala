@@ -149,10 +149,10 @@ the repository root and adjust the data directory.
 | `python -c "import sqlite3; c=sqlite3.connect('file:data/registry.sqlite?mode=ro', uri=True); print(c.execute('select name, status from boards order by name').fetchall())"` | Every board with its status (`active`, `archived`, `migration_failed`). |
 | `python -c "import sqlite3; c=sqlite3.connect('file:data/registry.sqlite?mode=ro', uri=True); print(c.execute('select version_num from alembic_version').fetchone())"` | Registry schema revision in force. |
 | `python -c "import sqlite3; c=sqlite3.connect('file:data/boards/<uuid>/board.sqlite?mode=ro', uri=True); print(c.execute('select version_num from alembic_version').fetchone(), c.execute('pragma integrity_check').fetchone())"` | One board's revision and integrity. |
-| `curl -s localhost:8000/api/v1/boards/<uuid>/validate` | The same integrity check as an API call, with counts per table (session required). |
+| `curl -s localhost:8000/api/v1/boards/<uuid>/validate` | The same integrity check as an API call, with counts per table (an administrator's session or a key with `boards:admin`). |
 | `curl -X POST localhost:8000/api/v1/boards/<uuid>/migrate` | Retry a failed migration (admin); safe to repeat. |
 | `curl -X POST localhost:8000/api/v1/boards/<uuid>/backups` | Take a snapshot now; the response lists the files and whether uploads came along. |
-| `curl localhost:8000/api/v1/boards/<uuid>/backups` | List snapshots with `created_at`, `has_attachments` and size. |
+| `curl localhost:8000/api/v1/boards/<uuid>/backups` | List snapshots with `created_at`, `has_attachments` and size (`boards:admin`). |
 | `curl -X POST localhost:8000/api/v1/boards/<uuid>/backups/<name>/restore` | Restore a snapshot: database **and** its uploaded files (admin). |
 | `python -m app.dev_reset --confirm` | Nuclear option for a throwaway install; recreates the schema on next start. |
 

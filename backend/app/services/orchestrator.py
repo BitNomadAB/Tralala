@@ -6,7 +6,9 @@ The engine never decides whether another round should follow; ``RunService`` own
 budgets and the run record. A participant whose call failed is a failure of the round and leaves
 an entry under its own name that says it could not answer and the class of the reason
 (``discussion_ask.could_not_answer``); it is not an answer, so it carries no position and no
-vote.
+vote. The round's failures, the run's error and the ``agent_failed`` event carry that class too
+(``discussion_ask.failure_kind``); the provider's own words go only to the server's log, as the
+line ``discussion_participant_failed``, which only an administrator reads.
 
 On the global board the organisation's roles answer in their own form (``role_answers``): guidance
 and a route, which the engine checks against the overview (``discussion_routes.check_route``) and
@@ -54,6 +56,7 @@ from .discussion_ask import (
     AnswerForm,
     ask_participant,
     could_not_answer,
+    failure_kind,
 )
 from .discussion_ask import usage_tokens as usage_tokens  # mentions and the tests read it here
 from .discussion_names import InstallationNames, installation_names, known_names
@@ -89,6 +92,10 @@ from .role_answers import ROLE_FORM, role_answer_instructions
 
 logger = logging.getLogger("tralala.discussions")
 
+PARTICIPANT_FAILED = "discussion_participant_failed"
+"""The log line of a participant whose call failed: the class of the failure and, as ``detail``,
+what the call reported (for an error status, the provider's own words, at most 200 characters)."""
+
 
 class AgentCall(Protocol):
     """``runtime.call_agent``: one answer from an agent with a verdict read from its text, as a
@@ -107,6 +114,7 @@ class AgentCall(Protocol):
 class Failure(TypedDict):
     agent: str
     error: str
+    """The class of the failure (``discussion_ask.failure_kind``), never the provider's words."""
 
 
 class Position(TypedDict):
@@ -630,13 +638,27 @@ class Orchestrator:
         *,
         duration_ms: int,
     ) -> None:
-        """A participant that could not answer: the round counts it as a failure, the run's events
-        carry the error, and the thread keeps an entry under its name that says, in plain words,
-        that it could not answer and the class of the reason (``could_not_answer``), never the
-        error itself. The entry is not an answer: no position, no vote, no digest."""
+        """A participant that could not answer: the round counts it as a failure, and the thread
+        keeps an entry under its name that says, in plain words, that it could not answer and the
+        class of the reason (``could_not_answer``). The round's failure and the ``agent_failed``
+        event carry that class (``failure_kind``), never the error itself, which may hold the
+        provider's own words: those go to the server's log alone. The entry is not an answer: no
+        position, no vote, no digest."""
         board_id = step.board_id
         discussion_id = step.thread.id
-        tally.failures.append({"agent": participant.display_name, "error": error})
+        kind = failure_kind(error)
+        logger.warning(
+            PARTICIPANT_FAILED,
+            extra={
+                "board_id": board_id,
+                "discussion_id": discussion_id,
+                "participant_id": participant.participant_id,
+                "round_number": step.round_number,
+                "kind": kind,
+                "detail": error,
+            },
+        )
+        tally.failures.append({"agent": participant.display_name, "error": kind})
         message_id = self._new_id()
         content = could_not_answer(participant.display_name, error)
         with self.store.writer(board_id) as repos:
@@ -682,7 +704,7 @@ class Orchestrator:
                 repos,
                 discussion_id,
                 AGENT_FAILED,
-                {**identity, "error": error, "duration_ms": duration_ms},
+                {**identity, "error": kind, "duration_ms": duration_ms},
             )
         self._emit(board_id, message_event)
         self._emit(board_id, failed_event)

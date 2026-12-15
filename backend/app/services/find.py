@@ -35,7 +35,7 @@ from typing import Final, Literal, TypedDict
 
 from ..core.context import ActorContext
 from ..core.dates import utcnow
-from ..core.errors import NotFound, ValidationFailure
+from ..core.errors import NotFound, ServiceUnavailable, ValidationFailure
 from ..core.identifiers import canonical_board_id
 from ..db.generated.board import CardsRow, DiscussionThreadsRow, LoopsRow, PocDecisionsRow
 from ..db.generated.registry import BoardsRow
@@ -519,10 +519,11 @@ class FindService:
         board_id: str | None = None,
     ) -> FindResult:
         """Read ``q`` and answer in groups from every board ``searchable_boards`` names, or from
-        the one board ``board_id`` names (``named_board``); a board whose database is gone by the
-        time it is read is skipped. The boards themselves are found in the registry
-        (``board_group``), and not when one board is named. Blank text is refused, as the search
-        across boards refuses it."""
+        the one board ``board_id`` names (``named_board``); a board whose database is gone or
+        cannot be read by the time it is read is skipped, as the inbox and the board counters skip
+        it, so one broken board never fails the search. The boards themselves are found in the
+        registry (``board_group``), and not when one board is named. Blank text is refused, as the
+        search across boards refuses it."""
         actor.require("cards:read")
         if not q.strip():
             raise ValidationFailure("Search text must not be blank")
@@ -547,7 +548,7 @@ class FindService:
                         repos, board, subject, discussions=discussions, now=now
                     )
                     tickets += ticket_group(repos, board, subject)
-            except NotFound:
+            except (NotFound, ServiceUnavailable):
                 continue
         shown_threads, more_threads = _cut(threads)
         shown_tickets, more_tickets = _cut(tickets)
