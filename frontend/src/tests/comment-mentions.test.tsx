@@ -152,7 +152,11 @@ describe("mentioning an agent in a comment", () => {
     expect(field).toHaveFocus();
   });
 
-  it("names each failed mention's error in full and its Retry after the agent", () => {
+  it("names each failed mention's reason in full and its Retry after the agent", () => {
+    const reasons: Record<string, string> = {
+      Alpha: "its provider could not be reached",
+      Bravo: "its provider did not answer in time",
+    };
     const failed = (name: string): MentionJob => ({
       id: `job-${name}`,
       card_id: CARD_ID,
@@ -161,7 +165,8 @@ describe("mentioning an agent in a comment", () => {
       agent_name: name,
       status: "failed",
       attempts: 1,
-      error: `${name} could not be reached at its endpoint after three attempts.`,
+      error: name === "Alpha" ? "could_not_connect" : "timed_out",
+      error_reason: reasons[name] ?? null,
       response_comment_id: null,
       tokens_used: 0,
       role_template_id: null,
@@ -205,7 +210,9 @@ describe("mentioning an agent in a comment", () => {
       within(mentions).getByRole("button", { name: "Retry the mention of Bravo" }),
     ).toBeVisible();
     // The error wraps instead of being cut off behind a hover.
-    const error = within(mentions).getByText(/^Alpha could not be reached/);
+    // The plain reason is shown, not the class it was stored as.
+    expect(within(mentions).queryByText("could_not_connect")).toBeNull();
+    const error = within(mentions).getByText("its provider could not be reached");
     expect(error).not.toHaveClass("truncate");
     expect(error).toHaveClass("break-words");
     expect(error).not.toHaveAttribute("title");

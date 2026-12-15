@@ -258,6 +258,21 @@ def test_only_the_newest_active_boards_are_read_and_a_missing_database_is_skippe
     assert gone["board_count"] == 2
 
 
+@pytest.mark.parametrize("broken", ["unreadable", "unavailable"])
+def test_a_board_that_cannot_be_read_is_skipped_and_the_others_answer(
+    tmp_path: Path, broken: str
+) -> None:
+    """A file SQLite refuses, or a schema being repaired (``ServiceUnavailable``), is stepped past
+    as a missing one is, on a search across boards and on a search in that board alone."""
+    w = world(tmp_path)
+    (w.databases.unreadable if broken == "unreadable" else w.databases.unavailable).add(FIRST)
+    found = w.service.find(actor(), "GL014-ET01-001")
+    assert [hit["board_id"] for hit in found["direct"]] == [SECOND]
+    assert found["board_count"] == 2
+    alone = w.service.find(actor(), "GL014-ET01-001", board_id=FIRST)
+    assert alone["direct"] == []
+
+
 def test_blank_text_is_refused_and_reading_tickets_needs_its_scope(tmp_path: Path) -> None:
     w = world(tmp_path)
     for blank in ("", "   ", "\t\n"):
@@ -422,6 +437,7 @@ def message(
         after_closed=0,
         ref_card_id=ref_card_id,
         human_content=None,
+        edited_at=None,
     )
 
 

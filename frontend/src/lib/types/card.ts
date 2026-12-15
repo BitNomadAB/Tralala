@@ -146,7 +146,10 @@ export interface MentionJob {
   agent_name: string;
   status: MentionStatus;
   attempts: number;
+  /** Why a failed job failed, as a class (`error_status`, `timed_out`, ...), never the provider's
+   * own words; `error_reason` is the plain sentence a person reads for it. */
   error: string | null;
+  error_reason: string | null;
   response_comment_id: string | null;
   tokens_used: number;
   role_template_id: string | null;

@@ -81,10 +81,12 @@ class AskableAgent(TypedDict):
 
 
 class AssignablePerson(TypedDict):
+    """A person a Ticket may be given to: who, never their role (which would name the
+    installation's administrators to every key that reads a board)."""
+
     id: str
     name: str
     type: str
-    role: str
 
 
 class EffectiveRole(TypedDict):
@@ -218,8 +220,9 @@ class AgentService:
         """Enabled people, as a worker needs them to assign a Ticket to someone.
 
         A token belongs to its own agent actor, so it cannot look people up elsewhere: this is the
-        only list a worker token may read, and it carries no password, session or role detail
-        beyond the role name an assignee list needs.
+        only list a worker token may read, and it carries no password, session or role. Nothing
+        that assigns a Ticket needs the role, and the web reads none, so no reader is told who
+        administers the installation.
         """
         with self.store.reader() as repos:
             users = repos.users.all()
@@ -228,7 +231,6 @@ class AgentService:
                 "id": user.actor.id,
                 "name": user.actor.name,
                 "type": "user",
-                "role": user.credentials.role,
             }
             for user in users
             if user.actor.disabled_at is None

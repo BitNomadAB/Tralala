@@ -24,7 +24,7 @@ from app.db.generated.board import (
     LabelsRow,
 )
 from app.repositories.search import FullTextIndex
-from app.services.search import SearchService, fts_query, search_engine
+from app.services.search import GLOBAL_SEARCH_LIMIT, SearchService, fts_query, search_engine
 from tests.unit.fakes.board import (
     BOARD_ID,
     CREATED,
@@ -465,3 +465,78 @@ def test_the_app_wide_search_takes_at_most_its_limit_from_each_loop(tmp_path: Pa
     assert [hit["id"] for hit in result["items"]] == ["a-2"]
     assert result["items"][0]["board_id"] == FIRST
     assert result["engine"] == "like"
+    # The Loop had a second hit, so the answer says that more matched.
+    assert result["has_more"] is True
+    assert service.global_search(q="docs", limit_per_loop=2)["has_more"] is False
+
+
+def many_loops(tmp_path: Path, loops: int, cards: int) -> SearchService:
+    """One board with ``loops`` open Loops of ``cards`` "docs" cards each."""
+    databases = FakeBoardDatabases(tmp_path)
+    databases.create_database(FIRST, "")
+    state = BoardState()
+    for number in range(1, loops + 1):
+        loop_id = f"loop-{number:02d}"
+        state.loops[loop_id] = loop_row(loop_id).__replace__(sequence=number, key=f"L-{number}")
+        for card in range(cards):
+            card_id = f"{loop_id}-card-{card:02d}"
+            state.cards[card_id] = card_row(card_id, "todo", loop_id).__replace__(title="docs")
+    databases.states[FIRST] = state
+    registry = RegistryState()
+    registry.boards = {FIRST: board_row(FIRST, name="First")}
+    return SearchService(
+        FakeBoardChecks(),
+        databases,
+        FakeRegistryUnitOfWork(registry),
+        plans=FakePlanViews(),
+        index=as_index(FakeIndex()),
+    )
+
+
+def test_the_app_wide_search_answers_at_most_its_total_and_says_more_matched(
+    tmp_path: Path,
+) -> None:
+    """Every Loop of every board with up to fifty hits each could answer thousands; the answer
+    holds at most ``GLOBAL_SEARCH_LIMIT`` and says that more matched, as ``/find`` does."""
+    service = many_loops(tmp_path, loops=5, cards=50)
+    result = service.global_search(q="docs", limit_per_loop=50)
+    assert GLOBAL_SEARCH_LIMIT == 200
+    assert len(result["items"]) == GLOBAL_SEARCH_LIMIT
+    assert result["has_more"] is True
+    # Four Loops fill it; the fifth is asked for the one hit that shows more matched.
+    assert result["loop_count"] == 5
+    small = service.global_search(q="docs", limit_per_loop=50, limit=250)
+    assert (len(small["items"]), small["has_more"]) == (250, False)
+
+
+def test_the_app_wide_search_at_exactly_its_total_has_no_more(tmp_path: Path) -> None:
+    service = many_loops(tmp_path, loops=4, cards=50)
+    result = service.global_search(q="docs", limit_per_loop=50)
+    assert (len(result["items"]), result["has_more"]) == (200, False)
+
+
+def test_the_app_wide_search_skips_a_board_it_cannot_read(tmp_path: Path) -> None:
+    """A board whose file SQLite refuses, or whose schema is being repaired, is stepped past as
+    the inbox and the board counters step past it, so one broken board never fails a search."""
+    databases = FakeBoardDatabases(tmp_path)
+    for board_id in (FIRST, SECOND, THIRD):
+        databases.create_database(board_id, "")
+        databases.states[board_id] = board_state((f"loop-{board_id[0]}", None, None))
+    databases.unreadable.add(FIRST)
+    databases.unavailable.add(SECOND)
+    registry = RegistryState()
+    registry.boards = {
+        FIRST: board_row(FIRST, name="First").__replace__(updated_at="2026-11-03T00:00:00Z"),
+        SECOND: board_row(SECOND, name="Second").__replace__(updated_at="2026-11-02T00:00:00Z"),
+        THIRD: board_row(THIRD, name="Third").__replace__(updated_at="2026-11-01T00:00:00Z"),
+    }
+    service = SearchService(
+        FakeBoardChecks(),
+        databases,
+        FakeRegistryUnitOfWork(registry),
+        plans=FakePlanViews(),
+        index=as_index(FakeIndex()),
+    )
+    result = service.global_search(q="docs")
+    assert [hit.get("board_name") for hit in result["items"]] == ["Third"]
+    assert (result["board_count"], result["loop_count"]) == (3, 1)

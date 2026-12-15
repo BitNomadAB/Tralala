@@ -19,6 +19,8 @@ from threading import Lock
 from typing import Protocol, TypedDict
 from uuid import uuid4
 
+from pydantic import JsonValue
+
 from ..core.context import ActorContext
 from ..core.dates import utcnow
 from ..core.errors import NotFound
@@ -26,8 +28,12 @@ from ..db.generated.board import CardEventsRow, DiscussionEventsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.events import NewEvent
 from .discussion_privacy import readable
+from .failure_kinds import reader_kind
 
 MESSAGE_CREATED = "message_created"
+# A message was edited (its ids, its new text and ``edited_at``) or deleted (its ids alone).
+MESSAGE_UPDATED = "message_updated"
+MESSAGE_DELETED = "message_deleted"
 AGENT_STARTED = "agent_started"
 AGENT_COMPLETED = "agent_completed"
 AGENT_FAILED = "agent_failed"
@@ -41,6 +47,8 @@ ROUND_COMPLETED = "round_completed"
 
 EVENT_TYPES = (
     MESSAGE_CREATED,
+    MESSAGE_UPDATED,
+    MESSAGE_DELETED,
     AGENT_STARTED,
     AGENT_COMPLETED,
     AGENT_FAILED,
@@ -271,8 +279,10 @@ def _published(
 
 
 def _replayed(row: DiscussionEventsRow | CardEventsRow, column: str, scope_id: str) -> Event:
-    """A stored event, keys in the order the replay routes have always sent them."""
-    return serialize_event(
+    """A stored event, keys in the order the replay routes have always sent them. Both replays
+    (a thread's and a Ticket's) answer through here, so an ``agent_failed`` stored before its
+    error became the class of the failure is answered with the class (``failed_payload``)."""
+    return failed_payload(
         {
             "seq": row.seq,
             "id": row.id,
@@ -285,6 +295,25 @@ def _replayed(row: DiscussionEventsRow | CardEventsRow, column: str, scope_id: s
             column: scope_id,
         }
     )
+
+
+def failed_payload(row: Mapping[str, object]) -> Event:
+    """``serialize_event``, with the ``error`` of an ``agent_failed`` read as its class
+    (``failure_kinds.reader_kind``): such an event stored before the rule holds the call's own
+    error, which may carry the provider's words. Every other event is answered as stored."""
+    event = serialize_event(row)
+    raw = row.get("payload_json")
+    if event.get("type") != AGENT_FAILED or not isinstance(raw, str):
+        return event
+    try:
+        payload: JsonValue = json.loads(raw)
+    except ValueError:
+        return event
+    if isinstance(payload, dict):
+        error = payload.get("error")
+        if isinstance(error, str):
+            event["payload"] = {**payload, "error": reader_kind(error)}
+    return event
 
 
 def serialize_event(row: Mapping[str, object]) -> Event:
@@ -311,11 +340,14 @@ __all__ = [
     "EVENT_TYPES",
     "HUMAN_REVIEW_COMPLETED",
     "MESSAGE_CREATED",
+    "MESSAGE_DELETED",
+    "MESSAGE_UPDATED",
     "ROUND_COMPLETED",
     "RUN_FINISHED",
     "RUN_STARTED",
     "STATUS_CHANGED",
     "VOTE_RECORDED",
     "EventService",
+    "failed_payload",
     "serialize_event",
 ]

@@ -2435,6 +2435,31 @@ class FakeEventRepository:
         ]
         return sorted(found, key=lambda row: row.seq)[:limit]
 
+    def message_events(self, discussion_id: str, message_id: str) -> list[DiscussionEventsRow]:
+        found = [
+            row
+            for row in self._state.discussion_events
+            if row.discussion_id == discussion_id
+            and _payload_message_id(row.payload_json) == message_id
+        ]
+        return sorted(found, key=lambda row: row.seq)
+
+    def set_payload(self, seq: int, payload_json: str) -> None:
+        for index, row in enumerate(self._state.discussion_events):
+            if row.seq == seq:
+                self._state.discussion_events[index] = row.__replace__(payload_json=payload_json)
+                return
+
+
+def _payload_message_id(payload_json: str) -> object:
+    """``json_extract(payload_json, '$.message_id')``: ``None`` when the payload is not a JSON
+    object."""
+    try:
+        payload: JsonValue = json.loads(payload_json)
+    except ValueError:
+        return None
+    return payload.get("message_id") if isinstance(payload, dict) else None
+
 
 class FakeBoardRepositories:
     def __init__(self, state: BoardState) -> None:

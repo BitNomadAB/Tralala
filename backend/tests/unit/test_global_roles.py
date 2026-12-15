@@ -447,11 +447,11 @@ def test_a_round_whose_calls_all_fail_says_why(settings: Settings) -> None:
     w.runs.start(OPENER, GLOBAL, thread_id, rounds=1, background=False)
     (run,) = w.boards[GLOBAL].state.runs.values()
     assert (run.status, run.stop_reason) == ("failed", "all_participants_failed")
-    assert run.error == "Architect: unreachable; Coordinator: unreachable"
+    assert run.error == "Architect: could_not_connect; Coordinator: could_not_connect"
     roles = w.discussions.get(GLOBAL, thread_id, reader=OPENER)["roles"]
     assert roles == {
         "state": "failed",
-        "reason": "Architect: unreachable; Coordinator: unreachable",
+        "reason": "Architect: could_not_connect; Coordinator: could_not_connect",
         "message": "The organisation's roles could not answer. The thread stays open for "
         "everyone.",
     }
@@ -489,7 +489,7 @@ def test_a_role_that_cannot_be_reached_says_so_under_its_name_and_fails_the_run(
     assert (run.status, run.stop_reason, run.error) == (
         "failed",
         "participant_failed",
-        "Coordinator: unreachable",
+        "Coordinator: could_not_connect",
     )
     detail = w.discussions.get(GLOBAL, thread_id, reader=OPENER)
     messages = [
@@ -513,7 +513,7 @@ def test_a_role_that_cannot_be_reached_says_so_under_its_name_and_fails_the_run(
     assert synthesis["missing"] == ["Coordinator"]
     assert detail["roles"] == {
         "state": "answered",
-        "reason": "Coordinator: unreachable",
+        "reason": "Coordinator: could_not_connect",
         "message": "The organisation's roles answered. Some could not; the thread says which.",
     }
     # The run counts as failed for whoever started it.
@@ -627,7 +627,7 @@ def test_a_run_that_failed_with_some_roles_reads_answered_only_when_a_role_answe
     assert roles_view(2, run, 1)["state"] == "answered"
     assert roles_view(2, run, 0) == {
         "state": "failed",
-        "reason": "Coordinator: unreachable",
+        "reason": "Coordinator: could_not_connect",
         "message": "The organisation's roles could not answer. The thread stays open for everyone.",
     }
 

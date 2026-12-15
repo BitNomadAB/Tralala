@@ -37,6 +37,13 @@ _CARD_EVENTS = text(
     " WHERE card_id = :id AND seq > :after ORDER BY seq LIMIT :limit"
 )
 
+_MESSAGE_EVENTS = text(
+    f"SELECT {_THREAD_COLUMNS} FROM discussion_events"  # noqa: S608 - from DISCUSSION_EVENTS_COLUMNS
+    " WHERE discussion_id = :id AND json_valid(payload_json)"
+    " AND json_extract(payload_json, '$.message_id') = :message_id ORDER BY seq"
+)
+_SET_PAYLOAD = text("UPDATE discussion_events SET payload_json = :payload_json WHERE seq = :seq")
+
 
 class SqlEventRepository:
     def __init__(self, connection: Connection) -> None:
@@ -63,3 +70,12 @@ class SqlEventRepository:
             _CARD_EVENTS, {"id": card_id, "after": after, "limit": limit}
         ).mappings()
         return [CardEventsRow.from_mapping(row) for row in result]
+
+    def message_events(self, discussion_id: str, message_id: str) -> list[DiscussionEventsRow]:
+        result = self._connection.execute(
+            _MESSAGE_EVENTS, {"id": discussion_id, "message_id": message_id}
+        ).mappings()
+        return [DiscussionEventsRow.from_mapping(row) for row in result]
+
+    def set_payload(self, seq: int, payload_json: str) -> None:
+        self._connection.execute(_SET_PAYLOAD, {"seq": seq, "payload_json": payload_json})

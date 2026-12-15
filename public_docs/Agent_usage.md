@@ -83,7 +83,7 @@ Each tool needs all the scopes listed for it.
 | `discussions:write` | `ask_agents`, `reply_discussion`, `open_discussion`, `ask_globally`, `close_discussion`, `reopen_discussion`, `edit_discussion`, `delete_discussion`, `route_discussion`, `open_private_thread` | anyone signed in |
 | `history:read` | no tool; the REST history of completed Loops | anyone signed in |
 | `boards:write` | `propose_reference_material`, and the REST routes that change boards, templates and backups | an administrator |
-| `boards:admin` | administrative board operations over REST, including deletion and restore | an administrator |
+| `boards:admin` | administrative board operations over REST, including deletion, the backup list and restore, and a board's validation | an administrator |
 | `discussions:vote` | no tool and, today, no route | an administrator |
 | `loops:decide` | editor decisions and eligible Fasttrack decisions, beside another scope | the key's owner, only while `TRALALA_EDITOR_DECISIONS` is on |
 
@@ -318,7 +318,7 @@ In the order the catalogue, `tools/list` and `/llms/tools.md` give them:
 | `read_ticket` | `cards:read` | one Ticket in full: its face for people, summary, description, criteria, state, wait (with its `stop`), a person's notes (`person_notes`), its newest 50 files, the keys of the POC decisions taken on it, `returned` (why a person sent the work back, who and when) and what you may do next; `decision_link` where a person clears its wait or confirms it |
 | `list_attachments` | `cards:read` | every file attached to a Ticket, newest first; `text` says whether `read_attachment` can read it |
 | `read_attachment` | `cards:read` | a `.txt`, `.md` or `.json` file as text, a page at a time; for any other file, the route that downloads it |
-| `search_tickets` | `cards:read` | find Tickets by words: in one Loop, a board's open Loops or every active board; a Ticket key or id gives the Ticket that bears it first, then the Tickets that mention it; `loop_id` takes a Loop's id or key |
+| `search_tickets` | `cards:read` | find Tickets by words: in one Loop, a board's open Loops or every active board; a Ticket key or id gives the Ticket that bears it first, then the Tickets that mention it; `loop_id` takes a Loop's id or key; `truncated` (and the first words of `next_step`) says that more Tickets matched than the answer holds |
 | `list_tickets` | `cards:read`, `loops:read` | which Tickets there are and where they stand, never their text; filter by column, `assignee: me`, Phase, `state`, `workplace`, `needs_person`, `returned` and more; `unreported` names the Tickets you took and have not reported on, whatever the filters |
 | `write_ticket_summaries` | `cards:write` | write the short summaries `read_ticket` shows first, up to 100 at a time |
 | `set_ticket_wait` | `cards:write` | stop a Ticket for a real stop, a line of the Loop's stop list given in `stop`, with what is needed; a person clears it |
@@ -822,8 +822,9 @@ wrote in it at all when you never did. Listing never marks a thread read; `read_
 `read_discussion` answers the thread's `title`, `status`, `state` (`open` or `closed`), `closed_at`,
 the question (`goal`), its Ticket if any, `opened_by` and `opened_by_me`, the synthesis, the
 positions and the messages. Each message says whether it was written after the close
-(`after_closed`) and which Ticket it points at (`ref_ticket`: `card_id`, `ticket_key`, `title`,
-`loop_id`, or `null`).
+(`after_closed`), when it was last edited (`edited_at`, `null` while it never was) and which Ticket
+it points at (`ref_ticket`: `card_id`, `ticket_key`, `title`, `loop_id`, or `null`). A deleted
+message is gone, and an edited one shows only its current text.
 
 `reply_discussion` posts `content`, optionally under `parent_message_id` and pointing at a `ticket`
 (an id or a key on the board; one that is not there answers `422 validation_failed`). In a thread
@@ -865,7 +866,8 @@ round that starts at once. `roles` in the answer, in `list_discussions` and in `
 `answering`, `answered`, `failed` with the `reason`, `no_roles` (none is set up: people and other
 keys answer) or `not_started` (the round could not start, with the `reason`), each with a `message`
 for people. A role that could not answer leaves a message under its name that says why, in plain
-words; when some answered and others could not, the thread is `answered` and the message says so.
+words, and `reason` names each failed call's kind of failure, never the provider's own words; when
+some answered and others could not, the thread is `answered` and the message says so.
 Before the installation has made the global board, the call is refused with
 `404 global_board_missing`.
 

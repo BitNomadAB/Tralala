@@ -87,7 +87,7 @@ member may grant the scopes in `member_token_scopes`, an administrator also thos
 | --- | --- | --- |
 | `boards:read` | read boards, their columns and activity | member-issued |
 | `boards:write` | create, change, duplicate, archive and restore boards, templates and a Loop's agent choice; take a backup | admin-issued |
-| `boards:admin` | delete boards and templates, manage repositories, restore a backup, retry a migration | admin-issued |
+| `boards:admin` | delete boards and templates, manage repositories, list and restore backups, validate a board's database, retry a migration | admin-issued |
 | `cards:read` | read Tickets, labels, checklists, comments, attachments and search | member-issued |
 | `cards:write` | create, change, move, assign and archive Tickets; labels, checklists and attachments; a Ticket's workplace and wait | member-issued |
 | `comments:write` | comment on a Ticket, edit or delete a comment, retry a mention | member-issued |
@@ -118,7 +118,7 @@ same way even when it could hold the scope.
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/health` | Liveness |
-| GET | `/meta` | API version, `scopes`, `token_scopes` (the subset a token may hold), `member_token_scopes` and `member_token_limits` (what a person may grant themselves), `editor_decisions` (whether `TRALALA_EDITOR_DECISIONS` is on, so a person may give their own key `loops:decide`), feature flags, and for an administrator only `bootstrap_password_file_present` (authenticated) |
+| GET | `/meta` | API version, `scopes`, `token_scopes` (the subset a token may hold), `member_token_scopes` and `member_token_limits` (what a person may grant themselves), `editor_decisions` (whether `TRALALA_EDITOR_DECISIONS` is on, so a person may give their own key `loops:decide`), feature flags, and for an administrator only (a signed-in person with the role admin, never a key) `migrations` (the schema heads the installation is on) and `bootstrap_password_file_present` (authenticated) |
 
 ### Auth and credentials
 
@@ -227,8 +227,11 @@ the installation.
   more matched. Its head says when it was made, the form, the filters as applied and the
   installation (the build, the schema revisions, the Python and SQLite versions and the platform
   profile). `form=public`, the default, leaves out `actor_id`, `error_message` and `extra` and
-  turns every id in a path into `{id}`; `form=full` holds every field. Another form is
-  `422 validation_failed`.
+  turns every id in a path into `{id}`; its filters say only whether a text search was used
+  (`text_filter`), never the text (`q`). A row from the web (`source: "web"`) keeps its
+  `error_type` only when it is an identifier and its `path` only when it is one of the web's route
+  patterns (`/boards/:boardId`); otherwise each is `[withheld]`. `form=full` holds every field and
+  the filters' `q`. Another form is `422 validation_failed`.
 - **How long.** `GET /log/settings` answers `keep_days`, `default_keep_days`
   (`TRALALA_LOG_KEEP_DAYS`), `min_days` (1), `max_days` (3650) and `max_rows`
   (`TRALALA_LOG_MAX_ROWS`, 0 for no ceiling). `PUT` sets `keep_days` within those bounds
@@ -256,10 +259,10 @@ the installation.
 | DELETE | `/boards/{board_id}` (body `{"confirm_name": "…"}`, board must be archived) | `boards:admin` |
 | GET | `/boards/{board_id}/export` | `boards:write` — `application/zip` |
 | POST | `/boards/import` (raw zip body) | `boards:admin` |
-| GET | `/boards/{board_id}/validate` | `boards:read` |
+| GET | `/boards/{board_id}/validate` (integrity, broken references, schema revision, row counts per table) | `boards:admin` |
 | POST | `/boards/{board_id}/migrate` (retry a failed schema migration) | `boards:admin` |
-| GET | `/boards/{board_id}/actors` (`people` to assign, `agents` to ask) | `boards:read` |
-| GET/POST | `/boards/{board_id}/backups` | `boards:read` / `boards:write`; each item reports `has_attachments` and `attachments_size_bytes` |
+| GET | `/boards/{board_id}/actors` (`people` to assign, each with its `id`, `name` and `type` and never a role; `agents` to ask) | `boards:read` |
+| GET/POST | `/boards/{board_id}/backups` | `boards:admin` / `boards:write`; each listed item reports `has_attachments` and `attachments_size_bytes`; a new snapshot's `verification.integrity` is `ok`, SQLite's first finding, or `unreadable` when SQLite could not check the file (what it raised is in the installation's log) |
 | POST | `/boards/{board_id}/backups/{name}/restore` (verifies the backup, then restores the database **and** its files) | `boards:admin` |
 | GET | `/boards/{board_id}/reference-material` ([Reference material](#reference-material)) | `boards:read` |
 | PUT | `/boards/{board_id}/reference-material` | `boards:write` |
@@ -900,7 +903,9 @@ Editing a template therefore changes future work and never rewrites a past discu
 | POST | `/boards/{board_id}/discussions/{id}/read` (sets the caller's read marker to now) | `discussions:read` |
 | POST | `/boards/{board_id}/discussions/{id}/private` (`201`, a private thread out of the question `{id}`) | `discussions:write` |
 | GET | `/boards/{board_id}/discussions/{id}/private` (the question's private threads) | `discussions:read` |
+| PATCH / DELETE | `/boards/{board_id}/discussions/{id}` (edit the title or question; soft-delete) | `discussions:write` |
 | POST | `/boards/{board_id}/discussions/{id}/messages` | `discussions:write` |
+| PATCH / DELETE | `/boards/{board_id}/discussions/{id}/messages/{message_id}` (edit, marked `edited_at`; soft-delete) | `discussions:write` |
 | POST | `/boards/{board_id}/discussions/{id}/close` (the opener only; a private thread also a signed-in person) | `discussions:write` |
 | POST | `/boards/{board_id}/discussions/{id}/reopen` (the opener or a signed-in person) | `discussions:write` |
 | PUT | `/boards/{board_id}/discussions/{id}/route` (a global thread's route; the opener or a signed-in person) | `discussions:write` |
@@ -937,12 +942,17 @@ still takes up to 200 characters, so the longer title gets this refusal rather t
 `validation_failed`. Titles stored before the rule are read as they are.
 
 Participants keep an immutable role snapshot, so later template edits never rewrite what an agent
-was told.
+was told. A thread answers each participant as `{id, participant_id, participant_type,
+display_name, role_template_id, role_template_name, role_source, system_prompt_sha256,
+snapshot_at}`: the role it ran with by name and by digest, never the role text itself, which may be
+an agent's private override. Every discussion answer holds the fields its response model declares
+and nothing else; a field the server does not declare is dropped, not passed through.
 
 A message's body is `{content, parent_message_id, ticket}`: `ticket` is the Ticket it points at, by
 its id or its key on the same board (`422 validation_failed` when it is not there), and the message
 answers it as `ref_ticket` (`{card_id, ticket_key, title, loop_id}`, or `null`). Every message
-carries `after_closed`, true for one written while the thread was closed.
+carries `after_closed`, true for one written while the thread was closed, and `edited_at`, the time
+of its latest edit (`null` while it never was).
 
 **Closing.** `POST .../close` is for the one who opened the thread, a person or a key alike;
 anyone else, a signed-in person included, is refused with `403 not_opener`, except in a private
@@ -955,7 +965,18 @@ round (`start` and `runs` answer `409`) and takes no review (`409`). `POST .../r
 opener or a signed-in person (`403 not_opener` for another key) and only for a closed thread
 (`409` otherwise); the thread is `discussing` again and `closed_at` is `null`. Both answer the
 thread, need an active board (`409 board_archived`) and, on a Ticket, a Loop that takes writes
-(`409 loop_read_only`). Nothing deletes a thread or a message.
+(`409 loop_read_only`).
+
+**Editing and deleting.** `PATCH .../{id}` edits a thread's `title`, `goal` and `human_goal`, and
+`DELETE .../{id}` soft-deletes it (with its private threads). `PATCH .../messages/{message_id}`
+(`{content, human_content}`) edits one message and `DELETE .../messages/{message_id}` soft-deletes
+it. A signed-in person may change any of them; a key only a thread it opened before anyone else
+replied or a run started, and its own messages. Nothing is changed while a run is active, after a
+person approved or vetoed the thread, or on a Ticket of a read-only Loop. An agent's round answer is
+never edited or deleted alone. A deleted message is gone for every reader: the detail, the
+inbox, the counts, the worker tools and the event log no longer hold its text. An edited message
+carries `edited_at`, the time of its latest edit (`null` while it never was), and the web marks it
+"edited"; nothing keeps the earlier text for readers.
 
 **Global threads.** A question that belongs to no project is a thread on the global board
 ([Boards](#boards)), opened with `POST /boards/{global_id}/discussions` and a `title` as any
@@ -1219,13 +1240,26 @@ the server replays everything newer from `discussion_events` before continuing l
 connection never loses messages. `GET .../events/history` exposes the same log as JSON for clients
 without `EventSource`.
 
-Event types: `message_created`, `agent_started`, `agent_completed`, `agent_failed`, `vote_recorded`,
-`consensus_proposed`, `discussion_status_changed`, `human_review_completed`, `run_started`,
-`run_finished` and `round_completed`. Every event is committed in the same transaction as the change
-it describes, so the log is always ahead of (never behind) the stream. `message_created` carries a
-participant's `answer`, `agent_completed` its `position` and `format`, and `round_completed` the
-round's `synthesis`. `message_created` also carries `after_closed` and `ref_ticket`, and closing or
+Event types: `message_created`, `message_updated`, `message_deleted`, `agent_started`,
+`agent_completed`, `agent_failed`, `vote_recorded`, `consensus_proposed`,
+`discussion_status_changed`, `human_review_completed`, `run_started`, `run_finished` and
+`round_completed`. Every event is committed in the same transaction as the change it describes, so
+the log is always ahead of (never behind) the stream. `message_created` carries a participant's
+`answer`, `agent_completed` its `position` and `format`, and `round_completed` the round's
+`synthesis`. `message_created` also carries `after_closed` and `ref_ticket`, and closing or
 reopening a thread records `discussion_status_changed` with its `status` and `closed_at`.
+`agent_failed` carries the kind of failure as `error` (`could_not_connect`, `timed_out`,
+`error_status`, `unreadable`, `credential_unusable`, `agent_missing` or `failed`), and a run that a
+participant's failure ended answers its `error` as `agent: kind` for each failed call; the
+provider's own words go only to the installation's log.
+
+The log never keeps text a message no longer has. Editing a message records `message_updated`
+(`message_id`, the new `content` and `human_content`, `edited_at`) and, in the same transaction,
+rewrites every stored event of that message to the new text, so the history and a replay give the
+new text only. Deleting a message records `message_deleted` with `message_id` alone and removes
+`content` and `human_content` from every stored event of that message, which then say
+`deleted: true` and `deleted_at`. Editing a thread's opening question does the same for its first
+message.
 
 ### Attachments
 
@@ -1551,24 +1585,34 @@ Mention an enabled agent in a comment with `@[Agent Name]` (the composer inserts
 `@Name` also matches an enabled agent whose name is an exact prefix). Saving the comment queues one
 job per mentioned agent and returns immediately; each job answers as a normal agent-authored comment
 in the same thread. `mentions` exposes the jobs (`queued`, `running`, `completed`, `failed`) with
-`error` and `can_retry`; a failed job can be retried with the retry endpoint, which never duplicates
+`error`, `error_reason` and `can_retry`; a failed job's `error` is the class of the failure (the
+classes of `agent_failed` below, or `worker_crashed`, `comment_deleted`, `process_restart`) and
+`error_reason` the plain sentence for it, never the provider's own words, which go only to the
+installation's log; a failed job can be retried with the retry endpoint, which never duplicates
 the comment. The ticket event stream carries `agent_started`, `agent_completed` and `agent_failed`
 with the same `Last-Event-ID` replay semantics as the discussion stream; payloads carry ids,
-counters and the error text only, so clients refetch the comment instead of reading duplicated text.
+counters and the class of a failure only, so clients refetch the comment instead of reading
+duplicated text. A job, its activity entry (`comment.agent_failed`) and an `agent_failed` event
+stored before the class replaced the provider's words are answered with the class too.
 
 ### Search and activity
 
 | Method | Path | Scope |
 | --- | --- | --- |
 | GET | `/boards/{board_id}/loops/{loop_id}/search?q=&label=&priority=&overdue=&completed=&list_id=&include_archived=` | `cards:read` |
-| GET | `/search?q=` (all active boards) | `cards:read` |
+| GET | `/search?q=&limit=` (all active boards; `limit` per Loop, 1 to 50, default 10) | `cards:read` |
 | GET | `/find?q=` (all active boards, in groups, and the project boards by name) | `cards:read`; discussions with `discussions:read` |
 | GET | `/boards/{board_id}/activity?entity_type=&entity_id=&actor_type=&action=` (a private thread's entries only for a signed-in person and its participants) | `boards:read` + `cards:read` |
 
 `q` is matched without the spaces around it. In a Loop's search a blank `q` (empty or only
 whitespace) is no text filter, so the other filters alone decide; `meta.engine` says whether the
 text was matched by the board's FTS5 index (`fts5`) or by `LIKE` (`like`). The App-wide search needs
-text and answers a blank `q` with `422 validation_failed`.
+text and answers a blank `q` with `422 validation_failed`. It reads the open Loops of the 25 most
+recently changed active boards and answers at most 200 hits in all, board by board and Loop by
+Loop; `meta.has_more` is true when more Tickets matched, because the 200 or a Loop's `limit` cut
+the answer, and `meta.loop_count` says how many Loops were searched. A board whose database is
+missing or cannot be read is skipped there and in `GET /find`, so one broken board never fails a
+search across boards.
 
 `GET /find` is the search field in the header. It reads `q` (at most 200 characters; blank is
 `422 validation_failed`) as an id first, letter case ignored: a Ticket key, a Loop key, a POC
@@ -1588,7 +1632,9 @@ without opening any board, so they are not bound by the 25. The answer:
 | `boards_truncated`, `discussions_truncated`, `tickets_truncated` | true when the group had more than the 8 rows it shows, the newest first |
 | `board_count`, `truncated` | how many boards were read, and true when more were left out |
 
-`search_tickets` finds an id the same way (below).
+`search_tickets` finds an id the same way (below). Across every board it answers what the
+App-wide search answers, cut to its `limit`, and `truncated` is true when more Tickets matched;
+`next_step` then says so first.
 
 ## Worker tools (MCP and `/llms.txt`)
 
@@ -1638,7 +1684,7 @@ the handler runs.
 | `ask_person` | `loops:read`, `cards:read` | Ask the key's person for one decision (`decision`: `analysis`, `roadmap`, `implementation` or `qa` on the Loop, `wait` or `confirmation` on a Ticket with `card_id`) and report it. Answers `not_pending` with `why` when nothing waits; in MCP 2026-07-28 with the elicitation mode `url` declared and `TRALALA_PUBLIC_URL` set, `resultType: input_required` (below); otherwise `waiting_for_person` with `decision_link`. With `editor_decisions` on, `loops:decide` on the key and the mode `form` declared, the analysis, the RoadMap, a wait, a confirmation and the implementation of a Loop with a plan come as a form the person answers in their editor, never the agent (below). The repeated call with `requestState` answers `decided` (`outcome`, `decided_by`, `decided_by_id`, `decided_at`, and `taken_through` for a form), `declined`, `cancelled`, `not_decided` or `input_required` again |
 | `fasttrack_decide` | `loops:decide`, `loops:read`, `cards:read` | On Fasttrack only, with `TRALALA_EDITOR_DECISIONS` enabled and an active owner. Pass `board_id`, `loop_id` and an explicitly authorized `action`, with what the person was shown: `revisions` (every document of the scope) for `approve_analysis` and `approve_roadmap`, `version` for `confirm_ticket`, `clear_wait` (the Ticket's) and `close_loop` (the Loop's), `card_versions` (Ticket id to the version shown) for `confirm_all_tickets`, `decision_ids` for `approve_poc_decisions` without `decision_id` and for `close_loop` with `accept_open_poc_decisions` (exactly the open ones), `unfinished_ids` for `close_loop` with `accept_unfinished` (every open Ticket, those outside the plan included), and `stop` for `clear_wait` when the wait names a stop. Without it the call is `422`; when it no longer holds, `409` (`document_stale`, `version_conflict`, `tickets_changed`, `poc_decisions_changed`, `unfinished_changed`, `stop_not_named`). A close is final. See [Fasttrack decisions](Security_defaults.md#fasttrack-boards-and-chat-driven-decisions) and [POC approval and closing](Agent_usage.md#approving-poc-decisions-on-fasttrack). Returns `decided_by`, `taken_through` with `via: fasttrack_key` and the service `result`. |
 | `ask_agents` | `discussions:write` | Create a `roundtable` discussion with the board's askable agents (or `agent_ids`; at most 12) on the Ticket (`card_id`) or, without one, on the board under a `title`, and run one round; returns the synthesis, the positions and the structured answers, which the person sees as the sign; with `background` it answers at once with the `discussion_id` and `next_step`; without an askable agent `422 no_agents_available` |
-| `read_discussion` | `discussions:read` | Read a thread: its `title`, `state` (`open` or `closed`) and `closed_at`, the newest round's synthesis, each agent's position and the messages with their structured answers, `after_closed` and `ref_ticket` (the reasoning, which the person reads as raw text, with `include_prose`); sets the caller's read marker |
+| `read_discussion` | `discussions:read` | Read a thread: its `title`, `state` (`open` or `closed`) and `closed_at`, the newest round's synthesis, each agent's position and the messages with their structured answers, `after_closed`, `edited_at` and `ref_ticket` (the reasoning, which the person reads as raw text, with `include_prose`); sets the caller's read marker |
 | `reply_discussion` | `discussions:write` | Post a message, in a closed thread too (`after_closed`), optionally pointing at a `ticket` (id or key); a round runs by default in a thread on a Ticket and only with `run: true` on the board, and never in a thread without agents or one that is closed, cancelled, approved or vetoed, where `run_skipped` (`no_participants`, `thread_closed`, `thread_decided`) says why; `background` as for `ask_agents`; in a routed global thread a key outside the route `403 routed_elsewhere` |
 | `open_discussion` | `discussions:write` | Open a discussion on the board with a `title`, the `question` and an optional `ticket` it points at: no agent and no round; others answer with `reply_discussion` |
 | `ask_globally` | `discussions:write` | Ask a question that belongs to no project, with a `title` and the `question`, as a thread on the global board, which `list_boards` names as `global_board`; the organisation's roles answer it in one round started at once, and `roles` says where they stand; the answer gives `discussion_id` and `board_id`; before the global board exists `404 global_board_missing` |

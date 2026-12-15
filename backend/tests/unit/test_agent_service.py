@@ -302,7 +302,7 @@ def test_the_directory_lists_enabled_agents_without_connection_details(agents: A
     ]
 
 
-def test_assignable_people_are_the_enabled_people_with_their_role(agents: Agents) -> None:
+def test_assignable_people_are_the_enabled_people_without_their_role(agents: Agents) -> None:
     agents.state.actors = {
         "ada": actor_row("ada", name="Ada"),
         "bob": actor_row("bob", name="Bob", disabled_at=CREATED),
@@ -312,9 +312,8 @@ def test_assignable_people_are_the_enabled_people_with_their_role(agents: Agents
         "ada": sign_in_row("ada", role="admin"),
         "bob": sign_in_row("bob"),
     }
-    assert agents.service.assignable_people() == [
-        {"id": "ada", "name": "Ada", "type": "user", "role": "admin"}
-    ]
+    # Who administers the installation is not a reader's business: no role, for anyone.
+    assert agents.service.assignable_people() == [{"id": "ada", "name": "Ada", "type": "user"}]
 
 
 def test_a_worker_may_ask_the_boards_own_selection_of_board_profiles(agents: Agents) -> None:

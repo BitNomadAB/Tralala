@@ -448,8 +448,8 @@ _GET_MESSAGE = text(
     " WHERE id = :id AND deleted_at IS NULL"
 )
 _EDIT_MESSAGE = text(
-    "UPDATE discussion_messages SET content = :content, human_content = :human_content"
-    " WHERE id = :id AND deleted_at IS NULL"
+    "UPDATE discussion_messages SET content = :content, human_content = :human_content,"
+    " edited_at = :edited_at WHERE id = :id AND deleted_at IS NULL"
 )
 _SOFT_DELETE_MESSAGE = text(
     "UPDATE discussion_messages SET deleted_at = :now WHERE id = :id AND deleted_at IS NULL"
@@ -457,10 +457,12 @@ _SOFT_DELETE_MESSAGE = text(
 _ADD_MESSAGE = text(
     "INSERT INTO discussion_messages (id, discussion_id, parent_message_id, author_actor_id, "
     "author_type, author_name, author_role, content, status, model, created_at, deleted_at, "
-    "round_number, content_sha256, answer_json, after_closed, ref_card_id, human_content) "
+    "round_number, content_sha256, answer_json, after_closed, ref_card_id, human_content, "
+    "edited_at) "
     "VALUES (:id, :discussion_id, :parent_message_id, :author_actor_id, :author_type, "
     ":author_name, :author_role, :content, :status, :model, :created_at, :deleted_at, "
-    ":round_number, :content_sha256, :answer_json, :after_closed, :ref_card_id, :human_content)"
+    ":round_number, :content_sha256, :answer_json, :after_closed, :ref_card_id, :human_content, "
+    ":edited_at)"
 )
 
 
@@ -505,10 +507,17 @@ class SqlDiscussionMessageRepository:
     def add(self, row: DiscussionMessagesRow) -> None:
         self._connection.execute(_ADD_MESSAGE, asdict(row))
 
-    def edit(self, message_id: str, *, content: str, human_content: str | None) -> None:
+    def edit(
+        self, message_id: str, *, content: str, human_content: str | None, edited_at: str
+    ) -> None:
         self._connection.execute(
             _EDIT_MESSAGE,
-            {"id": message_id, "content": content, "human_content": human_content},
+            {
+                "id": message_id,
+                "content": content,
+                "human_content": human_content,
+                "edited_at": edited_at,
+            },
         )
 
     def soft_delete(self, message_id: str, *, now: str) -> None:

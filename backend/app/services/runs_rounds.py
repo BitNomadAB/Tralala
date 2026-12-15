@@ -23,12 +23,9 @@ from .events import (
     Event,
     EventService,
 )
-from .global_roles import PARTLY_FAILED
+from .global_roles import FAILED_REASONS, PARTLY_FAILED
 from .orchestrator import Failure, RoundOutcome
 from .runs_views import require_run
-
-FAILED_REASONS = frozenset({"all_participants_failed", PARTLY_FAILED})
-"""The reasons a round fails its run because a participant could not answer."""
 
 
 def classify(run: DiscussionRunsRow, outcome: RoundOutcome) -> tuple[str, str | None]:
@@ -55,8 +52,10 @@ def classify(run: DiscussionRunsRow, outcome: RoundOutcome) -> tuple[str, str | 
 
 
 def failed_calls(failures: Sequence[Failure], *, limit: int = 2000) -> str:
-    """Every failed call of a round as ``agent: error``, joined, at most ``limit`` characters:
-    what a run that a participant's failure ended records as its error."""
+    """Every failed call of a round as ``agent: kind``, joined, at most ``limit`` characters:
+    what a run that a participant's failure ended records as its error. A failure carries the class
+    of what went wrong (``discussion_ask.failure_kind``), so the stored error, which every reader of
+    the thread is answered, never holds the provider's words."""
     return "; ".join(f"{failure['agent']}: {failure['error']}" for failure in failures)[:limit]
 
 

@@ -82,13 +82,13 @@ and who worked with it.
 | `activity_log` | id, actor_id, actor_type, action, entity_type, entity_id, request_id, timestamp, changes_json |
 | `discussion_threads` | id, card_id → cards, title, goal, mode, status, run_state, round_count, tokens_used, elapsed_ms, created_by_*, max_rounds, origin_comment_id, escalation_depth, created_at, updated_at, last_activity_at, closed_at, closed_by_actor_id (status `closed`: who closed it and when), route_json (a global thread's route: boards, repositories and agents as `{id, name}` lists, `{}` for none), route_source (`role`, `opener`, `person`), route_changed_at, visibility (`open`, `private`), parent_discussion_id → discussion_threads (RESTRICT: the question a private thread came out of), closed_by_type (`person`, `key`, `agent`; NULL while open and for a private thread closed by its silence) |
 | `discussion_participants` | id, discussion_id → discussion_threads, participant_id, participant_type (`agent`, `key`, `person`), display_name, role_template_*, role_source, system_prompt, system_prompt_sha256, snapshot_at, joined_at |
-| `discussion_messages` | id, discussion_id → discussion_threads, parent_message_id, author_*, content, status, model, round_number, content_sha256, answer_json (the structured answer, `{}` for none), created_at, deleted_at, after_closed (0/1: written after the thread was closed), ref_card_id → cards (SET NULL: the Ticket the message points at) |
+| `discussion_messages` | id, discussion_id → discussion_threads, parent_message_id, author_*, content, status, model, round_number, content_sha256, answer_json (the structured answer, `{}` for none), created_at, deleted_at, after_closed (0/1: written after the thread was closed), ref_card_id → cards (SET NULL: the Ticket the message points at), human_content (the text for people, NULL for none), edited_at (the latest edit, NULL while never edited) |
 | `discussion_reads` (STRICT) | discussion_id → discussion_threads, actor_id, last_read_at (PK discussion_id, actor_id: when the actor last read the thread), last_read_message_id → discussion_messages (SET NULL: the thread's newest message then; a later one is new for the actor, NULL: every message is) |
 | `discussion_votes` | id, discussion_id → discussion_threads, participant_id, position, justification, round_number, created_at |
 | `discussion_outcomes` | id, discussion_id → discussion_threads, summary, payload_json, created_at |
 | `discussion_runs` | id, discussion_id → discussion_threads, status, autonomy, rounds_requested, rounds_completed, token_budget, tokens_used, time_budget_seconds, elapsed_ms, stop_reason, error, started_by_*, created_at, started_at, finished_at |
 | `discussion_rounds` | id, discussion_id, run_id → discussion_runs, round_number, status, answers, failures, repeats, tokens_used, elapsed_ms, synthesis_json (the decision support, `{}` for none), created_at, finished_at |
-| `discussion_events` | seq (autoincrement), id, discussion_id → discussion_threads, type, payload_json, actor_*, created_at |
+| `discussion_events` | seq (autoincrement), id, discussion_id → discussion_threads, type, payload_json, actor_*, created_at; an edited message's events hold its current text, a deleted one's hold none (`deleted: true`) |
 | `poc_decisions` (STRICT) | id, loop_id → loops (CASCADE), card_id → cards (SET NULL: the Ticket it was taken on), sequence (unique per Loop), key (`<LoopKey>-POC-<nnn>`, unique), kind (`decision`, `missing`), title, chosen, reason, alternative, change_path, missing, builds_on, details, status (`open`, `ok`, `feedback`), feedback, feedback_card_id → cards (SET NULL: the Ticket the feedback became), created_by_actor_id, created_by_type, created_by_name, created_at, answered_by_actor_id, answered_by_name, answered_at (NULL exactly while the status is `open`), answered_through_channel (`editor_form`, `fasttrack_key`), answered_through_key_name (both NULL for an answer given in Tralala, set together for one given through a key) |
 | `board_reference_revisions` (STRICT) | id, revision_number (unique), content (at most 20 000 characters), content_hash, status (`current`, `proposed`, `rejected`, `superseded`; at most one `current` and one `proposed`, held by partial unique indexes), author_actor_id, author_type, author_name, decided_by_actor_id, decided_by_name, decided_at (NULL for an open proposal, set for a rejection), created_at, base_revision_id → board_reference_revisions (RESTRICT; on a proposal, the current revision it was written over) |
 | `discussion_reference` (STRICT) | discussion_id → discussion_threads (PK, CASCADE), reference_revision_id → board_reference_revisions (RESTRICT), captured_at: the revision that was current when the thread was opened |
@@ -190,6 +190,16 @@ CHECK that the two are set or NULL together): for an answer a person gave throug
 key carried it and the key's name at the time. Both stay NULL for an answer given in Tralala, an
 open record and every answer stored before the revision; `answered_by_name` stays the key's owner.
 
+Revision `0035_discussion_message_edits` adds `discussion_messages.edited_at` (TEXT, NULL until the
+message is edited): an edit is marked instead of kept. A message edited before the revision takes the
+time of its latest `discussion.message_updated` entry in `activity_log`. The revision also cleans the
+`message_created` events in `discussion_events`, which the history and the stream's replay give
+every reader of the thread: for a deleted message, `content` and `human_content` leave the payload,
+which says `deleted: true` and `deleted_at`; for a live message whose payload holds other text than
+the message, the payload takes its current `content`, `human_content` and `edited_at`. The message
+rows are not changed: a deleted message keeps its row, text included. From then on
+`services/discussion_editing.py` does the same in the transaction of each edit and delete.
+
 ### Schema migrations (Alembic)
 
 Two independent Alembic chains live under `backend/migrations`:
@@ -197,7 +207,7 @@ Two independent Alembic chains live under `backend/migrations`:
 | Chain | Database | Version table | Head (current) |
 | --- | --- | --- | --- |
 | `registry` | `data/registry.sqlite` | `alembic_version` | `0026_credential_changes` |
-| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0034_poc_answer_through_key` |
+| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0035_discussion_message_edits` |
 
 - The baseline revisions (`0001_registry_initial`, `0001_board_initial`) reproduce the schema that
   shipped before Alembic. A database that predates version tracking (no `alembic_version`) is

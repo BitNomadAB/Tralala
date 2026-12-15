@@ -56,8 +56,8 @@ export const LABELS: Label[] = [
 
 /** The board's people: the signed-in member and one more. */
 export const PEOPLE: BoardPerson[] = [
-  { id: MEMBER.id, name: MEMBER.name, type: "user", role: "member" },
-  { id: "user-2", name: "Grace Hopper", type: "user", role: "admin" },
+  { id: MEMBER.id, name: MEMBER.name, type: "user" },
+  { id: "user-2", name: "Grace Hopper", type: "user" },
 ];
 
 export const PHASE_NAME = "Session limits";

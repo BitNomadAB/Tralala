@@ -14,6 +14,7 @@ from typing import TypeGuard
 
 from ..db.generated.board import LoopGenerationRunsRow, LoopsRow
 from ..repositories.board import BoardRepositories
+from .activity import entry_changes
 from .loops_stage import without_plan
 
 HISTORY_SCHEMA_VERSION = 1
@@ -300,7 +301,8 @@ def snapshot(
                 "actor_type": entry.actor_type,
                 "action": entry.action,
                 "timestamp": entry.timestamp,
-                "changes": json.loads(entry.changes_json or "{}"),
+                # As every reader is answered it, so a snapshot keeps no provider's words.
+                "changes": entry_changes(entry.action, entry.changes_json or "{}"),
             }
             for entry in activity
         ],

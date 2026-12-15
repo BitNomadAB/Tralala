@@ -251,7 +251,8 @@ def tool_catalog() -> dict[str, AgentTool]:
                 "Ticket's id or its first eight characters, a Loop or POC decision key) answers "
                 "the Ticket that bears it first (match id), then the other Tickets that mention "
                 "it in a title, description or comment (match says where), in every Loop, "
-                "completed ones included. Each hit names its board, Loop, key and column."
+                "completed ones included. Each hit names its board, Loop, key and column; "
+                "truncated says that more Tickets matched than the answer holds."
             ),
             scopes=("cards:read",),
             input_schema=_object(
@@ -587,8 +588,9 @@ def tool_catalog() -> dict[str, AgentTool]:
                 "wrote the newest (last_reply_by: name and type, null before any), Tralala's "
                 "synthesis of the newest round (a suggestion, never a decision), each agent's "
                 "current position and the messages with their structured answers, each saying "
-                "whether it came after the close (after_closed) and which Ticket it points at "
-                "(ref_ticket). It says whether the thread is private (private); a private one "
+                "whether it came after the close (after_closed), when it was last edited "
+                "(edited_at, null if never) and which Ticket it points at (ref_ticket); a deleted "
+                "message is gone. It says whether the thread is private (private); a private one "
                 "names the question it came out of (question: id and title) and its members by "
                 "kind and name, and a question on the board lists the private threads out of it "
                 "that you take part in (private_threads). Reading marks the thread read for you. "

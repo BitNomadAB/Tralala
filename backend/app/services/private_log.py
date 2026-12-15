@@ -5,10 +5,14 @@ The rows are those ``services/log_store.py`` stores. Nothing here ever sends any
 installation: the file is the administrator's download, and they choose where it goes.
 
 The file comes in two forms. ``public``, the default, may be posted where anyone reads it: it leaves
-out who made a request (``actor_id``), the start of an error's text (``error_message``) and the
-remaining fields (``extra``), and every UUID in a path becomes ``{id}``. ``full`` carries every
-column and is chosen explicitly. A file holds at most :data:`EXPORT_MAX_ROWS` rows, newest first,
-and says when more matched (``truncated``).
+out who made a request (``actor_id``), the start of an error's text (``error_message``), the
+remaining fields (``extra``) and the administrator's free-text search as typed (the head says only
+whether one was used, ``text_filter``), and every UUID in a path becomes ``{id}``. A row from the
+web holds what a signed-in member sent, so its ``error_type`` stays only when it is an identifier
+(:data:`ERROR_TYPE_PATTERN`) and its ``path`` only when it is one of the web's route patterns
+(:data:`WEB_ROUTE_PATTERNS`); anything else is ``[withheld]``. ``full`` carries every column and
+the search as typed, and is chosen explicitly. A file holds at most :data:`EXPORT_MAX_ROWS` rows,
+newest first, and says when more matched (``truncated``).
 
 The administrator sets how many days the log keeps its rows, from :data:`MIN_KEEP_DAYS` to
 :data:`MAX_KEEP_DAYS`; the row in ``log_settings`` names who set it and when, and the change is
@@ -36,7 +40,7 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Final, TypedDict
+from typing import Final, NotRequired, TypedDict
 
 from pydantic import JsonValue
 
@@ -47,7 +51,7 @@ from ..core.errors import Forbidden, ValidationFailure
 from ..db.generated.registry import LogEntriesRow, LogSettingsRow
 from ..repositories.log_entries import LOG_SETTINGS_ID, LOG_SORTS, LogQuery
 from ..repositories.registry import RegistryUnitOfWork
-from .log_rows import OUTCOMES, timestamp
+from .log_rows import OUTCOMES, SOURCE_WEB, WITHHELD, timestamp
 
 DEFAULT_SORT: Final = "ts"
 ORDER_ASC: Final = "asc"
@@ -74,6 +78,34 @@ logger = logging.getLogger("tralala.private_log")
 _UUID = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
+
+WEB_ROUTE_PATTERNS: Final = (
+    "/login",
+    "/enrol",
+    "/",
+    "/boards/:boardId",
+    "/boards/:boardId/loops/:loopId",
+    "/boards/:boardId/loops/:loopId/tickets/:cardId",
+    "/boards/:boardId/loops/:loopId/tickets/:cardId/discussions/:discussionId",
+    "/boards/:boardId/discussions/:discussionId",
+    "/boards/:boardId/history",
+    "/boards/:boardId/reference",
+    "/discussions",
+    "/settings",
+    "/settings/repositories",
+    "/settings/log",
+    "/settings/templates/:templateId",
+    "/settings/roles/:roleId",
+    "/settings/agents/:agentId",
+    "*",
+)
+"""Every route pattern the web names a caught error by (``ROUTE_PATTERNS`` in
+``frontend/src/app/routePatterns.ts``; ``tests/unit/test_private_log.py`` holds the two equal). A
+row from the web whose ``path`` is none of them is withheld from the public form: the path is text
+a signed-in member sent, and only a known pattern is known to hold nothing they typed."""
+ERROR_TYPE_PATTERN: Final = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]{0,99}")
+"""What a web row's ``error_type`` must be, whole, for the public form to keep it: an identifier,
+as an error class's name (``TypeError``) or the type of a thrown value (``string``) is."""
 
 
 def _now() -> datetime:
@@ -162,7 +194,9 @@ ExportFilters = TypedDict(
         "to": str | None,
         "outcome": str | None,
         "status": int | None,
-        "q": str | None,
+        # The full form names the free text; the public form says whether there was one.
+        "q": NotRequired[str | None],
+        "text_filter": NotRequired[bool],
     },
 )
 
@@ -366,10 +400,29 @@ def public_path(path: str | None) -> str | None:
     return None if path is None else _UUID.sub(ID_PLACEHOLDER, path)
 
 
+def public_web_path(path: str | None) -> str | None:
+    """A web row's ``path`` in the public form: one of :data:`WEB_ROUTE_PATTERNS` as it is, any
+    other text ``[withheld]``."""
+    if path is None:
+        return None
+    return path if path in WEB_ROUTE_PATTERNS else WITHHELD
+
+
+def public_web_error_type(error_type: str | None) -> str | None:
+    """A web row's ``error_type`` in the public form: an identifier (:data:`ERROR_TYPE_PATTERN`)
+    as it is, any other text ``[withheld]``."""
+    if error_type is None:
+        return None
+    return error_type if ERROR_TYPE_PATTERN.fullmatch(error_type) else WITHHELD
+
+
 def public_row(row: LogRow) -> PublicLogRow:
     """``row`` in the public form: who made the request, the error's text and the remaining
     fields are left out, and the ids in its path are hidden. The request's id, the error's code
-    and type, the tool and the trace stay, so a report can still be followed."""
+    and type, the tool and the trace stay, so a report can still be followed. A row from the web
+    keeps its error's type and its path only when they are an identifier and a known route
+    pattern (``public_web_error_type``, ``public_web_path``): both are text a member sent."""
+    web = row["source"] == SOURCE_WEB
     return {
         "id": row["id"],
         "ts": row["ts"],
@@ -380,25 +433,32 @@ def public_row(row: LogRow) -> PublicLogRow:
         "logger": row["logger"],
         "request_id": row["request_id"],
         "method": row["method"],
-        "path": public_path(row["path"]),
+        "path": public_web_path(row["path"]) if web else public_path(row["path"]),
         "status": row["status"],
         "duration_ms": row["duration_ms"],
         "tool": row["tool"],
         "error_code": row["error_code"],
-        "error_type": row["error_type"],
+        "error_type": public_web_error_type(row["error_type"]) if web else row["error_type"],
         "trace": row["trace"],
     }
 
 
-def export_filters(query: LogQuery) -> ExportFilters:
-    """The selection as the file's head names it: the bounds as they were applied."""
-    return {
+def export_filters(query: LogQuery, *, form: str = FORM_FULL) -> ExportFilters:
+    """The selection as the file's head names it: the bounds as they were applied. The full form
+    names the free text as the administrator typed it (``q``); the public form says only whether
+    there was one (``text_filter``), since what an administrator looks for may name a person or a
+    secret."""
+    filters: ExportFilters = {
         "from": query.since,
         "to": query.until,
         "outcome": query.outcome,
         "status": query.status,
-        "q": query.contains,
     }
+    if form == FORM_FULL:
+        filters["q"] = query.contains
+    else:
+        filters["text_filter"] = query.contains is not None
+    return filters
 
 
 def log_export(
@@ -416,7 +476,7 @@ def log_export(
     return {
         "exported_at": timestamp(exported_at),
         "form": form,
-        "filters": export_filters(query),
+        "filters": export_filters(query, form=form),
         "row_count": len(kept),
         "truncated": truncated or len(rows) > EXPORT_MAX_ROWS,
         "installation": installation,
@@ -561,6 +621,7 @@ class PrivateLogService:
 
 __all__ = [
     "BUILD_UNKNOWN",
+    "ERROR_TYPE_PATTERN",
     "EXPORT_MAX_ROWS",
     "FORMS",
     "FORM_FULL",
@@ -568,6 +629,7 @@ __all__ = [
     "KEEP_DAYS_CHANGED",
     "MAX_KEEP_DAYS",
     "MIN_KEEP_DAYS",
+    "WEB_ROUTE_PATTERNS",
     "ExportFilters",
     "Installation",
     "LogExport",
@@ -590,6 +652,8 @@ __all__ = [
     "log_export",
     "public_path",
     "public_row",
+    "public_web_error_type",
+    "public_web_path",
     "require_admin",
     "row_out",
     "selection",

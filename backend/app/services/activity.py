@@ -17,6 +17,10 @@ from ..db.generated.board import ActivityLogRow
 from ..repositories.activity import ActivityQuery
 from ..repositories.board import BoardUnitOfWork
 from .discussion_privacy import reads_every_thread
+from .failure_kinds import reader_kind
+
+MENTION_FAILED_ACTION = "comment.agent_failed"
+"""The entry of a mention job that failed; its ``error`` is answered as the class of the failure."""
 
 
 class ActivityEntry(TypedDict):
@@ -99,6 +103,18 @@ def _changes(raw: str) -> JsonValue:
     return value
 
 
+def entry_changes(action: str, raw: str) -> JsonValue:
+    """An entry's stored changes as every reader is answered them. A failed mention's entry stored
+    before the rule holds the call's own error, which may carry the provider's words; it is read as
+    its class (``failure_kinds.reader_kind``). Every other entry is answered as stored."""
+    changes = _changes(raw)
+    if action == MENTION_FAILED_ACTION and isinstance(changes, dict):
+        error = changes.get("error")
+        if isinstance(error, str):
+            return {**changes, "error": reader_kind(error)}
+    return changes
+
+
 def feed_entry(row: ActivityLogRow) -> ActivityEntry:
     return {
         "id": row.id,
@@ -109,7 +125,7 @@ def feed_entry(row: ActivityLogRow) -> ActivityEntry:
         "entity_id": row.entity_id,
         "request_id": row.request_id,
         "timestamp": row.timestamp,
-        "changes": _changes(row.changes_json),
+        "changes": entry_changes(row.action, row.changes_json),
     }
 
 

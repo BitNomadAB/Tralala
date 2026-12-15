@@ -7,7 +7,7 @@ from pathlib import Path
 
 from sqlalchemy import text
 
-from ...core.integrity import SnapshotProblem
+from ...core.integrity import SnapshotProblem, unreadable_verification
 from ...storage import sqlite as storage_sqlite
 from ...storage.board_db import BoardDatabaseManager
 from ...storage.schema import runner
@@ -47,7 +47,8 @@ class SqliteBoardSnapshots:
             finally:
                 connection.close()
         except sqlite3.Error as exc:
-            return {"integrity": f"unreadable: {exc}", "ok": False}
+            # SQLite's own words stay in the log; the answer is the stable code.
+            return {"integrity": unreadable_verification(exc, snapshot=path.name), "ok": False}
         integrity = str(row[0]) if row is not None else "unreadable: no answer"
         return {"integrity": integrity, "ok": integrity == "ok"}
 

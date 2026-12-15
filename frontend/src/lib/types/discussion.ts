@@ -87,6 +87,8 @@ export interface DiscussionMessage {
   model: string | null;
   round_number: number;
   created_at: string;
+  /** When the message was last edited; null (or absent) while it never was. */
+  edited_at?: string | null;
   /** A participant's structured answer; null for a person's message and an older answer. */
   answer?: DiscussionAnswer | null;
   /** Written while the thread was closed: a comment after the close, which no agent answers. */

@@ -123,7 +123,7 @@ export function CardComments({
               <Badge tone={MENTION_TONES[job.status]}>{job.status}</Badge>
               {job.error ? (
                 <span className="min-w-[12rem] flex-1 break-words text-[var(--destructive)]">
-                  {job.error}
+                  {job.error_reason ?? job.error}
                 </span>
               ) : null}
               {job.can_retry ? (

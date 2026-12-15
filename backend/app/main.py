@@ -44,6 +44,7 @@ from .core.ratelimit import LoginThrottle, RateLimiter
 from .core.request_log import bounded_message, request_line
 from .core.trace import error_fields
 from .services import Services
+from .services.meta import meta_data
 from .storage.sqlite import sqlite_supports_fts5
 
 logger = logging.getLogger("tralala")
@@ -234,27 +235,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         bootstrap_file = auth.bootstrap_password_file_present(ctx.actor)
         return {
             "success": True,
-            "data": {
-                "api_version": "v1",
-                # scopes, token_scopes (what a token may hold, from the token schema),
-                # member_token_scopes and member_token_limits (what a person gives their own key),
-                # and editor_decisions (whether a person may give a key the right to decide in the
-                # editor), so the Settings page keeps no copy of them.
-                **auth.grant_vocabulary(),
-                "can_issue_tokens": ctx.actor.is_user,
-                "features": {
-                    "webmcp": "client-side capability detection",
-                    "fts5": sqlite_supports_fts5(),
-                    "idempotency": True,
-                    "optimistic_concurrency": True,
-                },
-                "migrations": request.app.state.services.migrations.status(),
-                **(
-                    {}
-                    if bootstrap_file is None
-                    else {"bootstrap_password_file_present": bootstrap_file}
-                ),
-            },
+            "data": meta_data(
+                ctx.actor,
+                vocabulary=auth.grant_vocabulary(),
+                fts5=sqlite_supports_fts5(),
+                migrations=ctx.services.migrations.status,
+                bootstrap_file=bootstrap_file,
+            ),
         }
 
     for router in (

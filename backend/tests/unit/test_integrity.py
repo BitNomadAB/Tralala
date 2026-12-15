@@ -10,18 +10,25 @@ opened.
 
 from __future__ import annotations
 
+import logging
 from typing import get_args
+
+import pytest
 
 from app.core.integrity import (
     REPORTED_VIOLATIONS,
     SNAPSHOT_REFUSALS,
+    UNREADABLE,
+    UNREADABLE_EVENT,
     SnapshotProblem,
     SnapshotRefusal,
     foreign_key_problem,
     integrity_problem,
     snapshot_problem,
     unreadable_problem,
+    unreadable_verification,
 )
+from tests.unit.log_lines import events
 
 # Rows as SQLite answers them (probed on 3.45.3 and 3.50.4).
 OK = [("ok",)]
@@ -32,6 +39,20 @@ SQLITE_CORRUPT = 11
 SQLITE_CORRUPT_INDEX = 779
 SQLITE_CANTOPEN = 14
 SQLITE_NOTADB = 26
+
+
+class DatabaseError(Exception):
+    """Stands in for the driver's error (a unit test never imports ``sqlite3``): the driver sets
+    ``sqlite_errorcode`` and ``sqlite_errorname`` on an error SQLite raised."""
+
+    def __init__(self, message: str, *, code: int, name: str) -> None:
+        super().__init__(message)
+        self.sqlite_errorcode = code
+        self.sqlite_errorname = name
+
+
+class ProgrammingError(Exception):
+    """An error the driver raised itself: no SQLite code on it."""
 
 
 def test_no_violation_is_no_problem() -> None:
@@ -175,3 +196,44 @@ def test_every_refusal_reason_has_its_own_message() -> None:
     assert set(SNAPSHOT_REFUSALS) == reasons
     assert len(set(SNAPSHOT_REFUSALS.values())) == len(reasons)
     assert all("not restored" in message for message in SNAPSHOT_REFUSALS.values())
+
+
+def test_a_snapshot_sqlite_raised_on_answers_a_stable_code_and_logs_what_sqlite_said(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The verification of a backup just taken answers ``unreadable`` and never SQLite's text; the
+    log line names the file, SQLite's code and its name, the type and the frames, not the text."""
+    error = DatabaseError(
+        "file is not a database at /srv/data/boards/x/board.sqlite",
+        code=SQLITE_NOTADB,
+        name="SQLITE_NOTADB",
+    )
+    with caplog.at_level(logging.WARNING, logger="tralala"):
+        answer = unreadable_verification(error, snapshot="backup-20261103T100000Z.sqlite")
+    assert answer == UNREADABLE == "unreadable"
+    [line] = events(caplog.records)
+    assert line == {
+        "event": UNREADABLE_EVENT,
+        "snapshot": "backup-20261103T100000Z.sqlite",
+        "sqlite_errorcode": SQLITE_NOTADB,
+        "sqlite_errorname": "SQLITE_NOTADB",
+        "error_type": "DatabaseError",
+        "trace": [],
+    }
+    assert "not a database" not in caplog.text
+
+
+def test_an_error_the_driver_raised_itself_is_logged_without_a_code(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="tralala"):
+        answer = unreadable_verification(
+            ProgrammingError("Cannot operate on a closed database."), snapshot="s.sqlite"
+        )
+    assert answer == UNREADABLE
+    [line] = events(caplog.records)
+    assert (line["sqlite_errorcode"], line["sqlite_errorname"], line["error_type"]) == (
+        None,
+        None,
+        "ProgrammingError",
+    )
