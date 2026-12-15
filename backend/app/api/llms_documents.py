@@ -18,6 +18,7 @@ from ..services.agent_tools_fasttrack import (
     FASTTRACK_ACTION_RULE,
     FASTTRACK_DECIDE_ACTIONS,
     FASTTRACK_DECIDE_RULE,
+    FASTTRACK_SHOWN_RULE,
     PLANNING_RULE,
 )
 from ..services.agent_tools_identity import KEY_PERMISSIONS_RULE
@@ -146,6 +147,7 @@ def workflow_md(_settings: Settings) -> str:
         "Use `ask_person` to point to a pending decision or collect the person's own answer",
         "in a supported editor form. Never supply that answer yourself.",
         FASTTRACK_DECIDE_RULE,
+        FASTTRACK_SHOWN_RULE,
         FASTTRACK_ACTION_RULE,
         "For feedback use Tralala, where the person's feedback creates a Ticket. For a close",
         "with open delivery Tickets, get explicit acceptance of those exact Tickets before",
@@ -452,6 +454,7 @@ def tools_md(_settings: Settings) -> str:
         PLANNING_RULE,
         FASTTRACK_DECIDE_RULE,
         "The actions are " + ", ".join(f"`{name}`" for name in FASTTRACK_DECIDE_ACTIONS) + ".",
+        FASTTRACK_SHOWN_RULE,
         FASTTRACK_ACTION_RULE,
         "Each decision records `taken_through` with `via: fasttrack_key`.",
         "",

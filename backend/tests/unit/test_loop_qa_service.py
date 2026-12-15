@@ -1009,6 +1009,65 @@ def test_accept_open_poc_decisions_also_works_when_closing_without_plan(tmp_path
     }
 
 
+@pytest.mark.parametrize(
+    "named", [["p-1"], ["p-1", "p-2", "p-4"], ["p-1", "p-2", "p-3"]], ids=["fewer", "missing", "ok"]
+)
+def test_a_close_that_names_poc_decisions_must_name_exactly_the_open_ones(
+    tmp_path: Path, named: list[str]
+) -> None:
+    service, state, _ = make(tmp_path, workflow_mode="fasttrack")
+    state.poc_decisions.extend(
+        [
+            _poc_row("p-1", 1, kind="decision", status="open"),
+            _poc_row("p-2", 2, kind="decision", status="open"),
+            _poc_row("p-3", 3, kind="decision", status="ok"),
+            _poc_row("p-4", 4, kind="missing", status="open"),
+        ]
+    )
+    with pytest.raises(Conflict) as caught:
+        accept(
+            service,
+            qa_status="fasttrack_verified",
+            accept_open_poc_decisions=True,
+            poc_decision_ids=named,
+        )
+    assert caught.value.code == "poc_decisions_changed"
+    open_now = [
+        {"id": row.id, "key": row.key, "title": row.title}
+        for row in state.poc_decisions
+        if row.id in ("p-1", "p-2")
+    ]
+    assert (caught.value.details or {}).get("open") == open_now
+    assert [row.status for row in state.poc_decisions] == ["open", "open", "ok", "open"]
+    assert state.history == {}
+    record = accept(
+        service,
+        qa_status="fasttrack_verified",
+        accept_open_poc_decisions=True,
+        poc_decision_ids=["p-2", "p-1"],
+    )
+    assert record["accepted_poc_decisions"] == ["L-1-POC-001", "L-1-POC-002"]
+
+
+def test_a_close_through_a_fasttrack_key_names_the_poc_decisions_it_accepts(
+    tmp_path: Path,
+) -> None:
+    service, state, _ = make(tmp_path, workflow_mode="fasttrack")
+    state.poc_decisions.append(_poc_row("p-1", 1, kind="decision", status="open"))
+    with pytest.raises(ValidationFailure) as caught:
+        service.accept_implementation(
+            _fasttrack_key_actor(),
+            BOARD_ID,
+            LOOP,
+            ImplementationAcceptance(
+                version=1, qa_status="fasttrack_verified", accept_open_poc_decisions=True
+            ),
+        )
+    assert caught.value.details == {"field": "poc_decision_ids"}
+    assert state.poc_decisions[0].status == "open"
+    assert state.history == {}
+
+
 def _fasttrack_key_actor() -> ActorContext:
     return ActorContext(
         actor_id="actor-1",
@@ -1033,7 +1092,10 @@ def test_fasttrack_key_closes_fasttrack_loop_with_honest_taken_through_audit(
         BOARD_ID,
         LOOP,
         ImplementationAcceptance(
-            version=1, qa_status="fasttrack_verified", accept_open_poc_decisions=True
+            version=1,
+            qa_status="fasttrack_verified",
+            accept_open_poc_decisions=True,
+            poc_decision_ids=["p-1"],
         ),
     )
     assert record["qa_status"] == "fasttrack_verified"

@@ -530,7 +530,7 @@ def test_the_instructions_say_the_three_kinds_and_only_the_last_stops() -> None:
         in OBSTACLE_RULE
     )
     assert "approve_poc_decisions pass decision_id for one OK" in flat
-    assert "excluding missing items unless include_missing is true" in flat
+    assert "missing items are excluded unless include_missing is true" in flat
     assert "Get explicit consent for bulk actions" in flat
 
 

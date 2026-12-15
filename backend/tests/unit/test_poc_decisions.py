@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from app.core.config import Settings
 from app.core.context import DECIDE_SCOPE, ActorContext, EditorDecision
-from app.core.errors import Conflict, Forbidden, NotFound
+from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailure
 from app.db.generated.board import LoopsRow
 from app.repositories.board import BoardRepositories
 from app.schemas.loops import LOOP_STAGES
@@ -663,6 +663,33 @@ def test_answer_all_open_marks_only_open_decisions_by_default_and_is_idempotent(
     assert PocDecisionBulkAnswerRequest().include_missing is False
 
 
+def test_answer_all_open_with_the_ids_shown_answers_those_and_leaves_the_rest(
+    settings: Settings,
+) -> None:
+    world = poc_world(settings)
+    d1 = world.service.record(KEY, BOARD_ID, LOOP, decision(title="First choice"))
+    d2 = world.service.record(KEY, BOARD_ID, LOOP, decision(title="Second choice"))
+    m1 = world.service.record(KEY, BOARD_ID, LOOP, missing(title="Missing key"))
+    result = world.service.answer_all_open(ADA, BOARD_ID, LOOP, only=[d1["id"]])
+    assert (result["answered_keys"], result["left_open_keys"]) == ([d1["key"]], [d2["key"]])
+    assert PocDecisionBulkAnswerOut.model_validate(result).left_open_keys == [d2["key"]]
+    # A missing record is answered only with include_missing; named without it, the call refuses.
+    with pytest.raises(Conflict) as missing_named:
+        world.service.answer_all_open(ADA, BOARD_ID, LOOP, only=[m1["id"]])
+    assert missing_named.value.code == "poc_decisions_changed"
+    assert (missing_named.value.details or {}).get("not_open") == [m1["id"]]
+    both = world.service.answer_all_open(
+        ADA, BOARD_ID, LOOP, include_missing=True, only=[d2["id"], m1["id"]]
+    )
+    assert (both["answered_keys"], both["left_open_keys"]) == ([d2["key"], m1["key"]], [])
+    # A record answered since it was shown refuses the whole call and writes nothing.
+    before = len(world.state.activity)
+    with pytest.raises(Conflict) as answered:
+        world.service.answer_all_open(ADA, BOARD_ID, LOOP, only=[d1["id"]])
+    assert answered.value.code == "poc_decisions_changed"
+    assert len(world.state.activity) == before
+
+
 def test_answer_all_open_refuses_keys_archived_boards_and_read_only_loops(
     settings: Settings,
 ) -> None:
@@ -739,7 +766,11 @@ def test_fasttrack_key_can_answer_ok_on_fasttrack_board_but_never_on_strict_or_w
         "via": "fasttrack_key",
     }
 
-    bulk = world.service.answer_all_open(fasttrack_actor, BOARD_ID, LOOP)
+    # Through a Fasttrack key the bulk names the records the person was shown.
+    with pytest.raises(ValidationFailure) as unnamed:
+        world.service.answer_all_open(fasttrack_actor, BOARD_ID, LOOP)
+    assert unnamed.value.details == {"field": "decision_ids"}
+    bulk = world.service.answer_all_open(fasttrack_actor, BOARD_ID, LOOP, only=[d2["id"]])
     assert bulk["answered_keys"] == [d2["key"]]
     bulk_changes = json.loads(world.state.activity[-1].changes_json)
     assert bulk_changes["taken_through"] == {

@@ -1,24 +1,30 @@
 """``fasttrack_decide`` on the fakes: three-way gate, all seven daily actions, Strict refusal,
-and ``tools/list`` visibility."""
+``tools/list`` visibility, and what every decision names of what the person was shown (the
+revisions, a version, the ids, the stop): refused without it, and refused when it is no longer
+what holds."""
 
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TypeIs
 
 import pytest
+from pydantic import JsonValue
 
 from app.api.mcp import tool_list
 from app.core.config import Settings
 from app.core.context import DECIDE_SCOPE, ActorContext
-from app.core.errors import Forbidden, ValidationFailure
+from app.core.errors import Conflict, Forbidden, ValidationFailure, VersionConflict
 from app.db.generated.board import PocDecisionsRow
 from app.services.agent_tools import fasttrack_decide
 from app.services.auth import AuthService
 from app.services.cards import CardService
 from app.services.loop_documents import LoopDocumentService
+from app.services.loop_documents_review import ANALYSIS_SCOPE_KINDS, ROADMAP_SCOPE_KINDS
 from app.services.loop_history import LoopHistoryService
 from app.services.loop_links import LoopWorkflowLinks
 from app.services.loop_plans import LoopPlanService
@@ -212,6 +218,27 @@ def make_world(
     )
 
 
+def shown_revisions(world: FasttrackWorld, scope: str) -> dict[str, JsonValue]:
+    """The revisions a person reviewing ``scope`` was shown: the current one of each kind."""
+    kinds = ANALYSIS_SCOPE_KINDS if scope == "analysis" else ROADMAP_SCOPE_KINDS
+    return {
+        row.kind: row.id
+        for row in world.state.documents
+        if row.loop_id == LOOP and row.kind in kinds and row.is_current == 1
+    }
+
+
+def _is_mapping(value: object) -> TypeIs[Mapping[str, object]]:
+    return isinstance(value, Mapping)
+
+
+def result_of(answer: Mapping[str, object]) -> Mapping[str, object]:
+    """The service's answer inside a ``fasttrack_decide`` result."""
+    result = answer["result"]
+    assert _is_mapping(result)
+    return result
+
+
 def key_actor(scopes: frozenset[str] = KEY_SCOPES) -> ActorContext:
     return ActorContext(
         actor_id="agent-1",
@@ -273,7 +300,13 @@ def test_fasttrack_decide_performs_daily_actions_with_taken_through_audit(
     an = fasttrack_decide(
         world,
         actor,
-        {"board_id": BOARD_ID, "loop_id": "FT001", "action": "approve_analysis", "note": "Go"},
+        {
+            "board_id": BOARD_ID,
+            "loop_id": "FT001",
+            "action": "approve_analysis",
+            "note": "Go",
+            "revisions": shown_revisions(world, "analysis"),
+        },
     )
     assert an["decided_by"] == "Ada"
     assert an["taken_through"] == {
@@ -336,7 +369,13 @@ def test_fasttrack_decide_performs_daily_actions_with_taken_through_audit(
     rm = fasttrack_decide(
         world,
         actor,
-        {"board_id": BOARD_ID, "loop_id": "FT001", "action": "approve_roadmap", "note": "Ship"},
+        {
+            "board_id": BOARD_ID,
+            "loop_id": "FT001",
+            "action": "approve_roadmap",
+            "note": "Ship",
+            "revisions": shown_revisions(world, "roadmap"),
+        },
     )
     assert rm["action"] == "approve_roadmap"
     assert world.state.loops[LOOP].stage in {"ready", "in_progress"}
@@ -345,21 +384,40 @@ def test_fasttrack_decide_performs_daily_actions_with_taken_through_audit(
     cleared = fasttrack_decide(
         world,
         actor,
-        {"board_id": BOARD_ID, "loop_id": LOOP, "action": "clear_wait", "card_id": "t-wait"},
+        {
+            "board_id": BOARD_ID,
+            "loop_id": LOOP,
+            "action": "clear_wait",
+            "card_id": "t-wait",
+            "version": world.state.cards["t-wait"].version,
+        },
     )
     assert cleared["action"] == "clear_wait"
     assert world.state.cards["t-wait"].waiting_for == "nothing"
     # Mark t-wait complete so Loop can close after confirming human Ticket
     world.state.cards["t-wait"] = world.state.cards["t-wait"].__replace__(completed_at=STAMP)
 
-    # 4. Confirm human Tickets (bulk confirms both t-human and the newly published human Ticket)
+    # 4. Confirm human Tickets: the bulk confirms the ones the person saw, here every open one
+    shown_human: list[JsonValue] = [
+        card.id
+        for card in world.state.cards.values()
+        if card.required_actor == "human" and card.completed_at is None
+    ]
+    assert "t-human" in shown_human
     confirmed = fasttrack_decide(
         world,
         actor,
-        {"board_id": BOARD_ID, "loop_id": LOOP, "action": "confirm_all_tickets", "note": "Done"},
+        {
+            "board_id": BOARD_ID,
+            "loop_id": LOOP,
+            "action": "confirm_all_tickets",
+            "note": "Done",
+            "card_ids": shown_human,
+        },
     )
     assert confirmed["action"] == "confirm_all_tickets"
     assert world.state.cards["t-human"].completed_at == STAMP
+    assert result_of(confirmed)["not_named"] == []
 
     # 5. Close Loop with atomic open POC decision acceptance
     closed = fasttrack_decide(
@@ -369,7 +427,9 @@ def test_fasttrack_decide_performs_daily_actions_with_taken_through_audit(
             "board_id": BOARD_ID,
             "loop_id": LOOP,
             "action": "close_loop",
+            "version": world.state.loops[LOOP].version,
             "accept_open_poc_decisions": True,
+            "decision_ids": ["poc-1"],
             "note": "Verified in dev",
         },
     )
@@ -387,7 +447,13 @@ def test_fasttrack_decide_single_confirm_and_single_poc_and_unknown_action(
     single_confirm = fasttrack_decide(
         world,
         actor,
-        {"board_id": BOARD_ID, "loop_id": LOOP, "action": "confirm_ticket", "card_id": "t-human"},
+        {
+            "board_id": BOARD_ID,
+            "loop_id": LOOP,
+            "action": "confirm_ticket",
+            "card_id": "t-human",
+            "version": 1,
+        },
     )
     assert single_confirm["action"] == "confirm_ticket"
     assert world.state.cards["t-human"].completed_at == STAMP
@@ -411,6 +477,375 @@ def test_fasttrack_decide_single_confirm_and_single_poc_and_unknown_action(
             actor,
             {"board_id": BOARD_ID, "loop_id": LOOP, "action": "reset_scope"},
         )
+
+
+# --- every decision names what the person was shown (KE033) ---------------------------------
+
+
+def decide(world: FasttrackWorld, action: str, **args: JsonValue) -> dict[str, object]:
+    """``fasttrack_decide`` through the key for ``action`` on the Loop, with ``args``."""
+    call: dict[str, JsonValue] = {"board_id": BOARD_ID, "loop_id": LOOP, "action": action}
+    call.update(args)
+    return dict(fasttrack_decide(world, key_actor(), call))
+
+
+def planning(world: FasttrackWorld) -> None:
+    """The Loop under review of its analysis, before any plan."""
+    world.state.loops[LOOP] = world.state.loops[LOOP].__replace__(
+        stage="analysis_review", current_plan_id=None
+    )
+
+
+def settled(world: FasttrackWorld) -> None:
+    """Every delivery Ticket of the Loop completed, so only the POC decisions stand in a close."""
+    for card_id in ("t-human", "t-wait"):
+        world.state.cards[card_id] = world.state.cards[card_id].__replace__(
+            completed_at=STAMP, waiting_for="nothing"
+        )
+
+
+def another_poc(world: FasttrackWorld, record_id: str, sequence: int) -> None:
+    """A POC decision recorded after the person saw the list."""
+    world.state.poc_decisions.append(
+        world.state.poc_decisions[0].__replace__(
+            id=record_id, sequence=sequence, key=f"FT001-POC-00{sequence}", title="Use a queue"
+        )
+    )
+
+
+def another_human_ticket(world: FasttrackWorld, card_id: str) -> None:
+    """A human-only Ticket that came after the person saw the list."""
+    world.state.cards[card_id] = card_row(card_id, "list-a", LOOP).__replace__(
+        kind="ticket", ticket_key="FT001-P01-009", required_actor="human"
+    )
+
+
+@pytest.mark.parametrize(
+    ("action", "args", "argument"),
+    [
+        ("approve_analysis", {}, "revisions"),
+        ("approve_roadmap", {}, "revisions"),
+        ("approve_analysis", {"revisions": {}}, "revisions"),
+        ("confirm_ticket", {"card_id": "t-human"}, "version"),
+        ("clear_wait", {"card_id": "t-wait"}, "version"),
+        ("confirm_all_tickets", {}, "card_ids"),
+        ("approve_poc_decisions", {}, "decision_ids"),
+        ("close_loop", {}, "version"),
+        ("close_loop", {"version": 1, "accept_open_poc_decisions": True}, "decision_ids"),
+    ],
+)
+def test_a_decision_without_what_the_person_was_shown_is_refused_and_changes_nothing(
+    tmp_path: Path,
+    settings: Settings,
+    action: str,
+    args: dict[str, JsonValue],
+    argument: str,
+) -> None:
+    world = make_world(tmp_path, settings)
+    before = (dict(world.state.cards), list(world.state.poc_decisions), len(world.state.activity))
+    with pytest.raises(ValidationFailure) as caught:
+        decide(world, action, **args)
+    assert caught.value.status_code == 422
+    assert caught.value.details == {"argument": argument}
+    after = (dict(world.state.cards), list(world.state.poc_decisions), len(world.state.activity))
+    assert after == before
+    assert world.state.approvals == []
+
+
+@pytest.mark.parametrize(
+    ("action", "args", "argument"),
+    [
+        ("approve_analysis", {"revisions": {"analysis": "x" * 65}}, "revisions"),
+        ("confirm_all_tickets", {"card_ids": [""]}, "card_ids"),
+        ("clear_wait", {"card_id": "t-wait", "version": 1, "stop": "x" * 500}, "stop"),
+        ("confirm_ticket", {"card_id": "t-human", "version": 1, "note": "x" * 5000}, "note"),
+        (
+            "close_loop",
+            {"version": 1, "accept_open_poc_decisions": True, "decision_ids": [""]},
+            "decision_ids",
+        ),
+    ],
+    ids=["revision", "card-id", "stop", "note", "decision-id"],
+)
+def test_an_argument_the_payload_refuses_is_a_422_naming_the_argument(
+    tmp_path: Path,
+    settings: Settings,
+    action: str,
+    args: dict[str, JsonValue],
+    argument: str,
+) -> None:
+    """What the schema of the service's payload refuses is the caller's mistake, named by the
+    tool's own argument, never an error of the server."""
+    world = make_world(tmp_path, settings)
+    with pytest.raises(ValidationFailure) as caught:
+        decide(world, action, **args)
+    assert caught.value.details == {"argument": argument}
+    assert world.state.activity == []
+
+
+def test_an_approval_lands_on_the_revisions_shown_and_never_on_a_newer_one(
+    tmp_path: Path, settings: Settings
+) -> None:
+    world = make_world(tmp_path, settings)
+    planning(world)
+    shown = shown_revisions(world, "analysis")
+    # The analysis is rewritten after the person read it and before the call.
+    world.state.documents = [
+        row.__replace__(is_current=0) if row.id == "doc-an" else row
+        for row in world.state.documents
+    ]
+    world.state.documents.append(
+        document_row("doc-an-2", LOOP, "analysis", revision=2, content="Another brief")
+    )
+    with pytest.raises(Conflict) as stale:
+        decide(world, "approve_analysis", revisions=shown)
+    assert (stale.value.code, stale.value.details) == (
+        "document_stale",
+        {"kind": "analysis", "expected": "doc-an-2"},
+    )
+    assert world.state.approvals == []
+    assert world.state.loops[LOOP].analysis_approval_id is None
+
+    approved = decide(world, "approve_analysis", revisions=shown_revisions(world, "analysis"))
+    (approval,) = world.state.approvals
+    assert json.loads(approval.revisions_json) == {
+        "info": "doc-info",
+        "analysis_ai": "doc-an-ai",
+        "analysis": "doc-an-2",
+    }
+    assert result_of(approved)["id"] == approval.id
+
+
+def test_an_approval_that_leaves_out_a_kind_is_refused(tmp_path: Path, settings: Settings) -> None:
+    world = make_world(tmp_path, settings)
+    planning(world)
+    with pytest.raises(ValidationFailure) as caught:
+        decide(world, "approve_analysis", revisions={"analysis": "doc-an"})
+    assert (caught.value.code, caught.value.details) == (
+        "revisions_required",
+        {"field": "revisions", "missing": ["info", "analysis_ai"]},
+    )
+    assert world.state.approvals == []
+
+
+@pytest.mark.parametrize("action", ["confirm_ticket", "clear_wait"])
+def test_a_ticket_changed_after_the_person_looked_is_a_version_conflict(
+    tmp_path: Path, settings: Settings, action: str
+) -> None:
+    world = make_world(tmp_path, settings)
+    card_id = "t-human" if action == "confirm_ticket" else "t-wait"
+    before = world.state.cards[card_id].__replace__(version=2)
+    world.state.cards[card_id] = before
+    with pytest.raises(VersionConflict) as caught:
+        decide(world, action, card_id=card_id, version=1)
+    assert (caught.value.status_code, caught.value.code) == (409, "version_conflict")
+    assert world.state.cards[card_id] == before
+    assert world.state.activity == []
+
+
+def test_a_loop_changed_after_the_person_looked_is_not_closed(
+    tmp_path: Path, settings: Settings
+) -> None:
+    world = make_world(tmp_path, settings)
+    settled(world)
+    world.state.loops[LOOP] = world.state.loops[LOOP].__replace__(version=2)
+    with pytest.raises(VersionConflict) as caught:
+        decide(world, "close_loop", version=1)
+    assert caught.value.code == "version_conflict"
+    assert world.state.loops[LOOP].stage == "in_progress"
+    assert world.state.history == {}
+
+
+def test_confirm_all_tickets_confirms_only_the_named_and_reports_one_that_came_since(
+    tmp_path: Path, settings: Settings
+) -> None:
+    world = make_world(tmp_path, settings)
+    another_human_ticket(world, "t-later")
+    result = result_of(decide(world, "confirm_all_tickets", card_ids=["t-human"]))
+    assert result["confirmed_count"] == 1
+    assert result["not_named"] == [
+        {"id": "t-later", "ticket_key": "FT001-P01-009", "title": "Card t-later"}
+    ]
+    assert world.state.cards["t-human"].completed_at == STAMP
+    assert world.state.cards["t-later"].completed_at is None
+
+
+def test_confirm_all_tickets_naming_one_that_is_no_longer_open_refuses_the_whole_call(
+    tmp_path: Path, settings: Settings
+) -> None:
+    world = make_world(tmp_path, settings)
+    another_human_ticket(world, "t-later")
+    world.state.cards["t-human"] = world.state.cards["t-human"].__replace__(completed_at=STAMP)
+    with pytest.raises(Conflict) as caught:
+        decide(world, "confirm_all_tickets", card_ids=["t-human", "t-later"])
+    assert caught.value.code == "tickets_changed"
+    assert caught.value.details == {
+        "not_open": ["t-human"],
+        "open": [{"id": "t-later", "ticket_key": "FT001-P01-009", "title": "Card t-later"}],
+    }
+    assert world.state.cards["t-later"].completed_at is None
+    assert world.state.activity == []
+
+
+def test_approve_poc_decisions_answers_only_the_named_and_leaves_one_recorded_since(
+    tmp_path: Path, settings: Settings
+) -> None:
+    world = make_world(tmp_path, settings)
+    another_poc(world, "poc-2", 2)
+    result = result_of(decide(world, "approve_poc_decisions", decision_ids=["poc-1"]))
+    assert (result["answered_keys"], result["left_open_keys"]) == (
+        ["FT001-POC-001"],
+        ["FT001-POC-002"],
+    )
+    assert [row.status for row in world.state.poc_decisions] == ["ok", "open"]
+
+
+def test_approve_poc_decisions_naming_one_answered_since_refuses_the_whole_call(
+    tmp_path: Path, settings: Settings
+) -> None:
+    world = make_world(tmp_path, settings)
+    another_poc(world, "poc-2", 2)
+    world.state.poc_decisions[0] = world.state.poc_decisions[0].__replace__(status="ok")
+    with pytest.raises(Conflict) as caught:
+        decide(world, "approve_poc_decisions", decision_ids=["poc-1", "poc-2"])
+    assert caught.value.code == "poc_decisions_changed"
+    assert caught.value.details == {
+        "not_open": ["poc-1"],
+        "open": [{"id": "poc-2", "key": "FT001-POC-002", "title": "Use a queue"}],
+    }
+    assert world.state.poc_decisions[1].status == "open"
+
+
+def test_a_close_that_accepts_poc_decisions_refuses_when_one_came_since(
+    tmp_path: Path, settings: Settings
+) -> None:
+    world = make_world(tmp_path, settings)
+    settled(world)
+    another_poc(world, "poc-2", 2)
+    with pytest.raises(Conflict) as caught:
+        decide(
+            world,
+            "close_loop",
+            version=world.state.loops[LOOP].version,
+            accept_open_poc_decisions=True,
+            decision_ids=["poc-1"],
+        )
+    assert caught.value.code == "poc_decisions_changed"
+    assert caught.value.details == {
+        "not_open": [],
+        "open": [
+            {"id": "poc-1", "key": "FT001-POC-001", "title": "Use SQLite"},
+            {"id": "poc-2", "key": "FT001-POC-002", "title": "Use a queue"},
+        ],
+    }
+    assert world.state.loops[LOOP].stage == "in_progress"
+    assert [row.status for row in world.state.poc_decisions] == ["open", "open"]
+    assert world.state.history == {}
+
+
+def test_a_close_that_leaves_tickets_refuses_when_a_human_ticket_came_since(
+    tmp_path: Path, settings: Settings
+) -> None:
+    world = make_world(tmp_path, settings)
+    seen_open: list[JsonValue] = ["t-human", "t-wait"]
+    another_human_ticket(world, "t-later")
+    with pytest.raises(Conflict) as caught:
+        decide(
+            world,
+            "close_loop",
+            version=world.state.loops[LOOP].version,
+            accept_unfinished=True,
+            unfinished_ids=seen_open,
+        )
+    assert caught.value.code == "unfinished_changed"
+    assert world.state.loops[LOOP].stage == "in_progress"
+    assert world.state.history == {}
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "KE033 review finding: confirm_all_tickets binds the ids the person saw, not the "
+        "versions, so a Ticket whose text changed after the person looked is still confirmed"
+    ),
+)
+def test_a_bulk_confirmation_of_a_ticket_changed_since_it_was_shown_is_refused(
+    tmp_path: Path, settings: Settings
+) -> None:
+    world = make_world(tmp_path, settings)
+    world.state.cards["t-human"] = world.state.cards["t-human"].__replace__(
+        human_instructions="Also delete the old accounts.", version=2
+    )
+    with pytest.raises(Conflict):
+        decide(world, "confirm_all_tickets", card_ids=["t-human"])
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "KE033 review finding: a close of a Loop with a plan never names its Tickets outside the "
+        "plan, and adding one does not change the Loop's version, so a Ticket the person never "
+        "saw is left not done by the close"
+    ),
+)
+def test_a_close_refuses_when_a_ticket_outside_the_plan_came_since(
+    tmp_path: Path, settings: Settings
+) -> None:
+    world = make_world(tmp_path, settings)
+    settled(world)
+    shown_version = world.state.loops[LOOP].version
+    world.state.cards["u-later"] = card_row("u-later", "list-a", LOOP).__replace__(
+        kind="manual", ticket_key="FT001-UNP-001"
+    )
+    with pytest.raises(Conflict):
+        decide(world, "close_loop", version=shown_version)
+
+
+def stop_wait(world: FasttrackWorld) -> None:
+    """``t-wait`` waits for a line of the Loop's stop list."""
+    world.state.cards["t-wait"] = world.state.cards["t-wait"].__replace__(
+        waiting_stop="Deploy to production"
+    )
+
+
+@pytest.mark.parametrize("given", [None, "Delete data"], ids=["without", "another"])
+def test_a_wait_for_a_stop_is_not_cleared_through_the_key_without_naming_that_stop(
+    tmp_path: Path, settings: Settings, given: str | None
+) -> None:
+    world = make_world(tmp_path, settings)
+    stop_wait(world)
+    args: dict[str, JsonValue] = {"card_id": "t-wait", "version": 1}
+    if given is not None:
+        args["stop"] = given
+    with pytest.raises(Conflict) as caught:
+        decide(world, "clear_wait", **args)
+    assert (caught.value.status_code, caught.value.code) == (409, "stop_not_named")
+    assert caught.value.details == {
+        "stop": "Deploy to production",
+        "ticket_id": "t-wait",
+        "ticket_key": "FT001-P01-003",
+    }
+    card = world.state.cards["t-wait"]
+    assert (card.waiting_for, card.waiting_stop, card.version) == (
+        "decision",
+        "Deploy to production",
+        1,
+    )
+    assert world.state.activity == []
+
+
+def test_a_wait_for_a_stop_is_cleared_through_the_key_naming_it_and_the_row_says_which(
+    tmp_path: Path, settings: Settings
+) -> None:
+    world = make_world(tmp_path, settings)
+    stop_wait(world)
+    decide(world, "clear_wait", card_id="t-wait", version=1, stop="  deploy TO production ")
+    card = world.state.cards["t-wait"]
+    assert (card.waiting_for, card.waiting_stop) == ("nothing", None)
+    (row,) = [row for row in world.state.activity if row.action == "card.wait_cleared"]
+    logged = json.loads(row.changes_json or "{}")
+    assert logged["stop"] == "Deploy to production"
+    assert logged["taken_through"]["via"] == "fasttrack_key"
 
 
 def test_tools_list_hides_fasttrack_decide_without_scope_or_setting() -> None:

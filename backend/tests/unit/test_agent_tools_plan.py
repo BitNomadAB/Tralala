@@ -32,6 +32,7 @@ from app.services.agent_tools import (
 )
 from app.services.loop_documents import LoopDocumentService
 from app.services.loop_documents_human_limits import SIGN_QUESTION_EXAMPLE
+from app.services.loop_documents_review import ANALYSIS_SCOPE_KINDS, ROADMAP_SCOPE_KINDS
 from app.services.loop_generation_instructions import (
     INSTRUCTIONS_CHANGED,
     INSTRUCTIONS_REQUIRED,
@@ -201,8 +202,17 @@ class World:
         self.loop_document.save_info(HUMAN, BOARD_ID, LOOP, write)
 
     def review(self, scope: str, decision: str = "approved") -> None:
+        """A person's review, naming the revisions on screen as the Plan tab does."""
         version = self.state.loops[LOOP].version
-        request = ApprovalRequest.model_validate({"decision": decision, "version": version})
+        kinds = ANALYSIS_SCOPE_KINDS if scope == "analysis" else ROADMAP_SCOPE_KINDS
+        revisions = {
+            kind: row.id
+            for kind in kinds
+            if (row := self.repos.documents.current(LOOP, kind)) is not None
+        }
+        request = ApprovalRequest.model_validate(
+            {"decision": decision, "version": version, "revisions": revisions}
+        )
         self.loop_document.review(HUMAN, BOARD_ID, LOOP, scope, request)
 
 

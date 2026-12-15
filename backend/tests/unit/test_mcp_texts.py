@@ -41,7 +41,12 @@ from app.api.mcp_protocol import (
 )
 from app.core.config import Settings, checked_public_url
 from app.core.context import DECIDE_SCOPE, MEMBER_TOKEN_SCOPES, SCOPES, ActorContext
-from app.services.agent_tools_fasttrack import FASTTRACK_DECIDE_ACTIONS
+from app.services.agent_tools_fasttrack import (
+    FASTTRACK_ACTION_RULE,
+    FASTTRACK_DECIDE_ACTIONS,
+    FASTTRACK_DECIDE_RULE,
+    FASTTRACK_SHOWN_RULE,
+)
 
 PUBLIC_DOCS = Path(__file__).resolve().parents[3] / "public_docs"
 FRONTEND = PUBLIC_DOCS.parent / "frontend" / "src"
@@ -432,6 +437,28 @@ def test_decision_guidance_matches_the_worker_catalogue(settings: Settings) -> N
     assert "`scope_version`" in rest and "`editable_scopes`" in rest
     assert "No MCP tool edits a key" in rest
     assert "Review QA" in workflow and "fasttrack_verified" in workflow
+
+
+def test_every_text_with_the_fasttrack_rules_says_a_decision_names_what_was_shown(
+    settings: Settings,
+) -> None:
+    """Where an agent reads the Fasttrack rules before its first call (the server's instructions,
+    the workflow and the part of the tools document above the tools), it reads that every
+    decision names what the person was shown, between the rule and the actions."""
+    decide, shown, action = (
+        _flat(rule) for rule in (FASTTRACK_DECIDE_RULE, FASTTRACK_SHOWN_RULE, FASTTRACK_ACTION_RULE)
+    )
+    surfaces = {
+        "instructions": _flat(mcp.INSTRUCTIONS),
+        "workflow": _flat(document_text("/llms/workflow.md", settings)),
+        "tools": _flat(document_text("/llms/tools.md", settings).split("## The tools")[0]),
+    }
+    for name, surface in surfaces.items():
+        assert decide in surface and shown in surface and action in surface, name
+        assert surface.index(decide) < surface.index(shown) < surface.index(action), name
+    for named in ("revisions", "version", "card_ids", "decision_ids", "stop", "409"):
+        assert named in shown, named
+    assert "a close is final" in action
 
 
 def test_the_entry_says_how_to_check_the_connection(settings: Settings) -> None:
