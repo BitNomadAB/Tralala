@@ -92,8 +92,9 @@ class BoardDatabaseManager:
         return self.settings.boards_dir / self.validate_board_id(board_id) / "attachments"
 
     def snapshot(self, board_id: str, target: Path) -> None:
-        """A consistent copy of the board's database at ``target`` (SQLite's online backup)."""
-        snapshot_database(self.path(board_id), target)
+        """A consistent copy of the board's database at ``target`` (SQLite's online backup), which
+        appears under ``target`` only once complete (``snapshot_database``)."""
+        snapshot_database(self.path(board_id), target, profile=self.settings.file_profile)
 
     def exists(self, board_id: str) -> bool:
         try:
