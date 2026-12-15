@@ -140,7 +140,9 @@ implementation of a Loop with a plan. Resetting, QA, closing or cancelling a Loo
 and editing the Info are never offered; they stay in Tralala. The answer is taken as the key's
 owner, through the same checks as in Tralala, and only after the setting, the right on the key and
 the owner's account are checked again on the call that brings it; a revision or a Ticket that
-changed in between is asked again. The history row of such a decision names the key it came
+changed in between is asked again. A wait for a line of the Loop's stop list shows that line in
+the question, so the person sees which stop they let pass, and a wait moved to another line since
+is asked again. The history row of such a decision names the key it came
 through (`taken_through`), the board shows "decided in a coding session through the key …", and a
 decision on a Ticket gets one comment saying so.
 

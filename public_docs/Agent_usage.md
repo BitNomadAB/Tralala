@@ -979,7 +979,8 @@ right is the question a form for your person to answer in their editor (below). 
   (`whoami` says both under `editor_decisions`) and your client declared the mode `form`, the
   analysis, the RoadMap, a wait, a person's task and the implementation of a Loop with a plan come
   as `elicitation/create` in mode `form` instead: a message naming the Loop's and the Ticket's keys
-  and the revision, and a `requestedSchema` with the choice `decision` (`approve` or
+  and the revision (for a wait for a line of the stop list, also that line, never the wait's
+  reason), and a `requestedSchema` with the choice `decision` (`approve` or
   `request_changes`, `clear` or `keep`, `confirm` or `not_yet`, `accept` or `reject`) and an
   optional `feedback` of at most 500 characters. Your client shows it to your person; their answer
   is their decision. Tralala cannot tell who sent the answer, so the rule is yours to keep: never
