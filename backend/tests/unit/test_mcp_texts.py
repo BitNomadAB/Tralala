@@ -456,7 +456,16 @@ def test_every_text_with_the_fasttrack_rules_says_a_decision_names_what_was_show
     for name, surface in surfaces.items():
         assert decide in surface and shown in surface and action in surface, name
         assert surface.index(decide) < surface.index(shown) < surface.index(action), name
-    for named in ("revisions", "version", "card_ids", "decision_ids", "stop", "409"):
+    for named in (
+        "revisions",
+        "version",
+        "card_versions",
+        "decision_ids",
+        "unfinished_ids",
+        "outside the plan",
+        "stop",
+        "409",
+    ):
         assert named in shown, named
     assert "a close is final" in action
 

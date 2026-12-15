@@ -852,7 +852,9 @@ def test_the_bulk_ok_through_a_key_marks_every_record_it_answers(settings: Setti
     world.checks.workflow_modes = {BOARD_ID: "fasttrack"}
     first = world.service.record(KEY, BOARD_ID, LOOP, decision(title="First"))
     second = world.service.record(KEY, BOARD_ID, LOOP, decision(title="Second"))
-    world.service.answer_all_open(FASTTRACK_DESKTOP, BOARD_ID, LOOP)
+    world.service.answer_all_open(
+        FASTTRACK_DESKTOP, BOARD_ID, LOOP, only=[first["id"], second["id"]]
+    )
     rows = {row.id: row for row in world.state.poc_decisions}
     for recorded in (first, second):
         row = rows[recorded["id"]]
