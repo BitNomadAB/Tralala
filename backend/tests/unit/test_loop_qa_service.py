@@ -444,6 +444,9 @@ def test_a_persons_close_with_an_open_ticket_outside_the_plan_is_unchanged(
     assert record["qa_status"] == "fasttrack_verified"
     assert record["unplanned_open"] == [OUTSIDE_OPEN]
     assert state.cards["u-1"].completed_at is None
+    # Only a close through a Fasttrack key names them, so only it records them.
+    (decision,) = [row for row in state.approvals if row.scope == "implementation"]
+    assert "unfinished_outside_plan" not in json.loads(decision.revisions_json)
 
 
 def test_acceptance_without_an_active_plan_needs_approval(tmp_path: Path) -> None:

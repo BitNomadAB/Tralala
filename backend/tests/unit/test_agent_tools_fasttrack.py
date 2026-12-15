@@ -436,6 +436,7 @@ def test_fasttrack_decide_performs_daily_actions_with_taken_through_audit(
     assert closed["action"] == "close_loop"
     assert world.state.loops[LOOP].stage == "completed"
     assert world.state.poc_decisions[0].status == "ok"
+    assert "unfinished_outside_plan" not in implementation_record(world)
 
 
 def test_fasttrack_decide_single_confirm_and_single_poc_and_unknown_action(
@@ -819,6 +820,7 @@ def test_a_close_refuses_when_a_ticket_outside_the_plan_came_since(
         unfinished_ids=["u-later"],
     )
     assert world.state.loops[LOOP].stage == "completed"
+    assert implementation_record(world)["unfinished_outside_plan"] == ["FT001-UNP-001"]
     assert world.state.cards["u-later"].completed_at is None
 
 
@@ -872,10 +874,21 @@ def test_a_close_names_open_tickets_of_the_plan_and_outside_it_and_each_check_se
         )
     )
     assert world.state.loops[LOOP].stage == "completed"
+    record = implementation_record(world)
+    assert record["unfinished"] == ["FT001-P01-002", "FT001-P01-003"]
+    assert record["unfinished_outside_plan"] == ["FT001-UNP-001"]
     assert [entry.get("id") for entry in details_list(result, "unfinished")] == [
         "t-human",
         "t-wait",
     ]
+
+
+def implementation_record(world: FasttrackWorld) -> Mapping[str, object]:
+    """What the implementation decision of the Loop recorded beside the approval."""
+    (row,) = [row for row in world.state.approvals if row.scope == "implementation"]
+    found: object = json.loads(row.revisions_json)
+    assert _is_mapping(found)
+    return found
 
 
 def details_list(details: Mapping[str, object], name: str) -> list[Mapping[str, object]]:
