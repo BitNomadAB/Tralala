@@ -187,7 +187,8 @@ def validate_board(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    ctx.actor.require("boards:read")
+    # Table names, row counts and integrity findings describe the inside of the installation.
+    ctx.actor.require("boards:admin")
     return ok(request, ctx.services.backup.validate(board_id))
 
 
@@ -208,7 +209,7 @@ def list_backups(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    ctx.actor.require("boards:read")
+    ctx.actor.require("boards:admin")
     return ok(request, ctx.services.backup.list(board_id))
 
 

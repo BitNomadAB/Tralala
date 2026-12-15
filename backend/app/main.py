@@ -248,7 +248,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "idempotency": True,
                     "optimistic_concurrency": True,
                 },
-                "migrations": request.app.state.services.migrations.status(),
+                # The schema revisions say which upgrade the installation is on: an
+                # administrator's to know, and nobody else needs them to work.
+                **(
+                    {"migrations": request.app.state.services.migrations.status()}
+                    if ctx.actor.is_admin
+                    else {}
+                ),
                 **(
                     {}
                     if bootstrap_file is None
