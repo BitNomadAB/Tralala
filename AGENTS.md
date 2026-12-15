@@ -20,7 +20,8 @@ message broker.
    `BoardDatabaseManager`, `Registry`, a connection or SQL text of its own. `services/lists.py` and
    `services/auth.py` are the references. `tests/unit/test_service_layer.py` holds the line: a
    service module that imports SQLAlchemy or `app.storage`, or calls `text`/`exec_driver_sql`,
-   fails, and only the composition root (`services/__init__.py`) builds storage objects.
+   fails, and only the composition root (`services/__init__.py`) builds storage objects; it holds
+   no SQL text either and reads through the units of work.
 2. **Board isolation.** A board's data lives only in `data/boards/{uuid}/board.sqlite`. A board id
    is always a UUID resolved through `BoardDatabaseManager`; never build a path from user text.
 2b. **A Loop owns its Kanban.** Boards contain Loops; loops contain lists, Tickets, documents,

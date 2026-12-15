@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from functools import lru_cache
 from pathlib import Path
 
@@ -18,6 +18,7 @@ from ..core.integrity import (
     snapshot_problem,
     unreadable_problem,
 )
+from ..core.platform import partial_path, replace_file
 from ..core.pragmas import (
     AFTER_RESTORE_PRAGMAS,
     CLOSE_PRAGMAS,
@@ -164,18 +165,32 @@ def connect_untrusted(path: Path) -> sqlite3.Connection:
     return connection
 
 
-def snapshot_database(source: Path, target: Path) -> None:
-    """Create a transactionally consistent copy using SQLite's online backup API."""
+def snapshot_database(source: Path, target: Path, *, profile: str) -> None:
+    """Create a transactionally consistent copy using SQLite's online backup API.
+
+    The copy is written under ``partial_path(target)`` and moved onto ``target`` only once it is
+    complete and closed, so a file under the final name is always a whole snapshot. A failure
+    removes the temporary file and raises; a temporary file a stopped process left behind under
+    that name is replaced, never copied into.
+    """
     target.parent.mkdir(parents=True, exist_ok=True)
-    src = sqlite3.connect(source, timeout=BUSY_TIMEOUT_MS / 1000)
+    partial = partial_path(target)
+    partial.unlink(missing_ok=True)
     try:
-        dst = sqlite3.connect(target)
+        src = sqlite3.connect(source, timeout=BUSY_TIMEOUT_MS / 1000)
         try:
-            src.backup(dst)
+            dst = sqlite3.connect(partial)
+            try:
+                src.backup(dst)
+            finally:
+                dst.close()
         finally:
-            dst.close()
-    finally:
-        src.close()
+            src.close()
+        replace_file(partial, target, profile=profile)
+    except BaseException:
+        with suppress(OSError):
+            partial.unlink(missing_ok=True)
+        raise
 
 
 def check_snapshot(path: Path) -> SnapshotProblem | None:

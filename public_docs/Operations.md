@@ -77,8 +77,9 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" "$TRALALA/boards/<board id>/ba
 curl -s -H "Authorization: Bearer $TOKEN" "$TRALALA/boards/<board id>/backups"
 ```
 
-To keep copies off the machine, copy `<data>/backups/` (each file is complete when it appears) and
-the registry snapshots in it. Do not copy the live `*.sqlite` files of a running stack: a copy taken
+To keep copies off the machine, copy `<data>/backups/` (each file is complete when it appears under
+its name; one still being written ends in `.partial` and is ignored, so leave it out) and the
+registry snapshots in it. Do not copy the live `*.sqlite` files of a running stack: a copy taken
 mid-write may not open.
 
 ## Restoring a board from a backup
