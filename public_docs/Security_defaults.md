@@ -156,9 +156,11 @@ Loop page and in the board's activity.
 
 What follows for the person: give the right only to a key used in sessions you watch, on a
 machine you control, and revoke the key, or ask the operator to switch the setting off, as soon as
-you doubt it. A decision taken through a key can be undone the usual way, by resetting the scope
-or answering the wait again, and resetting, QA, closing a Loop and issuing keys still need a
-signed-in person. The form asks for no secret and carries no address.
+you doubt it. A decision taken through the form can be undone the usual way, by resetting the
+scope or answering the wait again, and the form never offers resetting, QA, closing a Loop or
+issuing keys. A close through a Fasttrack key is different: it is final
+([Fasttrack boards and chat-driven decisions](#fasttrack-boards-and-chat-driven-decisions)). The
+form asks for no secret and carries no address.
 
 ### Fasttrack boards and chat-driven decisions
 
@@ -192,6 +194,46 @@ client chat before the model called `fasttrack_decide` — that trust boundary i
 deciding in the editor above, and is why Fasttrack mode and `loops:decide` are opt-in and
 board-scoped.
 
+**Every decision names what the person was shown.** The server cannot see the conversation, so
+each call names what the coding session showed the person, and the decision lands on that or on
+nothing:
+
+- an approval names the revision of every document it covers (`revisions`): one left out is
+  `422 revisions_required`, and a revision written since is `409 document_stale`;
+- confirming a person's Ticket and clearing a wait name the Ticket's `version`, and a close names
+  the Loop's; a change since is `409 version_conflict`;
+- confirming a person's Tickets together names them (`card_ids`): only those are confirmed, an
+  open one not named is left and reported under `not_named`, and a named one that is no longer
+  open refuses the call (`409 tickets_changed`);
+- an OK on several POC decisions names them (`decision_ids`): only those are answered, one not
+  named is left and reported under `left_open_keys`, and a named one that is no longer open
+  refuses the call (`409 poc_decisions_changed`); a close that accepts the open POC decisions
+  names exactly the ones open now;
+- clearing a wait that names a line of the Loop's stop list names that line (`stop`), or is
+  refused with `409 stop_not_named` and the line.
+
+The history row of every cleared wait that named a stop says which stop was passed, whoever
+cleared it. This ties the record to what the call names; it cannot prove that a person saw it.
+
+**A close is final.** `close_loop` finalizes the Loop in the same transaction: its history
+snapshot is written and the Loop is read-only from then on, apart from comments on its Tickets.
+Nothing undoes it, unlike an approval, which a reset withdraws. With `accept_unfinished` a close may
+leave unfinished the delivery Tickets it names (`unfinished_ids`, exactly the ones open, or
+`409 unfinished_changed`), and each of them reads as not done once the Loop is completed. Calling
+open Tickets done with the acceptance (`completed_tickets`) stays a signed-in person's. Tickets
+outside the plan never hold up a close of a Loop with a plan; the answer lists the ones still open
+under `unplanned_open`.
+
+**A RoadMap approved as it is handed in.** On a Fasttrack board a Loop may run the execution
+policy `analysis_gate` or `autopilot` (a Strict board always enforces `gated`). Under
+`analysis_gate`, a valid RoadMap handed in after the analysis was approved is approved and
+published in the same transaction; under `autopilot`, a RoadMap handed in on a current, complete
+analysis approves that analysis too. The approval records whoever handed the RoadMap in as its
+approver, so a key that writes it with `write_roadmap` is recorded as the approver (a board agent's
+RoadMap names the agent). This needs neither `TRALALA_EDITOR_DECISIONS` nor `loops:decide`, only
+`loops:generate`: the person's consent is the policy itself, which only a signed-in person chooses,
+as the board's default or for one Loop.
+
 ## What a worker key can do
 
 A key a person issues for their coding agent works the boards through the tools of the worker
@@ -201,7 +243,9 @@ described by `/llms/tools.md`, which `/llms.txt` links), within the scopes it wa
 - read boards, Loops, documents, Tickets, their attached files and notes, and search them;
 - open a Loop and write its Info while the Loop is still `draft` or `analysis_review`;
 - hand in its own analysis, RoadMap or brief for people, or ask a board agent for one; each waits
-  for a person's approval like any other;
+  for a person's approval like any other, except a RoadMap on a Fasttrack Loop whose policy is
+  `analysis_gate` or `autopilot`, which is approved as it is handed in
+  ([Fasttrack boards and chat-driven decisions](#fasttrack-boards-and-chat-driven-decisions));
 - assign, move and comment on Tickets, write their summaries, say what a Ticket waits for, complete
   a Ticket that is ready and not a person's, and add a follow-up outside the plan;
 - write notes on a Loop and ask the board's agents for advice in a discussion;
@@ -232,11 +276,26 @@ approving or rejecting a proposal for the board's reference material, sending a 
 from the review column, finalizing or cancelling a Loop, and issuing or rotating a key are human
 decisions. They
 reject tokens with `403 human_action_required` regardless of scope, and they are not registered as
-worker tools. The one exception is the person's own answer to the form of
-[Deciding in the editor](#deciding-in-the-editor), for five of them and only with both switches on;
-a reset, QA, finalizing or cancelling a Loop and issuing a key refuse even that. Approvals bind to exact document revision ids, so a changed input invalidates them. A
-token never replaces a current approval either: over an approved analysis or RoadMap a person
-requests changes or resets it first.
+worker tools, with two opt-in exceptions, each needing the installation's setting and a key with
+`loops:decide` from an enabled owner:
+
+- the person's own answer to the form of [Deciding in the editor](#deciding-in-the-editor), for
+  five of them; a reset, QA, finalizing or cancelling a Loop and issuing a key refuse even that;
+- `fasttrack_decide` on a Fasttrack board
+  ([Fasttrack boards and chat-driven decisions](#fasttrack-boards-and-chat-driven-decisions)):
+  approving the analysis or the RoadMap, confirming a person's Tickets, clearing a wait, an OK on
+  POC decisions and closing a Loop, which finalizes it, may leave the Tickets it names unfinished
+  and cannot be undone. Each call names what the person was shown. A reset, formal QA, cancelling
+  a Loop, the stop list, the work instruction, calling Tickets done with the acceptance and issuing
+  a key refuse even that.
+
+On a Fasttrack board a Loop whose policy is `analysis_gate` or `autopilot` also approves a RoadMap
+a key hands in, with the key as approver, and under `autopilot` the analysis it was planned from
+([the same section](#fasttrack-boards-and-chat-driven-decisions)). Approvals bind to exact
+document revision ids, so a changed input invalidates them, and an approval names the revision of
+every document it covers (`422 revisions_required` otherwise), so it never lands on a text written
+after the reviewer read it. A token never replaces a current approval either: over an approved
+analysis or RoadMap a person requests changes or resets it first.
 
 A key records POC decisions and what is missing from a person, and a wait it sets may name a line
 of the Loop's stop list, but the answer to a POC decision and the stop list itself are a person's:

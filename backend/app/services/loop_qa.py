@@ -236,11 +236,16 @@ class LoopQaService:
         A Loop without a plan (``without_plan``) closes in this one decision
         (``_close_without_plan``); a Loop with a plan goes on to its QA.
 
-        A person may also accept it in the editor through a key with the right (AGENTS.md rule
-        11a), but only the plain acceptance that hands the Loop to its QA: closing a Loop, passing
-        QA with it or leaving Tickets unfinished stays a decision in Tralala. Calling Tickets done
-        is a signed-in person's own session only (``require_human``): no key carries it, the
-        editor form and a Fasttrack key included."""
+        A key carries it in two ways (AGENTS.md rule 11a). The editor form takes only the plain
+        acceptance that hands the Loop to its QA: closing a Loop, passing QA with it, leaving
+        Tickets unfinished and accepting POC decisions are refused to it. A Fasttrack key on a
+        Fasttrack board may also close the Loop: ``fasttrack_verified`` with a plan, or a Loop
+        without a plan, leaving unfinished the open Tickets it names (``unfinished_ids``) and
+        marking OK the open POC decisions it names, exactly those (``poc_decision_ids``); formal
+        QA (``passed``) stays a signed-in person's. Such a close is final: it finalizes the Loop
+        in the same writer (``LoopHistoryService.finalize``), and nothing undoes it. Calling
+        Tickets done (``completed_tickets``) is a signed-in person's own session only
+        (``require_human``): no key carries it, the editor form and a Fasttrack key included."""
         actor.require_person_or_editor_decision("Accepting implementation as complete")
         actor.require("loops:review")
         if payload.completed_tickets:
