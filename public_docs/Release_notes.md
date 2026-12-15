@@ -31,6 +31,16 @@ Read this one before upgrading an installation that a script reads:
 
 Read this one before upgrading an installation that a coding agent connects to:
 
+- **A search across every board answers at most 200 Tickets and says when more matched.** `GET
+  /search` and `search_tickets` without a board read the open Loops of the 25 most recently changed
+  boards; they now stop at 200 hits in all, and `meta.has_more` (`truncated` for `search_tickets`,
+  whose `next_step` then says so first) is true when more Tickets matched. A board whose database
+  cannot be read is skipped there and in the search field, as the inbox already skips it, instead
+  of failing the whole search.
+- **The log's public export holds nothing a person typed.** The file says whether the administrator
+  searched for text, not the text, and an error from the browser keeps its name only when it is a
+  plain identifier and its route only when it is one of the web's route patterns; anything else
+  reads `[withheld]`. The full export is unchanged.
 - **The people a key may assign no longer carry a role.** `read_board` and `GET
   /boards/{id}/actors` answer each person with an id, a name and a type; the role, which named the
   installation's administrators to every key that reads a board, is gone. Assigning works as

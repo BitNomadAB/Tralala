@@ -72,6 +72,7 @@ def search_all_boards(
         {
             "board_count": result["board_count"],
             "loop_count": result["loop_count"],
+            "has_more": result["has_more"],
             "query": q,
         },
     )

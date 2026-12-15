@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from pydantic import JsonValue
@@ -23,12 +25,15 @@ from app.services.private_log import (
     BUILD_UNKNOWN,
     EXPORT_MAX_ROWS,
     KEEP_DAYS_CHANGED,
+    WEB_ROUTE_PATTERNS,
     Installation,
     LogFilters,
     PrivateLogService,
     extra_object,
     log_export,
     public_path,
+    public_web_error_type,
+    public_web_path,
     row_out,
     selection,
     trace_frames,
@@ -468,12 +473,28 @@ def test_the_file_names_its_day_and_form_and_its_head_the_selection() -> None:
             "to": "2026-12-03T23:59:59.999Z",
             "outcome": None,
             "status": 404,
-            "q": "ok",
+            # What the administrator typed is not in a file anyone may read; that they did is.
+            "text_filter": True,
         },
         "row_count": 0,
         "truncated": False,
         "installation": dict(INSTALLATION),
     }
+    assert "ok" not in json.dumps(content["filters"])
+
+
+def test_the_full_file_names_the_free_text_and_the_public_one_says_when_there_was_none() -> None:
+    log, _ = service(entry(1))
+    _, full = exported(log, LogFilters(q=" Ada's key "), form="full")
+    filters = full["filters"]
+    assert isinstance(filters, dict)
+    assert filters["q"] == "Ada's key"
+    assert "text_filter" not in filters
+    _, public = exported(log)
+    filters = public["filters"]
+    assert isinstance(filters, dict)
+    assert filters["text_filter"] is False
+    assert "q" not in filters
 
 
 def test_the_file_holds_the_rows_the_filters_match_newest_first() -> None:
@@ -517,6 +538,95 @@ def test_the_full_form_carries_every_column() -> None:
     assert row["error_message"] == "Ada's card failed"
     assert row["extra"] == {"board_id": "b-1"}
     assert row["path"] == f"/api/v1/boards/{BOARD}/cards/{CARD}/move"
+
+
+def web_entry(minute: int, *, name: str, route: str) -> NewLogEntry:
+    """A row from the web as ``web_errors.web_entry`` writes it: the error's name and the route."""
+    return entry(
+        minute,
+        "web_error_caught",
+        outcome="error",
+        status=None,
+        duration_ms=None,
+        path=route,
+        texts={"level": "ERROR", "error_type": name, "error_message": "x"},
+    ).__replace__(source="web", method=None)
+
+
+def public_rows(log: PrivateLogService) -> list[dict[str, JsonValue]]:
+    _, content = exported(log)
+    rows = content["rows"]
+    assert isinstance(rows, list)
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def test_a_web_row_keeps_an_identifier_and_a_known_route_and_withholds_other_text() -> None:
+    """Both are text a signed-in member sent: the public file keeps them only in a shape that
+    cannot hold what someone typed."""
+    log, _ = service(
+        web_entry(1, name="TypeError", route="/boards/:boardId/loops/:loopId"),
+        web_entry(2, name="Ada's password is hunter2", route="/boards/Ada's secret plan"),
+        web_entry(3, name="string", route="*"),
+        web_entry(4, name="Error", route=f"/boards/{BOARD}"),
+    )
+    found = [(row["error_type"], row["path"]) for row in public_rows(log)]
+    assert found == [
+        ("Error", "[withheld]"),
+        ("string", "*"),
+        ("[withheld]", "[withheld]"),
+        ("TypeError", "/boards/:boardId/loops/:loopId"),
+    ]
+    # The full form keeps what was stored.
+    _, content = exported(log, form="full")
+    rows = content["rows"]
+    assert isinstance(rows, list)
+    assert [row["path"] for row in rows if isinstance(row, dict)][2] == "/boards/Ada's secret plan"
+
+
+def test_a_server_row_keeps_its_type_and_its_path_with_the_ids_hidden() -> None:
+    log, _ = service(detailed(1).__replace__(error_type="sqlite3.OperationalError"))
+    [row] = public_rows(log)
+    assert row["error_type"] == "sqlite3.OperationalError"
+    assert row["path"] == "/api/v1/boards/{id}/cards/{id}/move"
+
+
+@pytest.mark.parametrize(
+    ("given", "kept"),
+    [
+        ("TypeError", "TypeError"),
+        ("$Error_2", "$Error_2"),
+        ("undefined", "undefined"),
+        ("Type Error", "[withheld]"),
+        ("Error: secret", "[withheld]"),
+        ("2Error", "[withheld]"),
+        ("A" * 100, "A" * 100),
+        ("A" * 101, "[withheld]"),
+        ("TypeError\n", "[withheld]"),
+        (None, None),
+    ],
+)
+def test_a_web_error_type_is_kept_only_as_an_identifier(
+    given: str | None, kept: str | None
+) -> None:
+    assert public_web_error_type(given) == kept
+
+
+def test_a_web_path_is_kept_only_as_a_route_pattern() -> None:
+    assert [public_web_path(pattern) for pattern in WEB_ROUTE_PATTERNS] == list(WEB_ROUTE_PATTERNS)
+    assert public_web_path("/boards/:boardId/") == "[withheld]"
+    assert public_web_path("/settings/log?q=Ada") == "[withheld]"
+    assert public_web_path(None) is None
+
+
+def test_the_route_patterns_are_the_ones_the_web_declares() -> None:
+    """``ROUTE_PATTERNS`` in the web's ``routePatterns.ts`` is the list a caught error's route is
+    chosen from; a route the web adds must be added here, or its rows read ``[withheld]``."""
+    source = (
+        Path(__file__).resolve().parents[3] / "frontend" / "src" / "app" / "routePatterns.ts"
+    ).read_text(encoding="utf-8")
+    declared = re.search(r"export const ROUTE_PATTERNS = \[(.*?)\] as const;", source, re.S)
+    assert declared is not None
+    assert tuple(re.findall(r'"([^"]*)"', declared.group(1))) == WEB_ROUTE_PATTERNS
 
 
 def test_a_path_without_an_id_is_kept_and_a_missing_path_stays_missing() -> None:

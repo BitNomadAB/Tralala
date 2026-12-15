@@ -227,8 +227,11 @@ the installation.
   more matched. Its head says when it was made, the form, the filters as applied and the
   installation (the build, the schema revisions, the Python and SQLite versions and the platform
   profile). `form=public`, the default, leaves out `actor_id`, `error_message` and `extra` and
-  turns every id in a path into `{id}`; `form=full` holds every field. Another form is
-  `422 validation_failed`.
+  turns every id in a path into `{id}`; its filters say only whether a text search was used
+  (`text_filter`), never the text (`q`). A row from the web (`source: "web"`) keeps its
+  `error_type` only when it is an identifier and its `path` only when it is one of the web's route
+  patterns (`/boards/:boardId`); otherwise each is `[withheld]`. `form=full` holds every field and
+  the filters' `q`. Another form is `422 validation_failed`.
 - **How long.** `GET /log/settings` answers `keep_days`, `default_keep_days`
   (`TRALALA_LOG_KEEP_DAYS`), `min_days` (1), `max_days` (3650) and `max_rows`
   (`TRALALA_LOG_MAX_ROWS`, 0 for no ceiling). `PUT` sets `keep_days` within those bounds
@@ -1554,14 +1557,19 @@ counters and the error text only, so clients refetch the comment instead of read
 | Method | Path | Scope |
 | --- | --- | --- |
 | GET | `/boards/{board_id}/loops/{loop_id}/search?q=&label=&priority=&overdue=&completed=&list_id=&include_archived=` | `cards:read` |
-| GET | `/search?q=` (all active boards) | `cards:read` |
+| GET | `/search?q=&limit=` (all active boards; `limit` per Loop, 1 to 50, default 10) | `cards:read` |
 | GET | `/find?q=` (all active boards, in groups, and the project boards by name) | `cards:read`; discussions with `discussions:read` |
 | GET | `/boards/{board_id}/activity?entity_type=&entity_id=&actor_type=&action=` (a private thread's entries only for a signed-in person and its participants) | `boards:read` + `cards:read` |
 
 `q` is matched without the spaces around it. In a Loop's search a blank `q` (empty or only
 whitespace) is no text filter, so the other filters alone decide; `meta.engine` says whether the
 text was matched by the board's FTS5 index (`fts5`) or by `LIKE` (`like`). The App-wide search needs
-text and answers a blank `q` with `422 validation_failed`.
+text and answers a blank `q` with `422 validation_failed`. It reads the open Loops of the 25 most
+recently changed active boards and answers at most 200 hits in all, board by board and Loop by
+Loop; `meta.has_more` is true when more Tickets matched, because the 200 or a Loop's `limit` cut
+the answer, and `meta.loop_count` says how many Loops were searched. A board whose database is
+missing or cannot be read is skipped there and in `GET /find`, so one broken board never fails a
+search across boards.
 
 `GET /find` is the search field in the header. It reads `q` (at most 200 characters; blank is
 `422 validation_failed`) as an id first, letter case ignored: a Ticket key, a Loop key, a POC
@@ -1581,7 +1589,9 @@ without opening any board, so they are not bound by the 25. The answer:
 | `boards_truncated`, `discussions_truncated`, `tickets_truncated` | true when the group had more than the 8 rows it shows, the newest first |
 | `board_count`, `truncated` | how many boards were read, and true when more were left out |
 
-`search_tickets` finds an id the same way (below).
+`search_tickets` finds an id the same way (below). Across every board it answers what the
+App-wide search answers, cut to its `limit`, and `truncated` is true when more Tickets matched;
+`next_step` then says so first.
 
 ## Worker tools (MCP and `/llms.txt`)
 

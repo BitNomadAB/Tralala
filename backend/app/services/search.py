@@ -10,10 +10,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
-from typing import NotRequired, TypedDict
+from typing import Final, NotRequired, TypedDict
 
 from ..core.dates import iso_utc
-from ..core.errors import NotFound, ValidationFailure
+from ..core.errors import NotFound, ServiceUnavailable, ValidationFailure
 from ..db.generated.board import CardsRow, LabelsRow, LoopsRow
 from ..repositories.board import BoardUnitOfWork
 from ..repositories.cards import CardCounts
@@ -55,10 +55,18 @@ class SearchPage(TypedDict):
     """``fts5`` when the text was matched by the index, else ``like``."""
 
 
+GLOBAL_SEARCH_LIMIT: Final = 200
+"""The most hits one search across boards answers, over every board and Loop together."""
+
+
 class GlobalSearch(TypedDict):
     items: list[SearchHit]
     board_count: int
     loop_count: int
+    """How many open Loops were searched before the answer was full."""
+    has_more: bool
+    """More Tickets match than the answer holds: :data:`GLOBAL_SEARCH_LIMIT` cut it, or a Loop
+    had more hits than its share (``limit_per_loop``)."""
     query: str
     engine: str
     """``fts5`` when every Loop searched was matched by its index, ``like`` when none was,
@@ -190,46 +198,67 @@ class SearchService:
         }
 
     def global_search(
-        self, *, q: str, limit_per_loop: int = 10, max_boards: int = 25
+        self,
+        *,
+        q: str,
+        limit_per_loop: int = 10,
+        max_boards: int = 25,
+        limit: int = GLOBAL_SEARCH_LIMIT,
     ) -> GlobalSearch:
         """Every open Loop of the most recently updated active project boards (the global board
-        holds threads, not Loops, so it is never one of them); a board or Loop that is gone by the
-        time it is searched is skipped. Blank text is refused, as an empty ``q`` is at the route:
-        a Loop's search would read it as no filter and answer every Ticket."""
+        holds threads, not Loops, so it is never one of them), at most ``limit_per_loop`` hits a
+        Loop and ``limit`` in all, in board and Loop order; ``has_more`` says that more matched.
+        A board or Loop that is gone or cannot be read by the time it is searched is skipped, as
+        the inbox and the board counters skip it, so one broken board never fails the search.
+        Blank text is refused, as an empty ``q`` is at the route: a Loop's search would read it as
+        no filter and answer every Ticket."""
         if not q.strip():
             raise ValidationFailure("Search text must not be blank")
         boards = searchable_boards(self.accounts, limit=max_boards).boards
         results: list[SearchHit] = []
         engines: list[str] = []
         loop_count = 0
+        more = False
         for board in boards:
+            if len(results) > limit:
+                break
             try:
                 with self.store.reader(board.id) as repos:
                     loops = repos.loops.listing(
                         include_archived=False, include_completed=False, stage=None
                     )
-            except NotFound:
+            except (NotFound, ServiceUnavailable):
                 continue
             for loop in loops:
+                # One hit past the limit is enough to know that more matched.
+                room = limit + 1 - len(results)
+                if room <= 0:
+                    break
                 loop_count += 1
                 try:
                     found = self.board(
-                        board.id, loop.id, q=q, limit=limit_per_loop, include_archived=False
+                        board.id,
+                        loop.id,
+                        q=q,
+                        limit=min(limit_per_loop, room),
+                        include_archived=False,
                     )
-                except NotFound:
+                except (NotFound, ServiceUnavailable):
                     continue
                 engines.append(found["engine"])
+                more = more or (found["has_more"] and room > limit_per_loop)
                 for item in found["items"]:
                     item["board_name"] = board.name
                     results.append(item)
         return {
-            "items": results,
+            "items": results[:limit],
             "board_count": len(boards),
             "loop_count": loop_count,
+            "has_more": more or len(results) > limit,
             "query": q,
             "engine": search_engine(engines),
         }
 
 
 # The activity route imports the feed from here.
-__all__ = ["SearchService", "activity_feed"]
+__all__ = ["GLOBAL_SEARCH_LIMIT", "SearchService", "activity_feed"]

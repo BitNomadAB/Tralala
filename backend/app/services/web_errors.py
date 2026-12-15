@@ -17,7 +17,9 @@ The row (:func:`web_entry`): source ``web``, outcome ``error`` and level ``ERROR
 name as ``error_type``, its message cut to a text column as ``error_message`` (which the public
 export leaves out), the route's pattern as ``path`` (a UUID that reached it anyway becomes
 ``{id}``, and a query or a fragment is cut off), and the web's build and the component stack, a
-bounded number of bounded lines, in ``extra_json``. The stack is not ``trace_json``: React's
+bounded number of bounded lines, in ``extra_json``. Name and route are text a member sent, so the
+public export keeps them only as an identifier and as one of the web's route patterns
+(``private_log.public_row``). The stack is not ``trace_json``: React's
 component stack names components and script addresses, not a file, a line and a function the trace
 could hold.
 """

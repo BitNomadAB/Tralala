@@ -62,6 +62,11 @@ type ToolResult = dict[str, object]
 BOARD_LIST_LIMIT = 100
 SEARCH_LIMIT = 100
 SEARCH_DEFAULT = 25
+MORE_HITS = (
+    "More Tickets match than this answer holds (truncated): narrow the words, or name a board_id "
+    "or a loop_id. "
+)
+"""What ``search_tickets`` says first in ``next_step`` when more Tickets matched than it answers."""
 # read_ticket names a Ticket's newest files; list_attachments names them all.
 TICKET_ATTACHMENTS = 50
 
@@ -466,6 +471,7 @@ def search_tickets(
         found = services.search.global_search(q=query, limit_per_loop=limit)
         hits = found["items"]
         engines.append(found["engine"])
+        truncated = found["has_more"]
     else:
         loop_ids = (
             [loop_id]
@@ -508,9 +514,8 @@ def search_tickets(
         "tickets": tickets,
         "engine": search_engine(engines),
         "truncated": truncated,
-        "next_step": (
-            "Call read_ticket with the board_id and card_id of a hit before you change anything."
-        ),
+        "next_step": (MORE_HITS if truncated else "")
+        + "Call read_ticket with the board_id and card_id of a hit before you change anything.",
     }
 
 
@@ -780,6 +785,7 @@ def ticket_plan(readiness: Readiness, card_id: str) -> ToolResult | None:
 __all__ = [
     "BOARD_LIST_LIMIT",
     "DECISION_LINK_RULE",
+    "MORE_HITS",
     "NOTICES_RULE",
     "REPORT_FIRST",
     "REPORT_RULE",
