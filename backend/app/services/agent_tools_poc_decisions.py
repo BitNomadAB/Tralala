@@ -228,6 +228,7 @@ def listed_item(entry: PocDecisionEntry, *, include_details: bool) -> ToolResult
         "feedback_ticket": entry["feedback_ticket"],
         "answered_by": entry["answered_by_name"],
         "answered_at": entry["answered_at"],
+        "taken_through": entry["taken_through"],
         "created_by": entry["created_by"]["name"],
         "created_at": entry["created_at"],
         "has_details": entry["details"] != "",

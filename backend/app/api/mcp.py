@@ -56,7 +56,11 @@ from ..services.agent_tools import (
     run_tool_with_input,
 )
 from ..services.agent_tools_decisions import ASK_PERSON_RULE
-from ..services.agent_tools_fasttrack import FASTTRACK_ACTION_RULE, PLANNING_RULE
+from ..services.agent_tools_fasttrack import (
+    FASTTRACK_ACTION_RULE,
+    FASTTRACK_SHOWN_RULE,
+    PLANNING_RULE,
+)
 from ..services.agent_tools_identity import KEY_PERMISSIONS_RULE
 from ..services.loop_work_instruction import WORK_INSTRUCTION_RULE
 from ..services.request_state import RequestStateRefused
@@ -120,6 +124,8 @@ INSTRUCTIONS = (
     + ASK_PERSON_RULE
     + " "
     + FASTTRACK_DECIDE_RULE
+    + " "
+    + FASTTRACK_SHOWN_RULE
     + " "
     + FASTTRACK_ACTION_RULE
     + " "

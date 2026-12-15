@@ -12,6 +12,7 @@ from app.core.context import SCOPES, ActorContext
 from app.core.errors import ApiError, Conflict, Forbidden, NotFound, ValidationFailure
 from app.services.board_reference import (
     PROPOSAL_CLOSED,
+    REFERENCE_CHANGED,
     REFERENCE_MAX_CHARACTERS,
     REFERENCE_TOO_LONG,
     BoardReferenceService,
@@ -222,6 +223,66 @@ def test_approving_a_proposal_that_was_replaced_is_refused() -> None:
             decide(ADA, BOARD_ID, first["id"])
         assert closed.value.code == PROPOSAL_CLOSED
         assert closed.value.status_code == 409
+
+
+def test_a_proposal_names_the_current_text_it_was_written_over() -> None:
+    w = world()
+    assert w.service.write(WORKER, BOARD_ID, "Over nothing.")["written"]["base_revision_id"] is None
+    current = w.service.write(ADA, BOARD_ID, "Current text.")["written"]
+    assert current["base_revision_id"] is None
+    proposal = w.service.write(WORKER, BOARD_ID, "Proposed text.")["written"]
+    assert proposal["base_revision_id"] == current["id"]
+
+
+def test_approving_a_proposal_after_a_persons_edit_is_refused_as_reference_changed() -> None:
+    w = world()
+    first = w.service.write(ADA, BOARD_ID, "Old.")["written"]
+    proposal = w.service.write(WORKER, BOARD_ID, "New from a key.")["written"]
+    edited = w.service.write(ADA, BOARD_ID, "A person's newer text.", first["id"])["written"]
+    with pytest.raises(Conflict) as changed:
+        w.service.approve(ADA, BOARD_ID, proposal["id"])
+    assert changed.value.status_code == 409
+    assert changed.value.code == REFERENCE_CHANGED
+    assert changed.value.details == {
+        "revision_id": proposal["id"],
+        "base_revision_id": first["id"],
+        "current_revision_id": edited["id"],
+    }
+    # Nothing moved: the person's text stays current and the proposal stays open to reject.
+    assert statuses(w) == [(1, "superseded"), (2, "proposed"), (3, "current")]
+    rejected = w.service.reject(ADA, BOARD_ID, proposal["id"])
+    assert rejected["current"] is not None and rejected["current"]["id"] == edited["id"]
+
+
+def test_a_proposal_written_over_no_material_is_refused_once_a_person_wrote_some() -> None:
+    w = world()
+    proposal = w.service.write(WORKER, BOARD_ID, "New from a key.")["written"]
+    w.service.write(ADA, BOARD_ID, "A person's text.")
+    with pytest.raises(Conflict) as changed:
+        w.service.approve(ADA, BOARD_ID, proposal["id"])
+    assert changed.value.code == REFERENCE_CHANGED
+
+
+def test_an_unchanged_base_still_approves() -> None:
+    w = world()
+    w.service.write(ADA, BOARD_ID, "Old.")
+    proposal = w.service.write(WORKER, BOARD_ID, "New.")["written"]
+    # The same text again changes nothing, so the base is still current.
+    current = w.service.read(ADA, BOARD_ID)["current"]
+    assert current is not None
+    w.service.write(ADA, BOARD_ID, "Old.", current["id"])
+    approved = w.service.approve(ADA, BOARD_ID, proposal["id"])
+    assert approved["current"] is not None and approved["current"]["id"] == proposal["id"]
+
+
+def test_a_proposal_stored_before_its_base_was_recorded_approves_as_before() -> None:
+    w = world()
+    w.service.write(ADA, BOARD_ID, "Old.")
+    proposal = w.service.write(WORKER, BOARD_ID, "New.")["written"]
+    # As a row written before revision 0033: no base, written after the current text.
+    w.state.reference[1] = w.state.reference[1].__replace__(base_revision_id=None)
+    approved = w.service.approve(ADA, BOARD_ID, proposal["id"])
+    assert approved["current"] is not None and approved["current"]["id"] == proposal["id"]
 
 
 def test_a_decided_proposal_cannot_be_decided_again_and_a_current_text_is_no_proposal() -> None:

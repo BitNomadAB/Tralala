@@ -25,16 +25,19 @@ _ADD = text(
     "INSERT INTO poc_decisions (id, loop_id, card_id, sequence, key, kind, title, chosen, reason,"
     " alternative, change_path, missing, builds_on, details, status, feedback, feedback_card_id,"
     " created_by_actor_id, created_by_type, created_by_name, created_at, answered_by_actor_id,"
-    " answered_by_name, answered_at)"
+    " answered_by_name, answered_at, answered_through_channel, answered_through_key_name)"
     " VALUES (:id, :loop_id, :card_id, :sequence, :key, :kind, :title, :chosen, :reason,"
     " :alternative, :change_path, :missing, :builds_on, :details, :status, :feedback,"
     " :feedback_card_id, :created_by_actor_id, :created_by_type, :created_by_name, :created_at,"
-    " :answered_by_actor_id, :answered_by_name, :answered_at)"
+    " :answered_by_actor_id, :answered_by_name, :answered_at, :answered_through_channel,"
+    " :answered_through_key_name)"
 )
 _ANSWER = text(
     "UPDATE poc_decisions SET status = :status, feedback = :feedback,"
     " feedback_card_id = :feedback_card_id, answered_by_actor_id = :answered_by_actor_id,"
-    " answered_by_name = :answered_by_name, answered_at = :answered_at WHERE id = :id"
+    " answered_by_name = :answered_by_name, answered_at = :answered_at,"
+    " answered_through_channel = :answered_through_channel,"
+    " answered_through_key_name = :answered_through_key_name WHERE id = :id"
 )
 
 
@@ -95,6 +98,8 @@ class SqlPocDecisionRepository:
                 "answered_by_actor_id": row.answered_by_actor_id,
                 "answered_by_name": row.answered_by_name,
                 "answered_at": row.answered_at,
+                "answered_through_channel": row.answered_through_channel,
+                "answered_through_key_name": row.answered_through_key_name,
             },
         )
 
@@ -109,5 +114,7 @@ class SqlPocDecisionRepository:
                 "answered_by_actor_id": answer.answered_by_actor_id,
                 "answered_by_name": answer.answered_by_name,
                 "answered_at": answer.answered_at,
+                "answered_through_channel": answer.answered_through_channel,
+                "answered_through_key_name": answer.answered_through_key_name,
             },
         )

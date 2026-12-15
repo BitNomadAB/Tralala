@@ -50,6 +50,7 @@ STOPS_MAX_LINES: Final = 12
 STOP_MAX_CHARS: Final = 140
 STOPS_INVALID: Final = "stops_invalid"
 NOT_A_STOP: Final = "not_a_stop"
+STOP_NOT_NAMED: Final = "stop_not_named"
 NOT_A_STOP_MESSAGE: Final = (
     "That is not on this Loop's stop list. A choice that can be changed afterwards is a POC "
     "decision and something missing from a person is reported as missing; neither stops work."
@@ -143,6 +144,13 @@ def match_stop(stops: Sequence[str], given: str) -> str | None:
     return None
 
 
+def same_stop(named: str, given: str | None) -> bool:
+    """Whether ``given`` is the stop a wait names (``named``), by its text, trimmed and
+    case-insensitive. Never by its number: the list may have changed since the wait was set, and
+    the one who passes a stop says which stop it is."""
+    return given is not None and given.strip().casefold() == named.strip().casefold()
+
+
 def require_stop(loop: LoopsRow, given: str) -> str:
     """The stop-list line a wait names, or ``422 not_a_stop`` with the Loop's list."""
     stops = loop_stops(loop)["stops"]
@@ -225,6 +233,7 @@ __all__ = [
     "STOPS_INVALID",
     "STOPS_MAX_LINES",
     "STOP_MAX_CHARS",
+    "STOP_NOT_NAMED",
     "LoopStopService",
     "StopList",
     "checked_stops",
@@ -232,5 +241,6 @@ __all__ = [
     "match_stop",
     "parse_stops",
     "require_stop",
+    "same_stop",
     "stop_problems",
 ]

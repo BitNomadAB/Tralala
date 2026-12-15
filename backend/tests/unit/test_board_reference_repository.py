@@ -27,6 +27,7 @@ def revision(number: int, status: str, *, content: str = "") -> BoardReferenceRe
         decided_by_name=None,
         decided_at=NOW if status == "rejected" else None,
         created_at=NOW,
+        base_revision_id=None,
     )
 
 

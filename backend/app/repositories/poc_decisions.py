@@ -24,7 +24,9 @@ class PocDecisionMark:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PocDecisionAnswer:
     """A person's answer as it is stored: the new status, the feedback (empty for OK), the Ticket
-    the feedback became (``None`` for OK) and who answered when."""
+    the feedback became (``None`` for OK) and who answered when; for an answer that came through a
+    key, how the key carried it (``editor_form`` or ``fasttrack_key``) and the key's name, both
+    ``None`` for an answer a signed-in person gave in Tralala."""
 
     status: str
     feedback: str
@@ -32,6 +34,8 @@ class PocDecisionAnswer:
     answered_by_actor_id: str
     answered_by_name: str
     answered_at: str
+    answered_through_channel: str | None = None
+    answered_through_key_name: str | None = None
 
 
 class PocDecisionRepository(Protocol):

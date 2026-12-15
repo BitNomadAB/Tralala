@@ -105,6 +105,14 @@ class PocTicketRefOut(OutModel):
     key: str | None
 
 
+class PocTakenThroughOut(OutModel):
+    key_name: str = Field(description="The key's name when the person answered through it")
+    channel: Literal["editor_form", "fasttrack_key"] = Field(
+        description="editor_form: the person's form in their editor; fasttrack_key: chat on a "
+        "Fasttrack board"
+    )
+
+
 class PocDecisionOut(OutModel):
     id: str
     key: str
@@ -137,6 +145,11 @@ class PocDecisionOut(OutModel):
     created_by: PocActorOut
     answered_at: str | None
     answered_by_name: str | None
+    taken_through: PocTakenThroughOut | None = Field(
+        description=(
+            "The key the person's answer came through; null for an answer given in Tralala"
+        )
+    )
 
 
 class PocDecisionRecordedOut(PocDecisionOut):
@@ -161,6 +174,10 @@ class PocDecisionListOut(OutModel):
 class PocDecisionBulkAnswerOut(OutModel):
     answered_count: int
     answered_keys: list[str]
+    left_open_keys: list[str] = Field(
+        default_factory=list[str],
+        description="Open records the call did not name, left as they were",
+    )
     counts: PocCountsOut
 
 

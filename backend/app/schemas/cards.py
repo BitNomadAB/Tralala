@@ -126,6 +126,14 @@ class TicketWaitClear(StrictModel):
     """Clearing a wait is a person's act."""
 
     version: int = Field(ge=1, description="Expected current version for optimistic concurrency")
+    stop: WaitingStop | None = Field(
+        default=None,
+        description=(
+            "The stop-list line the wait names, by its text. A decision through a Fasttrack key "
+            "must give it when the wait names a stop (409 stop_not_named otherwise), so the "
+            "record says which stop was passed; a signed-in person may leave it out"
+        ),
+    )
 
 
 class CardUpdate(FaceFields):

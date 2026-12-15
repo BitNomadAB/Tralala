@@ -35,6 +35,7 @@ from app.services.loop_documents import (
     render_analysis,
     render_roadmap,
 )
+from app.services.loop_documents_review import ANALYSIS_SCOPE_KINDS, ROADMAP_SCOPE_KINDS
 from app.services.loop_documents_views import HumanViewStart
 from app.services.loop_plans import LoopPlanService
 from tests.unit.decision_questions import (
@@ -177,7 +178,21 @@ def roadmap(w: World, payload: PlanPayload = PLAN) -> None:
     )
 
 
+def shown(w: World, scope: str) -> dict[str, str]:
+    """The revisions a person reviewing ``scope`` has on screen: the current one of each kind."""
+    kinds = ANALYSIS_SCOPE_KINDS if scope == "analysis" else ROADMAP_SCOPE_KINDS
+    shown_now: dict[str, str] = {}
+    for kind in kinds:
+        row = w.repos.documents.current(LOOP, kind)
+        if row is not None:
+            shown_now[kind] = row.id
+    return shown_now
+
+
 def review(w: World, scope: str, decision: str = "approved", **extra: object) -> Review:
+    """A person's review; an approval names the revisions on screen unless the test names them."""
+    if decision == "approved" and "revisions" not in extra:
+        extra["revisions"] = shown(w, scope)
     request = ApprovalRequest.model_validate(
         {"decision": decision, "version": w.loop.version, **extra}
     )
@@ -753,17 +768,61 @@ def test_a_review_binds_to_the_revisions_the_reviewer_saw() -> None:
     w = world()
     info(w)
     analysis(w)
+    on_screen = shown(w, "analysis")
     with pytest.raises(ValidationFailure) as outside:
-        review(w, "analysis", revisions={"roadmap": "x"})
+        review(w, "analysis", revisions={**on_screen, "roadmap": "x"})
     assert outside.value.details == {"kind": "roadmap"}
     with pytest.raises(Conflict) as changed:
-        review(w, "analysis", revisions={"analysis": "older"})
+        review(w, "analysis", revisions={**on_screen, "analysis": "older"})
     assert (changed.value.code, changed.value.details) == (
         "document_stale",
         {"kind": "analysis", "expected": current(w, "analysis")},
     )
-    review(w, "analysis", revisions={"analysis": current(w, "analysis")})
+    review(w, "analysis", revisions=on_screen)
     assert w.loop.analysis_approval_id is not None
+
+
+@pytest.mark.parametrize("scope", ["analysis", "roadmap"])
+def test_an_approval_without_revisions_is_refused_and_names_every_kind(scope: str) -> None:
+    w = world()
+    if scope == "roadmap":
+        approved_analysis(w)
+        roadmap(w)
+    else:
+        info(w)
+        analysis(w)
+    approvals = len(w.state.approvals)
+    with pytest.raises(ValidationFailure) as caught:
+        review(w, scope, revisions={})
+    kinds = list(ANALYSIS_SCOPE_KINDS if scope == "analysis" else ROADMAP_SCOPE_KINDS)
+    assert (caught.value.code, caught.value.details) == (
+        "revisions_required",
+        {"field": "revisions", "missing": kinds},
+    )
+    assert len(w.state.approvals) == approvals
+
+
+def test_an_approval_that_leaves_out_one_kind_is_refused_and_names_it() -> None:
+    w = world()
+    approved_analysis(w)
+    roadmap(w)
+    partial = {kind: rev for kind, rev in shown(w, "roadmap").items() if kind != "info"}
+    with pytest.raises(ValidationFailure) as caught:
+        review(w, "roadmap", revisions=partial)
+    assert (caught.value.code, caught.value.details) == (
+        "revisions_required",
+        {"field": "revisions", "missing": ["info"]},
+    )
+    assert w.loop.roadmap_approval_id is None
+
+
+def test_requesting_changes_needs_no_revisions() -> None:
+    w = world()
+    info(w)
+    analysis(w)
+    result = review(w, "analysis", decision="changes_requested")
+    assert result["decision"] == "changes_requested"
+    assert w.loop.analysis_approval_id is None
 
 
 def test_an_approval_records_the_exact_revisions_and_their_hashes() -> None:

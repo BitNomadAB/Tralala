@@ -206,6 +206,7 @@ def test_read_loop_is_an_overview_without_document_text(settings: Settings) -> N
         "goal": "",
         "stage": "analysis_review",
         "execution_policy": "gated",
+        "version": 1,
     }
     documents = section(answer, "documents")
     assert list(documents) == ["info", "analysis_ai", "analysis", "roadmap_ai", "roadmap"]

@@ -69,6 +69,11 @@ _QUESTIONS: Final[dict[FormDecision, str]] = {
     "confirmation": "Confirm that the person's task {ticket} in {loop} is done, or not yet.",
     "implementation": "Accept the implementation of {loop} and hand it to its QA, or not yet.",
 }
+# Added to the wait's question when the wait names a line of the Loop's stop list: a person wrote
+# that line, and clearing the wait lets what it names go on.
+STOP_QUESTION: Final = (
+    'The wait is for a line of the stop list of this Loop: "{stop}". Clearing it lets that go on.'
+)
 # What the person reads under the question: a rule for whoever answers, never a guarantee, since
 # a program that can read the key can send the answer as well.
 FORM_NOTE: Final = (
@@ -119,13 +124,21 @@ def offers_form(
 
 
 def form_message(
-    decision: FormDecision, loop_key: str, ticket_key: str | None, revision: int | None
+    decision: FormDecision,
+    loop_key: str,
+    ticket_key: str | None,
+    revision: int | None,
+    *,
+    stop: str | None = None,
 ) -> str:
     """The plain English the client shows its person: the Loop's and the Ticket's keys and the
-    revision number, never an id or an address."""
+    revision number, never an id or an address. A wait that names a line of the Loop's stop list
+    shows that line (``stop``), so the person who clears it sees which stop they let pass."""
     question = _QUESTIONS[decision].format(
         loop=loop_key, ticket=ticket_key or "the Ticket", revision=revision or "the current"
     )
+    if decision == "wait" and stop:
+        question = f"{question} {STOP_QUESTION.format(stop=stop)}"
     return f"{question} {FORM_NOTE}"
 
 
@@ -156,14 +169,19 @@ def form_schema(decision: FormDecision) -> dict[str, JsonValue]:
 
 
 def form_request(
-    decision: FormDecision, loop_key: str, ticket_key: str | None, revision: int | None
+    decision: FormDecision,
+    loop_key: str,
+    ticket_key: str | None,
+    revision: int | None,
+    *,
+    stop: str | None = None,
 ) -> dict[str, JsonValue]:
     """The ``elicitation/create`` request in the mode ``form``."""
     return {
         "method": "elicitation/create",
         "params": {
             "mode": "form",
-            "message": form_message(decision, loop_key, ticket_key, revision),
+            "message": form_message(decision, loop_key, ticket_key, revision, stop=stop),
             "requestedSchema": form_schema(decision),
         },
     }

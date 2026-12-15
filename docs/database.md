@@ -89,8 +89,8 @@ and who worked with it.
 | `discussion_runs` | id, discussion_id → discussion_threads, status, autonomy, rounds_requested, rounds_completed, token_budget, tokens_used, time_budget_seconds, elapsed_ms, stop_reason, error, started_by_*, created_at, started_at, finished_at |
 | `discussion_rounds` | id, discussion_id, run_id → discussion_runs, round_number, status, answers, failures, repeats, tokens_used, elapsed_ms, synthesis_json (the decision support, `{}` for none), created_at, finished_at |
 | `discussion_events` | seq (autoincrement), id, discussion_id → discussion_threads, type, payload_json, actor_*, created_at; an edited message's events hold its current text, a deleted one's hold none (`deleted: true`) |
-| `poc_decisions` (STRICT) | id, loop_id → loops (CASCADE), card_id → cards (SET NULL: the Ticket it was taken on), sequence (unique per Loop), key (`<LoopKey>-POC-<nnn>`, unique), kind (`decision`, `missing`), title, chosen, reason, alternative, change_path, missing, builds_on, details, status (`open`, `ok`, `feedback`), feedback, feedback_card_id → cards (SET NULL: the Ticket the feedback became), created_by_actor_id, created_by_type, created_by_name, created_at, answered_by_actor_id, answered_by_name, answered_at (NULL exactly while the status is `open`) |
-| `board_reference_revisions` (STRICT) | id, revision_number (unique), content (at most 20 000 characters), content_hash, status (`current`, `proposed`, `rejected`, `superseded`; at most one `current` and one `proposed`, held by partial unique indexes), author_actor_id, author_type, author_name, decided_by_actor_id, decided_by_name, decided_at (NULL for an open proposal, set for a rejection), created_at |
+| `poc_decisions` (STRICT) | id, loop_id → loops (CASCADE), card_id → cards (SET NULL: the Ticket it was taken on), sequence (unique per Loop), key (`<LoopKey>-POC-<nnn>`, unique), kind (`decision`, `missing`), title, chosen, reason, alternative, change_path, missing, builds_on, details, status (`open`, `ok`, `feedback`), feedback, feedback_card_id → cards (SET NULL: the Ticket the feedback became), created_by_actor_id, created_by_type, created_by_name, created_at, answered_by_actor_id, answered_by_name, answered_at (NULL exactly while the status is `open`), answered_through_channel (`editor_form`, `fasttrack_key`), answered_through_key_name (both NULL for an answer given in Tralala, set together for one given through a key) |
+| `board_reference_revisions` (STRICT) | id, revision_number (unique), content (at most 20 000 characters), content_hash, status (`current`, `proposed`, `rejected`, `superseded`; at most one `current` and one `proposed`, held by partial unique indexes), author_actor_id, author_type, author_name, decided_by_actor_id, decided_by_name, decided_at (NULL for an open proposal, set for a rejection), created_at, base_revision_id → board_reference_revisions (RESTRICT; on a proposal, the current revision it was written over) |
 | `discussion_reference` (STRICT) | discussion_id → discussion_threads (PK, CASCADE), reference_revision_id → board_reference_revisions (RESTRICT), captured_at: the revision that was current when the thread was opened |
 | `ticket_returns` (STRICT) | id, card_id → cards (CASCADE), loop_id → loops (CASCADE), from_list_id → lists (SET NULL: the column it was sent back from), reason (1 to 2 000 characters), actor_id, actor_name, created_at, resolved_at (NULL while the return is open; at most one open return per Ticket, held by a partial unique index) |
 | `idempotency_records` | actor_id, idempotency_key, request_hash, response_json, created_at, expires_at |
@@ -114,6 +114,7 @@ Indexes: `lists(position,id)`, `cards(list_id,position,id)`, `cards(updated_at)`
 `board_reference_revisions(revision_number)` (unique), `board_reference_revisions(status)` (two
 partial unique indexes, `status = 'current'` and `status = 'proposed'`),
 `board_reference_revisions(author_actor_id)`, `board_reference_revisions(decided_by_actor_id)`,
+`board_reference_revisions(base_revision_id)`,
 `discussion_reference(reference_revision_id)`, `lists(loop_id)` (partial unique,
 `is_review = 1 AND archived_at IS NULL`), `ticket_returns(card_id,created_at)`,
 `ticket_returns(card_id)` (partial unique, `resolved_at IS NULL`), `ticket_returns(loop_id)`,
@@ -174,6 +175,20 @@ an archived marked column next to another marked one drops its own mark. `ticket
 each time a person sent a Ticket's work back from the review column, with the reason, who and when;
 completing the Ticket again sets `resolved_at`. `actor_id` names a registry row, which no
 constraint of a board database can reach.
+
+Revision `0033_reference_proposal_base` adds `board_reference_revisions.base_revision_id` (TEXT,
+NULL, → `board_reference_revisions`, RESTRICT, index `ix_board_reference_revisions_base`): on a
+key's proposal, the revision that was current when it was written, NULL when the board had no
+material then; a person's revision names none. A person approves a proposal only while that
+revision is still current (`409 reference_changed` otherwise), so a later edit is never replaced
+unseen. A proposal stored before this revision keeps NULL, and one with NULL is refused only when a
+current revision numbered after it exists.
+
+Revision `0034_poc_answer_through_key` adds `poc_decisions.answered_through_channel` (TEXT, NULL,
+CHECK `editor_form` or `fasttrack_key`) and `poc_decisions.answered_through_key_name` (TEXT, NULL,
+CHECK that the two are set or NULL together): for an answer a person gave through a key, how the
+key carried it and the key's name at the time. Both stay NULL for an answer given in Tralala, an
+open record and every answer stored before the revision; `answered_by_name` stays the key's owner.
 
 Revision `0035_discussion_message_edits` adds `discussion_messages.edited_at` (TEXT, NULL until the
 message is edited): an edit is marked instead of kept. A message edited before the revision takes the

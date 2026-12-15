@@ -118,6 +118,7 @@ function pocItem(id: string, kind: "decision" | "missing", status: "open" | "ok"
     created_by: { name: "Bot", type: "agent" },
     answered_at: status === "ok" ? "2026-12-08T11:00:00Z" : null,
     answered_by_name: status === "ok" ? "Ada" : null,
+    taken_through: null,
   };
 }
 

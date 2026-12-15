@@ -369,6 +369,21 @@ def test_no_document_or_source_calls_the_project_open_source() -> None:
     assert claims == [], "the project is source-available, not open source:\n" + "\n".join(claims)
 
 
+SECURITY_DEFAULTS = REPO_ROOT / "public_docs" / "Security_defaults.md"
+
+
+def test_what_no_token_can_do_names_both_ways_a_key_carries_a_decision() -> None:
+    """The section that says what no token can do names the Fasttrack exception beside the
+    editor form, so it never reads as if the form were the only way a key carries a person's
+    decision, and says that a close through a key is final."""
+    text = SECURITY_DEFAULTS.read_text(encoding="utf-8")
+    no_token = " ".join(section(text, "What no token can do").split())
+    assert "`fasttrack_decide`" in no_token
+    assert "[Deciding in the editor](#deciding-in-the-editor)" in no_token
+    assert "cannot be undone" in no_token
+    assert "`analysis_gate`" in no_token and "`autopilot`" in no_token
+
+
 def test_runtime_and_working_paths_are_ignored_by_git() -> None:
     git = shutil.which("git")
     if git is None or not (REPO_ROOT / ".git").exists():

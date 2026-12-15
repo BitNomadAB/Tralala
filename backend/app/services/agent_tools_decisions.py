@@ -328,6 +328,10 @@ def _ticket_situation(
     subject: dict[str, JsonValue] = {}
     if request.decision == "wait":
         subject = {"waiting_for": card["waiting_for"], "waiting_set_at": card["waiting_set_at"]}
+        if card["waiting_stop"] is not None:
+            # The line of the stop list the wait names: a wait moved to another stop since the
+            # question was asked is another subject, so the answer does not land on it.
+            subject["waiting_stop"] = card["waiting_stop"]
     return _Situation(
         entry["id"],
         entry["key"],
@@ -544,7 +548,14 @@ def _ask_in_form(
     if decision in ("wait", "confirmation", "implementation"):
         subject["version"] = situation.version
     state = services.request_state.seal(actor, _call(request, situation), subject)
-    question = form_request(decision, situation.loop_key, situation.ticket_key, situation.revision)
+    stop = situation.subject.get("waiting_stop")
+    question = form_request(
+        decision,
+        situation.loop_key,
+        situation.ticket_key,
+        situation.revision,
+        stop=stop if isinstance(stop, str) else None,
+    )
     return InputRequired({REQUEST_KEY: question}, state)
 
 

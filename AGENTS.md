@@ -100,6 +100,13 @@ message broker.
     `PocDecisionService.answer` with `ok`, `PocDecisionService.answer_all_open`, and
     `LoopQaService.accept_implementation` for `fasttrack_verified` or `without_plan` close) accept
     a `fasttrack_key` context, and every decision logs `taken_through` with `via: "fasttrack_key"`.
+    Each names what the person was shown, never what is current when the call runs: the revisions
+    an approval covers, the version of the Ticket or the Loop, the ids a bulk action or a close
+    covers, and the stop-list line a cleared wait names; the service refuses the call when that no
+    longer holds (`services/agent_tools_fasttrack.py`). A close through a Fasttrack key finalizes
+    the Loop, may leave unfinished the Tickets it names, which must be every open one, those
+    outside the plan included, and is final; calling open Tickets done with the acceptance
+    (`completed_tickets`) stays a signed-in person's.
     Strict boards and every `require_human` operation (resets, cancels, stop lists, work
     instructions, board mode changes, formal QA, key management) always refuse it.
 11b. **Completed Loops are read-only.** Finalization writes an immutable, hashed snapshot to
@@ -141,7 +148,7 @@ message broker.
     points at the decision and reports what the person decided in Tralala; in rule 11a's form mode
     it takes the person's own answer as their decision and nothing else), and carrying out
     permitted daily decisions on a Fasttrack board (`fasttrack_decide`, gated by rule 11a's
-    three-way switch), with
+    three-way switch, each call naming what the person was shown), with
     the `notices` every answer carries while a discussion waits for the key
     (`services/discussion_notices.py`); the handlers live in `services/agent_tools_*.py`.
     `tests/unit/test_worker_catalogue.py` holds every entry to this: a handler it can read, a
@@ -151,8 +158,10 @@ message broker.
     `ask_person`, only the four methods of rule 11a's form mode, each opening with
     `require_person_or_editor_decision`; and `FASTTRACK_DECISIONS`: only `fasttrack_decide`, only
     the seven daily Fasttrack methods, each opening with `require_person_or_editor_decision` or
-    `require_person_or_fasttrack_decision` and enforcing the Fasttrack board gate), and a unit
-    test that names the tool. The local role agents stay
+    `require_person_or_fasttrack_decision` and enforcing the Fasttrack board gate, a check that
+    looks at the board; the guard follows the service methods all the way down, and finalizing a
+    Loop, which a close reaches, is named in `REACHED_BY_DESIGN` and holds only while it opens with
+    its Fasttrack branch), and a unit test that names the tool. The local role agents stay
     readers: a run invokes them, they never authenticate, and they never change a Ticket.
 
 ## Repository layout

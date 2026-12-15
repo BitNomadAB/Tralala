@@ -1,6 +1,6 @@
 """``BoardReferenceRepository`` over a ``BoardState``: the revisions in insertion order and the
 revision each thread was opened with, with the keys and checks of ``board_reference_revisions`` and
-``discussion_reference`` (revision 0031) enforced as the database would."""
+``discussion_reference`` (revisions 0031 and 0033) enforced as the database would."""
 
 from __future__ import annotations
 
@@ -62,6 +62,9 @@ class FakeBoardReferenceRepository:
         if any(other.id == row.id for other in self._state.reference):
             raise ConstraintError(f"board_reference_revisions {row.id} exists")
         _check(row, self._state.reference)
+        if row.base_revision_id is not None and self.get(row.base_revision_id) is None:
+            # fk_board_reference_revisions_base (revision 0033).
+            raise ConstraintError(f"board_reference_revisions: no base {row.base_revision_id}")
         self._state.reference.append(row)
 
     def set_status(self, revision_id: str, change: ReferenceStatus) -> None:

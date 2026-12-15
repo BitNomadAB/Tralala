@@ -120,6 +120,14 @@ class ActorContext:
     def is_admin(self) -> bool:
         return self.is_user and self.role == ROLE_ADMIN
 
+    @property
+    def through_fasttrack_key(self) -> bool:
+        """Whether this is the owner's context built for a chat-driven Fasttrack decision. Such a
+        decision names what the person was shown (the ids, a version, the stop), because the
+        server cannot see the conversation it was taken in."""
+        granted = self.editor_decision
+        return granted is not None and granted.channel == "fasttrack_key"
+
     def has_scope(self, scope: str) -> bool:
         return scope in self.scopes
 

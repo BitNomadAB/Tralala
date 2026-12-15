@@ -13,7 +13,7 @@ text differs from the message take its current text. The message rows are not to
 message keeps its row, text included, as it did before.
 
 Revision ID: 0035_discussion_message_edits
-Revises: 0032_review_column_and_returns
+Revises: 0034_poc_answer_through_key
 Create Date: 2026-12-15
 """
 
@@ -25,7 +25,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0035_discussion_message_edits"
-down_revision: str | None = "0032_review_column_and_returns"
+down_revision: str | None = "0034_poc_answer_through_key"
 branch_labels: Sequence[str] | None = None
 depends_on: Sequence[str] | None = None
 

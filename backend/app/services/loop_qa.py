@@ -72,7 +72,8 @@ from .loops import (
     require_loop,
     without_plan,
 )
-from .plan_views import OpenDeliveryTicket, open_delivery, unplanned_tickets
+from .plan_views import OpenDeliveryTicket, UnplannedTicket, open_delivery, unplanned_tickets
+from .poc_decisions import named_open, through_channel, through_key_name
 
 UNFINISHED_CHANGED = "unfinished_changed"
 
@@ -113,6 +114,42 @@ def check_unfinished_seen(
             details={"open": unfinished},
         )
     return [ticket for ticket in unfinished if ticket["id"] in done]
+
+
+def outside_plan_seen(
+    still_open: list[OpenDeliveryTicket],
+    outside: list[UnplannedTicket],
+    payload: ImplementationAcceptance,
+) -> ImplementationAcceptance:
+    """A close through a Fasttrack key leaves the open Tickets outside the plan not done for
+    good, and adding one does not change the Loop's version, so the close names them among the
+    Tickets it leaves (``accept_unfinished`` with ``unfinished_ids``). One that is not named, added
+    since the person looked, is ``409 unfinished_changed`` with every open Ticket under
+    ``details.open``. Returns the acceptance without them, for the plan's own check
+    (``check_unfinished_seen``), which knows the plan's Tickets only."""
+    ids = {ticket["id"] for ticket in outside}
+    named = set(payload.unfinished_ids or ()) if payload.accept_unfinished else set[str]()
+    if not ids <= named:
+        left_out: list[OpenDeliveryTicket] = [
+            {
+                "id": ticket["id"],
+                "ticket_key": ticket["key"],
+                "title": ticket["title"],
+                "completed_at": ticket["completed_at"],
+                "archived_at": ticket["archived_at"],
+            }
+            for ticket in outside
+        ]
+        raise Conflict(
+            "The Tickets that are not done have changed since you saw them",
+            code=UNFINISHED_CHANGED,
+            details={"open": [*still_open, *left_out]},
+        )
+    return payload.model_copy(
+        update={
+            "unfinished_ids": [item for item in payload.unfinished_ids or () if item not in ids]
+        }
+    )
 
 
 def _keys(tickets: list[OpenDeliveryTicket]) -> list[str]:
@@ -235,11 +272,17 @@ class LoopQaService:
         A Loop without a plan (``without_plan``) closes in this one decision
         (``_close_without_plan``); a Loop with a plan goes on to its QA.
 
-        A person may also accept it in the editor through a key with the right (AGENTS.md rule
-        11a), but only the plain acceptance that hands the Loop to its QA: closing a Loop, passing
-        QA with it or leaving Tickets unfinished stays a decision in Tralala. Calling Tickets done
-        is a signed-in person's own session only (``require_human``): no key carries it, the
-        editor form and a Fasttrack key included."""
+        A key carries it in two ways (AGENTS.md rule 11a). The editor form takes only the plain
+        acceptance that hands the Loop to its QA: closing a Loop, passing QA with it, leaving
+        Tickets unfinished and accepting POC decisions are refused to it. A Fasttrack key on a
+        Fasttrack board may also close the Loop: ``fasttrack_verified`` with a plan, or a Loop
+        without a plan, leaving unfinished the open Tickets it names (``unfinished_ids``, which
+        through such a key covers the open Tickets outside the plan too, ``outside_plan_seen``) and
+        marking OK the open POC decisions it names, exactly those (``poc_decision_ids``); formal
+        QA (``passed``) stays a signed-in person's. Such a close is final: it finalizes the Loop
+        in the same writer (``LoopHistoryService.finalize``), and nothing undoes it. Calling
+        Tickets done (``completed_tickets``) is a signed-in person's own session only
+        (``require_human``): no key carries it, the editor form and a Fasttrack key included."""
         actor.require_person_or_editor_decision("Accepting implementation as complete")
         actor.require("loops:review")
         if payload.completed_tickets:
@@ -306,20 +349,27 @@ class LoopQaService:
                     through,
                     workflow_mode=workflow_mode,
                 )
-            done, unfinished = self._settle_open(
-                repos, loop, actor, payload, refusal="Delivery Tickets are still open"
-            )
-            accepted_poc_keys = (
-                self._accept_open_poc_decisions(repos, loop_id, actor, self._now())
-                if payload.accept_open_poc_decisions
-                else []
-            )
             # Work outside the plan never blocks; the answer names what is still open of it.
             unplanned_open = [
                 ticket
                 for ticket in unplanned_tickets(repos, loop)
                 if ticket["completed_at"] is None and ticket["archived_at"] is None
             ]
+            settling = payload
+            left_outside: list[str] = []
+            if actor.through_fasttrack_key and unplanned_open:
+                # Through a Fasttrack key this acceptance is a close (checked above), which
+                # leaves those Tickets not done for good: it names them.
+                settling = outside_plan_seen(open_delivery(repos, loop), unplanned_open, payload)
+                left_outside = [ticket["key"] or ticket["id"] for ticket in unplanned_open]
+            done, unfinished = self._settle_open(
+                repos, loop, actor, settling, refusal="Delivery Tickets are still open"
+            )
+            accepted_poc_keys = (
+                self._accept_open_poc_decisions(repos, loop_id, actor, self._now(), payload)
+                if payload.accept_open_poc_decisions
+                else []
+            )
             extra: dict[str, object] = {
                 "qa_status": payload.qa_status,
                 "attestation": payload.attestation,
@@ -330,6 +380,10 @@ class LoopQaService:
                 extra["completed"] = _keys(done)
             if unfinished:
                 extra["unfinished"] = _keys(unfinished)
+            if left_outside:
+                # The Tickets outside the plan the close named and left: the record holds them
+                # beside the plan's own, so the history says what the person let go.
+                extra["unfinished_outside_plan"] = left_outside
             if accepted_poc_keys:
                 extra["accepted_poc_decisions"] = accepted_poc_keys
             extra = with_asked_through(extra, through, actor)
@@ -433,15 +487,27 @@ class LoopQaService:
         loop_id: str,
         actor: ActorContext,
         now: str,
+        payload: ImplementationAcceptance,
     ) -> list[str]:
         """Mark every open POC decision (``kind == "decision"``) on the Loop as ``ok`` inside
         the caller's writer transaction. Missing-from-person records (``kind == "missing"``) stay
-        open so items that require human input are never dismissed silently."""
+        open so items that require human input are never dismissed silently.
+
+        A close leaves what it does not answer unanswerable, so the decisions named
+        (``poc_decision_ids``) must be exactly the open ones (``409 poc_decisions_changed``
+        otherwise); a decision through a Fasttrack key must name them."""
         open_decisions = [
             row
             for row in repos.poc_decisions.for_loop(loop_id)
             if row.status == "open" and row.kind == "decision"
         ]
+        if payload.poc_decision_ids is not None:
+            named_open(open_decisions, payload.poc_decision_ids, exactly=True)
+        elif actor.through_fasttrack_key:
+            raise ValidationFailure(
+                "A decision through a Fasttrack key names the POC decisions the person saw",
+                details={"field": "poc_decision_ids"},
+            )
         if not open_decisions:
             return []
         answer = PocDecisionAnswer(
@@ -451,6 +517,8 @@ class LoopQaService:
             answered_by_actor_id=actor.actor_id,
             answered_by_name=actor.actor_name or actor.actor_id,
             answered_at=now,
+            answered_through_channel=through_channel(actor),
+            answered_through_key_name=through_key_name(actor),
         )
         keys: list[str] = []
         for row in open_decisions:
@@ -490,7 +558,7 @@ class LoopQaService:
             repos, loop, actor, payload, refusal="The Loop's Tickets are still open"
         )
         accepted_poc_keys = (
-            self._accept_open_poc_decisions(repos, loop.id, actor, self._now())
+            self._accept_open_poc_decisions(repos, loop.id, actor, self._now(), payload)
             if payload.accept_open_poc_decisions
             else []
         )
