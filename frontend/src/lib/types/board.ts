@@ -60,7 +60,6 @@ export interface BoardPerson {
   id: string;
   name: string;
   type: "user";
-  role: string;
 }
 
 /** An agent a person may ask on this board (`GET /boards/{id}/actors`, `agents`). */

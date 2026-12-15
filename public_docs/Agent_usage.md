@@ -842,7 +842,8 @@ round that starts at once. `roles` in the answer, in `list_discussions` and in `
 `answering`, `answered`, `failed` with the `reason`, `no_roles` (none is set up: people and other
 keys answer) or `not_started` (the round could not start, with the `reason`), each with a `message`
 for people. A role that could not answer leaves a message under its name that says why, in plain
-words; when some answered and others could not, the thread is `answered` and the message says so.
+words, and `reason` names each failed call's kind of failure, never the provider's own words; when
+some answered and others could not, the thread is `answered` and the message says so.
 Before the installation has made the global board, the call is refused with
 `404 global_board_missing`.
 

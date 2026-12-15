@@ -710,7 +710,9 @@ could not answer leaves an entry under its name that says why: its provider (the
 its model) could not be reached, did not answer in time or answered with an error status, its
 answer could not be read, the agent no longer exists, or its stored key could not be used. When some roles answered and others could not,
 the thread reads as answered and says that some could not. The entry never quotes the provider's
-own error text; that text is in the failed run's error line under **Raw text**.
+own error text, and neither does the failed run's error line under **Raw text**, which names each
+participant with the kind of failure; the provider's words go only to the installation's log, which
+an administrator reads.
 
 The route decides which coding agents hear of the question. Until it is routed, every connected key
 is told of it. Once it is routed to project boards, only the keys that worked with one of those

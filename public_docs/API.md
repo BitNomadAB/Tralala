@@ -258,7 +258,7 @@ the installation.
 | POST | `/boards/import` (raw zip body) | `boards:admin` |
 | GET | `/boards/{board_id}/validate` (integrity, broken references, schema revision, row counts per table) | `boards:admin` |
 | POST | `/boards/{board_id}/migrate` (retry a failed schema migration) | `boards:admin` |
-| GET | `/boards/{board_id}/actors` (`people` to assign, `agents` to ask) | `boards:read` |
+| GET | `/boards/{board_id}/actors` (`people` to assign, each with its `id`, `name` and `type` and never a role; `agents` to ask) | `boards:read` |
 | GET/POST | `/boards/{board_id}/backups` | `boards:admin` / `boards:write`; each listed item reports `has_attachments` and `attachments_size_bytes`; a new snapshot's `verification.integrity` is `ok`, SQLite's first finding, or `unreadable` when SQLite could not check the file (what it raised is in the installation's log) |
 | POST | `/boards/{board_id}/backups/{name}/restore` (verifies the backup, then restores the database **and** its files) | `boards:admin` |
 | GET | `/boards/{board_id}/reference-material` ([Reference material](#reference-material)) | `boards:read` |
@@ -1219,6 +1219,10 @@ it describes, so the log is always ahead of (never behind) the stream. `message_
 participant's `answer`, `agent_completed` its `position` and `format`, and `round_completed` the
 round's `synthesis`. `message_created` also carries `after_closed` and `ref_ticket`, and closing or
 reopening a thread records `discussion_status_changed` with its `status` and `closed_at`.
+`agent_failed` carries the kind of failure as `error` (`could_not_connect`, `timed_out`,
+`error_status`, `unreadable`, `credential_unusable`, `agent_missing` or `failed`), and a run that a
+participant's failure ended answers its `error` as `agent: kind` for each failed call; the
+provider's own words go only to the installation's log.
 
 ### Attachments
 
