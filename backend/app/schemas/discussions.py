@@ -316,6 +316,8 @@ class DiscussionMessageOut(DeclaredOutModel):
     model: str | None = None
     round_number: int = 0
     created_at: str
+    # When the message was last edited; null while it never was.
+    edited_at: str | None = None
     # A participant's structured answer; null for a person's message and an answer before it.
     answer: DiscussionAnswerOut | None = None
     # Written while the thread was closed: a comment after its opener closed it.

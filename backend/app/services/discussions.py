@@ -940,6 +940,7 @@ class DiscussionService:
                     after_closed=0,
                     ref_card_id=ref.id if ref is not None else None,
                     human_content=human_goal,
+                    edited_at=None,
                 )
             )
             self._log(
@@ -1068,6 +1069,7 @@ class DiscussionService:
                     after_closed=0,
                     ref_card_id=None,
                     human_content=human_goal,
+                    edited_at=None,
                 )
             )
             self._log(
@@ -1229,7 +1231,7 @@ class DiscussionService:
             else:
                 human_goal = None
                 keep_human_goal = True
-            update_thread(
+            recorded = update_thread(
                 repos,
                 actor,
                 discussion_id,
@@ -1239,7 +1241,9 @@ class DiscussionService:
                 keep_human_goal=keep_human_goal,
                 now=self._clock(),
                 new_id=self._new_id,
+                events=self.events,
             )
+        self._publish(board_id, *recorded)
         return self.get(board_id, discussion_id, reader=actor)
 
     def delete(
@@ -1288,7 +1292,7 @@ class DiscussionService:
                 payload.human_content,
                 known=[board_name, *install_names, thread.title],
             )
-            update_message(
+            recorded = update_message(
                 repos,
                 actor,
                 discussion_id,
@@ -1298,7 +1302,9 @@ class DiscussionService:
                 keep_human_content=False,
                 now=self._clock(),
                 new_id=self._new_id,
+                events=self.events,
             )
+        self._publish(board_id, *recorded)
         return self.get(board_id, discussion_id, reader=actor)
 
     def delete_message(
@@ -1314,14 +1320,16 @@ class DiscussionService:
         reach = self._write_reach(actor, board_id)
         with self.store.writer(board_id) as repos:
             ensure_may_write(repos, actor, _thread(repos, discussion_id), reach)
-            soft_delete_message(
+            recorded = soft_delete_message(
                 repos,
                 actor,
                 discussion_id,
                 message_id,
                 now=self._clock(),
                 new_id=self._new_id,
+                events=self.events,
             )
+        self._publish(board_id, *recorded)
         return self.get(board_id, discussion_id, reader=actor)
 
     def add_message(
@@ -1389,6 +1397,7 @@ class DiscussionService:
                     after_closed=int(closed),
                     ref_card_id=ref.id if ref is not None else None,
                     human_content=human_content,
+                    edited_at=None,
                 )
             )
             # A closed thread keeps its status: only an open one becomes ``discussing``.

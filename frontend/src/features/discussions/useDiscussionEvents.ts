@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 
 const EVENT_TYPES = [
   "message_created",
+  "message_updated",
+  "message_deleted",
   "agent_started",
   "agent_completed",
   "agent_failed",

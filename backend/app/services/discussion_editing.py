@@ -10,11 +10,23 @@ Soft-deleting a thread stamps ``deleted_at`` so every list, search, inbox, read 
 drops it without breaking ``fk_discussion_threads_parent`` or audit history. Soft-deleting a parent
 thread atomically soft-deletes its live private child threads, refusing if any child has an active
 run or a human decision.
+
+Deleted means deleted for every reader, and an edit is marked instead of kept. A thread's stored
+events (``discussion_events``) are what its history and the stream's replay give anyone who reads
+it, and a message's ``message_created`` event holds its text. So in the transaction of the change:
+an edit stamps the message's ``edited_at``, rewrites the text every stored event of the message
+holds to the new text and records ``message_updated`` (ids, the new text, ``edited_at``); a delete
+removes the text from every stored event of the message, marks them ``deleted`` and records
+``message_deleted`` (ids alone). Editing the opening question through the thread follows the same
+rule for its first message.
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
+
+from pydantic import JsonValue
 
 from ..core.context import ActorContext
 from ..core.errors import Conflict, Forbidden, NotFound
@@ -24,11 +36,99 @@ from .activity import discussion_activity
 from .discussion_closing import DECIDED, is_opener
 from .discussion_privacy import effective, readable, signed_in_person
 from .discussion_titles import checked_title
-from .events import STATUS_CHANGED, Event, EventService
+from .events import MESSAGE_DELETED, MESSAGE_UPDATED, STATUS_CHANGED, Event, EventService
 from .loops import ensure_ticket_writable
 
 DISCUSSION_HAS_ACTIVITY = "discussion_has_activity"
 """Refusal when a key attempts to edit or delete a thread after others replied or a run started."""
+
+TEXT_FIELDS = ("content", "human_content")
+"""The fields of a stored event's payload that hold a message's text."""
+
+Payload = dict[str, JsonValue]
+
+
+def _payload(raw: str) -> Payload | None:
+    """A stored payload as a JSON object; ``None`` when it is not one."""
+    try:
+        value: JsonValue = json.loads(raw)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def edited_payload(
+    payload: Payload, *, content: str, human_content: str | None, edited_at: str
+) -> Payload | None:
+    """The payload with the message's new text and ``edited_at``; ``None`` when it holds no text
+    of the message, so it stays as it is."""
+    if not any(field in payload for field in TEXT_FIELDS):
+        return None
+    return {**payload, "content": content, "human_content": human_content, "edited_at": edited_at}
+
+
+def deleted_payload(payload: Payload, *, deleted_at: str) -> Payload | None:
+    """The payload without the message's text, marked ``deleted``; ``None`` when it holds no text
+    of the message, so it stays as it is."""
+    if not any(field in payload for field in TEXT_FIELDS):
+        return None
+    kept = {key: value for key, value in payload.items() if key not in TEXT_FIELDS}
+    return {**kept, "deleted": True, "deleted_at": deleted_at}
+
+
+def rewrite_message_events(
+    repos: BoardRepositories,
+    discussion_id: str,
+    message_id: str,
+    rewrite: Callable[[Payload], Payload | None],
+) -> int:
+    """Rewrite every stored event of the thread that names the message and holds its text, in the
+    caller's transaction; how many were rewritten."""
+    rewritten = 0
+    for row in repos.events.message_events(discussion_id, message_id):
+        payload = _payload(row.payload_json)
+        changed = None if payload is None else rewrite(payload)
+        if changed is not None:
+            repos.events.set_payload(row.seq, json.dumps(changed))
+            rewritten += 1
+    return rewritten
+
+
+def _record_edit(
+    repos: BoardRepositories,
+    events: EventService | None,
+    actor: ActorContext,
+    message: DiscussionMessagesRow,
+    edited_at: str,
+) -> list[Event]:
+    """The edited message's stored events take its new text, and ``message_updated`` says so."""
+    rewrite_message_events(
+        repos,
+        message.discussion_id,
+        message.id,
+        lambda payload: edited_payload(
+            payload,
+            content=message.content,
+            human_content=message.human_content,
+            edited_at=edited_at,
+        ),
+    )
+    if events is None:
+        return []
+    return [
+        events.record(
+            repos,
+            discussion_id=message.discussion_id,
+            type=MESSAGE_UPDATED,
+            payload={
+                "message_id": message.id,
+                "content": message.content,
+                "human_content": message.human_content,
+                "edited_at": edited_at,
+            },
+            actor=actor,
+        )
+    ]
 
 
 def ensure_may_modify_thread(
@@ -111,12 +211,15 @@ def edit_thread(
     keep_human_goal: bool,
     now: str,
     new_id: Callable[[], str],
-) -> DiscussionThreadsRow:
+    events: EventService | None = None,
+) -> list[Event]:
     """Edit a discussion thread's title, goal and optional human_goal. A new title is a short
     title for people (``discussion_titles``; on a Ticket its length alone), else ``422
     title_invalid``. A title sent unchanged (equal to the stored one, both stripped) keeps the
     stored title unchecked, so a title written before the rule never blocks an edit of the
-    question alone."""
+    question alone. A new goal edits the opening message too, as an edit of a message: stamped,
+    its stored events rewritten and ``message_updated`` recorded; the events to publish are
+    returned."""
     thread = _writable_thread(repos, actor, discussion_id, now)
     messages = repos.messages.for_thread(discussion_id)
     has_other = any(m.author_actor_id != thread.created_by_actor_id for m in messages)
@@ -137,6 +240,7 @@ def edit_thread(
         human_goal=next_human,
         now=now,
     )
+    recorded: list[Event] = []
     if goal is not None and messages:
         first = messages[0]
         if (
@@ -144,7 +248,11 @@ def edit_thread(
             and first.author_actor_id == thread.created_by_actor_id
             and first.content == thread.goal
         ):
-            repos.messages.edit(first.id, content=next_goal, human_content=next_human)
+            repos.messages.edit(
+                first.id, content=next_goal, human_content=next_human, edited_at=now
+            )
+            edited = first.__replace__(content=next_goal, human_content=next_human)
+            recorded = _record_edit(repos, events, actor, edited, now)
     repos.activity.add(
         discussion_activity(
             actor,
@@ -156,10 +264,9 @@ def edit_thread(
             timestamp=now,
         )
     )
-    updated = repos.threads.get(discussion_id)
-    if updated is None:
+    if repos.threads.get(discussion_id) is None:
         raise NotFound("Discussion not found")
-    return updated
+    return recorded
 
 
 def delete_thread(
@@ -252,15 +359,17 @@ def edit_message(
     keep_human_content: bool,
     now: str,
     new_id: Callable[[], str],
-) -> DiscussionMessagesRow:
-    """Edit one live message in a discussion thread."""
+    events: EventService | None = None,
+) -> list[Event]:
+    """Edit one live message in a discussion thread: its text, ``edited_at``, the text its stored
+    events hold and ``message_updated``; the events to publish are returned."""
     thread = _writable_thread(repos, actor, discussion_id, now)
     message = repos.messages.get(message_id)
     if message is None or message.discussion_id != discussion_id:
         raise NotFound("Message not found")
     ensure_may_modify_message(actor, thread, message, action="edited")
     next_human = message.human_content if keep_human_content else human_content
-    repos.messages.edit(message_id, content=content, human_content=next_human)
+    repos.messages.edit(message_id, content=content, human_content=next_human, edited_at=now)
     repos.activity.add(
         discussion_activity(
             actor,
@@ -275,7 +384,7 @@ def edit_message(
     updated = repos.messages.get(message_id)
     if updated is None:
         raise NotFound("Message not found")
-    return updated
+    return _record_edit(repos, events, actor, updated, now)
 
 
 def delete_message(
@@ -286,8 +395,11 @@ def delete_message(
     *,
     now: str,
     new_id: Callable[[], str],
-) -> None:
-    """Soft-delete one live message in a discussion thread."""
+    events: EventService | None = None,
+) -> list[Event]:
+    """Soft-delete one live message in a discussion thread: its text leaves every stored event of
+    it, which say ``deleted``, and ``message_deleted`` (ids alone) is recorded; the events to
+    publish are returned."""
     thread = _writable_thread(repos, actor, discussion_id, now)
     message = repos.messages.get(message_id)
     if message is None or message.discussion_id != discussion_id:
@@ -305,3 +417,20 @@ def delete_message(
             timestamp=now,
         )
     )
+    rewrite_message_events(
+        repos,
+        discussion_id,
+        message_id,
+        lambda payload: deleted_payload(payload, deleted_at=now),
+    )
+    if events is None:
+        return []
+    return [
+        events.record(
+            repos,
+            discussion_id=discussion_id,
+            type=MESSAGE_DELETED,
+            payload={"message_id": message_id},
+            actor=actor,
+        )
+    ]
