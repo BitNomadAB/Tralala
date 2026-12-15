@@ -378,7 +378,8 @@ class Services:
 
     def recover_async_work(self) -> int:
         """Resolve runs and mention jobs interrupted by the previous process stopping."""
-        board_ids = [str(row["id"]) for row in self.registry.read("SELECT id FROM boards")]
+        with self.registry_store.reader() as repos:
+            board_ids = [row.id for row in repos.boards.all()]
         return recovery.recover_async_work(
             board_ids, (self.run.recover, self.mention.recover, self.loop_generation.recover)
         )
