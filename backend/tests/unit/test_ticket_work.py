@@ -20,7 +20,7 @@ from pydantic import JsonValue, ValidationError
 from app.api.llms_documents import tools_md
 from app.api.mcp import tool_list
 from app.core.config import Settings
-from app.core.context import DECIDE_SCOPE, ActorContext
+from app.core.context import DECIDE_SCOPE, ActorContext, EditorDecision
 from app.core.errors import Conflict, Forbidden, ValidationFailure, VersionConflict
 from app.db.generated.board import CARDS_COLUMNS, CardsRow, LabelsRow
 from app.repositories.cards import CardCounts
@@ -43,6 +43,7 @@ from app.services.loop_generation_prompts import (
     parse_output,
 )
 from app.services.loop_plans import LoopPlanService
+from app.services.loop_stops import same_stop
 from app.services.loops import LoopService
 from app.services.plan_views import ReadinessItem
 from app.services.subresources import CommentService
@@ -218,6 +219,7 @@ class World:
     ticket_work: TicketWorkService
     settings: Settings
     state: BoardState
+    checks: FakeBoardChecks
 
 
 def world(settings: Settings, *, public_url: str | None = None) -> World:
@@ -251,6 +253,7 @@ def world(settings: Settings, *, public_url: str | None = None) -> World:
         ticket_work=TicketWorkService(checks, store, cards, clock=lambda: NOW),
         settings=settings.model_copy(update={"public_url": public_url}),
         state=state,
+        checks=checks,
     )
 
 
@@ -318,6 +321,99 @@ def test_clearing_or_replacing_a_wait_is_a_persons_act(settings: Settings) -> No
     )
     assert (cleared["state"], cleared["version"]) == ("ready", 4)
     assert w.state.activity[-1].action == "card.wait_cleared"
+
+
+STOP = "Deploy to production"
+
+
+def stop_waiting(w: World) -> None:
+    """Ticket ``t`` waits for the stop-list line ``STOP``, as ``set_wait`` stores it."""
+    w.state.cards["t"] = w.state.cards["t"].__replace__(
+        waiting_for="decision", waiting_reason="Ship it?", waiting_stop=STOP
+    )
+
+
+def test_a_person_clears_a_wait_for_a_stop_and_the_row_says_which_stop_was_passed(
+    settings: Settings,
+) -> None:
+    w = world(settings)
+    stop_waiting(w)
+    # A signed-in person need not name the stop; the record names it for them.
+    cleared = w.ticket_work.clear_wait(PERSON, BOARD_ID, LOOP, "t", TicketWaitClear(version=1))
+    assert (cleared["waiting_for"], w.state.cards["t"].waiting_stop) == ("nothing", None)
+    assert changes(w.state.activity[-1]) == {
+        "stop": STOP,
+        "before": {"workplace": "unknown", "waiting_for": "decision"},
+    }
+
+
+def test_the_editor_form_clears_a_wait_for_a_stop_as_before(settings: Settings) -> None:
+    w = world(settings)
+    stop_waiting(w)
+    form = PERSON.__replace__(
+        credential_id="key-1",
+        editor_decision=EditorDecision(credential_id="key-1", key_name="Laptop"),
+    )
+    w.ticket_work.clear_wait(form, BOARD_ID, LOOP, "t", TicketWaitClear(version=1))
+    assert w.state.cards["t"].waiting_for == "nothing"
+    assert changes(w.state.activity[-1])["stop"] == STOP
+
+
+def test_a_fasttrack_key_names_the_stop_it_passes(settings: Settings) -> None:
+    w = world(settings)
+    w.checks.workflow_modes = {BOARD_ID: "fasttrack"}
+    stop_waiting(w)
+    key = PERSON.__replace__(
+        credential_id="key-ft",
+        editor_decision=EditorDecision(
+            credential_id="key-ft", key_name="Desktop", channel="fasttrack_key"
+        ),
+    )
+    with pytest.raises(Conflict) as caught:
+        w.ticket_work.clear_wait(key, BOARD_ID, LOOP, "t", TicketWaitClear(version=1))
+    assert (caught.value.code, caught.value.details) == (
+        "stop_not_named",
+        {"stop": STOP, "ticket_id": "t", "ticket_key": "K-1"},
+    )
+    assert (w.state.cards["t"].waiting_stop, w.state.activity) == (STOP, [])
+    w.ticket_work.clear_wait(key, BOARD_ID, LOOP, "t", TicketWaitClear(version=1, stop=STOP))
+    assert changes(w.state.activity[-1])["stop"] == STOP
+
+
+def test_a_fasttrack_key_clears_a_wait_without_a_stop_without_naming_one(
+    settings: Settings,
+) -> None:
+    w = world(settings)
+    w.checks.workflow_modes = {BOARD_ID: "fasttrack"}
+    waiting(w)
+    key = PERSON.__replace__(
+        credential_id="key-ft",
+        editor_decision=EditorDecision(
+            credential_id="key-ft", key_name="Desktop", channel="fasttrack_key"
+        ),
+    )
+    w.ticket_work.clear_wait(key, BOARD_ID, LOOP, "t", TicketWaitClear(version=2))
+    assert w.state.cards["t"].waiting_for == "nothing"
+    assert "stop" not in changes(w.state.activity[-1])
+
+
+@pytest.mark.parametrize(
+    ("named", "given", "same"),
+    [
+        (STOP, STOP, True),
+        (STOP, "  deploy TO Production ", True),
+        (f" {STOP} ", STOP, True),
+        (STOP, None, False),
+        (STOP, "", False),
+        (STOP, "Deploy", False),
+        (STOP, "1", False),
+    ],
+    ids=["exact", "case-and-space", "stored-with-space", "none", "empty", "part", "number"],
+)
+def test_the_stop_a_wait_names_is_matched_by_its_text_only(
+    named: str, given: str | None, same: bool
+) -> None:
+    assert same_stop(named, given) is same
 
 
 def test_the_workplace_describes_the_work_so_a_token_may_change_it(settings: Settings) -> None:

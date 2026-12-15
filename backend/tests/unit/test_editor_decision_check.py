@@ -95,7 +95,9 @@ def test_the_owner_approves_the_analysis_through_the_key_and_history_says_so() -
     w = documents.world()
     documents.info(w)
     documents.analysis(w)
-    request = ApprovalRequest(decision="approved", version=w.loop.version)
+    request = ApprovalRequest(
+        decision="approved", version=w.loop.version, revisions=documents.shown(w, "analysis")
+    )
     w.service.review(through_key(documents.HUMAN), BOARD_ID, documents.LOOP, "analysis", request)
     (approval,) = w.state.approvals
     assert (approval.reviewer_actor_id, approval.decision) == ("actor-1", "approved")
@@ -285,7 +287,9 @@ def test_the_documents_view_marks_an_approval_taken_through_a_key() -> None:
     w = documents.world()
     documents.info(w)
     documents.analysis(w)
-    request = ApprovalRequest(decision="approved", version=w.loop.version)
+    request = ApprovalRequest(
+        decision="approved", version=w.loop.version, revisions=documents.shown(w, "analysis")
+    )
     w.service.review(through_key(documents.HUMAN), BOARD_ID, documents.LOOP, "analysis", request)
     shown = w.service.documents(BOARD_ID, documents.LOOP)["approvals"]["analysis"]
     assert shown.get("taken_through") == TAKEN
@@ -305,7 +309,9 @@ def test_a_roadmap_approved_through_a_key_publishes_its_plan_marked_the_same() -
     w = documents.world()
     documents.approved_analysis(w)
     documents.roadmap(w)
-    request = ApprovalRequest(decision="approved", version=w.loop.version)
+    request = ApprovalRequest(
+        decision="approved", version=w.loop.version, revisions=documents.shown(w, "roadmap")
+    )
     w.service.review(through_key(documents.HUMAN), BOARD_ID, documents.LOOP, "roadmap", request)
     (published,) = [row for row in w.state.activity if row.action == "loop.plan_published"]
     assert json.loads(published.changes_json or "{}")["taken_through"] == TAKEN
