@@ -20,6 +20,16 @@ export type PocAnswered = (before: PocDecision, after: PocDecision) => void;
 const LINK =
   "rounded text-[var(--primary)] hover:underline focus-visible:outline-2 focus-visible:outline-[var(--ring)]";
 
+/**
+ * Who answered, and through which key when the person answered through one (the form in their
+ * editor, or chat on a Fasttrack board), so an OK through a key never reads as one given here.
+ */
+function answeredBy(item: PocDecision): string {
+  const name = item.answered_by_name ?? "A person";
+  const through = item.taken_through ? `, through the key ${item.taken_through.key_name}` : "";
+  return `${name}${through} · ${formatDateTime(item.answered_at)}`;
+}
+
 /** What was answered: OK, or the feedback with the Ticket it became. It takes the focus after. */
 function AnswerState({
   boardId,
@@ -30,7 +40,7 @@ function AnswerState({
   loopId: string;
   item: PocDecision;
 }) {
-  const who = `${item.answered_by_name ?? "A person"} · ${formatDateTime(item.answered_at)}`;
+  const who = answeredBy(item);
   if (item.status === "ok") {
     return (
       <p

@@ -378,8 +378,11 @@ material. A text over 20,000 characters is `422 reference_too_long`.
 
 Approving or rejecting the proposal is a signed-in person's decision: every key is refused with
 `403 human_action_required`. Both name the proposal's `revision_id`; one that was replaced or decided
-meanwhile is `409 reference_proposal_closed`. Approving makes it current; rejecting keeps the current
-text. Every write and decision is in the board's activity with the actor, never with the text.
+meanwhile is `409 reference_proposal_closed`. A proposal names the current revision it was written
+over (`base_revision_id`); approving it once another revision is current (a person edited the
+material after it was proposed) is `409 reference_changed`, with `base_revision_id` and
+`current_revision_id` in the details, and the proposal stays open to reject. Approving makes it
+current; rejecting keeps the current text. Every write and decision is in the board's activity with the actor, never with the text.
 
 `GET /reference-material/proposals` answers `{items, total}`: one row for each board in use whose
 material has a proposal waiting, with the board's id and name, the proposal's `revision_id` and
@@ -475,8 +478,10 @@ A record answers `id`, `key` (`<LoopKey>-POC-<nnn>`, never reused in the Loop), 
 `card_id`, `ticket_key`, `ticket_title`, `phase_number` and `phase_complete` of its Ticket's Phase,
 `kind`, the text fields, `built_on` (`builds_on` is not empty), `status` (`open`, `ok`,
 `feedback`), `feedback`, `feedback_ticket` (`{id, key}` of the Ticket feedback became, else
-`null`), `due`, `created_at`, `created_by` (`{name, type}`), `answered_at` and
-`answered_by_name`; the record route adds `deduplicated`. An open record is `due` once every
+`null`), `due`, `created_at`, `created_by` (`{name, type}`), `answered_at`, `answered_by_name`
+and `taken_through`: `{key_name, channel}` when the person answered through a key (`channel`
+`editor_form` for the form in their editor, `fasttrack_key` for chat on a Fasttrack board), `null`
+for an answer given in Tralala; the record route adds `deduplicated`. An open record is `due` once every
 Ticket of the Loop is completed, or, when other work builds on it, once the Phase of its Ticket is
 complete. The list orders them for review: open ones other work builds on first, then the open
 `missing` ones, then the other open ones, then the answered ones, by key within each group.
@@ -1608,7 +1613,7 @@ the handler runs.
 | `set_ticket_wait` | `cards:write` | Stop an open Ticket that waits for nothing for a real stop: what it waits for (`decision`, `information`, `access` or `third_party`), why (`reason`) and, optionally, `stop`, the line of the Loop's stop list (its text or its number); the version is read for the caller. With a stop the answer's `wait` carries `stop`; a `stop` the list does not name is `422 not_a_stop` with `details.stops` and `details.use_instead` (`record_poc_decision`, `report_missing`). Clearing or replacing a wait is a person's act and never a tool: on a Ticket that already waits the call answers `403 human_action_required` with `decision_link`, where the person clears that wait |
 | `record_poc_decision` | `cards:write` | Record a POC decision on a Loop (by its id or its key) through the record route: `title`, `chosen`, `reason`, `alternative`, `change_path`, optional `card_id`, `builds_on` and `details`. Answers `id`, `key`, `kind`, `status`, `card_id`, `ticket_key`, `built_on`, `deduplicated` and `next_step` (go on: nothing waits for it). `422 poc_decision_invalid` names each field and rule under the argument sent |
 | `report_missing` | `cards:write` | Record something missing from a person: `title`, `missing`, `reason`, `went_around` (stored as `chosen`), `when_provided` (stored as `change_path`), optional `card_id`, `builds_on` and `details`; the answer and the refusal as `record_poc_decision`'s, a refusal naming `went_around` and `when_provided` |
-| `list_poc_decisions` | `cards:read` | The Loop's records in review order, narrowed by `card_id` or `status`: each with `id`, `key`, `kind`, `title`, its text fields (`chosen`, `reason`, `alternative`, `change_path` for a decision; `missing`, `reason`, `went_around`, `when_provided` for something missing), `builds_on`, `card_id`, `ticket_key`, `status`, `due`, `feedback`, `feedback_ticket`, `answered_by`, `answered_at`, `created_by`, `created_at` and `has_details` (`details` itself with `include_details`), plus `counts` and `next_step` |
+| `list_poc_decisions` | `cards:read` | The Loop's records in review order, narrowed by `card_id` or `status`: each with `id`, `key`, `kind`, `title`, its text fields (`chosen`, `reason`, `alternative`, `change_path` for a decision; `missing`, `reason`, `went_around`, `when_provided` for something missing), `builds_on`, `card_id`, `ticket_key`, `status`, `due`, `feedback`, `feedback_ticket`, `answered_by`, `answered_at`, `taken_through` (`{key_name, channel}` of the key the person's answer came through, else `null`), `created_by`, `created_at` and `has_details` (`details` itself with `include_details`), plus `counts` and `next_step` |
 | `assign_ticket` | `cards:write` | Set or clear the owner; the current version is read for the caller |
 | `move_ticket` | `cards:write` | Move to another column by id or name; the version is read and one retry absorbs a race. A key that has not reported on another Ticket it took is refused with `409 report_required` naming those Tickets, as the move route is, and the refusal is never retried |
 | `create_ticket` | `cards:write`, `comments:write` | Add a Ticket outside the plan while the Loop executes, or to a Loop without a plan, where the first one starts the unplanned path ([A Loop without a plan](#a-loop-without-a-plan)); in its first column, keyed `<LoopKey>-UNP-<nnn>`, with an optional `summary`, face (`why`, `if_skipped`, `pros`, `cons`, `steps`; any one given checks the whole face, `422 face_invalid`), `workplace`, `waiting_for` with `waiting_reason`, and `labels` the board has (an unknown one is refused with the names there are, never created); `follow_up_of` prefixes the description and comments on the origin Ticket; the same request again answers the first Ticket |

@@ -40,6 +40,7 @@ export function pocDecision(sequence: number, extra: Partial<PocDecision> = {}):
     created_by: { name: "worker-key", type: "agent" },
     answered_at: null,
     answered_by_name: null,
+    taken_through: null,
     ...extra,
   };
 }
@@ -113,6 +114,7 @@ export function pocHandlers(
         due: false,
         answered_at: NOW,
         answered_by_name: "Ada Member",
+        taken_through: null,
       };
       state.items = state.items.map((entry) => (entry.id === item.id ? answered : entry));
       return ok(answered);

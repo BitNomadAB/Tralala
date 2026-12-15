@@ -88,6 +88,8 @@ def poc_row(
         answered_by_actor_id=None if answered is None else "user-ada",
         answered_by_name=None if answered is None else "Ada",
         answered_at=answered,
+        answered_through_channel=None,
+        answered_through_key_name=None,
     )
 
 

@@ -20,10 +20,10 @@ _LATEST_NUMBER = text(
 _ADD = text(
     "INSERT INTO board_reference_revisions (id, revision_number, content, content_hash, status,"
     " author_actor_id, author_type, author_name, decided_by_actor_id, decided_by_name,"
-    " decided_at, created_at)"
+    " decided_at, created_at, base_revision_id)"
     " VALUES (:id, :revision_number, :content, :content_hash, :status, :author_actor_id,"
     " :author_type, :author_name, :decided_by_actor_id, :decided_by_name, :decided_at,"
-    " :created_at)"
+    " :created_at, :base_revision_id)"
 )
 _SET_STATUS = text(
     "UPDATE board_reference_revisions SET status = :status,"
@@ -79,6 +79,7 @@ class SqlBoardReferenceRepository:
                 "decided_by_name": row.decided_by_name,
                 "decided_at": row.decided_at,
                 "created_at": row.created_at,
+                "base_revision_id": row.base_revision_id,
             },
         )
 

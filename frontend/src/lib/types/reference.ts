@@ -18,6 +18,8 @@ export interface ReferenceRevision {
   created_at: string;
   decided_by_name: string | null;
   decided_at: string | null;
+  /** On a proposal, the current revision it was written over; null for none. */
+  base_revision_id: string | null;
 }
 
 /** The revision the agents get and the proposal that waits for a person, each null without one. */

@@ -168,6 +168,8 @@ def make_world(
             answered_by_actor_id=None,
             answered_by_name=None,
             answered_at=None,
+            answered_through_channel=None,
+            answered_through_key_name=None,
         )
     )
 
