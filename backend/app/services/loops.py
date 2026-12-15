@@ -619,6 +619,8 @@ class LoopService:
                             "open": [_named_ticket(card) for card in candidates],
                         },
                     )
+                # Every open one, named or not: what the person is shown when the call is refused.
+                open_now = [_named_ticket(card) for card in candidates]
                 not_named = [_named_ticket(card) for card in candidates if card.id not in named]
                 candidates = [card for card in candidates if card.id in named]
                 if shown is not None:
@@ -633,7 +635,7 @@ class LoopService:
                                     {**_named_ticket(card), "version": card.version}
                                     for card in changed
                                 ],
-                                "open": [_named_ticket(card) for card in candidates],
+                                "open": open_now,
                             },
                         )
             readiness = self.plans.readiness(repos, loop)

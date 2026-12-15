@@ -26,9 +26,10 @@ by a signed-in person:
     same transaction; a close is final. Formal QA remains available as an opt-in choice whenever needed.
   - **Bulk actions:** signed-in people can approve all open POC decisions at once
     (`POST .../poc-decisions/answer-all`) and confirm all ready, unblocked human-only Tickets in one
-    call (`POST .../confirm-all`, or only the ones named in `card_ids`). An authorized Fasttrack key
-    does the same through `fasttrack_decide`, naming the POC decisions or Tickets the person was
-    shown; the ones it does not name are left and reported.
+    call (`POST .../confirm-all`, or only the ones named in `card_ids`, each at the version in
+    `versions`). An authorized Fasttrack key does the same through `fasttrack_decide`, naming the
+    POC decisions, or the Tickets with their versions, the person was shown; the ones it does not
+    name are left and reported.
   - **Chat-driven decisions:** when `TRALALA_EDITOR_DECISIONS=true` and a key holds `loops:decide`,
     `fasttrack_decide` carries out explicitly requested daily decisions on Fasttrack boards with
     full `taken_through` (`via: fasttrack_key`) audit, each call naming what the person was shown ([Security defaults](Security_defaults.md#fasttrack-boards-and-chat-driven-decisions)).
@@ -811,7 +812,8 @@ person's explicit daily decisions through `fasttrack_decide`: approving the anal
 RoadMap, confirming a person's Tickets, clearing a wait, an OK on POC decisions and closing the
 Loop. Each call names what the person was shown (the revisions, a version, the ids, the stop a
 wait names) and is refused when that no longer holds. A close through it is final: it finalizes
-the Loop and may leave unfinished the delivery Tickets it names. On a Fasttrack Loop whose policy
+the Loop and may leave unfinished the Tickets it names, which are then every open Ticket, those
+outside the plan included. On a Fasttrack Loop whose policy
 is `analysis_gate` or `autopilot`, a RoadMap is approved as it is handed in, with whoever handed it
 in recorded as approver ([Security defaults](Security_defaults.md#fasttrack-boards-and-chat-driven-decisions)).
 

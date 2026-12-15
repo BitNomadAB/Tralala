@@ -398,11 +398,11 @@ def test_fasttrack_decide_performs_daily_actions_with_taken_through_audit(
     world.state.cards["t-wait"] = world.state.cards["t-wait"].__replace__(completed_at=STAMP)
 
     # 4. Confirm human Tickets: the bulk confirms the ones the person saw, here every open one
-    shown_human: list[JsonValue] = [
-        card.id
+    shown_human: dict[str, JsonValue] = {
+        card.id: card.version
         for card in world.state.cards.values()
         if card.required_actor == "human" and card.completed_at is None
-    ]
+    }
     assert "t-human" in shown_human
     confirmed = fasttrack_decide(
         world,
@@ -412,7 +412,7 @@ def test_fasttrack_decide_performs_daily_actions_with_taken_through_audit(
             "loop_id": LOOP,
             "action": "confirm_all_tickets",
             "note": "Done",
-            "card_ids": shown_human,
+            "card_versions": shown_human,
         },
     )
     assert confirmed["action"] == "confirm_all_tickets"
@@ -528,7 +528,13 @@ def another_human_ticket(world: FasttrackWorld, card_id: str) -> None:
         ("approve_analysis", {"revisions": {}}, "revisions"),
         ("confirm_ticket", {"card_id": "t-human"}, "version"),
         ("clear_wait", {"card_id": "t-wait"}, "version"),
-        ("confirm_all_tickets", {}, "card_ids"),
+        ("confirm_all_tickets", {}, "card_versions"),
+        ("confirm_all_tickets", {"card_versions": {}}, "card_versions"),
+        ("confirm_all_tickets", {"card_versions": ["t-human"]}, "card_versions"),
+        ("confirm_all_tickets", {"card_versions": {"t-human": "1"}}, "card_versions"),
+        ("confirm_all_tickets", {"card_versions": {"t-human": 1.5}}, "card_versions"),
+        ("confirm_all_tickets", {"card_versions": {"t-human": True}}, "card_versions"),
+        ("confirm_all_tickets", {"card_versions": {"t-human": 0}}, "card_versions"),
         ("approve_poc_decisions", {}, "decision_ids"),
         ("close_loop", {}, "version"),
         ("close_loop", {"version": 1, "accept_open_poc_decisions": True}, "decision_ids"),
@@ -556,7 +562,7 @@ def test_a_decision_without_what_the_person_was_shown_is_refused_and_changes_not
     ("action", "args", "argument"),
     [
         ("approve_analysis", {"revisions": {"analysis": "x" * 65}}, "revisions"),
-        ("confirm_all_tickets", {"card_ids": [""]}, "card_ids"),
+        ("confirm_all_tickets", {"card_versions": {"": 1}}, "card_versions"),
         ("clear_wait", {"card_id": "t-wait", "version": 1, "stop": "x" * 500}, "stop"),
         ("confirm_ticket", {"card_id": "t-human", "version": 1, "note": "x" * 5000}, "note"),
         (
@@ -661,7 +667,7 @@ def test_confirm_all_tickets_confirms_only_the_named_and_reports_one_that_came_s
 ) -> None:
     world = make_world(tmp_path, settings)
     another_human_ticket(world, "t-later")
-    result = result_of(decide(world, "confirm_all_tickets", card_ids=["t-human"]))
+    result = result_of(decide(world, "confirm_all_tickets", card_versions={"t-human": 1}))
     assert result["confirmed_count"] == 1
     assert result["not_named"] == [
         {"id": "t-later", "ticket_key": "FT001-P01-009", "title": "Card t-later"}
@@ -677,7 +683,7 @@ def test_confirm_all_tickets_naming_one_that_is_no_longer_open_refuses_the_whole
     another_human_ticket(world, "t-later")
     world.state.cards["t-human"] = world.state.cards["t-human"].__replace__(completed_at=STAMP)
     with pytest.raises(Conflict) as caught:
-        decide(world, "confirm_all_tickets", card_ids=["t-human", "t-later"])
+        decide(world, "confirm_all_tickets", card_versions={"t-human": 1, "t-later": 1})
     assert caught.value.code == "tickets_changed"
     assert caught.value.details == {
         "not_open": ["t-human"],
@@ -762,43 +768,125 @@ def test_a_close_that_leaves_tickets_refuses_when_a_human_ticket_came_since(
     assert world.state.history == {}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "KE033 review finding: confirm_all_tickets binds the ids the person saw, not the "
-        "versions, so a Ticket whose text changed after the person looked is still confirmed"
-    ),
-)
 def test_a_bulk_confirmation_of_a_ticket_changed_since_it_was_shown_is_refused(
     tmp_path: Path, settings: Settings
 ) -> None:
     world = make_world(tmp_path, settings)
-    world.state.cards["t-human"] = world.state.cards["t-human"].__replace__(
+    another_human_ticket(world, "t-later")
+    changed = world.state.cards["t-human"].__replace__(
         human_instructions="Also delete the old accounts.", version=2
     )
-    with pytest.raises(Conflict):
-        decide(world, "confirm_all_tickets", card_ids=["t-human"])
+    world.state.cards["t-human"] = changed
+    with pytest.raises(Conflict) as caught:
+        decide(world, "confirm_all_tickets", card_versions={"t-human": 1})
+    assert caught.value.code == "tickets_changed"
+    assert caught.value.details == {
+        "changed": [
+            {"id": "t-human", "ticket_key": "FT001-P01-002", "title": "Card t-human", "version": 2}
+        ],
+        # Every open Ticket of a person's, the one that came since and was not named included.
+        "open": [
+            {"id": "t-human", "ticket_key": "FT001-P01-002", "title": "Card t-human"},
+            {"id": "t-later", "ticket_key": "FT001-P01-009", "title": "Card t-later"},
+        ],
+    }
+    assert world.state.cards["t-human"] == changed
+    assert world.state.activity == []
+    # Shown as it is now, the same Ticket is confirmed.
+    decide(world, "confirm_all_tickets", card_versions={"t-human": 2})
+    assert world.state.cards["t-human"].completed_at == STAMP
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "KE033 review finding: a close of a Loop with a plan never names its Tickets outside the "
-        "plan, and adding one does not change the Loop's version, so a Ticket the person never "
-        "saw is left not done by the close"
-    ),
-)
 def test_a_close_refuses_when_a_ticket_outside_the_plan_came_since(
     tmp_path: Path, settings: Settings
 ) -> None:
     world = make_world(tmp_path, settings)
     settled(world)
     shown_version = world.state.loops[LOOP].version
-    world.state.cards["u-later"] = card_row("u-later", "list-a", LOOP).__replace__(
+    outside_plan(world, "u-later")
+    with pytest.raises(Conflict) as caught:
+        decide(world, "close_loop", version=shown_version)
+    assert caught.value.code == "unfinished_changed"
+    assert caught.value.details == {"open": [OUTSIDE_ENTRY]}
+    assert world.state.loops[LOOP].stage == "in_progress"
+    assert world.state.history == {}
+    # Named among the Tickets the close leaves, it is left not done and the Loop closes.
+    decide(
+        world,
+        "close_loop",
+        version=shown_version,
+        accept_unfinished=True,
+        unfinished_ids=["u-later"],
+    )
+    assert world.state.loops[LOOP].stage == "completed"
+    assert world.state.cards["u-later"].completed_at is None
+
+
+OUTSIDE_ENTRY: dict[str, object] = {
+    "id": "u-later",
+    "ticket_key": "FT001-UNP-001",
+    "title": "Card u-later",
+    "completed_at": None,
+    "archived_at": None,
+}
+
+
+def outside_plan(world: FasttrackWorld, card_id: str) -> None:
+    """An open Ticket outside the Loop's plan, added after the person looked."""
+    world.state.cards[card_id] = card_row(card_id, "list-a", LOOP).__replace__(
         kind="manual", ticket_key="FT001-UNP-001"
     )
-    with pytest.raises(Conflict):
-        decide(world, "close_loop", version=shown_version)
+
+
+def test_a_close_names_open_tickets_of_the_plan_and_outside_it_and_each_check_sees_its_own(
+    tmp_path: Path, settings: Settings
+) -> None:
+    world = make_world(tmp_path, settings)
+    outside_plan(world, "u-later")
+    version = world.state.loops[LOOP].version
+    # Naming only the plan's own open Tickets leaves the one outside the plan unnamed.
+    with pytest.raises(Conflict) as caught:
+        decide(
+            world,
+            "close_loop",
+            version=version,
+            accept_unfinished=True,
+            unfinished_ids=["t-human", "t-wait"],
+        )
+    assert caught.value.code == "unfinished_changed"
+    details = caught.value.details or {}
+    assert [entry.get("id") for entry in details_list(details, "open")] == [
+        "t-human",
+        "t-wait",
+        "u-later",
+    ]
+    assert world.state.history == {}
+    # Naming all three passes: the plan's check sees only its own two and is satisfied.
+    result = result_of(
+        decide(
+            world,
+            "close_loop",
+            version=version,
+            accept_unfinished=True,
+            unfinished_ids=["t-human", "t-wait", "u-later"],
+        )
+    )
+    assert world.state.loops[LOOP].stage == "completed"
+    assert [entry.get("id") for entry in details_list(result, "unfinished")] == [
+        "t-human",
+        "t-wait",
+    ]
+
+
+def details_list(details: Mapping[str, object], name: str) -> list[Mapping[str, object]]:
+    """``details[name]`` as the list of entries it is."""
+    found = details.get(name)
+    assert _is_list(found)
+    return [entry for entry in found if _is_mapping(entry)]
+
+
+def _is_list(value: object) -> TypeIs[list[object]]:
+    return isinstance(value, list)
 
 
 def stop_wait(world: FasttrackWorld) -> None:

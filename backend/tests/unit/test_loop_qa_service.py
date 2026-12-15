@@ -24,8 +24,18 @@ from app.schemas.loops import (
 )
 from app.services.loop_history import LoopHistoryService
 from app.services.loop_links import LoopWorkflowLinks
-from app.services.loop_qa import LoopQaService, render_qa_task
-from app.services.plan_views import open_delivery, unplanned_tickets
+from app.services.loop_qa import (
+    LoopQaService,
+    check_unfinished_seen,
+    outside_plan_seen,
+    render_qa_task,
+)
+from app.services.plan_views import (
+    OpenDeliveryTicket,
+    UnplannedTicket,
+    open_delivery,
+    unplanned_tickets,
+)
 from tests.unit.decision_questions import LAPTOP, changes, question_row, through
 from tests.unit.fakes.board import (
     BOARD_ID,
@@ -362,6 +372,78 @@ def test_unplanned_work_never_blocks_acceptance_and_the_answer_names_what_is_ope
         }
     ]
     assert len(state.qa_cycles) == 1
+
+
+PLAN_OPEN: OpenDeliveryTicket = {
+    "id": "t-1",
+    "ticket_key": "L-1-P01-001",
+    "title": "Card t-1",
+    "completed_at": None,
+    "archived_at": None,
+}
+OUTSIDE_OPEN: UnplannedTicket = {
+    "id": "u-1",
+    "key": "L-1-UNP-001",
+    "title": "Rename the export",
+    "completed_at": None,
+    "archived_at": None,
+    "workplace": "unknown",
+    "waiting_for": "nothing",
+    "state": "ready",
+}
+
+
+def test_a_close_that_names_the_tickets_outside_the_plan_leaves_the_plan_check_its_own() -> None:
+    payload = ImplementationAcceptance(
+        version=1, accept_unfinished=True, unfinished_ids=["t-1", "u-1"]
+    )
+    settling = outside_plan_seen([PLAN_OPEN], [OUTSIDE_OPEN], payload)
+    assert settling.unfinished_ids == ["t-1"]
+    assert settling.accept_unfinished
+    # The plan's own check sees exactly its own open Ticket named, and lets it be left.
+    assert check_unfinished_seen([PLAN_OPEN], settling) == []
+    assert payload.unfinished_ids == ["t-1", "u-1"]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        ImplementationAcceptance(version=1),
+        ImplementationAcceptance(version=1, accept_unfinished=True, unfinished_ids=["t-1"]),
+    ],
+    ids=["nothing-named", "only-the-plans"],
+)
+def test_a_close_that_leaves_out_a_ticket_outside_the_plan_is_refused_with_both_kinds(
+    payload: ImplementationAcceptance,
+) -> None:
+    with pytest.raises(Conflict) as caught:
+        outside_plan_seen([PLAN_OPEN], [OUTSIDE_OPEN], payload)
+    assert caught.value.code == "unfinished_changed"
+    assert caught.value.details == {
+        "open": [
+            PLAN_OPEN,
+            {
+                "id": "u-1",
+                "ticket_key": "L-1-UNP-001",
+                "title": "Rename the export",
+                "completed_at": None,
+                "archived_at": None,
+            },
+        ]
+    }
+
+
+def test_a_persons_close_with_an_open_ticket_outside_the_plan_is_unchanged(
+    tmp_path: Path,
+) -> None:
+    service, state, _ = make(tmp_path, workflow_mode="fasttrack")
+    state.cards["u-1"] = card_row("u-1", "list-a", LOOP).__replace__(
+        kind="manual", ticket_key="L-1-UNP-001", title="Rename the export"
+    )
+    record = accept(service, qa_status="fasttrack_verified")
+    assert record["qa_status"] == "fasttrack_verified"
+    assert record["unplanned_open"] == [OUTSIDE_OPEN]
+    assert state.cards["u-1"].completed_at is None
 
 
 def test_acceptance_without_an_active_plan_needs_approval(tmp_path: Path) -> None:

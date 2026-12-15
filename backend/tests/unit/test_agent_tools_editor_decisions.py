@@ -441,6 +441,42 @@ def test_a_ticket_changed_since_the_question_is_asked_again(settings: Settings) 
     assert w.state.cards[CARD].waiting_for == "decision"
 
 
+STOP_LINE = "Deploy to production"
+
+
+@pytest.mark.parametrize("stop", [None, STOP_LINE], ids=["no-stop", "stop"])
+def test_a_wait_cleared_in_the_editor_records_the_stop_it_named(
+    settings: Settings, stop: str | None
+) -> None:
+    w = deciding(settings, "wait")
+    w.state.cards[CARD] = w.state.cards[CARD].__replace__(waiting_stop=stop)
+    state = asked(ask(w, "wait")).request_state
+    reply = complete(answer_with(w, "wait", state, "clear"))
+    assert (reply["status"], reply["outcome"]) == ("decided", "cleared")
+    changes = logged(w, "card.wait_cleared")
+    assert changes.get("stop") == stop
+    assert w.state.cards[CARD].waiting_stop is None
+
+
+@pytest.mark.parametrize(
+    ("asked_about", "now"),
+    [(STOP_LINE, "Delete data"), (None, STOP_LINE)],
+    ids=["moved-to-another-stop", "asked-before-the-stop-was-in-the-subject"],
+)
+def test_a_wait_whose_stop_is_not_the_one_asked_about_is_asked_again(
+    settings: Settings, asked_about: str | None, now: str
+) -> None:
+    """The wait's stop is part of what the form asked about: the same wait, version and time,
+    for another stop (or a question sealed before the stop was part of it), is asked again."""
+    w = deciding(settings, "wait")
+    w.state.cards[CARD] = w.state.cards[CARD].__replace__(waiting_stop=asked_about)
+    state = asked(ask(w, "wait")).request_state
+    w.state.cards[CARD] = w.state.cards[CARD].__replace__(waiting_stop=now)
+    assert params(asked(answer_with(w, "wait", state, "clear")))["mode"] == "form"
+    assert (w.state.cards[CARD].waiting_for, w.state.cards[CARD].waiting_stop) == ("decision", now)
+    nothing_decided(w)
+
+
 @pytest.mark.parametrize("change", ["right-removed", "setting-off", "owner-disabled", "revoked"])
 def test_a_switch_turned_off_between_question_and_answer_refuses_the_decision(
     settings: Settings, change: str
