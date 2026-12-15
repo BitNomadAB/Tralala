@@ -52,6 +52,14 @@ class OutModel(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 
+class DeclaredOutModel(OutModel):
+    """Response model that answers what it declares and nothing else: a field the service puts
+    in its answer that the model does not declare is dropped, so a column added to a row never
+    reaches a reader by accident. Every field a client reads is declared."""
+
+    model_config = ConfigDict(extra="ignore")
+
+
 class Page(BaseModel):
     total: int
     limit: int

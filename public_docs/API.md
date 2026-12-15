@@ -930,7 +930,11 @@ still takes up to 200 characters, so the longer title gets this refusal rather t
 `validation_failed`. Titles stored before the rule are read as they are.
 
 Participants keep an immutable role snapshot, so later template edits never rewrite what an agent
-was told.
+was told. A thread answers each participant as `{id, participant_id, participant_type,
+display_name, role_template_id, role_template_name, role_source, system_prompt_sha256,
+snapshot_at}`: the role it ran with by name and by digest, never the role text itself, which may be
+an agent's private override. Every discussion answer holds the fields its response model declares
+and nothing else; a field the server does not declare is dropped, not passed through.
 
 A message's body is `{content, parent_message_id, ticket}`: `ticket` is the Ticket it points at, by
 its id or its key on the same board (`422 validation_failed` when it is not there), and the message
