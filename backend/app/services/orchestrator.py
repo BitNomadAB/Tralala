@@ -7,7 +7,7 @@ budgets and the run record. A participant whose call failed is a failure of the 
 an entry under its own name that says it could not answer and the class of the reason
 (``discussion_ask.could_not_answer``); it is not an answer, so it carries no position and no
 vote. The round's failures, the run's error and the ``agent_failed`` event carry that class too
-(``discussion_ask.failure_kind``); the provider's own words go only to the server's log, as the
+(``failure_kinds.failure_kind``); the provider's own words go only to the server's log, as the
 line ``discussion_participant_failed``, which only an administrator reads.
 
 On the global board the organisation's roles answer in their own form (``role_answers``): guidance
@@ -48,7 +48,6 @@ from .agents import RoleSnapshot
 from .board_reference import material_block, thread_material
 from .discussion_answers import GO, answer_instructions, answer_line, read_answer
 from .discussion_ask import (
-    AGENT_MISSING,
     COULD_NOT_ANSWER,
     STANDARD,
     AnswerCall,
@@ -56,7 +55,6 @@ from .discussion_ask import (
     AnswerForm,
     ask_participant,
     could_not_answer,
-    failure_kind,
 )
 from .discussion_ask import usage_tokens as usage_tokens  # mentions and the tests read it here
 from .discussion_names import InstallationNames, installation_names, known_names
@@ -86,6 +84,7 @@ from .events import (
     Event,
     EventService,
 )
+from .failure_kinds import AGENT_MISSING, failure_kind
 from .global_roles import organisation_agent_ids
 from .organisation_overview import OrganisationOverview, organisation_briefing
 from .role_answers import ROLE_FORM, role_answer_instructions
@@ -114,7 +113,7 @@ class AgentCall(Protocol):
 class Failure(TypedDict):
     agent: str
     error: str
-    """The class of the failure (``discussion_ask.failure_kind``), never the provider's words."""
+    """The class of the failure (``failure_kinds.failure_kind``), never the provider's words."""
 
 
 class Position(TypedDict):

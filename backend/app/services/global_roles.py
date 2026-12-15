@@ -27,7 +27,7 @@ from typing import Final, Literal, TypedDict
 from ..db.generated.board import DiscussionRunsRow
 from ..repositories.board import BoardRepositories
 from ..repositories.registry import RegistryRepositories
-from .discussion_ask import FAILURE_REASONS, failure_kind
+from .failure_kinds import reader_kind
 
 type RolesState = Literal["no_roles", "answering", "answered", "failed", "not_started"]
 
@@ -96,8 +96,7 @@ def failure_error(stop_reason: str | None, error: str | None) -> str | None:
         agent, separator, said = part.partition(": ")
         if not separator or not agent:
             continue
-        kind = said if said in FAILURE_REASONS else failure_kind(said)
-        calls.append(f"{agent}: {kind}")
+        calls.append(f"{agent}: {reader_kind(said)}")
     return "; ".join(calls) or None
 
 

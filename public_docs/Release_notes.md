@@ -41,6 +41,12 @@ Read this one before upgrading an installation that a coding agent connects to:
   searched for text, not the text, and an error from the browser keeps its name only when it is a
   plain identifier and its route only when it is one of the web's route patterns; anything else
   reads `[withheld]`. The full export is unchanged.
+- **A failed mention of an agent says why in plain words, never in the provider's.** A mention
+  job's `error`, its `comment.agent_failed` activity entry and the Ticket's `agent_failed` event
+  carry the class of the failure (`error_status`, `timed_out`, ...), and the job has a new field,
+  `error_reason`, with the plain sentence the Ticket shows. The provider's own words go to the
+  installation's log. Jobs, entries and events stored earlier, a discussion's `agent_failed`
+  events included, are answered with the class as well.
 - **The people a key may assign no longer carry a role.** `read_board` and `GET
   /boards/{id}/actors` answer each person with an id, a name and a type; the role, which named the
   installation's administrators to every key that reads a board, is gone. Assigning works as

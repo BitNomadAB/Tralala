@@ -1585,10 +1585,15 @@ Mention an enabled agent in a comment with `@[Agent Name]` (the composer inserts
 `@Name` also matches an enabled agent whose name is an exact prefix). Saving the comment queues one
 job per mentioned agent and returns immediately; each job answers as a normal agent-authored comment
 in the same thread. `mentions` exposes the jobs (`queued`, `running`, `completed`, `failed`) with
-`error` and `can_retry`; a failed job can be retried with the retry endpoint, which never duplicates
+`error`, `error_reason` and `can_retry`; a failed job's `error` is the class of the failure (the
+classes of `agent_failed` below, or `worker_crashed`, `comment_deleted`, `process_restart`) and
+`error_reason` the plain sentence for it, never the provider's own words, which go only to the
+installation's log; a failed job can be retried with the retry endpoint, which never duplicates
 the comment. The ticket event stream carries `agent_started`, `agent_completed` and `agent_failed`
 with the same `Last-Event-ID` replay semantics as the discussion stream; payloads carry ids,
-counters and the error text only, so clients refetch the comment instead of reading duplicated text.
+counters and the class of a failure only, so clients refetch the comment instead of reading
+duplicated text. A job, its activity entry (`comment.agent_failed`) and an `agent_failed` event
+stored before the class replaced the provider's words are answered with the class too.
 
 ### Search and activity
 

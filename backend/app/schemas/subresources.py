@@ -88,7 +88,9 @@ class CommentMentionOut(OutModel):
     agent_name: str
     status: str
     attempts: int = 0
+    # The class of a failed job's failure, never the provider's words, and its plain sentence.
     error: str | None = None
+    error_reason: str | None = None
     response_comment_id: str | None = None
     tokens_used: int = 0
     role_template_id: str | None = None

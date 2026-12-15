@@ -9,6 +9,12 @@ Retry is safe because ``uq_comment_mentions_once`` allows one job per (comment, 
 answer insert is guarded by the job's ``response_comment_id``.
 
 The prompt a mentioned agent receives is built in ``mentions_prompt``.
+
+A job that fails stores, logs on the Ticket and sends the class of the failure
+(``failure_kinds.reader_kind``), never the call's own error, which may hold the provider's words:
+those go to the server's log alone, as the line :data:`MENTION_FAILED`. A job stored before that
+rule is answered with the class too (``serialize_job``), and so is its activity entry
+(``activity.feed_entry``) and its event (``events.failed_payload``).
 """
 
 from __future__ import annotations
@@ -36,10 +42,21 @@ from . import runtime
 from .activity import activity_entry
 from .agents import RoleSnapshot
 from .events import AGENT_COMPLETED, AGENT_FAILED, AGENT_STARTED, Event, EventService
+from .failure_kinds import (
+    AGENT_MISSING,
+    COMMENT_DELETED,
+    WORKER_CRASHED,
+    reader_kind,
+    reason_words,
+)
 from .mentions_prompt import mention_messages
 from .orchestrator import AgentCall, usage_tokens
 
 logger = logging.getLogger("tralala.mentions")
+
+MENTION_FAILED = "mention_agent_failed"
+"""The log line of a mention job that failed: the class of the failure and, as ``detail``, what the
+call reported (for an error status, the provider's own words, at most 200 characters)."""
 
 WORKER_THREADS = 2
 MAX_MENTIONS_PER_COMMENT = 5
@@ -126,6 +143,10 @@ def serialize_job(job: CommentMentionJobsRow) -> MentionJobEntry:
     entry["role_source"] = snapshot.get("role_source")
     entry["system_prompt_sha256"] = snapshot.get("system_prompt_sha256")
     entry["can_retry"] = job.status == "failed" and not job.response_comment_id
+    # A job stored before the rule may hold the call's own error: answer its class, and the plain
+    # words a person reads for it.
+    entry["error"] = None if job.error is None else reader_kind(job.error)
+    entry["error_reason"] = None if job.error is None else reason_words(job.error)
     return entry
 
 
@@ -335,7 +356,7 @@ class MentionService:
             self._execute(board_id, job_id)
         except Exception as exc:  # noqa: BLE001 - a crashed worker must never take the process down
             logger.error("Mention job %s crashed (%s)", job_id, type(exc).__name__)
-            self._fail(board_id, job_id, "worker_crashed")
+            self._fail(board_id, job_id, WORKER_CRASHED)
 
     def _job_lock(self, job_id: str) -> Lock:
         with self._job_locks_guard:
@@ -353,13 +374,13 @@ class MentionService:
             with self.registry.reader() as registry:
                 agent = registry.agents.get(job.agent_id)
             if agent is None or not agent.enabled:
-                self._fail(board_id, job_id, "agent_missing")
+                self._fail(board_id, job_id, AGENT_MISSING)
                 return
             started = self._monotonic()
             with self.store.reader(board_id) as repos:
                 messages = self._messages(repos, job, board_id)
             if messages is None:
-                self._fail(board_id, job_id, "comment_deleted")
+                self._fail(board_id, job_id, COMMENT_DELETED)
                 return
             result = self._call_agent(
                 self.settings,
@@ -449,13 +470,28 @@ class MentionService:
         self._publish(board_id, event)
 
     def _fail(self, board_id: str, job_id: str, error: str, *, duration_ms: int = 0) -> None:
+        """Fail the job with the class of ``error`` (``reader_kind``): the job's row, its activity
+        entry and its ``agent_failed`` event carry the class, and the call's own error goes to the
+        server's log alone (:data:`MENTION_FAILED`)."""
         now = self._clock()
+        kind = reader_kind(error)
         with self.store.writer(board_id) as repos:
             job = repos.mention_jobs.get(job_id)
             if job is None:
                 return
-            if not repos.mention_jobs.fail(job_id, error=error, now=now):
+            if not repos.mention_jobs.fail(job_id, error=kind, now=now):
                 return
+            logger.warning(
+                MENTION_FAILED,
+                extra={
+                    "board_id": board_id,
+                    "card_id": job.card_id,
+                    "job_id": job_id,
+                    "agent_id": job.agent_id,
+                    "kind": kind,
+                    "detail": error,
+                },
+            )
             speaker = agent_actor(job.agent_id, job.agent_name)
             self._log(
                 repos,
@@ -463,7 +499,7 @@ class MentionService:
                 "comment.agent_failed",
                 "card",
                 job.card_id,
-                {"job_id": job_id, "agent_id": job.agent_id, "error": error},
+                {"job_id": job_id, "agent_id": job.agent_id, "error": kind},
                 now,
             )
             event = self._record(
@@ -475,7 +511,7 @@ class MentionService:
                     "comment_id": job.comment_id,
                     "agent_id": job.agent_id,
                     "agent_name": job.agent_name,
-                    "error": error,
+                    "error": kind,
                     "duration_ms": duration_ms,
                 },
                 actor=speaker,
