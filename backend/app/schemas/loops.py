@@ -455,6 +455,16 @@ class BulkHumanConfirmation(StrictModel):
             "confirms every ready Ticket"
         ),
     )
+    versions: dict[Id, int] | None = Field(
+        default=None,
+        max_length=1000,
+        description=(
+            "The version of each named Ticket as the person saw it, by its id. A named Ticket "
+            "whose version is another one now is refused with 409 tickets_changed, so a Ticket "
+            "changed after the person looked is not confirmed. Required for a decision through "
+            "a Fasttrack key, with a version for every id in card_ids"
+        ),
+    )
 
 
 class BulkHumanConfirmationItem(OutModel):

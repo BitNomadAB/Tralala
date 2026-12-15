@@ -561,8 +561,10 @@ class LoopService:
         With ``card_ids`` only the Tickets named are confirmed, as a decision applies to what the
         person saw: an open Ticket of a person's that is not named is left and reported
         (``not_named``), and an id that is no longer one (completed since, or never one) refuses
-        the whole call (``409 tickets_changed`` with the current list). A decision through a
-        Fasttrack key must name them, because the server cannot see what the person was shown."""
+        the whole call (``409 tickets_changed`` with the current list). With ``versions`` a named
+        Ticket whose version is another one now refuses it the same way (``changed``), as the
+        single confirmation is bound to the Ticket's version. A decision through a Fasttrack key
+        must name both, because the server cannot see what the person was shown."""
         actor.require_person_or_fasttrack_decision("Confirming human-only Tickets")
         actor.require("cards:write")
         board = self.boards.ensure_active(board_id)
@@ -574,6 +576,20 @@ class LoopService:
         if named is None and actor.through_fasttrack_key:
             raise ValidationFailure(
                 "A decision through a Fasttrack key names the Tickets the person saw",
+                details={"field": "card_ids"},
+            )
+        # The version of each named Ticket as it was shown. An id without one compares unequal
+        # below, so a key cannot leave a Ticket's version out.
+        shown = body.versions
+        if shown is None and actor.through_fasttrack_key:
+            raise ValidationFailure(
+                "A decision through a Fasttrack key names the version of each Ticket the person "
+                "saw",
+                details={"field": "versions"},
+            )
+        if shown is not None and named is None:
+            raise ValidationFailure(
+                "versions belongs to the Tickets named in card_ids",
                 details={"field": "card_ids"},
             )
         confirmed: list[dict[str, object]] = []
@@ -605,6 +621,21 @@ class LoopService:
                     )
                 not_named = [_named_ticket(card) for card in candidates if card.id not in named]
                 candidates = [card for card in candidates if card.id in named]
+                if shown is not None:
+                    changed = [card for card in candidates if shown.get(card.id) != card.version]
+                    if changed:
+                        raise Conflict(
+                            "A Ticket that waits for a person's confirmation has changed since "
+                            "you saw it",
+                            code=TICKETS_CHANGED,
+                            details={
+                                "changed": [
+                                    {**_named_ticket(card), "version": card.version}
+                                    for card in changed
+                                ],
+                                "open": [_named_ticket(card) for card in candidates],
+                            },
+                        )
             readiness = self.plans.readiness(repos, loop)
             now = self._now()
             for card in candidates:

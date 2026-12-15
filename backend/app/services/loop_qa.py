@@ -72,7 +72,7 @@ from .loops import (
     require_loop,
     without_plan,
 )
-from .plan_views import OpenDeliveryTicket, open_delivery, unplanned_tickets
+from .plan_views import OpenDeliveryTicket, UnplannedTicket, open_delivery, unplanned_tickets
 from .poc_decisions import named_open, through_channel, through_key_name
 
 UNFINISHED_CHANGED = "unfinished_changed"
@@ -114,6 +114,42 @@ def check_unfinished_seen(
             details={"open": unfinished},
         )
     return [ticket for ticket in unfinished if ticket["id"] in done]
+
+
+def outside_plan_seen(
+    still_open: list[OpenDeliveryTicket],
+    outside: list[UnplannedTicket],
+    payload: ImplementationAcceptance,
+) -> ImplementationAcceptance:
+    """A close through a Fasttrack key leaves the open Tickets outside the plan not done for
+    good, and adding one does not change the Loop's version, so the close names them among the
+    Tickets it leaves (``accept_unfinished`` with ``unfinished_ids``). One that is not named, added
+    since the person looked, is ``409 unfinished_changed`` with every open Ticket under
+    ``details.open``. Returns the acceptance without them, for the plan's own check
+    (``check_unfinished_seen``), which knows the plan's Tickets only."""
+    ids = {ticket["id"] for ticket in outside}
+    named = set(payload.unfinished_ids or ()) if payload.accept_unfinished else set[str]()
+    if not ids <= named:
+        left_out: list[OpenDeliveryTicket] = [
+            {
+                "id": ticket["id"],
+                "ticket_key": ticket["key"],
+                "title": ticket["title"],
+                "completed_at": ticket["completed_at"],
+                "archived_at": ticket["archived_at"],
+            }
+            for ticket in outside
+        ]
+        raise Conflict(
+            "The Tickets that are not done have changed since you saw them",
+            code=UNFINISHED_CHANGED,
+            details={"open": [*still_open, *left_out]},
+        )
+    return payload.model_copy(
+        update={
+            "unfinished_ids": [item for item in payload.unfinished_ids or () if item not in ids]
+        }
+    )
 
 
 def _keys(tickets: list[OpenDeliveryTicket]) -> list[str]:
@@ -240,7 +276,8 @@ class LoopQaService:
         acceptance that hands the Loop to its QA: closing a Loop, passing QA with it, leaving
         Tickets unfinished and accepting POC decisions are refused to it. A Fasttrack key on a
         Fasttrack board may also close the Loop: ``fasttrack_verified`` with a plan, or a Loop
-        without a plan, leaving unfinished the open Tickets it names (``unfinished_ids``) and
+        without a plan, leaving unfinished the open Tickets it names (``unfinished_ids``, which
+        through such a key covers the open Tickets outside the plan too, ``outside_plan_seen``) and
         marking OK the open POC decisions it names, exactly those (``poc_decision_ids``); formal
         QA (``passed``) stays a signed-in person's. Such a close is final: it finalizes the Loop
         in the same writer (``LoopHistoryService.finalize``), and nothing undoes it. Calling
@@ -312,20 +349,25 @@ class LoopQaService:
                     through,
                     workflow_mode=workflow_mode,
                 )
-            done, unfinished = self._settle_open(
-                repos, loop, actor, payload, refusal="Delivery Tickets are still open"
-            )
-            accepted_poc_keys = (
-                self._accept_open_poc_decisions(repos, loop_id, actor, self._now(), payload)
-                if payload.accept_open_poc_decisions
-                else []
-            )
             # Work outside the plan never blocks; the answer names what is still open of it.
             unplanned_open = [
                 ticket
                 for ticket in unplanned_tickets(repos, loop)
                 if ticket["completed_at"] is None and ticket["archived_at"] is None
             ]
+            settling = payload
+            if actor.through_fasttrack_key and unplanned_open:
+                # Through a Fasttrack key this acceptance is a close (checked above), which
+                # leaves those Tickets not done for good: it names them.
+                settling = outside_plan_seen(open_delivery(repos, loop), unplanned_open, payload)
+            done, unfinished = self._settle_open(
+                repos, loop, actor, settling, refusal="Delivery Tickets are still open"
+            )
+            accepted_poc_keys = (
+                self._accept_open_poc_decisions(repos, loop_id, actor, self._now(), payload)
+                if payload.accept_open_poc_decisions
+                else []
+            )
             extra: dict[str, object] = {
                 "qa_status": payload.qa_status,
                 "attestation": payload.attestation,

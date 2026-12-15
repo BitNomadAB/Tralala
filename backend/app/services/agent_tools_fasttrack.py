@@ -87,11 +87,13 @@ FASTTRACK_DECIDE_RULE: Final = (
 FASTTRACK_SHOWN_RULE: Final = (
     "Every decision names what you showed the person, read before you asked them and passed "
     "unchanged: revisions for an approval (read_loop, documents), version for confirm_ticket "
-    "and clear_wait (read_ticket) and for close_loop (read_loop, loop.version), card_ids for "
-    "confirm_all_tickets, decision_ids for a bulk approve_poc_decisions and for close_loop with "
-    "accept_open_poc_decisions, and stop for clear_wait when the wait names a line of the stop "
-    "list. Never read them again after the person answered: a 409 means something changed "
-    "since, so show the person what holds now and ask again."
+    "and clear_wait (read_ticket) and for close_loop (read_loop, loop.version), card_versions "
+    "for confirm_all_tickets (each Ticket's id with its version), decision_ids for a bulk "
+    "approve_poc_decisions and for close_loop with accept_open_poc_decisions, unfinished_ids "
+    "for close_loop with accept_unfinished (every open Ticket, those outside the plan too), and "
+    "stop for clear_wait when the wait names a line of the stop list. Never read them again "
+    "after the person answered: a 409 means something changed since, so show the person what "
+    "holds now and ask again."
 )
 FASTTRACK_ACTION_RULE: Final = (
     "For approve_poc_decisions pass decision_id for one OK, or decision_ids for the ones the "
@@ -108,6 +110,8 @@ FASTTRACK_ACTION_RULE: Final = (
 _ARGUMENTS: Final[Mapping[str, str]] = {
     "feedback": "note",
     "poc_decision_ids": "decision_ids",
+    "card_ids": "card_versions",
+    "versions": "card_versions",
 }
 
 
@@ -197,6 +201,28 @@ def _shown_ids(args: ToolArguments, name: str, *, what: str) -> list[str]:
     return ids
 
 
+def _shown_tickets(value: JsonValue) -> dict[str, int]:
+    """``card_versions``: each Ticket the person was shown, by its id, with the version shown.
+    Only these are confirmed, and one whose version is another now refuses the call."""
+    if not isinstance(value, dict) or not value:
+        raise ValidationFailure(
+            "card_versions is required: the version of each Ticket the person was shown, by "
+            "its id, as list_tickets and read_ticket give them",
+            details={"argument": "card_versions"},
+        )
+    shown: dict[str, int] = {}
+    for card_id, version in value.items():
+        if isinstance(version, float) and version.is_integer():
+            version = int(version)
+        if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+            raise ValidationFailure(
+                f"card_versions.{card_id} must be the Ticket's version, a whole number from 1",
+                details={"argument": "card_versions"},
+            )
+        shown[card_id] = version
+    return shown
+
+
 def _run_action(
     services: FasttrackDeciding,
     person: ActorContext,
@@ -242,8 +268,12 @@ def _run_action(
             ),
         )
     if action == "confirm_all_tickets":
-        card_ids = _shown_ids(args, "card_ids", what="Tickets")
-        bulk = validated(BulkHumanConfirmation, {"note": note, "card_ids": card_ids}, _ARGUMENTS)
+        shown = _shown_tickets(args.get("card_versions"))
+        bulk = validated(
+            BulkHumanConfirmation,
+            {"note": note, "card_ids": list(shown), "versions": shown},
+            _ARGUMENTS,
+        )
         return services.loop.confirm_all_ready_human_tickets(person, board_id, loop_id, bulk)
     if action == "clear_wait":
         card_id = _require(args, "card_id")
@@ -398,13 +428,15 @@ def fasttrack_tools(board_id: ArgumentSchema) -> list[AgentTool]:
                             "read_loop): the version the person was shown"
                         ),
                     },
-                    "card_ids": {
-                        "type": "array",
-                        "items": {"type": "string"},
+                    "card_versions": {
+                        "type": "object",
+                        "additionalProperties": True,
                         "description": (
-                            "Required for confirm_all_tickets: the ids of the Tickets the person "
-                            "saw and confirms. Only these are confirmed; the others are left "
-                            "and reported under not_named"
+                            "Required for confirm_all_tickets: each Ticket the person saw and "
+                            "confirms, as its id with the version shown (a whole number, from "
+                            "list_tickets or read_ticket). Only these are confirmed; the others "
+                            "are left and reported under not_named, and one that changed since "
+                            "refuses the call with 409 tickets_changed"
                         ),
                     },
                     "stop": string_argument(
@@ -443,8 +475,8 @@ def fasttrack_tools(board_id: ArgumentSchema) -> list[AgentTool]:
                     "accept_unfinished": {
                         "type": "boolean",
                         "description": (
-                            "With close_loop: close even when delivery Tickets are still open; "
-                            "requires unfinished_ids"
+                            "With close_loop: close even when Tickets are still open, those "
+                            "outside the plan included; requires unfinished_ids"
                         ),
                     },
                     "unfinished_ids": {
@@ -452,7 +484,8 @@ def fasttrack_tools(board_id: ArgumentSchema) -> list[AgentTool]:
                         "items": {"type": "string"},
                         "description": (
                             "With close_loop and accept_unfinished: exact ids of the open "
-                            "Tickets the person explicitly accepted leaving unfinished"
+                            "Tickets the person explicitly accepted leaving unfinished, the "
+                            "plan's and the ones outside it"
                         ),
                     },
                     "note": string_argument(

@@ -328,6 +328,10 @@ def _ticket_situation(
     subject: dict[str, JsonValue] = {}
     if request.decision == "wait":
         subject = {"waiting_for": card["waiting_for"], "waiting_set_at": card["waiting_set_at"]}
+        if card["waiting_stop"] is not None:
+            # The line of the stop list the wait names: a wait moved to another stop since the
+            # question was asked is another subject, so the answer does not land on it.
+            subject["waiting_stop"] = card["waiting_stop"]
     return _Situation(
         entry["id"],
         entry["key"],
