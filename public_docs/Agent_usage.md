@@ -749,7 +749,9 @@ and, optionally, `expected_revision_id`, the current revision you wrote over; an
 `409 document_stale`. It needs `boards:write`, which only an administrator puts on a key, and
 whatever else your key may do, your text is only a proposal: it replaces an earlier open one, and
 every agent keeps the current text until a signed-in person approves it on the board's Reference
-material page. No key approves or rejects a proposal. Every agent connected to the board gets the
+material page. Your proposal names the text that was current when you wrote it; once a person
+edits the material after that, the proposal can no longer be approved, and you propose again over
+the new text. No key approves or rejects a proposal. Every agent connected to the board gets the
 text, hosted services included, so it never holds a password, a key, a token or another secret.
 
 ### Discussions on a Ticket and on the board

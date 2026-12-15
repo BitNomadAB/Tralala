@@ -378,8 +378,11 @@ material. A text over 20,000 characters is `422 reference_too_long`.
 
 Approving or rejecting the proposal is a signed-in person's decision: every key is refused with
 `403 human_action_required`. Both name the proposal's `revision_id`; one that was replaced or decided
-meanwhile is `409 reference_proposal_closed`. Approving makes it current; rejecting keeps the current
-text. Every write and decision is in the board's activity with the actor, never with the text.
+meanwhile is `409 reference_proposal_closed`. A proposal names the current revision it was written
+over (`base_revision_id`); approving it once another revision is current (a person edited the
+material after it was proposed) is `409 reference_changed`, with `base_revision_id` and
+`current_revision_id` in the details, and the proposal stays open to reject. Approving makes it
+current; rejecting keeps the current text. Every write and decision is in the board's activity with the actor, never with the text.
 
 `GET /reference-material/proposals` answers `{items, total}`: one row for each board in use whose
 material has a proposal waiting, with the board's id and name, the proposal's `revision_id` and

@@ -64,7 +64,8 @@ def approve_reference_material(
     request: Request,
 ) -> dict[str, object]:
     """A person makes the open proposal current (403 human_action_required for a key, 409
-    reference_proposal_closed once it was replaced or decided)."""
+    reference_proposal_closed once it was replaced or decided, 409 reference_changed once the
+    text it was written over is no longer current)."""
     approved = ctx.services.board_reference.approve(ctx.actor, board_id, revision_id)
     return ok(request, approved)
 

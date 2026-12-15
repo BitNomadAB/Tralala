@@ -45,6 +45,13 @@ class ReferenceRevisionOut(OutModel):
     created_at: str
     decided_by_name: str | None
     decided_at: str | None
+    base_revision_id: str | None = Field(
+        description=(
+            "On a proposal, the current revision it was written over (null for none, or for a "
+            "proposal written before it was recorded); approving it while another revision is "
+            "current returns reference_changed"
+        )
+    )
 
 
 class ReferenceMaterialOut(OutModel):
