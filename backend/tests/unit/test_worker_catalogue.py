@@ -34,7 +34,16 @@ and of the service methods it calls, and holds each entry to five rules:
    while each opens with ``require_person_or_editor_decision``, the explicit check that lets the
    owner's context of a key with the right through (and refuses as ``require_human`` otherwise).
    A reset, QA's decision, finalizing a Loop and every other rule-11a method stay refused, also
-   to ``ask_person``.
+   to ``ask_person``. The second named exception, ``FASTTRACK_DECISIONS``, lets only
+   ``fasttrack_decide`` reach the seven methods of the daily Fasttrack decisions, each opening with
+   one of the two checks and gated on the board (``require_decision_board``, or
+   ``require_person_or_fasttrack_decision`` given the board's ``workflow_mode``). For this rule
+   the guard follows the service methods all the way down, through ``self.<method>`` and through
+   ``self.<attribute>.<method>`` of a service ``__init__`` stores (``reached_through``), so a
+   decision a reached method hands to another service is found however deep it is. A rule-11a
+   method reached below an exception by design is named in ``REACHED_BY_DESIGN`` with its reason
+   and holds only while it opens with its Fasttrack branch: today only finalizing a Loop, which a
+   close through a Fasttrack key reaches.
 5. **Tested.** A unit test other than this guard names the tool (its name as a string literal) or
    its handler (imported from, or read as an attribute of, the catalogue module). ``UNTESTED_TOOLS``
    lists the exceptions with their reason; an exception that is no longer needed fails.
@@ -47,7 +56,8 @@ from __future__ import annotations
 
 import ast
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
+import textwrap
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -95,7 +105,7 @@ CATALOGUE_MODULE = agent_tools.__name__
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 EDITOR_CHECK = "require_person_or_editor_decision"
 FASTTRACK_CHECK = "require_person_or_fasttrack_decision"
-BOARD_GATE_CHECKS = frozenset({"require_decision_board", FASTTRACK_CHECK})
+BOARD_GATE_CHECK = "require_decision_board"
 CHECKS = frozenset({"require", "require_human", EDITOR_CHECK, FASTTRACK_CHECK})
 HUMAN_CODE = "human_action_required"
 
@@ -218,7 +228,8 @@ EDITOR_DECISIONS: Mapping[str, frozenset[str]] = MappingProxyType(
 
 # The second named exception (AGENTS.md rules 11a and 13): chat-driven Fasttrack decisions on
 # Fasttrack boards only. Only ``fasttrack_decide`` may reach these seven methods, and every one
-# must open with EDITOR_CHECK or FASTTRACK_CHECK and enforce the Fasttrack board gate.
+# must open with EDITOR_CHECK or FASTTRACK_CHECK and enforce the Fasttrack board gate: a check that
+# looks at the board (``_is_board_gate``).
 FASTTRACK_DECISIONS: Mapping[str, frozenset[str]] = MappingProxyType(
     {
         "fasttrack_decide": frozenset(
@@ -232,6 +243,33 @@ FASTTRACK_DECISIONS: Mapping[str, frozenset[str]] = MappingProxyType(
                 "LoopQaService.accept_implementation",
             }
         )
+    }
+)
+
+# Rule-11a methods a decision tool reaches below the methods of its exception, by design, each with
+# its reason. Each must open with its Fasttrack branch (``opens_with_fasttrack_branch``): of the
+# contexts that came through a key, only a Fasttrack key's on a Fasttrack board passes it, and
+# ``require_human`` refuses every other. Any other reached method that takes a rule-11a decision
+# or opens with ``require_human`` fails the guard, however deep it is reached.
+REACHED_BY_DESIGN: Mapping[str, Mapping[str, str]] = MappingProxyType(
+    {
+        "fasttrack_decide": MappingProxyType(
+            {
+                "LoopHistoryService.finalize": (
+                    "close_loop is final: accept_implementation with fasttrack_verified, or of a "
+                    "Loop without a plan, finalizes the Loop in the same writer"
+                ),
+            }
+        ),
+        "ask_person": MappingProxyType(
+            {
+                "LoopHistoryService.finalize": (
+                    "the form's implementation decision reaches accept_implementation, which "
+                    "refuses a close to an editor_form context before finalize, and finalize's "
+                    "branch refuses that context again as require_human"
+                ),
+            }
+        ),
     }
 )
 
@@ -273,7 +311,11 @@ class Code:
 
     functions: Mapping[str, Function]  # module-level functions of the catalogue module's files
     services: Mapping[str, str]  # `Services` attribute -> the class it is built from
-    methods: Mapping[str, Function]  # "Class.method" of every class the composition root builds
+    # "Class.method" of every class the composition root builds and of every service class one of
+    # them holds (followed transitively through `members`)
+    methods: Mapping[str, Function]
+    # class -> `self` attribute -> the service class `__init__` stores there
+    members: Mapping[str, Mapping[str, str]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -338,25 +380,108 @@ def composition(source: str) -> tuple[dict[str, str], dict[str, str]]:
     return attributes, imported
 
 
+def _sibling_classes(tree: ast.Module, module: str) -> dict[str, str]:
+    """class -> sibling service module, for every name a module imports relatively (the
+    ``TYPE_CHECKING`` imports included) and every class it defines."""
+    found: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module:
+            for alias in node.names:
+                found[alias.asname or alias.name] = node.module
+    found.update({node.name: module for node in tree.body if isinstance(node, ast.ClassDef)})
+    return found
+
+
+def _annotated(annotation: ast.expr | None) -> str | None:
+    """The class an annotation names: ``T``, or the ``T`` of ``T | None``."""
+    if isinstance(annotation, ast.Name):
+        return annotation.id
+    if isinstance(annotation, ast.BinOp) and isinstance(annotation.op, ast.BitOr):
+        for side in (annotation.left, annotation.right):
+            if isinstance(side, ast.Name):
+                return side.id
+    return None
+
+
+def held_by(init: Function) -> dict[str, str]:
+    """``self`` attribute -> class, as ``__init__`` stores it: a parameter by its annotation, an
+    annotated attribute by its annotation, or an object built there by its class."""
+    annotated = {
+        argument.arg: name
+        for argument in (*init.args.posonlyargs, *init.args.args, *init.args.kwonlyargs)
+        if (name := _annotated(argument.annotation)) is not None
+    }
+    held: dict[str, str] = {}
+    for statement in ast.walk(init):
+        if isinstance(statement, ast.Assign) and len(statement.targets) == 1:
+            target, value, annotation = statement.targets[0], statement.value, None
+        elif isinstance(statement, ast.AnnAssign):
+            target, value, annotation = statement.target, statement.value, statement.annotation
+        else:
+            continue
+        if not (
+            isinstance(target, ast.Attribute)
+            and isinstance(target.value, ast.Name)
+            and target.value.id == "self"
+        ):
+            continue
+        name = _annotated(annotation)
+        if name is None and isinstance(value, ast.Name):
+            name = annotated.get(value.id)
+        if name is None and isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
+            name = value.func.id
+        if name is not None:
+            held[target.attr] = name
+    return held
+
+
 def build_code(catalogue: Sequence[str], root: str, read_module: Callable[[str], str]) -> Code:
+    """The catalogue's functions, the composition root, and every service class it builds or one
+    of those holds, followed until no new class turns up."""
     functions: dict[str, Function] = {}
     for source in catalogue:
         functions.update(module_functions(source))
     attributes, imported = composition(root)
-    trees: dict[str, ast.Module] = {}
+    where: dict[str, str] = dict(imported)
+    trees: dict[str, ast.Module | None] = {}
     methods: dict[str, Function] = {}
-    for class_name in sorted(set(attributes.values())):
-        module = imported.get(class_name)
-        if module is None:
+    members: dict[str, Mapping[str, str]] = {}
+    pending = sorted(set(attributes.values()))
+    read: set[str] = set()
+    while pending:
+        class_name = pending.pop(0)
+        module = where.get(class_name)
+        if class_name in read or module is None:
             continue  # built from elsewhere (storage, repositories); reach() reports a call to it
+        read.add(class_name)
         if module not in trees:
-            trees[module] = ast.parse(read_module(module), f"{module}.py")
-        for node in trees[module].body:
-            if isinstance(node, ast.ClassDef) and node.name == class_name:
-                for item in node.body:
-                    if isinstance(item, Function):
-                        methods[f"{class_name}.{item.name}"] = item
-    return Code(functions, attributes, methods)
+            try:
+                trees[module] = ast.parse(read_module(module), f"{module}.py")
+            except (KeyError, OSError):
+                trees[module] = None  # not a service module the guard can read
+        tree = trees[module]
+        if tree is None:
+            continue
+        siblings = _sibling_classes(tree, module)
+        for node in tree.body:
+            if not (isinstance(node, ast.ClassDef) and node.name == class_name):
+                continue
+            for item in node.body:
+                if not isinstance(item, Function):
+                    continue
+                methods[f"{class_name}.{item.name}"] = item
+                if item.name != "__init__":
+                    continue
+                held = {
+                    attribute: held_class
+                    for attribute, held_class in held_by(item).items()
+                    if held_class in siblings
+                }
+                members[class_name] = held
+                for held_class in held.values():
+                    where.setdefault(held_class, siblings[held_class])
+                    pending.append(held_class)
+    return Code(functions, attributes, methods, members)
 
 
 def read_service_module(module: str) -> str:
@@ -476,8 +601,49 @@ def _receiver(call: ast.Call, function: Function, name: str | None, offset: int)
     return None
 
 
+def held_call(code: Code, owner: str, call: ast.Call) -> str | None:
+    """``self.<method>(...)`` or ``self.<attribute>.<method>(...)`` in a method of ``owner``, as
+    "Class.method"; None for anything else or for an attribute that holds no service."""
+    func = call.func
+    if not isinstance(func, ast.Attribute):
+        return None
+    holder = func.value
+    if isinstance(holder, ast.Name) and holder.id == "self":
+        return f"{owner}.{func.attr}"
+    if (
+        isinstance(holder, ast.Attribute)
+        and isinstance(holder.value, ast.Name)
+        and holder.value.id == "self"
+    ):
+        held = code.members.get(owner, {}).get(holder.attr)
+        return None if held is None else f"{held}.{func.attr}"
+    return None
+
+
+def reached_through(code: Code, methods: Iterable[str]) -> frozenset[str]:
+    """``methods`` and every service method they reach through ``self``, all the way down: a
+    method of their own class (``self.<method>``) and a method of a service they hold
+    (``self.<attribute>.<method>``), each body read once."""
+    pending = list(methods)
+    seen: set[str] = set()
+    while pending:
+        key = pending.pop()
+        function = code.methods.get(key)
+        if key in seen or function is None:
+            continue
+        seen.add(key)
+        owner = key.split(".", 1)[0]
+        for call in _calls(function):
+            target = held_call(code, owner, call)
+            if target is not None:
+                pending.append(target)
+    return frozenset(seen)
+
+
 def reach(code: Code, handler: str) -> Reach:
-    """Follow the handler into catalogue-module helpers and one level into service methods."""
+    """Follow the handler into catalogue-module helpers and into the service methods it calls:
+    one level for its scopes (rule 3), and all the way down through ``self`` for the methods it
+    reaches (rule 4, ``reached_through``)."""
     opening: set[str] = set()
     checked: set[str] = set()
     methods: set[str] = set()
@@ -525,7 +691,9 @@ def reach(code: Code, handler: str) -> Reach:
                         _receiver(call, helper, actor, 0),
                     )
                 )
-    return Reach(frozenset(opening), frozenset(checked), frozenset(methods), tuple(problems))
+    return Reach(
+        frozenset(opening), frozenset(checked), reached_through(code, methods), tuple(problems)
+    )
 
 
 # --- the rules -----------------------------------------------------------------------------------
@@ -669,9 +837,59 @@ def _opens_with_fasttrack_check(function: Function) -> bool:
     return any(check in {EDITOR_CHECK, FASTTRACK_CHECK} for _, check, _ in opening_checks(function))
 
 
+def _passes_workflow_mode(call: ast.Call) -> bool:
+    return any(
+        keyword.arg == "workflow_mode"
+        and not (isinstance(keyword.value, ast.Constant) and keyword.value.value is None)
+        for keyword in call.keywords
+    )
+
+
+def _is_board_gate(call: ast.Call) -> bool:
+    """``require_decision_board``, or ``require_person_or_fasttrack_decision`` given the board's
+    ``workflow_mode``: without it that check does not look at the board (``core/context.py``)."""
+    if not isinstance(call.func, ast.Attribute):
+        return False
+    if call.func.attr == BOARD_GATE_CHECK:
+        return True
+    return call.func.attr == FASTTRACK_CHECK and _passes_workflow_mode(call)
+
+
+def _opening_call(statements: Sequence[ast.stmt], check: str) -> ast.Call | None:
+    """The call ``<name>.<check>(...)`` when it is the first of ``statements``."""
+    first = statements[0] if statements else None
+    call = first.value if isinstance(first, ast.Expr) else None
+    if (
+        isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Attribute)
+        and isinstance(call.func.value, ast.Name)
+        and call.func.attr == check
+    ):
+        return call
+    return None
+
+
+def opens_with_fasttrack_branch(function: Function) -> bool:
+    """The body opens with one ``if``: its branch opens with
+    ``require_person_or_fasttrack_decision`` given the board's ``workflow_mode`` and its ``else``
+    with ``require_human``. Whatever the condition says, a context that came through a key passes
+    only as a Fasttrack key on a Fasttrack board; ``require_human`` refuses every other one."""
+    body = _body(function)
+    first = body[0] if body else None
+    if not isinstance(first, ast.If):
+        return False
+    fasttrack = _opening_call(first.body, FASTTRACK_CHECK)
+    return (
+        fasttrack is not None
+        and _passes_workflow_mode(fasttrack)
+        and _opening_call(first.orelse, "require_human") is not None
+    )
+
+
 def _enforces_fasttrack_board_gate(code: Code, method: str) -> bool:
     """The method, or a helper of its class it calls on ``self``, calls
-    ``require_decision_board`` or ``require_person_or_fasttrack_decision``."""
+    ``require_decision_board`` or ``require_person_or_fasttrack_decision`` with the board's
+    ``workflow_mode`` (``_is_board_gate``)."""
     owner = method.split(".", 1)[0]
     pending = [method]
     seen: set[str] = set()
@@ -682,7 +900,7 @@ def _enforces_fasttrack_board_gate(code: Code, method: str) -> bool:
             continue
         seen.add(key)
         for call in _calls(function):
-            if isinstance(call.func, ast.Attribute) and call.func.attr in BOARD_GATE_CHECKS:
+            if _is_board_gate(call):
                 return True
             if (
                 isinstance(call.func, ast.Attribute)
@@ -700,6 +918,7 @@ def human_problems(
     gated: Mapping[str, str] = GATED,
     editor: Mapping[str, frozenset[str]] = EDITOR_DECISIONS,
     fasttrack: Mapping[str, frozenset[str]] = FASTTRACK_DECISIONS,
+    by_design: Mapping[str, Mapping[str, str]] = REACHED_BY_DESIGN,
 ) -> list[str]:
     reserved: dict[str, str] = {}
     for decision in decisions:
@@ -707,7 +926,7 @@ def human_problems(
             reserved.setdefault(method, decision.action)
     excepted = [
         method
-        for mapping in (editor, fasttrack)
+        for mapping in (editor, fasttrack, by_design)
         for methods in mapping.values()
         for method in sorted(methods)
     ]
@@ -727,6 +946,7 @@ def human_problems(
             continue
         allowed_editor = editor.get(entry.name, frozenset[str]())
         allowed_fasttrack = fasttrack.get(entry.name, frozenset[str]())
+        designed = by_design.get(entry.name, {})
         for method in sorted(reach(code, entry.handler).methods):
             if method in allowed_editor:
                 if not _opens_with_editor_check(code.methods[method]):
@@ -744,6 +964,12 @@ def human_problems(
                     problems.append(
                         f"{entry.name} reaches {method}, which no longer enforces the Fasttrack "
                         "board gate"
+                    )
+            elif method in designed:
+                if not opens_with_fasttrack_branch(code.methods[method]):
+                    problems.append(
+                        f"{entry.name} reaches {method}, which no longer opens with its Fasttrack "
+                        f"branch ({FASTTRACK_CHECK} with workflow_mode, else require_human)"
                     )
             elif method in gated:
                 if not refuses_a_token(code, method):
@@ -1037,6 +1263,12 @@ def _ask_too_much(services, actor, args):
     services.loop.cancel(person, args["board_id"], args["loop_id"])
     services.loop_qa.decide(person, args["board_id"], args["loop_id"])
     return services.loop_history.finalize(None, args["loop_id"], person)
+
+
+def _close_fast(services, actor, args):
+    actor.require("loops:decide")
+    person = services.auth.fasttrack_decision_actor(actor)
+    return services.loop_qa.accept_implementation(person, args["board_id"], args["loop_id"])
 '''
 FIXTURE_DECISIONS = (
     HumanDecision("approving analysis or a RoadMap", ("approv",), ("LoopDocumentService.review",)),
@@ -1058,12 +1290,12 @@ EDITOR_REVIEW = FIXTURE_DOCUMENTS.replace(
 )
 
 
-def _fixture_code(documents: str = FIXTURE_DOCUMENTS) -> Code:
+def _fixture_code(documents: str = FIXTURE_DOCUMENTS, qa: str = FIXTURE_QA) -> Code:
     modules = {
         "cards": FIXTURE_CARDS,
         "documents": documents,
         "loops": FIXTURE_LOOPS,
-        "qa": FIXTURE_QA,
+        "qa": qa,
     }
     return build_code([FIXTURE_HANDLERS], FIXTURE_ROOT, modules.__getitem__)
 
@@ -1074,7 +1306,7 @@ def _entry(name: str, handler: str, *scopes: str) -> Entry:
 
 def _human(*catalogue: Entry, code: Code | None = None) -> list[str]:
     return human_problems(
-        catalogue, code or _fixture_code(), FIXTURE_DECISIONS, GATED, FIXTURE_EDITOR, {}
+        catalogue, code or _fixture_code(), FIXTURE_DECISIONS, GATED, FIXTURE_EDITOR, {}, {}
     )
 
 
@@ -1247,7 +1479,7 @@ def test_a_stale_rule_11a_list_fails() -> None:
     renamed = (HumanDecision("resetting a scope", ("reset",), ("LoopDocumentService.clear",)),)
     editor = {"ask_person": frozenset({"LoopQaService.close"})}
     assert human_problems(
-        [], _fixture_code(), renamed, {"CardService.finish": "x"}, editor, {}
+        [], _fixture_code(), renamed, {"CardService.finish": "x"}, editor, {}, {}
     ) == [
         "the rule-11a list names LoopDocumentService.clear, which the services no longer define",
         "the rule-11a list names CardService.finish, which the services no longer define",
@@ -1365,9 +1597,14 @@ def test_fasttrack_exception_lists_exact_methods_and_blocks_sensitive_ones(code:
         "LoopWorkInstructionService.write",
         "BoardService.update",
         "LoopQaService.decide",
-        "LoopHistoryService.finalize",
     ):
         assert forbidden not in reached
+    # A close is final: finalize is reached through accept_implementation, by design, and only
+    # while it opens with its Fasttrack branch.
+    finalize = "LoopHistoryService.finalize"
+    assert dict(REACHED_BY_DESIGN["fasttrack_decide"]).keys() == {finalize}
+    assert finalize in reached
+    assert opens_with_fasttrack_branch(code.methods[finalize])
     # Negative fixture: if fasttrack_decide reached reset, cancel or QA decide, the guard fails.
     fixture = _fixture_code(documents=EDITOR_REVIEW)
     problems = human_problems(
@@ -1377,6 +1614,7 @@ def test_fasttrack_exception_lists_exact_methods_and_blocks_sensitive_ones(code:
         gated=GATED,
         editor={},
         fasttrack={"fasttrack_decide": frozenset({"LoopDocumentService.review"})},
+        by_design={},
     )
     assert problems == [
         "fasttrack_decide reaches LoopHistoryService.finalize: finalizing a Loop is a person's "
@@ -1385,3 +1623,155 @@ def test_fasttrack_exception_lists_exact_methods_and_blocks_sensitive_ones(code:
         "person's decision (AGENTS.md rule 11a)",
         "fasttrack_decide reaches LoopService.cancel, which opens with require_human",
     ]
+
+
+def test_ask_person_reaches_finalize_only_through_its_fasttrack_branch(code: Code) -> None:
+    finalize = "LoopHistoryService.finalize"
+    assert dict(REACHED_BY_DESIGN["ask_person"]).keys() == {finalize}
+    assert finalize in reach(code, "ask_person").methods
+    assert opens_with_fasttrack_branch(code.methods[finalize])
+
+
+# --- following the calls all the way down -------------------------------------------------------
+
+
+DEEP_QA = """
+class LoopQaService:
+    def __init__(self, history: LoopHistoryService, archive: LoopArchiveService | None, links):
+        self.history = history
+        self.archive = archive
+        self.links = links
+
+    def accept_implementation(self, actor, board_id, loop_id):
+        actor.require_person_or_editor_decision("Accepting implementation as complete")
+        actor.require_decision_board("Accepting implementation", workflow_mode="fasttrack")
+        actor.require("loops:review")
+        return self._close(actor, loop_id)
+
+    def _close(self, actor, loop_id):
+        self.links.ping(loop_id)
+        self.archive.purge(actor, loop_id)
+        return self.history.finalize(None, loop_id, actor)
+
+    def decide(self, actor, board_id, loop_id):
+        actor.require_human("Accepting QA")
+
+
+class LoopArchiveService:
+    def purge(self, actor, loop_id):
+        actor.require_human("Purging a Loop")
+
+
+class LoopHistoryService:
+    def finalize(self, repos, loop_id, actor):
+        actor.require_human("Finalizing a Loop")
+"""
+FASTTRACK_FINALIZE = """
+    def finalize(self, repos, loop_id, actor, workflow_mode):
+        if actor.editor_decision is not None:
+            actor.require_person_or_fasttrack_decision(
+                "Finalizing a Loop", workflow_mode=workflow_mode
+            )
+        else:
+            actor.require_human("Finalizing a Loop")
+"""
+PLAIN_FINALIZE = """
+    def finalize(self, repos, loop_id, actor):
+        actor.require_human("Finalizing a Loop")
+"""
+FAST_CLOSE = {"fasttrack_decide": frozenset({"LoopQaService.accept_implementation"})}
+FINAL = {"fasttrack_decide": {"LoopHistoryService.finalize": "a close is final"}}
+
+
+def _fast(qa: str, by_design: Mapping[str, Mapping[str, str]]) -> list[str]:
+    """The rule-4 problems of a ``fasttrack_decide`` that closes through ``accept_implementation``
+    of the QA module ``qa``."""
+    return human_problems(
+        [_entry("fasttrack_decide", "_close_fast", "loops:decide")],
+        _fixture_code(qa=qa),
+        FIXTURE_DECISIONS,
+        GATED,
+        {},
+        FAST_CLOSE,
+        by_design,
+    )
+
+
+def _method(source: str) -> Function:
+    (function,) = module_functions(textwrap.dedent(source)).values()
+    return function
+
+
+def test_the_guard_reads_the_services_a_class_holds_from_its_init() -> None:
+    code = _fixture_code(qa=DEEP_QA)
+    # An unannotated parameter holds nothing the guard can name, so it is not followed.
+    assert dict(code.members["LoopQaService"]) == {
+        "history": "LoopHistoryService",
+        "archive": "LoopArchiveService",
+    }
+    # The composition root does not build LoopArchiveService: it is read because a service holds it.
+    assert "LoopArchiveService" not in code.services.values()
+    assert "LoopArchiveService.purge" in code.methods
+    assert reached_through(code, ["LoopQaService.accept_implementation"]) == {
+        "LoopQaService.accept_implementation",
+        "LoopQaService._close",
+        "LoopArchiveService.purge",
+        "LoopHistoryService.finalize",
+    }
+
+
+def test_a_decision_two_levels_below_an_exception_is_reported() -> None:
+    """``ask_person`` may reach ``accept_implementation``; what that method's helper hands to
+    another service is held to rule 4 as well, however deep."""
+    code = _fixture_code(documents=EDITOR_REVIEW, qa=DEEP_QA)
+    assert _human(_entry("ask_person", "_ask_person", "loops:read"), code=code) == [
+        "ask_person reaches LoopArchiveService.purge, which opens with require_human",
+        "ask_person reaches LoopHistoryService.finalize: finalizing a Loop is a person's "
+        "decision (AGENTS.md rule 11a)",
+    ]
+
+
+def test_a_method_reached_by_design_holds_only_while_it_opens_with_its_fasttrack_branch() -> None:
+    closing = DEEP_QA.replace("        self.archive.purge(actor, loop_id)\n", "")
+    branched = closing.replace(PLAIN_FINALIZE, FASTTRACK_FINALIZE)
+    assert PLAIN_FINALIZE in closing and branched != closing
+    assert _fast(branched, FINAL) == []
+    assert _fast(closing, FINAL) == [
+        "fasttrack_decide reaches LoopHistoryService.finalize, which no longer opens with its "
+        "Fasttrack branch (require_person_or_fasttrack_decision with workflow_mode, else "
+        "require_human)"
+    ]
+    # Not named as reached by design, it is the decision rule 11a reserves for a person.
+    assert _fast(branched, {}) == [
+        "fasttrack_decide reaches LoopHistoryService.finalize: finalizing a Loop is a person's "
+        "decision (AGENTS.md rule 11a)"
+    ]
+
+
+def test_the_fasttrack_branch_names_the_board_and_refuses_everyone_else() -> None:
+    assert opens_with_fasttrack_branch(_method(FASTTRACK_FINALIZE))
+    for broken in (
+        FASTTRACK_FINALIZE.replace(", workflow_mode=workflow_mode", ""),
+        FASTTRACK_FINALIZE.replace('actor.require_human("Finalizing a Loop")', "pass"),
+        PLAIN_FINALIZE,
+    ):
+        assert not opens_with_fasttrack_branch(_method(broken)), broken
+
+
+@pytest.mark.parametrize(
+    ("opening", "gate"),
+    [
+        ('actor.require_person_or_fasttrack_decision("Closing", workflow_mode=mode)', True),
+        ('actor.require_person_or_fasttrack_decision("Closing")', False),
+        ('actor.require_person_or_fasttrack_decision("Closing", workflow_mode=None)', False),
+        ('actor.require_decision_board("Closing", workflow_mode=mode)', True),
+    ],
+    ids=["fasttrack-with-board", "fasttrack-without-board", "fasttrack-board-none", "board"],
+)
+def test_a_board_gate_counts_only_when_it_looks_at_the_board(opening: str, gate: bool) -> None:
+    qa = DEEP_QA.replace(
+        'actor.require_decision_board("Accepting implementation", workflow_mode="fasttrack")',
+        opening,
+    )
+    code = _fixture_code(qa=qa)
+    assert _enforces_fasttrack_board_gate(code, "LoopQaService.accept_implementation") is gate
