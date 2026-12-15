@@ -415,7 +415,9 @@ The tool can appear in the client's list even when the target board is Strict.
 Every call names what you showed the person, read before you asked and passed unchanged:
 `revisions` for an approval (every document of its scope, from `read_loop`), `version` for
 `confirm_ticket` and `clear_wait` (the Ticket's, from `read_ticket`) and for `close_loop` (the
-Loop's, `loop.version` in `read_loop`), `card_ids` for `confirm_all_tickets`, `decision_ids` for
+Loop's, `loop.version` in `read_loop`), `card_versions` for `confirm_all_tickets` (each Ticket's
+id with its version), `unfinished_ids` for `close_loop` with `accept_unfinished` (every open
+Ticket, those outside the plan too), `decision_ids` for
 an OK on several POC decisions and for a close with `accept_open_poc_decisions`, and `stop` for
 `clear_wait` when the wait names a line of the stop list. A call without it is refused with
 `422`; a `409` (`document_stale`, `version_conflict`, `tickets_changed`,
@@ -740,9 +742,10 @@ becomes a Ticket.
 The `close_loop` action leaves these records alone by default. With explicit approval,
 `accept_open_poc_decisions: true` with `decision_ids` naming exactly the open POC decisions
 accepts them during closure and still excludes missing items; a list that is no longer exactly
-the open ones refuses the close. Leaving delivery Tickets unfinished requires explicit agreement
-on the exact `unfinished_ids` and `accept_unfinished: true`; those Tickets stay not done in a
-completed Loop. Calling open Tickets done with the close stays a signed-in person's in Tralala.
+the open ones refuses the close. Leaving Tickets unfinished requires explicit agreement on the
+exact `unfinished_ids` and `accept_unfinished: true`; through `fasttrack_decide` they are every
+open Ticket, those outside the plan included, or the close is refused with
+`409 unfinished_changed` and the open ones. Those Tickets stay not done in a completed Loop. Calling open Tickets done with the close stays a signed-in person's in Tralala.
 
 ### The board's reference material
 

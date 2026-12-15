@@ -202,9 +202,10 @@ nothing:
   `422 revisions_required`, and a revision written since is `409 document_stale`;
 - confirming a person's Ticket and clearing a wait name the Ticket's `version`, and a close names
   the Loop's; a change since is `409 version_conflict`;
-- confirming a person's Tickets together names them (`card_ids`): only those are confirmed, an
-  open one not named is left and reported under `not_named`, and a named one that is no longer
-  open refuses the call (`409 tickets_changed`);
+- confirming a person's Tickets together names each of them with the version shown
+  (`card_versions`): only those are confirmed, an open one not named is left and reported under
+  `not_named`, and a named one that is no longer open or no longer at that version refuses the
+  call (`409 tickets_changed`, with the changed ones under `details.changed`);
 - an OK on several POC decisions names them (`decision_ids`): only those are answered, one not
   named is left and reported under `left_open_keys`, and a named one that is no longer open
   refuses the call (`409 poc_decisions_changed`); a close that accepts the open POC decisions
@@ -218,11 +219,13 @@ cleared it. This ties the record to what the call names; it cannot prove that a 
 **A close is final.** `close_loop` finalizes the Loop in the same transaction: its history
 snapshot is written and the Loop is read-only from then on, apart from comments on its Tickets.
 Nothing undoes it, unlike an approval, which a reset withdraws. With `accept_unfinished` a close may
-leave unfinished the delivery Tickets it names (`unfinished_ids`, exactly the ones open, or
-`409 unfinished_changed`), and each of them reads as not done once the Loop is completed. Calling
-open Tickets done with the acceptance (`completed_tickets`) stays a signed-in person's. Tickets
-outside the plan never hold up a close of a Loop with a plan; the answer lists the ones still open
-under `unplanned_open`.
+leave unfinished the Tickets it names (`unfinished_ids`, exactly the ones open, or
+`409 unfinished_changed` with every open one under `details.open`), and each of them reads as not
+done once the Loop is completed. Through a Fasttrack key those are every open Ticket, the ones
+outside the plan included: adding a Ticket does not change the Loop's version, so a close that
+does not name one is refused. Calling open Tickets done with the acceptance (`completed_tickets`)
+stays a signed-in person's. A signed-in person's close of a Loop with a plan is not held up by
+Tickets outside the plan; the answer lists the ones still open under `unplanned_open`.
 
 **A RoadMap approved as it is handed in.** On a Fasttrack board a Loop may run the execution
 policy `analysis_gate` or `autopilot` (a Strict board always enforces `gated`). Under

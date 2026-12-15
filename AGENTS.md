@@ -103,8 +103,9 @@ message broker.
     an approval covers, the version of the Ticket or the Loop, the ids a bulk action or a close
     covers, and the stop-list line a cleared wait names; the service refuses the call when that no
     longer holds (`services/agent_tools_fasttrack.py`). A close through a Fasttrack key finalizes
-    the Loop, may leave the delivery Tickets it names unfinished and is final; calling open Tickets
-    done with the acceptance (`completed_tickets`) stays a signed-in person's.
+    the Loop, may leave unfinished the Tickets it names, which must be every open one, those
+    outside the plan included, and is final; calling open Tickets done with the acceptance
+    (`completed_tickets`) stays a signed-in person's.
     Strict boards and every `require_human` operation (resets, cancels, stop lists, work
     instructions, board mode changes, formal QA, key management) always refuse it.
 11b. **Completed Loops are read-only.** Finalization writes an immutable, hashed snapshot to
