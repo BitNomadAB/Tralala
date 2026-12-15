@@ -44,6 +44,7 @@ from ..schemas.loops import (
     ImplementationAcceptance,
 )
 from ..schemas.poc_decisions import PocDecisionAnswerCreate
+from .agent_tools_discussions import validated
 from .agent_tools_listing import loop_id_of
 from .agent_tools_read import ToolArguments, ToolResult, _require, _text
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
@@ -100,6 +101,14 @@ FASTTRACK_ACTION_RULE: Final = (
     "a close is final. Closing leaves POC decisions alone unless accept_open_poc_decisions is "
     "true with decision_ids naming exactly the open ones, which still excludes missing items."
 )
+
+
+# A field of a service's payload that a tool argument of another name fills: a refusal names the
+# argument the caller sent (``agent_tools_discussions.validated``).
+_ARGUMENTS: Final[Mapping[str, str]] = {
+    "feedback": "note",
+    "poc_decision_ids": "decision_ids",
+}
 
 
 class FasttrackDeciding(Protocol):
@@ -208,11 +217,15 @@ def _run_action(
         # The Loop's version is a concurrency token here, not what the approval binds to: writing
         # a document does not change it. The revisions are the binding.
         docs_view = services.loop_document.documents(board_id, loop_id)
-        payload = ApprovalRequest(
-            decision="approved",
-            version=docs_view["loop_version"],
-            revisions=revisions,
-            feedback=note,
+        payload = validated(
+            ApprovalRequest,
+            {
+                "decision": "approved",
+                "version": docs_view["loop_version"],
+                "revisions": revisions,
+                "feedback": note,
+            },
+            _ARGUMENTS,
         )
         return services.loop_document.review(person, board_id, loop_id, scope, payload)
     if action == "confirm_ticket":
@@ -222,13 +235,16 @@ def _run_action(
             board_id,
             loop_id,
             card_id,
-            HumanConfirmation(version=_shown_version(args, of="Ticket"), note=note),
+            validated(
+                HumanConfirmation,
+                {"version": _shown_version(args, of="Ticket"), "note": note},
+                _ARGUMENTS,
+            ),
         )
     if action == "confirm_all_tickets":
         card_ids = _shown_ids(args, "card_ids", what="Tickets")
-        return services.loop.confirm_all_ready_human_tickets(
-            person, board_id, loop_id, BulkHumanConfirmation(note=note, card_ids=card_ids)
-        )
+        bulk = validated(BulkHumanConfirmation, {"note": note, "card_ids": card_ids}, _ARGUMENTS)
+        return services.loop.confirm_all_ready_human_tickets(person, board_id, loop_id, bulk)
     if action == "clear_wait":
         card_id = _require(args, "card_id")
         return services.ticket_work.clear_wait(
@@ -236,8 +252,10 @@ def _run_action(
             board_id,
             loop_id,
             card_id,
-            TicketWaitClear(
-                version=_shown_version(args, of="Ticket"), stop=_text(args.get("stop"))
+            validated(
+                TicketWaitClear,
+                {"version": _shown_version(args, of="Ticket"), "stop": _text(args.get("stop"))},
+                _ARGUMENTS,
             ),
         )
     if action == "approve_poc_decisions":
@@ -269,18 +287,22 @@ def _run_action(
                 "accept_unfinished requires unfinished_ids naming the open Tickets seen",
                 details={"argument": "unfinished_ids"},
             )
-        acceptance = ImplementationAcceptance(
-            version=_shown_version(args, of="Loop"),
-            qa_status="fasttrack_verified",
-            note=note,
-            accept_open_poc_decisions=accept_open_poc,
-            poc_decision_ids=(
-                _shown_ids(args, "decision_ids", what="POC decisions")
-                if accept_open_poc
-                else None
-            ),
-            accept_unfinished=accept_unfinished,
-            unfinished_ids=unfinished_ids,
+        acceptance = validated(
+            ImplementationAcceptance,
+            {
+                "version": _shown_version(args, of="Loop"),
+                "qa_status": "fasttrack_verified",
+                "note": note,
+                "accept_open_poc_decisions": accept_open_poc,
+                "poc_decision_ids": (
+                    _shown_ids(args, "decision_ids", what="POC decisions")
+                    if accept_open_poc
+                    else None
+                ),
+                "accept_unfinished": accept_unfinished,
+                "unfinished_ids": unfinished_ids,
+            },
+            _ARGUMENTS,
         )
         return services.loop_qa.accept_implementation(person, board_id, loop_id, acceptance)
     raise ValidationFailure(
