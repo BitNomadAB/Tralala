@@ -364,7 +364,7 @@ class MigrationManager:
             name = f"backup-{stamp}-pre-migration-{counter}.sqlite"
             counter += 1
         target = directory / name
-        snapshot_database(source, target)
+        snapshot_database(source, target, profile=self.settings.file_profile)
         check = self._check_file(target)
         if not check["ok"]:
             target.unlink(missing_ok=True)
