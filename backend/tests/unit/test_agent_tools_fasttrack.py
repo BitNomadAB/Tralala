@@ -26,7 +26,6 @@ from app.services.cards import CardService
 from app.services.loop_documents import LoopDocumentService
 from app.services.loop_documents_review import ANALYSIS_SCOPE_KINDS, ROADMAP_SCOPE_KINDS
 from app.services.loop_history import LoopHistoryService
-from app.services.loop_links import LoopWorkflowLinks
 from app.services.loop_plans import LoopPlanService
 from app.services.loop_qa import LoopQaService
 from app.services.loops import LoopService
@@ -45,6 +44,7 @@ from tests.unit.fakes.board import (
     plan_row,
 )
 from tests.unit.fakes.data_files import FakeBootstrapPasswordFile
+from tests.unit.fakes.loop_links import WorkflowCalls, bound_links
 from tests.unit.fakes.registry import (
     FakeRegistryUnitOfWork,
     RegistryState,
@@ -189,7 +189,10 @@ def make_world(
     loops = LoopService(
         cfg, checks, store, plans=plans, tickets=cards, clock=lambda: NOW, new_id=ids
     )
-    docs = LoopDocumentService(checks, store, plans, clock=lambda: NOW, new_id=ids)
+    links = bound_links(WorkflowCalls())
+    docs = LoopDocumentService(
+        checks, store, plans, human_view=links.start_human_view, clock=lambda: NOW, new_id=ids
+    )
     history = LoopHistoryService(
         checks, store, Files(tmp_path), Index(), clock=lambda: STAMP, new_id=ids
     )
@@ -197,7 +200,7 @@ def make_world(
         checks,
         store,
         history,
-        LoopWorkflowLinks(),
+        links,
         idempotency_ttl_seconds=3600,
         clock=lambda: NOW,
         new_id=ids,

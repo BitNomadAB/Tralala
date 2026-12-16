@@ -145,6 +145,7 @@ class BoardService:
         stats: BoardCounters,
         agents: AgentSelection,
         repositories: RepositorySelection,
+        templates: TemplateResolver,
         clock: Callable[[], datetime] = _now,
         new_id: Callable[[], str] = _new_id,
     ) -> None:
@@ -157,8 +158,10 @@ class BoardService:
         self.stats = stats
         self.agents = agents
         self.repositories = repositories
-        # TemplateService looks boards up through this service, so the composition root sets it.
-        self.templates: TemplateResolver | None = None
+        # The templates a new board starts from (``TemplateCatalogue``), read from the registry
+        # alone: TemplateService looks boards up through this service, so this service is given
+        # the catalogue both read, never TemplateService.
+        self.templates = templates
         self._clock = clock
         self._new_id = new_id
 
@@ -178,11 +181,6 @@ class BoardService:
     def _resolve_template(self, template_id: str | None) -> TemplateEntry | None:
         if not template_id:
             return None
-        if self.templates is None:
-            raise ValidationFailure(
-                "Board templates are unavailable",
-                details={"template_id": template_id},
-            )
         return self.templates.resolve(template_id)
 
     def serialize(

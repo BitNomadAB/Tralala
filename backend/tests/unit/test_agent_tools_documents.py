@@ -43,6 +43,7 @@ from tests.unit.fakes.board import (
     list_row,
     loop_row,
 )
+from tests.unit.fakes.loop_links import WorkflowCalls, bound_links
 from tests.unit.fakes.plans import FakePlanViews, plan_views
 from tests.unit.fakes.registry import FakeRegistryUnitOfWork, RegistryState
 
@@ -153,7 +154,13 @@ def document_world(
     )
     plans = LoopPlanService(clock=lambda: NOW)
     return DocumentWorld(
-        loop_document=LoopDocumentService(checks, store, plans, clock=lambda: NOW),
+        loop_document=LoopDocumentService(
+            checks,
+            store,
+            plans,
+            human_view=bound_links(WorkflowCalls()).start_human_view,
+            clock=lambda: NOW,
+        ),
         loop=LoopService(settings, checks, store, plans=views, tickets=cards, clock=lambda: NOW),
         loop_notes=LoopNoteService(checks, store),
         list=ListService(checks, store),

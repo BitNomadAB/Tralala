@@ -36,6 +36,7 @@ from tests.unit.fakes.board import (
 )
 from tests.unit.fakes.plans import FakePlanViews, plan_views, readiness_item
 from tests.unit.fakes.registry import FakeRegistryUnitOfWork, RegistryState
+from tests.unit.test_subresource_services import Queue
 
 NOW = datetime(2026, 11, 8, 10, 0, tzinfo=UTC)
 LOOP = "loop-a"
@@ -76,7 +77,8 @@ def world(settings: Settings) -> World:
     cards = CardService(
         settings, checks, store, accounts, plans=plan_views(views), clock=lambda: NOW
     )
-    return World(cards, CommentService(checks, store, accounts), ListService(checks, store), state)
+    comments = CommentService(checks, store, accounts, mentions=Queue())
+    return World(cards, comments, ListService(checks, store), state)
 
 
 def face_only(face: Mapping[str, JsonValue]) -> dict[str, JsonValue]:

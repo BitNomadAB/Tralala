@@ -70,6 +70,7 @@ from tests.unit.fakes.board import (
 )
 from tests.unit.fakes.plans import FakePlanViews, plan_views, readiness_item
 from tests.unit.fakes.registry import FakeRegistryUnitOfWork, RegistryState
+from tests.unit.test_subresource_services import Queue
 
 NOW = datetime(2026, 11, 7, 9, 0, tzinfo=UTC)
 STAMP = "2026-11-07T09:00:00Z"
@@ -247,7 +248,7 @@ def world(settings: Settings, *, public_url: str | None = None) -> World:
     cards = CardService(settings, checks, store, accounts, plans=views, clock=lambda: NOW)
     return World(
         card=cards,
-        comment=CommentService(checks, store, accounts),
+        comment=CommentService(checks, store, accounts, mentions=Queue()),
         loop=LoopService(settings, checks, store, plans=views, tickets=cards, clock=lambda: NOW),
         list=ListService(checks, store),
         ticket_work=TicketWorkService(checks, store, cards, clock=lambda: NOW),

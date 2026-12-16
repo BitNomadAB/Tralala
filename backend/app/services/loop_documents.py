@@ -130,14 +130,17 @@ class LoopDocumentService:
         store: BoardUnitOfWork,
         plans: LoopPlanService,
         *,
+        human_view: HumanViewStarter,
         clock: Callable[[], datetime] = _now,
         new_id: Callable[[], str] = _new_id,
     ) -> None:
         self.boards = boards
         self.store = store
         self.plans = plans
-        # LoopGenerationService is built after this service, so the composition root sets it.
-        self.human_view: HumanViewStarter | None = None
+        # Starts the brief for people after a technical revision. LoopGenerationService is built
+        # after this service and writes through it, so the composition root gives this service
+        # ``LoopWorkflowLinks.start_human_view``, which it binds once generation exists.
+        self.human_view = human_view
         self._clock = clock
         self._new_id = new_id
 
@@ -400,8 +403,6 @@ class LoopDocumentService:
         """Have a board agent write the brief for people from the technical revision of ``kind``
         (``analysis`` or ``roadmap``) that was just stored; without one, the view rendered from the
         structure stays."""
-        if self.human_view is None:
-            return {"status": "skipped", "run_id": None, "reason": "not configured"}
         return self.human_view(actor, board_id, loop_id, kind)
 
     def write_brief(

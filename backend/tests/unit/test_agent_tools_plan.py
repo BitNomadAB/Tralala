@@ -50,6 +50,7 @@ from tests.unit.fakes.board import (
     list_row,
     loop_row,
 )
+from tests.unit.fakes.loop_links import WorkflowCalls, bound_links
 from tests.unit.signs import SIGN
 
 NOW = datetime(2026, 11, 3, 10, 0, tzinfo=UTC)
@@ -223,7 +224,12 @@ def world(*, approved_analysis: bool = False) -> World:
     ids = Ids()
     plans = LoopPlanService(clock=lambda: NOW, new_id=ids)
     service = LoopDocumentService(
-        FakeBoardChecks(), FakeBoardUnitOfWork(state), plans, clock=lambda: NOW, new_id=ids
+        FakeBoardChecks(),
+        FakeBoardUnitOfWork(state),
+        plans,
+        human_view=bound_links(WorkflowCalls()).start_human_view,
+        clock=lambda: NOW,
+        new_id=ids,
     )
     w = World(service, state)
     w.info()

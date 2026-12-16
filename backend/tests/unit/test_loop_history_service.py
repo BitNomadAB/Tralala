@@ -38,6 +38,7 @@ from tests.unit.fakes.board import (
     loop_row,
 )
 from tests.unit.fakes.registry import FakeRegistryUnitOfWork, RegistryState
+from tests.unit.test_subresource_services import Queue
 
 NOW = "2026-11-03T10:00:00Z"
 LOOP = "loop-a"
@@ -190,6 +191,7 @@ def test_a_comment_written_after_completion_leaves_the_snapshot_and_its_hash_alo
         FakeBoardChecks(),
         store,
         FakeRegistryUnitOfWork(RegistryState()),
+        mentions=Queue(),
         clock=lambda: datetime(2026, 11, 3, 11, 0, tzinfo=UTC),
         new_id=lambda: next(ids),
     )

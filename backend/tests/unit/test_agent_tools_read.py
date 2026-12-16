@@ -42,6 +42,7 @@ from app.services.loops import LoopService
 from app.services.plan_views import PhaseView, Readiness, ReadinessItem
 from app.services.repositories import RepositoryService
 from app.services.search import GLOBAL_SEARCH_LIMIT, GlobalSearch, SearchService
+from app.services.templates import TemplateCatalogue
 from tests.unit.fakes.board import (
     BOARD_ID,
     CREATED,
@@ -158,6 +159,7 @@ def board_world(settings: Settings, tmp_path: Path) -> BoardWorld:
         stats=as_counters(Counters({ALPHA: 2, BETA: 1})),
         agents=AgentService(settings, store),
         repositories=RepositoryService(settings, store),
+        templates=TemplateCatalogue(store),
         clock=lambda: NOW,
     )
     return BoardWorld(service)

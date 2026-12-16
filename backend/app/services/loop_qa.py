@@ -605,10 +605,9 @@ class LoopQaService:
         return finalized
 
     def _request_instructions(self, actor: ActorContext, board_id: str, loop_id: str) -> None:
-        """Start QA instruction generation when a provider exists; never block acceptance."""
+        """Start QA instruction generation; no agent or a run already active never blocks
+        acceptance."""
         start = self.links.start_generation
-        if start is None:
-            return
         try:
             start(
                 actor,

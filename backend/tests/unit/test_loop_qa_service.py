@@ -48,6 +48,7 @@ from tests.unit.fakes.board import (
     phase_row,
     plan_row,
 )
+from tests.unit.fakes.loop_links import WorkflowCalls
 from tests.unit.test_loop_history_service import Files, Ids, Index
 
 NOW = "2026-11-03T10:00:00Z"
@@ -136,7 +137,11 @@ def make(
         clock=lambda: MOMENT,
         new_id=ids,
     )
-    links.bind(start_generation=generation, apply_qa_instructions=service.apply_instructions)
+    links.bind(
+        start_generation=generation,
+        apply_qa_instructions=service.apply_instructions,
+        start_human_view=WorkflowCalls().start_human_view,
+    )
     return service, state, generation
 
 

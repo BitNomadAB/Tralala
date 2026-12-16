@@ -508,6 +508,7 @@ class CommentService(_BoardParts):
         store: BoardUnitOfWork,
         accounts: RegistryUnitOfWork,
         *,
+        mentions: MentionQueue,
         clock: Callable[[], datetime] = _now,
         new_id: Callable[[], str] = _new_id,
         idempotency_ttl_seconds: int = COMMENT_KEY_SECONDS,
@@ -515,8 +516,9 @@ class CommentService(_BoardParts):
         super().__init__(boards, store, clock=clock, new_id=new_id)
         self.accounts = accounts
         self.idempotency_ttl_seconds = idempotency_ttl_seconds
-        # Set by the composition root once the mention service exists.
-        self.mentions: MentionQueue | None = None
+        # Required, so no comment service exists that drops a mention without a word; the
+        # mention service is built first.
+        self.mentions = mentions
 
     def _decorate(
         self, comments: Sequence[CommentsRow], loop: LoopsRow | None
@@ -656,7 +658,7 @@ class CommentService(_BoardParts):
                 )
         if replayed:
             return self._decorate([row], loop)[0], True
-        if self.mentions is not None and "@" in payload.content:
+        if "@" in payload.content:
             try:
                 self.mentions.queue(actor, board_id, card_id, row.id, payload.content)
             except Exception:  # the comment is saved; mentions are best effort

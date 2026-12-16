@@ -58,6 +58,7 @@ from tests.unit.fakes.board import (
     list_row,
     loop_row,
 )
+from tests.unit.fakes.loop_links import WorkflowCalls
 from tests.unit.fakes.registry import (
     RegistryState,
     agent_row,
@@ -445,7 +446,11 @@ def make(
     linked: LinkedRepositories | None = None,
     workflow_mode: str = "strict",
     board_description: str = "",
+    briefs: bool = False,
 ) -> World:
+    """The generation service over the fakes. A finished QA run's instructions are recorded
+    (``World.qa``), and so is the brief for people a new technical revision asks for, unless
+    ``briefs``: then the service itself writes it, as the composition root binds it."""
     state = BoardState()
     state.loops = {
         LOOP: loop or loop_row(LOOP, stage="draft"),
@@ -467,14 +472,15 @@ def make(
     provider = Provider(state, list(answers))
     snapshots = Snapshots(state, list(repositories or ()))
     plans = LoopPlanService(clock=lambda: MOMENT, new_id=ids)
+    links = LoopWorkflowLinks()
     documents = LoopDocumentService(
         FakeBoardChecks(workflow_modes={BOARD_ID: workflow_mode}),
         store,
         plans,
+        human_view=links.start_human_view,
         clock=lambda: MOMENT,
         new_id=ids,
     )
-    links = LoopWorkflowLinks()
     service = LoopGenerationService(
         SETTINGS,
         Boards(workflow_mode=workflow_mode, description=board_description),
@@ -494,7 +500,13 @@ def make(
         repositories=linked,
     )
     qa = QaRecorder()
-    links.bind(start_generation=service.start, apply_qa_instructions=qa)
+    links.bind(
+        start_generation=service.start,
+        apply_qa_instructions=qa,
+        start_human_view=(
+            service.start_human_view if briefs else WorkflowCalls().start_human_view
+        ),
+    )
     return World(state, store, provider, snapshots, qa, service)
 
 
@@ -1574,11 +1586,6 @@ def steps(w: World, run_id: str = "id-1") -> list[tuple[object, object]]:
     return [(step.get("kind"), step.get("text")) for step in loaded if isinstance(step, dict)]
 
 
-def wire(w: World) -> None:
-    """As the composition root does: a new technical revision gets its brief for people."""
-    w.service.documents.human_view = w.service.start_human_view
-
-
 def submit_analysis(w: World) -> DocumentsView:
     candidate = CandidateSubmission(
         kind="analysis", analysis=AnalysisPayload.model_validate(ANALYSIS)
@@ -1702,8 +1709,7 @@ def plain_brief() -> str:
 
 
 def test_a_generated_analysis_gets_its_brief_from_a_run_of_its_own() -> None:
-    w = make(answers=[VALID, answer(plain_brief())])
-    wire(w)
+    w = make(answers=[VALID, answer(plain_brief())], briefs=True)
     start(w)
     analysis_run, written_run = w.state.generation_runs.values()
     assert (analysis_run.purpose, analysis_run.status) == ("analysis", "completed")
@@ -1723,8 +1729,7 @@ def test_a_generated_analysis_gets_its_brief_from_a_run_of_its_own() -> None:
 
 
 def test_a_submitted_analysis_gets_its_brief_written_once() -> None:
-    w = make(answers=[answer(plain_brief())])
-    wire(w)
+    w = make(answers=[answer(plain_brief())], briefs=True)
     view = submit_analysis(w)
     (run,) = w.state.generation_runs.values()
     assert run.purpose == "analysis_human"
@@ -1735,8 +1740,7 @@ def test_a_submitted_analysis_gets_its_brief_written_once() -> None:
 def test_without_an_agent_the_rendered_view_stays_and_the_skip_is_logged(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    w = make(agents=(), answers=[])
-    wire(w)
+    w = make(agents=(), answers=[], briefs=True)
     with caplog.at_level(logging.INFO, logger="tralala.loop_generation"):
         view = submit_analysis(w)
     assert view.get("human_view") == {
@@ -1769,8 +1773,8 @@ def test_a_generated_roadmap_gets_its_brief_from_the_loops_roadmap_agent() -> No
     w = make(
         answers=[answer(json.dumps(roadmap())), answer(json.dumps(ROADMAP_BRIEF))],
         preferences={"analysis": "alpha", "roadmap": "beta"},
+        briefs=True,
     )
-    wire(w)
     approve_analysis(w)
     start(w, "roadmap")
     roadmap_run, brief_run = w.state.generation_runs.values()
@@ -1793,8 +1797,7 @@ def test_a_generated_roadmap_gets_its_brief_from_the_loops_roadmap_agent() -> No
 
 def test_a_roadmap_brief_whose_goal_is_too_long_is_rejected() -> None:
     wrong = answer(json.dumps({"goal": " ".join(["word"] * 21)}))
-    w = make(answers=[answer(json.dumps(roadmap())), wrong, wrong])
-    wire(w)
+    w = make(answers=[answer(json.dumps(roadmap())), wrong, wrong], briefs=True)
     approve_analysis(w)
     start(w, "roadmap")
     brief_run = list(w.state.generation_runs.values())[1]

@@ -9,6 +9,7 @@ source.
 
 from __future__ import annotations
 
+import inspect
 import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -88,6 +89,7 @@ class World:
     store: FakeBoardUnitOfWork
     checks: FakeBoardChecks
     service: LoopDocumentService
+    views: HumanViews
 
     @property
     def loop(self) -> LoopsRow:
@@ -106,8 +108,11 @@ def world(stage: str = "draft") -> World:
     checks = FakeBoardChecks()
     ids = Ids()
     plans = LoopPlanService(clock=lambda: NOW, new_id=ids)
-    service = LoopDocumentService(checks, store, plans, clock=lambda: NOW, new_id=ids)
-    return World(state, store, checks, service)
+    views = HumanViews()
+    service = LoopDocumentService(
+        checks, store, plans, human_view=views, clock=lambda: NOW, new_id=ids
+    )
+    return World(state, store, checks, service, views)
 
 
 ANALYSIS = AnalysisPayload.model_validate(
@@ -997,8 +1002,7 @@ def brief_for(kind: str, **fields: object) -> BriefWrite:
 def test_a_candidate_without_a_brief_is_handed_on_to_be_written_for_people() -> None:
     w = world()
     info(w)
-    views = HumanViews()
-    w.service.human_view = views
+    views = w.views
     view = w.service.submit_candidate(
         HUMAN, BOARD_ID, LOOP, CandidateSubmission(kind="analysis", analysis=ANALYSIS)
     )
@@ -1014,24 +1018,18 @@ def test_a_candidate_without_a_brief_is_handed_on_to_be_written_for_people() -> 
     assert rendered["current_provenance"].get("rendered") is True
 
 
-def test_without_a_writer_the_rendered_view_stays_and_the_answer_says_so() -> None:
-    w = world()
-    info(w)
-    view = w.service.submit_candidate(
-        HUMAN, BOARD_ID, LOOP, CandidateSubmission(kind="analysis", analysis=ANALYSIS)
-    )
-    assert view.get("human_view") == {
-        "status": "skipped",
-        "run_id": None,
-        "reason": "not configured",
-    }
+def test_a_document_service_cannot_be_built_without_the_writer_of_the_brief() -> None:
+    """No document service exists that skips the brief for people because nobody set its
+    writer: the composition root gives it ``LoopWorkflowLinks.start_human_view``."""
+    writer = inspect.signature(LoopDocumentService).parameters["human_view"]
+    assert writer.kind is inspect.Parameter.KEYWORD_ONLY
+    assert writer.default is inspect.Parameter.empty
 
 
 def test_a_candidate_with_its_brief_stores_it_and_asks_no_board_agent() -> None:
     w = world()
     info(w)
-    views = HumanViews()
-    w.service.human_view = views
+    views = w.views
     submission = CandidateSubmission(
         kind="analysis", analysis=ANALYSIS, analysis_brief=BRIEF, provenance={"through": "mcp"}
     )

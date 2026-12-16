@@ -50,6 +50,7 @@ from tests.unit.fakes.board import (
     list_row,
     loop_row,
 )
+from tests.unit.fakes.loop_links import WorkflowCalls
 from tests.unit.fakes.registry import RegistryState, agent_row, board_row, registry_unit_of_work
 from tests.unit.log_lines import events
 from tests.unit.test_loop_generation_service import (
@@ -248,10 +249,15 @@ def make(
     provider = ToolProvider(list(answers))
     repositories = Repositories(list(fetched if fetched is not None else [fetched_app()]))
     plans = LoopPlanService(clock=lambda: MOMENT, new_id=ids)
-    documents = LoopDocumentService(
-        FakeBoardChecks(), store, plans, clock=lambda: MOMENT, new_id=ids
-    )
     links = LoopWorkflowLinks()
+    documents = LoopDocumentService(
+        FakeBoardChecks(),
+        store,
+        plans,
+        human_view=links.start_human_view,
+        clock=lambda: MOMENT,
+        new_id=ids,
+    )
     service = LoopGenerationService(
         SETTINGS,
         Boards(),
@@ -270,7 +276,12 @@ def make(
         new_id=ids,
         background=False,
     )
-    links.bind(start_generation=service.start, apply_qa_instructions=QaRecorder())
+    # The QA instructions and the brief for people a new analysis asks for are recorded.
+    links.bind(
+        start_generation=service.start,
+        apply_qa_instructions=QaRecorder(),
+        start_human_view=WorkflowCalls().start_human_view,
+    )
     return World(state, provider, repositories, service)
 
 

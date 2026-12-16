@@ -68,7 +68,7 @@ from .request_state import RequestStateService, system_clock
 from .runs import RunService
 from .search import SearchService
 from .subresources import ChecklistService, CommentService, LabelService
-from .templates import TemplateService
+from .templates import TemplateCatalogue, TemplateService
 from .ticket_returns import TicketReturnService
 from .ticket_work import TicketWorkService
 from .web_errors import WebErrorService
@@ -166,9 +166,10 @@ class Services:
             stats=self.board_stats,
             agents=self.agent,
             repositories=self.repository,
+            # The templates read alone: TemplateService needs this service, so it comes after.
+            templates=TemplateCatalogue(self.registry_store),
         )
         self.template = TemplateService(self.registry_store, self.board_store, self.board)
-        self.board.templates = self.template
         # The plan service works inside its caller's unit of work and is the plan views the
         # Loop, Ticket and search services read.
         self.loop_plan = LoopPlanService()
@@ -178,8 +179,16 @@ class Services:
         self.loop = LoopService(
             settings, self.board, self.board_store, plans=self.loop_plan, tickets=self.card
         )
-        self.loop_document = LoopDocumentService(self.board, self.board_store, self.loop_plan)
+        # The calls the Loop workflow makes across its own services (generation, QA and the
+        # documents need each other): given to each when it is built, bound below once all exist.
         self.loop_links = LoopWorkflowLinks()
+        self.loop_document = LoopDocumentService(
+            self.board,
+            self.board_store,
+            self.loop_plan,
+            # A new technical analysis is written for people by the Loop's analysis agent.
+            human_view=self.loop_links.start_human_view,
+        )
         self.loop_agents = LoopAgentService(self.board_store, self.agent)
         self.loop_notes = LoopNoteService(self.board, self.board_store)
         self.ticket_work = TicketWorkService(self.board, self.board_store, self.card)
@@ -217,8 +226,6 @@ class Services:
             tool_result_chars=settings.generation_tool_result_chars,
             repositories=self.repository,
         )
-        # A new technical analysis is written for people by the Loop's analysis agent.
-        self.loop_document.human_view = self.loop_generation.start_human_view
         self.loop_qa = LoopQaService(
             self.board,
             self.board_store,
@@ -229,14 +236,29 @@ class Services:
         self.loop_links.bind(
             start_generation=self.loop_generation.start,
             apply_qa_instructions=self.loop_qa.apply_instructions,
+            start_human_view=self.loop_generation.start_human_view,
         )
         self.list = ListService(self.board, self.board_store)
         self.label = LabelService(self.board, self.board_store)
         self.checklist = ChecklistService(self.board, self.board_store)
+        # The events of threads and Tickets, recorded in the board and streamed to live readers.
+        self.event = EventService(self.board, self.board_store)
+        # A comment that mentions an agent asks for its answer: the mention service is built
+        # first, so no comment service exists without it.
+        self.mention = MentionService(
+            settings,
+            self.board,
+            self.agent,
+            self.board_store,
+            self.registry_store,
+            self.boards,
+            self.event,
+        )
         self.comment = CommentService(
             self.board,
             self.board_store,
             self.registry_store,
+            mentions=self.mention,
             idempotency_ttl_seconds=settings.idempotency_ttl_seconds,
         )
         self.search = SearchService(
@@ -281,7 +303,6 @@ class Services:
         self.decision_request = DecisionRequestService(
             self.board, self.board_store, self.registry_store
         )
-        self.event = EventService(self.board, self.board_store)
         self.card_note = CardNoteService(self.board, self.board_store, self.event)
         # The overview the organisation's roles answer a global thread from.
         self.organisation_overview = OrganisationOverviewService(
@@ -322,16 +343,6 @@ class Services:
             overview=self.organisation_overview.read,
             reach=self.thread_reach,
         )
-        self.mention = MentionService(
-            settings,
-            self.board,
-            self.agent,
-            self.board_store,
-            self.registry_store,
-            self.boards,
-            self.event,
-        )
-        self.comment.mentions = self.mention
         # The installation's own log: every line is also stored in the registry, in the
         # background; nothing in it ever leaves the installation.
         self.log_store = LogStore(
