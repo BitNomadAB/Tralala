@@ -11,13 +11,21 @@ The composition root (``services/__init__.py``) builds the storage objects, so i
 it is held to the rest. It holds no SQL text: no ``text`` or ``exec_driver_sql`` call and no string
 literal that is an SQL statement (one handed to any call included). It reads through the
 units of work like every service.
+
+The layers in front of the services are held to the same line (DA037): every module of ``app/api``
+and ``app/core``, ``app/main.py`` and the command-line modules ``app/reset_admin.py`` and
+``app/dev_reset.py`` import nothing from SQLAlchemy, ``app.storage`` or ``app.repositories`` and
+call no ``text`` or ``exec_driver_sql``; a router calls a service, never a database. ``OUTSIDE``
+names the few exceptions, each with why, and an entry that no longer occurs is a problem too.
 """
 
 from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 
@@ -50,11 +58,12 @@ def _forbidden(module: str) -> bool:
     return module == "sqlalchemy" or module.startswith(FORBIDDEN_PREFIXES)
 
 
-def _relative_module(node: ast.ImportFrom) -> str:
-    """The absolute module an import names, as seen from ``app.services``."""
+def _relative_module(node: ast.ImportFrom, package: str = "app.services") -> str:
+    """The absolute module an import names, as seen from ``package``."""
     if node.level == 0:
         return node.module or ""
-    base = ["app", "services"][: max(0, 2 - (node.level - 1))]
+    parts = package.split(".")
+    base = parts[: max(0, len(parts) - (node.level - 1))]
     return ".".join([*base, *([node.module] if node.module else [])])
 
 
@@ -65,7 +74,11 @@ def _call_name(node: ast.Call) -> str | None:
     return func.id if isinstance(func, ast.Name) else None
 
 
-def storage_reaches(source: str) -> list[str]:
+def storage_reaches(
+    source: str,
+    package: str = "app.services",
+    forbidden: Callable[[str], bool] = _forbidden,
+) -> list[str]:
     """Every import or call in ``source`` that reaches a database without a repository."""
     found: list[str] = []
     for node in ast.walk(ast.parse(source)):
@@ -73,11 +86,11 @@ def storage_reaches(source: str) -> list[str]:
             found.extend(
                 f"line {node.lineno}: import {alias.name}"
                 for alias in node.names
-                if _forbidden(alias.name)
+                if forbidden(alias.name)
             )
         elif isinstance(node, ast.ImportFrom):
-            module = _relative_module(node)
-            if _forbidden(module):
+            module = _relative_module(node, package)
+            if forbidden(module):
                 found.append(f"line {node.lineno}: from {module} import ...")
         elif isinstance(node, ast.Call) and _call_name(node) in FORBIDDEN_CALLS:
             found.append(f"line {node.lineno}: {_call_name(node)}(...)")
@@ -221,3 +234,103 @@ def test_the_guard_refuses_each_way_to_reach_storage(source: str) -> None:
 )
 def test_the_guard_accepts_repository_code(source: str) -> None:
     assert not storage_reaches(source)
+
+
+# --- the layers in front of the services ---------------------------------------------------------
+
+APP = BACKEND_ROOT / "app"
+OUTSIDE_FORBIDDEN_PREFIXES = (*FORBIDDEN_PREFIXES, "app.repositories")
+
+# (module, what it reaches, without its line) -> why. This list only shrinks.
+OUTSIDE: Mapping[tuple[str, str], str] = MappingProxyType(
+    {
+        ("main.py", "from app.storage.sqlite import ..."): (
+            "asks once at startup whether this SQLite has FTS5, a capability of the runtime, not a"
+            " row"
+        ),
+        ("reset_admin.py", "from sqlalchemy.exc import ..."): (
+            "the command line names a storage failure as one; it reads and writes through services"
+        ),
+        ("core/transactions.py", "exec_driver_sql(...)"): (
+            "the BEGIN listener every engine registers; it sends BEGIN, never a statement of a row"
+        ),
+    }
+)
+
+
+def _outside_forbidden(module: str) -> bool:
+    return module == "sqlalchemy" or module.startswith(OUTSIDE_FORBIDDEN_PREFIXES)
+
+
+def _outside_modules() -> list[Path]:
+    found = [*(APP / "api").rglob("*.py"), *(APP / "core").rglob("*.py")]
+    found += [APP / "main.py", APP / "reset_admin.py", APP / "dev_reset.py"]
+    return sorted(path for path in found if "__pycache__" not in path.parts)
+
+
+def _package(path: Path) -> str:
+    """The package a module of ``app/`` sits in (``app.api.v1`` for a router)."""
+    return ".".join(path.relative_to(APP.parent).parent.parts)
+
+
+def outside_reaches(path: Path) -> list[str]:
+    """What the module reaches without a service, each without its line."""
+    source = path.read_text(encoding="utf-8")
+    found = storage_reaches(source, _package(path), _outside_forbidden)
+    return [finding.split(": ", 1)[1] for finding in found]
+
+
+@pytest.mark.parametrize(
+    "path", _outside_modules(), ids=lambda path: path.relative_to(APP).as_posix()
+)
+def test_a_layer_in_front_of_the_services_reaches_no_database(path: Path) -> None:
+    name = path.relative_to(APP).as_posix()
+    reaches = [found for found in outside_reaches(path) if (name, found) not in OUTSIDE]
+    assert not reaches, (
+        f"{name} reaches storage without a service (AGENTS.md rule 1): {reaches}; call a service,"
+        " or name the module and its reason on OUTSIDE in tests/unit/test_service_layer.py"
+    )
+
+
+def test_every_outside_exception_still_occurs() -> None:
+    stale = [
+        (name, found)
+        for name, found in OUTSIDE
+        if found not in outside_reaches(APP / name)
+    ]
+    assert not stale, f"remove these entries from OUTSIDE: {stale}"
+
+
+def test_the_outside_guard_covers_the_layers_the_rule_names() -> None:
+    names = {path.relative_to(APP).as_posix() for path in _outside_modules()}
+    assert {"main.py", "reset_admin.py", "dev_reset.py", "api/v1/boards.py"} <= names
+    assert {"core/config.py", "core/transactions.py"} <= names
+
+
+@pytest.mark.parametrize(
+    ("source", "package"),
+    [
+        ("from ...storage.registry import Registry\n", "app.api.v1"),
+        ("from ...repositories.sql.cards import SqlCardRepository\n", "app.api.v1"),
+        ("from ..repositories.board import BoardUnitOfWork\n", "app.core"),
+        ("from .storage.board_db import BoardDatabaseManager\n", "app"),
+        ("from sqlalchemy import text\n", "app.api"),
+        ("import app.storage.sqlite\n", "app"),
+        ("conn.exec_driver_sql('SELECT 1')\n", "app.api.v1"),
+    ],
+)
+def test_the_outside_guard_refuses_each_way_to_reach_storage(source: str, package: str) -> None:
+    assert storage_reaches(source, package, _outside_forbidden)
+
+
+@pytest.mark.parametrize(
+    ("source", "package"),
+    [
+        ("from ...services.cards import CardService\n", "app.api.v1"),
+        ("from ...schemas.repositories import RepositoryOut\n", "app.api.v1"),
+        ("from ..core.config import Settings\n", "app.api"),
+        ("from .services import build_services\n", "app"),
+    ],
+)
+def test_the_outside_guard_accepts_service_calls(source: str, package: str) -> None:
+    assert not storage_reaches(source, package, _outside_forbidden)
