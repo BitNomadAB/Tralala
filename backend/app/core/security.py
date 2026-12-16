@@ -28,6 +28,12 @@ _SCRYPT_DKLEN = 32
 
 logger = logging.getLogger("tralala.security")
 
+SEARCH_ENGINES = "noindex, nofollow"
+"""What every response tells a crawler (``X-Robots-Tag``). An installation is nobody's public
+site: without signing in a crawler reaches the sign-in page, the API documentation and the guide
+for AI clients, and none of them is to be listed. The web tier sends the same words on what it
+serves itself, and the shell carries them as a robots meta."""
+
 # Published default kept only so an upgraded deployment can be detected and repaired.
 INSECURE_DEFAULT_SECRET = "dev-insecure-secret-change-me"  # noqa: S105 - refused, never used
 MIN_SECRET_LENGTH = 32

@@ -31,6 +31,8 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // As Caddy and the backend answer: no address of an installation is listed by a search engine.
+    headers: { "X-Robots-Tag": "noindex, nofollow" },
     // The backend's paths, as Caddy forwards them. `/.well-known`, `/robots.txt`, `/authorize`,
     // `/token` and `/register` get the backend's 404 rather than the shell with a 200, so a client
     // that probes for OAuth after a 401 learns that there is none.

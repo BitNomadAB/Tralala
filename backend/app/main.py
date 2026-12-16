@@ -42,6 +42,7 @@ from .core.identifiers import accepted_request_id
 from .core.logging import bound_request_id, configure_logging
 from .core.ratelimit import LoginThrottle, RateLimiter
 from .core.request_log import bounded_message, request_line
+from .core.security import SEARCH_ENGINES
 from .core.trace import error_fields
 from .services import Services
 from .services.meta import meta_data
@@ -152,6 +153,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["X-Frame-Options"] = "DENY"
             response.headers["Referrer-Policy"] = "no-referrer"
+            response.headers["X-Robots-Tag"] = SEARCH_ENGINES
             logger.info(
                 "http_request",
                 extra=request_line(
