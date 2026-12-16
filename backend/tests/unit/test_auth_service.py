@@ -906,6 +906,94 @@ def test_the_name_of_a_disabled_person_can_be_given_again(registry: Registry) ->
     assert len(registry.state.actors) == 3
 
 
+def test_a_name_taken_while_the_password_is_hashed_is_refused(settings: Settings) -> None:
+    registry = make_registry(settings)
+
+    def hashed_while_another_request_creates_cy(password: str) -> str:
+        # The early look found no Cy; another request commits one before this one writes.
+        registry.state.actors["user-x"] = actor_row("user-x", name="Cy")
+        registry.state.sign_ins["user-x"] = sign_in_row("user-x")
+        return hashed(password)
+
+    service = AuthService(
+        settings,
+        registry.store,
+        bootstrap_password_file=registry.bootstrap_file,
+        clock=lambda: NOW,
+        new_id=Ids(),
+        password_hasher=hashed_while_another_request_creates_cy,
+        password_verifier=registry.verifier,
+    )
+
+    with pytest.raises(Conflict) as taken:
+        service.create_user(ADMIN, name="Cy", password="long-enough-1", role="member")
+
+    assert taken.value.details == {"name": "Cy"}
+    named_cy = [actor.id for actor in registry.state.actors.values() if actor.name == "Cy"]
+    assert named_cy == ["user-x"]
+    assert list(registry.state.sign_ins) == [ADMIN_ID, MEMBER_ID, "user-x"]
+
+
+def test_a_disabled_person_whose_name_was_given_again_cannot_be_enabled(
+    registry: Registry,
+) -> None:
+    registry.service.update_user(ADMIN, MEMBER_ID, role=None, disabled=True)
+    second = registry.service.create_user(
+        ADMIN, name="Bob", password="long-enough-1", role="member"
+    )
+
+    with pytest.raises(Conflict) as taken:
+        registry.service.update_user(ADMIN, MEMBER_ID, role=None, disabled=False)
+
+    assert taken.value.code == "user_name_taken"
+    assert taken.value.details == {"name": "Bob"}
+    assert registry.state.actors[MEMBER_ID].disabled_at is not None
+    assert registry.state.actors[second["id"]].disabled_at is None
+
+    registry.service.update_user(ADMIN, second["id"], role=None, disabled=True)
+    enabled = registry.service.update_user(ADMIN, MEMBER_ID, role=None, disabled=False)
+    assert enabled["disabled"] is False
+
+
+def test_enabling_a_person_who_is_already_enabled_changes_nothing(registry: Registry) -> None:
+    enabled = registry.service.update_user(ADMIN, MEMBER_ID, role=None, disabled=False)
+
+    assert enabled["disabled"] is False
+    assert registry.state.actors[MEMBER_ID].disabled_at is None
+
+
+def test_two_enabled_accounts_of_one_name_sign_in_as_the_oldest(registry: Registry) -> None:
+    # Rows an installation may hold from before the name was unique: the fake's own guard is
+    # passed by, as an old database passed the missing one.
+    registry.state.actors["user-new"] = actor_row(
+        "user-new", name="Bob", created_at="2026-11-02T09:00:00Z"
+    )
+    registry.state.sign_ins["user-new"] = sign_in_row(
+        "user-new", password_hash=hashed(MEMBER_PASSWORD)
+    )
+    registry.state.actors["user-old"] = actor_row(
+        "user-old", name="Bob", created_at="2026-10-01T09:00:00Z"
+    )
+    registry.state.sign_ins["user-old"] = sign_in_row(
+        "user-old", password_hash=hashed(MEMBER_PASSWORD)
+    )
+
+    with registry.store.reader() as repos:
+        found = repos.users.enabled_by_name("Bob")
+
+    assert found is not None
+    assert found.actor.id == "user-old"
+
+
+def test_the_sign_in_lookup_by_name_names_its_order() -> None:
+    source = (
+        Path(__file__).resolve().parents[2] / "app" / "repositories" / "sql" / "accounts.py"
+    ).read_text(encoding="utf-8")
+    statement = source.split("_ENABLED_USER_BY_NAME = text(", 1)[1].split("\n)\n", 1)[0]
+
+    assert "ORDER BY a.created_at, a.id" in statement
+
+
 def test_a_role_change_revokes_the_sessions_and_answers_the_account(registry: Registry) -> None:
     registry.service.login("Bob", MEMBER_PASSWORD)
     add_token(registry, "t-1")

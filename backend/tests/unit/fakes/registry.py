@@ -511,9 +511,23 @@ class FakeActorRepository:
         ]
         return sorted(found, key=lambda actor: (actor.name, actor.id))
 
+    def _refuse_taken_user_name(self, row: ActorsRow) -> None:
+        """``ux_actors_enabled_user_name``: one enabled person per user name."""
+        if row.type != "user" or row.disabled_at is not None:
+            return
+        for other in self._state.actors.values():
+            if (
+                other.id != row.id
+                and other.type == "user"
+                and other.disabled_at is None
+                and other.name == row.name
+            ):
+                raise ConstraintViolationError("actors.name is unique among enabled users")
+
     def add(self, row: ActorsRow) -> None:
         if row.id in self._state.actors:
             raise ConstraintError(f"actors.id {row.id} exists")
+        self._refuse_taken_user_name(row)
         self._state.actors[row.id] = row
 
     def disable(self, actor_id: str, *, now: str) -> None:
@@ -524,7 +538,9 @@ class FakeActorRepository:
     def enable(self, actor_id: str) -> None:
         actor = self._state.actors.get(actor_id)
         if actor is not None:
-            self._state.actors[actor_id] = actor.__replace__(disabled_at=None)
+            enabled = actor.__replace__(disabled_at=None)
+            self._refuse_taken_user_name(enabled)
+            self._state.actors[actor_id] = enabled
 
 
 class FakeUserRepository:
@@ -542,14 +558,13 @@ class FakeUserRepository:
         return next((user for user in self._users() if user.actor.id == actor_id), None)
 
     def enabled_by_name(self, name: str) -> User | None:
-        return next(
-            (
-                user
-                for user in self._users()
-                if user.actor.name == name and user.actor.disabled_at is None
-            ),
-            None,
-        )
+        found = [
+            user
+            for user in self._users()
+            if user.actor.name == name and user.actor.disabled_at is None
+        ]
+        found.sort(key=lambda user: (user.actor.created_at, user.actor.id))
+        return found[0] if found else None
 
     def all(self) -> list[User]:
         return sorted(self._users(), key=lambda user: (user.actor.created_at, user.actor.name))
