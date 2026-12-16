@@ -670,7 +670,7 @@ class LoopQaService:
         loop: LoopsRow,
         instructions: QaInstructions,
         *,
-        run_id: str,
+        run_id: str | None,
         provenance: Mapping[str, object],
     ) -> Entry:
         return apply_qa_instructions(
@@ -701,7 +701,7 @@ class LoopQaService:
                 repos,
                 loop,
                 payload,
-                run_id="",
+                run_id=None,
                 provenance={
                     "submitted": True,
                     "submitted_by": actor.actor_id,

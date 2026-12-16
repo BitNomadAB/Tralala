@@ -25,7 +25,7 @@ def apply_qa_instructions(
     loop: LoopsRow,
     instructions: QaInstructions,
     *,
-    run_id: str,
+    run_id: str | None,
     provenance: Mapping[str, object],
     new_id: Callable[[], str],
     timestamp: Callable[[], str],

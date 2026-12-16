@@ -1435,7 +1435,7 @@ class FakeLoopQaRepository:
         ai_json: str,
         human_json: str,
         revision: int,
-        run_id: str,
+        run_id: str | None,
         baseline: str,
         now: str,
     ) -> None:
