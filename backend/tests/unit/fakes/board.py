@@ -1082,6 +1082,9 @@ class FakeLoopDocumentRepository:
                 raise ConstraintError(f"loop_documents {row.id} breaks the primary or a unique key")
         if row.loop_id not in self._state.loops:
             raise ConstraintError(f"loop_documents {row.id} names a Loop that does not exist")
+        source = row.source_info_revision_id
+        if source is not None and all(known.id != source for known in self._state.documents):
+            raise ConstraintError(f"loop_documents {row.id} names an Info revision that is gone")
         same_kind = self._of(row.loop_id, row.kind)
         if (row.is_current and any(known.is_current for known in same_kind)) or (
             row.is_approved and any(known.is_approved for known in same_kind)
@@ -1439,6 +1442,8 @@ class FakeLoopQaRepository:
         baseline: str,
         now: str,
     ) -> None:
+        if run_id is not None and run_id not in self._state.generation_runs:
+            raise ConstraintError(f"loop_qa_cycles {cycle_id} names a run that does not exist")
         cycle = self._state.qa_cycles.get(cycle_id)
         if cycle is not None:
             self._state.qa_cycles[cycle_id] = cycle.__replace__(

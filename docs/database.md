@@ -200,6 +200,18 @@ the message, the payload takes its current `content`, `human_content` and `edite
 rows are not changed: a deleted message keeps its row, text included. From then on
 `services/discussion_editing.py` does the same in the transaction of each edit and delete.
 
+Revision `0036_document_source_and_qa_run_keys` gives the last two same-database references their
+keys: `loop_documents.source_info_revision_id` → `loop_documents` (SET NULL, index
+`ix_loop_documents_source_info`) and `loop_qa_cycles.generation_run_id` → `loop_generation_runs`
+(SET NULL, index `ix_loop_qa_cycles_run`); both are provenance, as a revision's other sources and
+its run are. An analysis handed in while no Info is current may name only an Info revision of its
+own Loop (`409 document_stale` otherwise), and QA instructions handed in without a run store NULL.
+The revision first sets to NULL a source Info revision that is no Info revision of the document's
+own Loop and a run id that is `''` or names a run that is gone. Rebuilding `loop_documents` also
+adds `ck_loop_documents_is_current` and `ck_loop_documents_is_approved` (`IN (0, 1)`), which the
+partial unique indexes of one current and one approved revision per kind rely on; a row with
+another value stops the upgrade with its id.
+
 ### Schema migrations (Alembic)
 
 Two independent Alembic chains live under `backend/migrations`:
@@ -207,7 +219,7 @@ Two independent Alembic chains live under `backend/migrations`:
 | Chain | Database | Version table | Head (current) |
 | --- | --- | --- | --- |
 | `registry` | `data/registry.sqlite` | `alembic_version` | `0027_unique_enabled_user_names` |
-| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0035_discussion_message_edits` |
+| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0036_document_source_and_qa_run_keys` |
 
 - The baseline revisions (`0001_registry_initial`, `0001_board_initial`) reproduce the schema that
   shipped before Alembic. A database that predates version tracking (no `alembic_version`) is
@@ -262,7 +274,7 @@ Runtime control: `app/storage/schema/runner.py` (programmatic Alembic), orchestr
   with its reason: `CROSS_DATABASE` (board columns that name an actor, agent, role template or
   board in the registry, which no constraint can reach), `NOT_REFERENCES` (polymorphic ids and
   correlation ids) or `UNENFORCED` (same-database references still without a key, each with the
-  change in the application it waits for). Every foreign key starts an index and declares `ON DELETE`: RESTRICT by default;
+  change in the application it waits for; empty since board revision `0036`). Every foreign key starts an index and declares `ON DELETE`: RESTRICT by default;
   CASCADE or SET NULL only with a comment in the revision. Between two rows a Loop deletes
   together, RESTRICT would make deleting the Loop depend on the order SQLite visits the tables, so
   those keys CASCADE (the row is part of what it names) or SET NULL (an optional link).

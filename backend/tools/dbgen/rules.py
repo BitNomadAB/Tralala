@@ -259,22 +259,8 @@ NOT_REFERENCES: Final = MappingProxyType(
 )
 
 # Same-database references without a foreign key yet. This list only shrinks: each entry says what
-# the application has to change before the key can be added.
-UNENFORCED: Final = _board(
-    {
-        ("loop_documents", "source_info_revision_id"): (
-            "an analysis submitted while no Info is current may name an Info revision the board"
-            " does not hold, which LoopDocumentService._store_analysis stores unchecked; a key"
-            " would turn that submission into a server error until the service checks the id"
-            " (GCS-T00f)"
-        ),
-        ("loop_qa_cycles", "generation_run_id"): (
-            "QA instructions submitted without a run are stored with generation_run_id = ''"
-            " (LoopQaService.submit_instructions passes run_id=''), which a key refuses; it waits"
-            " for the service to store NULL instead (GCS-T00f)"
-        ),
-    }
-)
+# the application has to change before the key can be added. Empty since board revision 0036.
+UNENFORCED: Final = _board({})
 
 EXCEPTION_LISTS: Final[Mapping[str, Exceptions]] = MappingProxyType(
     {"CROSS_DATABASE": CROSS_DATABASE, "NOT_REFERENCES": NOT_REFERENCES, "UNENFORCED": UNENFORCED}
