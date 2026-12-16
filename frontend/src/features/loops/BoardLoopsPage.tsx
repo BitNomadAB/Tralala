@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -18,9 +17,8 @@ import { DeleteBoardDialog } from "@/features/boards/DeleteBoardDialog";
 import { useBoardLifecycle } from "@/features/boards/useBoardLifecycle";
 import { BoardDiscussions } from "@/features/discussions/BoardDiscussions";
 import { answered } from "@/lib/answered";
-import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
-import { useAgents, useBoard, useLoopSummaries, useLoops } from "@/lib/queries";
+import { useAgents, useBoard, useLoopSummaries, useLoops, useRepositories } from "@/lib/queries";
 import type { LoopSummary } from "@/lib/types";
 import { BoardContext } from "./BoardContext";
 import { BoardHeader, READ_ONLY_BOARD } from "./BoardHeader";
@@ -53,11 +51,7 @@ export function BoardLoopsPage() {
   // Each row's line and next action come from the summaries; a board that is not asked has none.
   const summariesPending = summariesAsked && !answered(summariesQuery);
   const agentsQuery = useAgents();
-  const repositoriesQuery = useQuery({
-    queryKey: ["repositories"],
-    queryFn: () => api.listRepositories(),
-    staleTime: 60_000,
-  });
+  const repositoriesQuery = useRepositories();
   const [creating, setCreating] = useState(false);
   const editing = useBoardEditing(boardId);
   const lifecycle = useBoardLifecycle({

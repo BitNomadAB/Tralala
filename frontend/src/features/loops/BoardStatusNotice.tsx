@@ -15,7 +15,7 @@ export function BoardStatusNotice({ board }: { board: Board }) {
     mutationFn: () => api.retryMigration(board.id),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: keys.board(board.id) });
-      void queryClient.invalidateQueries({ queryKey: ["loops", board.id] });
+      void queryClient.invalidateQueries({ queryKey: keys.loopsPrefix(board.id) });
       void queryClient.invalidateQueries({ queryKey: keys.waitingLoops });
       toast.push({ title: "Migration retried", variant: "success" });
     },

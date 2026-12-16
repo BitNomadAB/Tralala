@@ -138,7 +138,7 @@ export function useLoopPlan(boardId: string, loopId: string) {
 
 export function useLoopAgents(boardId: string, loopId: string) {
   return useQuery({
-    queryKey: ["loop-agents", boardId, loopId],
+    queryKey: keys.loopAgents(boardId, loopId),
     queryFn: () => api.getLoopAgents(boardId, loopId),
   });
 }
@@ -259,6 +259,30 @@ export function useRoleTemplate(roleId: string) {
     queryFn: () => api.getRoleTemplate(roleId),
     enabled: Boolean(roleId) && roleId !== "new",
   });
+}
+
+/** The repositories boards may be about; the Repositories page and the board dialogs read it. */
+export function useRepositories(enabled = true) {
+  return useQuery({
+    queryKey: keys.repositories,
+    queryFn: () => api.listRepositories(),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
+/** The agent access an administrator sees (every key) or a member sees (their own). */
+export function useCredentials(isAdmin: boolean, enabled = true) {
+  return useQuery({
+    queryKey: keys.credentialList(isAdmin ? "all" : "mine"),
+    queryFn: () => (isAdmin ? api.listCredentials() : api.listMyCredentials()),
+    enabled,
+  });
+}
+
+/** The installation's accounts; only an administrator asks for them. */
+export function useUsers(enabled = true) {
+  return useQuery({ queryKey: keys.users, queryFn: () => api.listUsers(), enabled });
 }
 
 export function useAgents() {

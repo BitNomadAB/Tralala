@@ -3,9 +3,8 @@ import { useState } from "react";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
+import { keys } from "@/lib/queries";
 import type { RepositoryDraft } from "./RepositoryDialog";
-
-export const REPOSITORIES_KEY = ["repositories"];
 
 /** "Rebuild mirror" removes the mirror so the next run clones it; "Remove now" retries a removal. */
 export type MirrorAction = "rebuild" | "remove";
@@ -31,7 +30,7 @@ export function useRepositoryActions(onSaved: () => void) {
   const toast = useToast();
   const [checks, setChecks] = useState<Record<string, string>>({});
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: REPOSITORIES_KEY });
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: keys.repositories });
   const failed = (title: string) => (error: unknown) => {
     void invalidate();
     toast.push({ title, description: describeError(error), variant: "error" });

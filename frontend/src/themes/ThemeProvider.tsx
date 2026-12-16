@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/features/auth/useAuth";
 import { api } from "@/lib/api";
+import { keys } from "@/lib/queries";
 import type { Actor, UserPreferences } from "@/lib/types";
 import {
   applyTheme,
@@ -74,7 +75,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     (change: Partial<UserPreferences>) => {
       if (!actor) return;
       const owner = actor.id;
-      queryClient.setQueryData<Actor>(["me"], (current) =>
+      queryClient.setQueryData<Actor>(keys.me, (current) =>
         current
           ? {
               ...current,

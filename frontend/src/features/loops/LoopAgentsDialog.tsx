@@ -50,7 +50,7 @@ export function LoopAgentsDialog({
   // A list that could not be read leaves nothing to compare a choice with: Save waits, and says why.
   const failed = preferencesQuery.error ?? agentsQuery.error ?? boardQuery.error;
   const failedId = useId();
-  const preferencesKey = ["loop-agents", boardId, loop.id];
+  const preferencesKey = keys.loopAgents(boardId, loop.id);
 
   const save = useMutation({
     mutationFn: (payload: Partial<Record<PurposeKey, string | null>>) =>

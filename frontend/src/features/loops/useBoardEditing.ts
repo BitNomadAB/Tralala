@@ -38,9 +38,9 @@ export function useBoardEditing(boardId: string) {
     onSuccess: () => {
       setEditing(false);
       void queryClient.invalidateQueries({ queryKey: keys.board(boardId) });
-      void queryClient.invalidateQueries({ queryKey: ["boards"] });
-      void queryClient.invalidateQueries({ queryKey: ["repositories"] });
-      void queryClient.invalidateQueries({ queryKey: ["agents"] });
+      void queryClient.invalidateQueries({ queryKey: keys.boardsPrefix });
+      void queryClient.invalidateQueries({ queryKey: keys.repositories });
+      void queryClient.invalidateQueries({ queryKey: keys.agents });
       toast.push({ title: "Board updated", variant: "success" });
     },
     onError: (error) => {

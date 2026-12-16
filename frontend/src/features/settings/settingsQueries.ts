@@ -1,26 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
 import type { Answerable } from "@/lib/answered";
-import { api } from "@/lib/api";
 import {
   useAgents,
   useApiMeta,
+  useCredentials,
   useRoleTemplates,
   useTemplates,
+  useUsers,
   useWorkInstructions,
 } from "@/lib/queries";
-
-/** The agent access an administrator sees (every key) or a member sees (their own). */
-export function useCredentials(isAdmin: boolean) {
-  return useQuery({
-    queryKey: ["credentials", isAdmin ? "all" : "mine"],
-    queryFn: () => (isAdmin ? api.listCredentials() : api.listMyCredentials()),
-  });
-}
-
-/** The installation's accounts; only an administrator asks for them. */
-export function useUsers(enabled = true) {
-  return useQuery({ queryKey: ["users"], queryFn: () => api.listUsers(), enabled });
-}
 
 /**
  * Every query the Settings page's cards draw from, as the cards ask for them, so the page can wait

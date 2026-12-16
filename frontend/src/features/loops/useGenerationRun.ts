@@ -79,7 +79,7 @@ export function useGenerationRun({
 
   // Follow the run instead of asking the person to reload: generation answers in the background.
   const runQuery = useQuery({
-    queryKey: ["generation-run", loopId, runId],
+    queryKey: keys.generationRun(loopId, runId),
     queryFn: () => api.getGenerationRun(boardId, loopId, String(runId)),
     enabled: Boolean(runId),
     refetchInterval: (query) =>

@@ -13,7 +13,7 @@ import { pathsPayload, type RepositoryPathsDrafts } from "@/features/boards/repo
 import { RepositoryPicker } from "@/features/boards/RepositoryPicker";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
-import { useTemplates } from "@/lib/queries";
+import { keys, useTemplates } from "@/lib/queries";
 import type { DefaultExecutionPolicy, WorkflowMode } from "@/lib/types";
 import { WithBoardChoices, type BoardFormPart } from "./BoardChoices";
 import { useTemplateDescription } from "./useTemplateDescription";
@@ -70,7 +70,7 @@ export function NewBoardDialog({
         agent_ids: agentIds,
       }),
     onSuccess: (board) => {
-      void queryClient.invalidateQueries({ queryKey: ["boards"] });
+      void queryClient.invalidateQueries({ queryKey: keys.boardsPrefix });
       onOpenChange(false);
       setName("");
       descriptionField.clear();

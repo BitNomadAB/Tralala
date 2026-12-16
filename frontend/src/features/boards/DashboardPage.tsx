@@ -14,7 +14,7 @@ import { useWaitingReferenceProposals } from "@/features/reference/useProposalDe
 import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
-import { useBoards, useDiscussionInbox, useWaitingLoops } from "@/lib/queries";
+import { keys, useBoards, useDiscussionInbox, useWaitingLoops } from "@/lib/queries";
 import { shownOf } from "@/lib/shownOf";
 import { useDashboardTools } from "@/webmcp/useWebMcp";
 import { BoardGrid } from "./BoardGrid";
@@ -86,7 +86,7 @@ export function DashboardPage() {
   const importMutation = useMutation({
     mutationFn: (file: File) => api.importBoard(file),
     onSuccess: (board) => {
-      void queryClient.invalidateQueries({ queryKey: ["boards"] });
+      void queryClient.invalidateQueries({ queryKey: keys.boardsPrefix });
       toast.push({ title: "Board imported", variant: "success" });
       void navigate(`/boards/${board.id}`);
     },

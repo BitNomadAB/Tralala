@@ -1,18 +1,17 @@
-import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { usePageTitle } from "@/app/usePageTitle";
 import { Button } from "@/components/ui/button";
 import { Placeholder, SkeletonRows } from "@/components/ui/placeholder";
 import { useAuth } from "@/features/auth/useAuth";
-import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
+import { useRepositories } from "@/lib/queries";
 import type { Repository } from "@/lib/types";
 import { ConfirmDialog, type Confirmation } from "./ConfirmDialog";
 import { entryControlId, removalFocusTarget, useRemovalFocus } from "./removalFocus";
 import { RepositoryDialog, type RepositoryDraft } from "./RepositoryDialog";
 import { RepositoryRow } from "./RepositoryRow";
-import { REPOSITORIES_KEY, useRepositoryActions } from "./useRepositoryActions";
+import { useRepositoryActions } from "./useRepositoryActions";
 
 const HEADING_ID = "repositories-heading";
 const checkId = (repositoryId: string) => entryControlId("repository-check", repositoryId);
@@ -63,11 +62,7 @@ export function RepositoriesPage() {
   const removalFocus = useRemovalFocus();
   const { save, check, remove, mirror, checks } = useRepositoryActions(() => setDraft(null));
 
-  const repositoriesQuery = useQuery({
-    queryKey: REPOSITORIES_KEY,
-    queryFn: () => api.listRepositories(),
-    enabled: isAdmin,
-  });
+  const repositoriesQuery = useRepositories(isAdmin);
   const repositories = repositoriesQuery.data ?? [];
 
   // A removed repository's row goes with its buttons, so the dialog stays open until it is gone

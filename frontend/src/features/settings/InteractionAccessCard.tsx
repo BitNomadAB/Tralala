@@ -8,7 +8,7 @@ import { useToast } from "@/components/ui/useToast";
 import { scopeChoicesFor } from "@/lib/agentAccess";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
-import { useApiMeta } from "@/lib/queries";
+import { keys, useApiMeta, useCredentials } from "@/lib/queries";
 import type { Credential } from "@/lib/types";
 import { AgentAccessGuide } from "./AgentAccessGuide";
 import { ConfirmDialog, type Confirmation } from "./ConfirmDialog";
@@ -17,7 +17,6 @@ import { CredentialRow } from "./CredentialRow";
 import { EditPermissionsDialog } from "./EditPermissionsDialog";
 import { IssuedTokenDialog } from "./IssuedTokenDialog";
 import { NewAccessDialog } from "./NewAccessDialog";
-import { useCredentials } from "./settingsQueries";
 
 /** What the two buttons of a key do, said under each list and read as the buttons' description. */
 const ROTATE_AND_REVOKE =
@@ -83,8 +82,8 @@ export function InteractionAccessCard({ isAdmin, currentUserId }: InteractionAcc
     : [];
 
   function invalidate() {
-    void queryClient.invalidateQueries({ queryKey: ["credentials"] });
-    void queryClient.invalidateQueries({ queryKey: ["users"] });
+    void queryClient.invalidateQueries({ queryKey: keys.credentials });
+    void queryClient.invalidateQueries({ queryKey: keys.users });
   }
 
   const revokeMutation = useMutation({

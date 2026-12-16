@@ -11,6 +11,7 @@ import { useToast } from "@/components/ui/useToast";
 import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
+import { keys } from "@/lib/queries";
 import type { BoardTemplate } from "@/lib/types";
 import { EditorFrame, EditorPending } from "./EditorFrame";
 import { TemplateLabelsField, type LabelDraft } from "./TemplateLabelsField";
@@ -27,7 +28,7 @@ export function TemplateEditorPage() {
   const toast = useToast();
 
   const templateQuery = useQuery({
-    queryKey: ["template", templateId],
+    queryKey: keys.template(templateId),
     queryFn: () => api.getTemplate(String(templateId)),
     enabled: !isNew,
   });
@@ -51,7 +52,7 @@ export function TemplateEditorPage() {
     setHydratedId(loaded.id);
   }
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["templates"] });
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: keys.templates });
 
   const saveMutation = useMutation({
     mutationFn: () => {
@@ -67,7 +68,7 @@ export function TemplateEditorPage() {
     },
     onSuccess: (template) => {
       void invalidate();
-      queryClient.setQueryData(["template", template.id], template);
+      queryClient.setQueryData(keys.template(template.id), template);
       toast.push({ title: "Template saved", variant: "success" });
       void navigate("/settings");
     },

@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/useToast";
 import { api, ApiError } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { MIN_PASSWORD_LENGTH, passwordProblem, problemAt } from "@/lib/fieldProblems";
+import { keys } from "@/lib/queries";
 import type { UserAccount } from "@/lib/types";
 
 /** The form inside the dialog; it mounts each time the dialog opens, so it starts empty. */
@@ -21,7 +22,7 @@ function ResetPasswordForm({ user, onDone }: { user: UserAccount; onDone: () => 
   const resetMutation = useMutation({
     mutationFn: () => api.resetUserPassword(user.id, password),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["users"] });
+      void queryClient.invalidateQueries({ queryKey: keys.users });
       toast.push({ title: "Password reset", description: "Existing sessions were signed out." });
       onDone();
     },

@@ -15,6 +15,7 @@ import {
   problemAt,
   type FieldProblem,
 } from "@/lib/fieldProblems";
+import { keys } from "@/lib/queries";
 import { ROLES, type Role } from "@/lib/types";
 
 /** The request fields of a new user, by the control that sends them, in the order they show. */
@@ -44,7 +45,7 @@ function NewUserForm({ onDone }: { onDone: () => void }) {
   const createMutation = useMutation({
     mutationFn: () => api.createUser({ name: name.trim(), password, role }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["users"] });
+      void queryClient.invalidateQueries({ queryKey: keys.users });
       toast.push({ title: "User created", variant: "success" });
       onDone();
     },

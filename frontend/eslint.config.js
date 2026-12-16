@@ -115,6 +115,15 @@ const APP_SYNTAX_RESTRICTIONS = [
     message:
       "Decide only once the query has answered (answered() in @/lib/answered), then read the value without a default: a default is a guess until then.",
   },
+  // A query key comes from `keys` (src/lib/queryKeys.ts, re-exported by @/lib/queries): an
+  // invalidation by prefix only matches when every file spells the key alike, and a literal
+  // renamed in one file leaves another's data stale without a type error.
+  {
+    selector:
+      "Property[key.name='queryKey'] > ArrayExpression, CallExpression[callee.property.name=/^(get|set)QueryData$/] > ArrayExpression:first-child",
+    message:
+      "Take the query key from keys in @/lib/queries (src/lib/queryKeys.ts): a literal key is spelled again in every file that reads or invalidates it.",
+  },
 ];
 
 /** A text that starts with "Loading" or "Reading" and ends with an ellipsis: "Loading boards…". */

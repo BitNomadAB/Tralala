@@ -10,7 +10,7 @@ import { Placeholder, SkeletonRows } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
-import { useRoleTemplates } from "@/lib/queries";
+import { keys, useRoleTemplates } from "@/lib/queries";
 import type { RoleTemplate } from "@/lib/types";
 import { entryControlId, removalFocusTarget, useRemovalFocus } from "./removalFocus";
 
@@ -36,7 +36,7 @@ export function RoleTemplatesCard() {
           HEADING_ID,
         ),
       );
-      void queryClient.invalidateQueries({ queryKey: ["role-templates"] });
+      void queryClient.invalidateQueries({ queryKey: keys.roleTemplates });
       setDeleting(null);
       toast.push({ title: "Role template deleted", variant: "success" });
     },

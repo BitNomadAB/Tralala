@@ -4,6 +4,7 @@ import { http } from "msw";
 import { describe, expect, it } from "vitest";
 import { RunPhases } from "@/features/loops/RunPhases";
 import { nearBottom, runProgressLine, runPurpose } from "@/features/loops/runStatus";
+import { keys } from "@/lib/queries";
 import type { RunTraceStep } from "@/lib/types";
 import { announcer } from "./announcer";
 import { apiPath, ok } from "./msw/envelope";
@@ -130,7 +131,7 @@ describe("the Plan tab while a run works", () => {
       expect(announcer()).toHaveTextContent("Step 2 of 5: reading the repository");
     });
     trace = [...READING, step("writing", "Asked the model")];
-    await queryClient.invalidateQueries({ queryKey: ["generation-run", LOOP_ID, "run-1"] });
+    await queryClient.invalidateQueries({ queryKey: keys.generationRun(LOOP_ID, "run-1") });
     await waitFor(() => {
       expect(announcer()).toHaveTextContent("Step 3 of 5: writing the analysis");
     });

@@ -8,11 +8,11 @@ import { useToast } from "@/components/ui/useToast";
 import { DECIDE_SCOPE } from "@/lib/agentAccess";
 import { api, ApiError } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
+import { keys as queryKeys, useCredentials } from "@/lib/queries";
 import type { Credential } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
 import { credentialState } from "./credentialState";
 import { ScopePicker } from "./ScopePicker";
-import { useCredentials } from "./settingsQueries";
 
 interface EditProps {
   credential: Credential;
@@ -23,7 +23,7 @@ interface EditProps {
 
 function PermissionHistory({ id, version }: { id: string; version: number }) {
   const history = useQuery({
-    queryKey: ["credentials", "history", id, version],
+    queryKey: queryKeys.credentialHistory(id, version),
     queryFn: () => api.scopeHistory(id),
   });
   return (

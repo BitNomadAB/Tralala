@@ -6,13 +6,13 @@ import { Placeholder, SkeletonRows } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
+import { keys, useUsers } from "@/lib/queries";
 import type { InviteCreated, Role, UserAccount } from "@/lib/types";
 import { ConfirmDialog, type Confirmation } from "./ConfirmDialog";
 import { InvitationDialog } from "./InvitationDialog";
 import { NewUserDialog } from "./NewUserDialog";
 import { entryControlId, focusById } from "./removalFocus";
 import { ResetPasswordDialog } from "./ResetPasswordDialog";
-import { useUsers } from "./settingsQueries";
 import { UserRow } from "./UserRow";
 
 const roleSelectId = (userId: string) => entryControlId("user-role", userId);
@@ -48,7 +48,7 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
   const disableHintId = useId();
   const roleHintId = useId();
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["users"] });
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: keys.users });
 
   const onError = (title: string) => (error: unknown) => {
     toast.push({
@@ -63,7 +63,7 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
       api.updateUser(payload.userId, { role: payload.role }),
     onSuccess: (user) => {
       // The stored role shows at once, so the select does not flick back while the list reloads.
-      queryClient.setQueryData<UserAccount[]>(["users"], (current) =>
+      queryClient.setQueryData<UserAccount[]>(keys.users, (current) =>
         current?.map((entry) => (entry.id === user.id ? user : entry)),
       );
       void invalidate();

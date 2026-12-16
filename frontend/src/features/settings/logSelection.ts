@@ -1,8 +1,5 @@
 import type { LogFilters, LogOrder, LogOutcome, LogQuery, LogSort } from "@/lib/types";
 
-/** Every page of the log is cached under this key, so a change to the log refreshes them all. */
-export const LOG_KEY = ["log"] as const;
-
 /** How many rows one page of the log lists. */
 export const LOG_PAGE_SIZE = 50;
 

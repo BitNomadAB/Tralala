@@ -5,12 +5,16 @@
 export const keys = {
   me: ["me"] as const,
   apiMeta: ["api-meta"] as const,
+  /** Every board list, whatever its filters: what a change to a board invalidates. */
+  boardsPrefix: ["boards"] as const,
   boards: (filters: Record<string, string | number | undefined>) => ["boards", filters] as const,
   board: (boardId: string) => ["board", boardId] as const,
   /** The board of global threads (`GET /boards/global`), whose id the Discussions page lists by. */
   globalBoard: ["global-board"] as const,
   /** The board's change marker, which `useBoardChanges` asks for while a page of the board is open. */
   boardChanges: (boardId: string) => ["board-changes", boardId] as const,
+  /** Every list of a board's Loops, their summaries included. */
+  loopsPrefix: (boardId: string) => ["loops", boardId] as const,
   loops: (boardId: string, includeCompleted = false) =>
     ["loops", boardId, includeCompleted] as const,
   /** Under `["loops", boardId]`, so every invalidation of a board's Loops refreshes it too. */
@@ -34,6 +38,11 @@ export const keys = {
   workInstructions: ["work-instructions"] as const,
   generationRuns: (boardId: string, loopId: string) =>
     ["generation-runs", boardId, loopId] as const,
+  /** One run the Plan tab follows while it generates. */
+  generationRun: (loopId: string, runId: string | null) =>
+    ["generation-run", loopId, runId] as const,
+  /** The agents a person prefers for a Loop's runs. */
+  loopAgents: (boardId: string, loopId: string) => ["loop-agents", boardId, loopId] as const,
   /** Not followed by `useBoardChanges`: a person's draft is written over the revision it read. */
   referenceMaterial: (boardId: string) => ["reference-material", boardId] as const,
   /** Across the boards: the proposals that wait for a person ("Waits for you"). */
@@ -66,7 +75,21 @@ export const keys = {
   activity: (boardId: string, entityId?: string) =>
     ["activity", boardId, entityId ?? "board"] as const,
   credentials: ["credentials"] as const,
+  /** Every key (an administrator's view) or the person's own; under `credentials`. */
+  credentialList: (whose: "all" | "mine") => ["credentials", whose] as const,
+  /** A key's history of permissions at one version; under `credentials`. */
+  credentialHistory: (credentialId: string, version: number) =>
+    ["credentials", "history", credentialId, version] as const,
+  users: ["users"] as const,
+  repositories: ["repositories"] as const,
+  /** Every page of the installation's log. */
+  logPrefix: ["log"] as const,
+  log: (query: object) => ["log", query] as const,
+  logSettings: ["log-settings"] as const,
+  /** What the search box finds for a text. */
+  find: (asked: string | null) => ["find", asked] as const,
   templates: ["templates"] as const,
+  template: (templateId: string | undefined) => ["template", templateId] as const,
   roleTemplates: ["role-templates"] as const,
   roleTemplate: (roleId: string) => ["role-template", roleId] as const,
   agents: ["agents"] as const,

@@ -13,7 +13,7 @@ import { useToast } from "@/components/ui/useToast";
 import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
-import { useRoleTemplate } from "@/lib/queries";
+import { keys, useRoleTemplate } from "@/lib/queries";
 import type { RoleTemplate } from "@/lib/types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { EditorFrame, EditorPending } from "./EditorFrame";
@@ -54,7 +54,7 @@ export function RoleTemplateEditorPage() {
     setHydratedId(loaded.id);
   }
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["role-templates"] });
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: keys.roleTemplates });
 
   const saveMutation = useMutation({
     mutationFn: () => {
@@ -67,7 +67,7 @@ export function RoleTemplateEditorPage() {
     },
     onSuccess: (role) => {
       void invalidate();
-      queryClient.setQueryData(["role-template", role.id], role);
+      queryClient.setQueryData(keys.roleTemplate(role.id), role);
       toast.push({ title: "Role template saved", variant: "success" });
       void navigate("/settings");
     },
