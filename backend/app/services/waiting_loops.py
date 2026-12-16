@@ -2,11 +2,11 @@
 those whose POC decisions or missing things call a person, with each board's open Loops counted.
 
 The rule is ``loop_summaries``': each Loop's row is ``agent_tools_loops.loop_row`` and its action
-``person_action``, so the dashboard and a worker read one answer. Only the boards in use are read
-(``active``, the only status a decision is taken in): an archived board is read-only, so nothing
-waits there, as the discussion inbox and the reference proposals leave it out. The global board
-holds no project and is left out too. A board is chosen from the registry before its database is
-opened, and its database is opened once, with the same statements however many Loops it holds
+the row's ``person_action``, so the dashboard and a worker read one answer. Only the boards in use
+are read (``active``, the only status a decision is taken in): an archived board is read-only, so
+nothing waits there, as the discussion inbox and the reference proposals leave it out. The global
+board holds no project and is left out too. A board is chosen from the registry before its database
+is opened, and its database is opened once, with the same statements however many Loops it holds
 (``_read_board``): the Loops, their facts and every Loop's plan, Tickets, columns and POC decisions
 for the whole board at once. A board whose database cannot be read now is named in ``unreadable``
 and counts nothing.
@@ -25,14 +25,7 @@ from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.poc_decisions import PocDecisionMark
 from ..repositories.registry import RegistryUnitOfWork
-from .agent_tools_loops import (
-    LoopSummaryRow,
-    PersonAction,
-    loop_row,
-    person_action,
-    review_calls,
-    ticket_counts,
-)
+from .agent_tools_loops import LoopSummaryRow, PersonAction, loop_row, review_calls
 from .boards import board_workflow_mode
 from .lists import ListEntry, ListService
 from .loop_plans import loop_phase_views, plan_readiness
@@ -162,10 +155,17 @@ def board_rows(
     rows: list[WaitingLoop] = []
     deciding = 0
     for read in loops:
+        # Only boards in use are read, so every one of them takes decisions.
         summary = loop_row(
-            read.entry, read.readiness, read.columns, public_url=public_url, poc_marks=read.marks
+            read.entry,
+            read.readiness,
+            read.columns,
+            public_url=public_url,
+            workflow_mode=mode,
+            board_active=True,
+            poc_marks=read.marks,
         )
-        action = person_action(read.entry, read.readiness, ticket_counts(read.readiness))
+        action = summary["person_action"]
         if action is not None:
             deciding += 1
             rows.append(_waiting(board, mode, "next", action, summary))

@@ -113,13 +113,16 @@ describe("a Loop's next action for a person", () => {
       true,
       "kanban",
     ]);
-    // A plan held up for another reason the counts do not show.
-    expect(delivery({ total: 2, completed: 1 })).toEqual([
-      "Waits for a person",
-      "Open Loop",
-      false,
-      "kanban",
-    ]);
+    // A plan held up for another reason the counts do not show: the server names no decision.
+    expect(
+      shown(
+        summary("a", "A", {
+          stage: "in_progress",
+          person_action: null,
+          tickets: { total: 2, completed: 1 },
+        }),
+      ),
+    ).toEqual(["Waits for a person", "Open Loop", false, "kanban"]);
   });
 
   it("asks a person to close a Loop without a plan once every Ticket is done, and not before", () => {
@@ -141,7 +144,7 @@ describe("a Loop's next action for a person", () => {
     expect(fast("in_progress", { blocked: 1, total: 2, completed: 1 }, "anyone")[0]).toBe(
       "1 Ticket waiting for earlier work",
     );
-    // Every Ticket done: one decision closes it, whoever the server says it waits for.
+    // Every Ticket done: the server names the one decision that closes it.
     for (const stage of ["ready", "in_progress"] as const) {
       expect(fast(stage, { total: 2, completed: 2 })).toEqual([
         "Waits for you to close the Loop",
@@ -150,7 +153,6 @@ describe("a Loop's next action for a person", () => {
         "kanban",
       ]);
     }
-    expect(fast("in_progress", { total: 1, completed: 1 }, "anyone")[1]).toBe("Close Loop");
     // Completed, it is finished like any other Loop.
     expect(fast("completed", { total: 2, completed: 2 }, "nobody")).toEqual([
       "Completed",
@@ -172,6 +174,29 @@ describe("a Loop's next action for a person", () => {
       true,
       "kanban",
     ]);
+  });
+
+  it("words the decision the server names, whatever the counters say", () => {
+    const counted = { needs_input: 2, needs_person: 2, total: 3 };
+    expect(
+      shown(
+        summary("a", "A", {
+          stage: "in_progress",
+          waiting_on: "anyone",
+          person_action: null,
+          tickets: { ...counted, ready: 1 },
+        }),
+      ),
+    ).toEqual(["1 Ticket ready to start", null, false, "kanban"]);
+    expect(
+      shown(
+        summary("a", "A", {
+          stage: "in_progress",
+          person_action: "accept_work",
+          tickets: counted,
+        }),
+      ),
+    ).toEqual(["Waits for you to accept the work", "Accept work", true, "kanban"]);
   });
 
   it("offers nothing on a finished Loop", () => {

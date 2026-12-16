@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/ui/toast";
 import { waitingRows } from "@/features/boards/boardSummaries";
 import { BulkCloseLoopsDialog } from "@/features/loops/BulkCloseLoopsDialog";
-import { isReadyToQuickClose, toCloseableTarget } from "@/features/loops/fasttrackReady";
+import { toCloseableTarget } from "@/features/loops/fasttrackReady";
 import { ReadyToVerifyList } from "@/features/loops/ReadyToVerifyList";
 import type { Board } from "@/lib/types";
 import { board, summary } from "./msw/boards";
@@ -92,8 +92,6 @@ describe("ReadyToVerifyList and BulkCloseLoopsDialog", () => {
   it("closes a ready Fasttrack Loop in one click and creates a fix Ticket when requested", async () => {
     const s1 = doneSummary("loop-1", "Search polish", 2, 1);
     const s2 = doneSummary("loop-2", "Theme toggle", 0, 0);
-    expect(isReadyToQuickClose(s1, "fasttrack")).toBe(true);
-    expect(isReadyToQuickClose(s1, "strict")).toBe(false);
 
     const closedPayloads: unknown[] = [];
     const createdCards: unknown[] = [];

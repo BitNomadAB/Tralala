@@ -39,7 +39,10 @@ describe("the Loop page's header", () => {
   });
 
   it("offers no decision when the next step is not the person's, only the quiet menu", async () => {
-    const { header } = await renderLoopPage("", "in_progress", { tickets: { ready: 1 } });
+    const { header } = await renderLoopPage("", "in_progress", {
+      waiting_on: "anyone",
+      tickets: { ready: 1 },
+    });
     expect(await within(header).findByText("1 Ticket ready to start")).toBeInTheDocument();
     expect(
       within(header)

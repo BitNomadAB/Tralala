@@ -96,17 +96,19 @@ def loop_world(
     items: list[ReadinessItem] | None = None,
     state: BoardState | None = None,
     public_url: str | None = None,
+    checks: FakeBoardChecks | None = None,
 ) -> LoopWorld:
     """The Loops given, each with a Todo and a Doing column; every Loop answers ``items`` as its
     planned Tickets' readiness. ``public_url`` is the installation's public address: unset unless
-    given, whatever the environment says."""
+    given, whatever the environment says. ``checks`` answer the board's mode and status: a
+    Strict board in use unless given."""
     board = state or BoardState()
     board.loops = {loop.id: loop for loop in loops}
     for loop in loops:
         board.lists[f"todo-{loop.id}"] = list_row(f"todo-{loop.id}", loop.id, 512, name="Todo")
         board.lists[f"doing-{loop.id}"] = list_row(f"doing-{loop.id}", loop.id, 1024, name="Doing")
     views = plan_views(FakePlanViews(items=items or []))
-    checks = FakeBoardChecks()
+    checks = checks or FakeBoardChecks()
     store = FakeBoardUnitOfWork(board)
     cards = CardService(
         settings,
@@ -460,7 +462,9 @@ def test_loop_summaries_narrows_to_a_stage_and_refuses_an_unknown_one(settings: 
 # --- the address of the decision a person takes next ---------------------------------------------
 
 
-def decisions_world(settings: Settings, *, public_url: str | None = None) -> LoopWorld:
+def decisions_world(
+    settings: Settings, *, public_url: str | None = None, checks: FakeBoardChecks | None = None
+) -> LoopWorld:
     """A Loop for each decision a person takes next, and one for each next step that is no single
     decision of the Loop. Every Loop answers one planned Ticket, done.
 
@@ -516,6 +520,7 @@ def decisions_world(settings: Settings, *, public_url: str | None = None) -> Loo
         items=[done(readiness_item("planned"))],
         state=state,
         public_url=public_url,
+        checks=checks,
     )
 
 
@@ -585,6 +590,42 @@ def test_a_loop_without_a_plan_links_the_one_decision_that_closes_it(settings: S
         "person",
     )
     assert row["decision_link"] == f"/boards/{BOARD_ID}/loops/{solo}?dialog=completion"
+
+
+def test_a_row_names_the_decision_a_person_takes_next_and_nothing_else(settings: Settings) -> None:
+    """``person_action`` is the server's own rule (``person_action``): the review of a document,
+    QA, accepting the work or closing a Loop without a plan, a Ticket's wait; null where the next
+    step is no person's decision (Info to write, a document an agent writes, a Ticket to take)."""
+    answer = loop_summaries(decisions_world(settings), READER, ask())
+    assert {row["key"]: row["person_action"] for row in rows(answer)} == {
+        "L-1": "approve_analysis",
+        "L-2": "approve_roadmap",
+        "L-3": "review_qa",
+        "L-4": "accept_work",
+        "L-5": "close_loop",
+        "L-6": None,
+        "L-7": None,
+        "L-8": None,
+        "L-9": "clear_wait",
+    }
+
+
+def quick_closes(world: LoopWorld) -> set[object]:
+    answer = rows(loop_summaries(world, READER, ask()))
+    return {row["key"] for row in answer if row["can_quick_close"]}
+
+
+def test_a_row_offers_the_quick_close_only_where_the_server_accepts_it(settings: Settings) -> None:
+    """Every Ticket done: a Loop without a plan closes in one decision on any board, a Loop with a
+    plan only on a Fasttrack board (verified, no QA). QA, a review or open work is no quick close,
+    and an archived board takes no decision at all."""
+    assert quick_closes(decisions_world(settings)) == {"L-5"}
+    fasttrack = FakeBoardChecks(workflow_modes={BOARD_ID: "fasttrack"})
+    assert quick_closes(decisions_world(settings, checks=fasttrack)) == {"L-4", "L-5"}
+    archived = FakeBoardChecks(
+        workflow_modes={BOARD_ID: "fasttrack"}, archived=frozenset({BOARD_ID})
+    )
+    assert quick_closes(decisions_world(settings, checks=archived)) == set()
 
 
 def test_with_a_public_url_every_link_is_absolute(settings: Settings) -> None:
@@ -760,6 +801,8 @@ def test_loop_summaries_names_the_tickets_the_key_took_and_has_not_reported_on(
                 "next": "1 Ticket is ready to start.",
                 "waiting_on": "anyone",
                 "decision_link": None,
+                "person_action": None,
+                "can_quick_close": False,
                 "execution_allowed": True,
                 "tickets": {
                     "ready": 1,

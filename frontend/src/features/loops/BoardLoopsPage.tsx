@@ -26,7 +26,7 @@ import { BoardContext } from "./BoardContext";
 import { BoardHeader, READ_ONLY_BOARD } from "./BoardHeader";
 import { BoardStatusNotice } from "./BoardStatusNotice";
 import { EditBoardDialog } from "./EditBoardDialog";
-import { isReadyToQuickClose, toCloseableTarget } from "./fasttrackReady";
+import { toCloseableTarget } from "./fasttrackReady";
 import { LoopList } from "./LoopList";
 import { isFinished, loopHref } from "./loopNextAction";
 import { NewLoopDialog } from "./NewLoopDialog";
@@ -90,14 +90,12 @@ export function BoardLoopsPage() {
   const awaitingQa = active.filter((loop) => loop.stage === "awaiting_qa");
   const finished = loops.filter((loop) => isFinished(loop.stage));
   const empty = loopsQuery.isSuccess && loops.length === 0;
+  // The server says which Loops a quick close is open for; the close reads the Loop's version.
   const readyTargets = readOnly
     ? []
-    : active.flatMap((loop) => {
-        const summary = summaries.get(loop.id);
-        return summary && isReadyToQuickClose(summary, board.workflow_mode)
-          ? [toCloseableTarget(board, summary, loop.version)]
-          : [];
-      });
+    : (summariesQuery.data?.loops ?? [])
+        .filter((summary) => summary.can_quick_close)
+        .map((summary) => toCloseableTarget(board, summary));
 
   return (
     <section className="flex flex-col gap-6">

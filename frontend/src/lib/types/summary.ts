@@ -21,6 +21,10 @@ export interface LoopSummary {
   /** One sentence for a worker; the UI words its own line from the fields below. */
   next: string;
   waiting_on: LoopWaitingOn;
+  /** The decision a person takes next, as the server's rule names it; null when there is none. */
+  person_action: PersonAction | null;
+  /** That decision closes the Loop at once, with no QA, and the server accepts it. */
+  can_quick_close: boolean;
   execution_allowed: boolean;
   tickets: {
     ready: number;

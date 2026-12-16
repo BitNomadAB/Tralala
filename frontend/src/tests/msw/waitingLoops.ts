@@ -70,7 +70,7 @@ export function waitingAnswer(
     });
     let waiting = 0;
     for (const loop of open) {
-      const action = serverAction(loop);
+      const action = loop.person_action;
       if (action) {
         waiting += 1;
         answer.items.push(row(loop, "next", action));

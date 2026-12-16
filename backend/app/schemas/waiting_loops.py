@@ -33,6 +33,17 @@ class LoopSummaryPocOut(DeclaredOutModel):
     answered: int
 
 
+type PersonActionOut = Literal[
+    "approve_analysis",
+    "approve_roadmap",
+    "clear_wait",
+    "confirm_ticket",
+    "accept_work",
+    "close_loop",
+    "review_qa",
+]
+
+
 class LoopSummaryOut(DeclaredOutModel):
     """One Loop as ``GET /boards/{board_id}/loop-summaries`` gives it."""
 
@@ -46,6 +57,15 @@ class LoopSummaryOut(DeclaredOutModel):
     next: str
     waiting_on: Literal["person", "agent", "anyone", "nobody"]
     decision_link: str | None
+    person_action: PersonActionOut | None = Field(
+        description="The decision a person takes next in the Loop, or null when the next step is "
+        "no person's decision"
+    )
+    can_quick_close: bool = Field(
+        description="True when that decision closes the Loop at once, with no QA, as the server "
+        "accepts it: every Ticket is done, on a board in use, and the Loop runs without a plan or "
+        "its board is Fasttrack"
+    )
     execution_allowed: bool
     tickets: LoopSummaryTicketsOut
     documents: dict[str, str]
@@ -60,16 +80,7 @@ class WaitingLoopOut(DeclaredOutModel):
         description="next: the Loop's next step is a person's decision; poc: its POC decisions "
         "wait for a review or something is missing from a person"
     )
-    action: Literal[
-        "approve_analysis",
-        "approve_roadmap",
-        "clear_wait",
-        "confirm_ticket",
-        "accept_work",
-        "close_loop",
-        "review_qa",
-        "review_decisions",
-    ]
+    action: PersonActionOut | Literal["review_decisions"]
     loop: LoopSummaryOut
 
 

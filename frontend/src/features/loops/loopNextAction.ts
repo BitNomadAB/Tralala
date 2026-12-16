@@ -65,14 +65,10 @@ function act(
   return { waiting, label, decision, tab };
 }
 
-/** A document's state from the summary's "approved r3" / "empty". */
-function documentState(summary: LoopSummary, kind: keyof LoopSummary["documents"]): string {
-  return summary.documents[kind].split(" ")[0] ?? "";
-}
-
 /**
- * A person's decision as the server names it (`PersonAction`, from `GET /loops/waiting`), worded:
- * the line, the button and the tab it opens. The counts in the line are the summary's.
+ * A person's decision as the server names it (`PersonAction`: a summary's `person_action`, or an
+ * item of `GET /loops/waiting`), worded: the line, the button and the tab it opens. The counts in
+ * the line are the summary's.
  */
 export function personActionWords(action: PersonAction, summary: LoopSummary): LoopNextAction {
   const counts = summary.tickets;
@@ -104,69 +100,46 @@ export function personActionWords(action: PersonAction, summary: LoopSummary): L
   }
 }
 
-function review(summary: LoopSummary, document: "analysis" | "RoadMap"): LoopNextAction {
-  const ask = document === "analysis" ? "Ask for analysis" : "Ask for RoadMap";
-  if (summary.waiting_on === "person") {
-    return personActionWords(
-      document === "analysis" ? "approve_analysis" : "approve_roadmap",
-      summary,
-    );
-  }
-  return act(`Waits for a new ${document}`, ask, "plan");
-}
-
 /**
- * Delivery: the server's order (needs input, ready, a person's task, blocked, all done). Once every
- * Ticket of a Loop without a plan is done, a person closes it in one decision, with no QA.
+ * Delivery when no person decides: who it waits for is the server's (`waiting_on`); the line
+ * names the Tickets ready to start, or the ones that wait for earlier work.
  */
 function delivery(summary: LoopSummary): LoopNextAction {
+  if (summary.waiting_on !== "anyone") return act("Waits for a person", "Open Loop", "kanban");
   const counts = summary.tickets;
-  const personTasks = counts.needs_person - counts.needs_input;
-  if (counts.needs_input > 0) return personActionWords("clear_wait", summary);
-  if (counts.ready > personTasks) {
-    return act(`${tickets(counts.ready - personTasks)} ready to start`, null, "kanban");
-  }
-  if (personTasks > 0) return personActionWords("confirm_ticket", summary);
-  if (counts.blocked > 0) {
-    return act(`${tickets(counts.blocked)} waiting for earlier work`, null, "kanban");
-  }
-  if (summary.without_plan && counts.total > 0 && counts.completed === counts.total) {
-    return personActionWords("close_loop", summary);
-  }
-  if (summary.waiting_on === "person" && counts.completed === counts.total) {
-    return personActionWords("accept_work", summary);
-  }
-  return act("Waits for a person", "Open Loop", "kanban");
+  const startable = counts.ready - (counts.needs_person - counts.needs_input);
+  if (startable > 0) return act(`${tickets(startable)} ready to start`, null, "kanban");
+  return act(`${tickets(counts.blocked)} waiting for earlier work`, null, "kanban");
 }
 
 /**
- * What a Loop needs next, from the summary the server gives (`loop_summaries`): the line the
- * board page and the dashboard show, the person's button and the tab it opens. The server's own
- * sentence (`next`) is written for a worker and names tools, so the words here are the UI's.
+ * What a Loop needs next, from the summary the server gives (`loop_summaries`), worded: the line
+ * the board page and the dashboard show, the person's button and the tab it opens. The server
+ * decides: a person's decision is its `person_action`, and otherwise `waiting_on` says whether a
+ * person writes (the Info) or an agent hands in a document. The server's own sentence (`next`) is
+ * written for a worker and names tools, so the words here are the UI's.
  */
 export function loopNextAction(summary: LoopSummary): LoopNextAction {
+  if (summary.person_action !== null) return personActionWords(summary.person_action, summary);
   switch (summary.stage) {
     case "completed":
       return act("Completed", null, "kanban");
     case "cancelled":
       return act("Cancelled", null, "kanban");
     case "draft":
-      return documentState(summary, "info") === "empty"
+      return summary.waiting_on === "person"
         ? act("Waits for its Info", "Write Info", "plan")
         : act("Waits for the analysis", "Ask for analysis", "plan");
     case "analysis_review":
-      return review(summary, "analysis");
+      return act("Waits for a new analysis", "Ask for analysis", "plan");
     case "planning":
-      // A RoadMap handed in keeps the Loop in planning while a person reviews it.
-      return summary.waiting_on === "person"
-        ? review(summary, "RoadMap")
-        : act("Waits for the RoadMap", "Ask for RoadMap", "plan");
+      return act("Waits for the RoadMap", "Ask for RoadMap", "plan");
     case "roadmap_review":
-      return review(summary, "RoadMap");
+      return act("Waits for a new RoadMap", "Ask for RoadMap", "plan");
     case "replanning":
       return act("The Info changed: the RoadMap is planned again", "Ask for RoadMap", "plan");
     case "awaiting_qa":
-      return personActionWords("review_qa", summary);
+      return qaAction();
     case "ready":
     case "in_progress":
       return delivery(summary);

@@ -8,7 +8,7 @@ import type {
 } from "@/lib/types";
 import { apiPath, ok, requestPath } from "./envelope";
 import { LOOP, NOW } from "./loops";
-import { waitingAnswer } from "./waitingLoops";
+import { serverAction, waitingAnswer } from "./waitingLoops";
 
 /** A board as `GET /boards` lists it; `extra` replaces any field. */
 export function board(id: string, name: string, extra: Partial<Board> = {}): Board {
@@ -43,7 +43,8 @@ export function loop(id: string, name: string, extra: Partial<Loop> = {}): Loop 
 /**
  * A Loop summary as `GET /boards/{id}/loop-summaries` gives it: by default a draft without Info,
  * with no Tickets and so not without a plan, waiting for a person. `extra.tickets` merges into the
- * counts.
+ * counts. `person_action` is what the server's rule gives the rest (`serverAction`) unless `extra`
+ * names it; no quick close is open unless `extra.can_quick_close` says so.
  */
 export function summary(
   id: string,
@@ -51,7 +52,7 @@ export function summary(
   extra: Partial<Omit<LoopSummary, "tickets">> & { tickets?: Partial<LoopSummary["tickets"]> } = {},
 ): LoopSummary {
   const { tickets, ...rest } = extra;
-  return {
+  const built: LoopSummary = {
     id,
     key: `K-${id}`,
     name,
@@ -61,6 +62,8 @@ export function summary(
     without_plan: false,
     next: "Write the Loop's Info: what should change and why.",
     waiting_on: "person",
+    person_action: null,
+    can_quick_close: false,
     execution_allowed: false,
     documents: {
       info: "empty",
@@ -84,6 +87,7 @@ export function summary(
       ...tickets,
     },
   };
+  return "person_action" in extra ? built : { ...built, person_action: serverAction(built) };
 }
 
 /**
