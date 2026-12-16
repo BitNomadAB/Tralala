@@ -31,7 +31,7 @@ from pydantic import JsonValue
 
 from ..core.context import ActorContext
 from ..core.errors import Conflict, Forbidden, ValidationFailure
-from ..db.generated.board import DiscussionParticipantsRow, DiscussionThreadsRow
+from ..db.generated.board import DiscussionThreadsRow
 from .agents import RoleSnapshot
 from .organisation_overview import OrganisationOverview
 
@@ -294,27 +294,6 @@ def checked_or_refused(names: RouteNames, overview: OrganisationOverview) -> Rou
     return checked.route
 
 
-def participant_row(
-    snapshot: RoleSnapshot, discussion_id: str, *, row_id: str, now: str
-) -> DiscussionParticipantsRow:
-    """An agent taking part in a thread with its role as it is now (AGENTS.md rule 11)."""
-    return DiscussionParticipantsRow(
-        id=row_id,
-        discussion_id=discussion_id,
-        participant_id=snapshot["agent_id"],
-        participant_type="agent",
-        display_name=snapshot["agent_name"],
-        role_template_id=snapshot["role_template_id"],
-        role_template_name=snapshot["role_template_name"],
-        role_template_updated_at=snapshot["role_template_updated_at"],
-        role_source=snapshot["role_source"],
-        system_prompt=snapshot["system_prompt"],
-        system_prompt_sha256=snapshot["system_prompt_sha256"],
-        snapshot_at=now,
-        joined_at=now,
-    )
-
-
 def joining(
     agent_ids: Sequence[str],
     present: Iterable[str],
@@ -348,7 +327,6 @@ __all__ = [
     "joining",
     "merge_routes",
     "no_names",
-    "participant_row",
     "reachable_agents",
     "read_route",
     "read_routing",

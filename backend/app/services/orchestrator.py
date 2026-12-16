@@ -66,14 +66,13 @@ from .discussion_routes import (
     is_empty,
     joining,
     merge_routes,
-    participant_row,
     reachable_agents,
     read_route,
     role_may_route,
     route_json,
     route_view,
 )
-from .discussion_rows import agent_message_row
+from .discussion_rows import agent_message_row, agent_participant_row
 from .events import (
     AGENT_COMPLETED,
     AGENT_FAILED,
@@ -749,7 +748,9 @@ class Orchestrator:
         if snapshots:
             with self.store.writer(board_id) as repos:
                 for entry in snapshots:
-                    row = participant_row(entry, discussion_id, row_id=self._new_id(), now=now)
+                    row = agent_participant_row(
+                        entry, discussion_id, row_id=self._new_id(), now=now
+                    )
                     repos.participants.add(row)
                     joined.append(row)
         if tally.routes or joined:

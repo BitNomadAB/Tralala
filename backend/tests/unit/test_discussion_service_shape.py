@@ -3,7 +3,8 @@
 A thread row is built once, by the builder every way of opening a thread calls, so a change to a
 thread's fields is made once (``discussion_rows.new_thread_row``). A message row is built in that
 module too, whoever writes the message (a person, an agent's answer, an agent that could not
-answer), so a message's fields are set in one place.
+answer), so a message's fields are set in one place, and so is a participant row with its role
+snapshot, whoever joins (``discussion_rows.participant_row``).
 
 ``DiscussionService`` is the facade: its message methods check the actor's scope and hand the work
 to ``discussion_messages`` in one call, so the work on a message is read and changed there; the
@@ -75,6 +76,25 @@ def test_the_construction_count_reads_calls_only(source: str, expected: int) -> 
 
 def test_a_message_row_is_built_in_one_module() -> None:
     assert set(built_in("DiscussionMessagesRow")) == {"app/services/discussion_rows.py"}
+
+
+def test_a_participant_row_is_built_once_in_one_module() -> None:
+    assert built_in("DiscussionParticipantsRow") == {"app/services/discussion_rows.py": 1}
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("row = DiscussionParticipantsRow(id='a')\n", 1),
+        ("repos.participants.add(\n    DiscussionParticipantsRow(id='a', joined_at=now)\n)\n", 1),
+        ("def f():\n    return [DiscussionParticipantsRow(id=x) for x in xs]\n", 1),
+        ("from x import DiscussionParticipantsRow\nrows: list[DiscussionParticipantsRow] = []", 0),
+        ("def f(row: DiscussionParticipantsRow) -> str:\n    return row.id\n", 0),
+        ("row = agent_participant_row(snapshot, 'd', row_id='r', now=now)\n", 0),
+    ],
+)
+def test_the_participant_count_reads_calls_only(source: str, expected: int) -> None:
+    assert constructions(source, "DiscussionParticipantsRow") == expected
 
 
 def _is_docstring(statement: ast.stmt) -> bool:

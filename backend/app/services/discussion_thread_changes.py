@@ -34,12 +34,12 @@ from .discussion_routes import (
     ensure_global,
     ensure_may_route,
     joining,
-    participant_row,
     reachable_agents,
     route_json,
     route_view,
     source_of,
 )
+from .discussion_rows import agent_participant_row
 from .discussion_views import DiscussionEntry
 from .events import HUMAN_REVIEW_COMPLETED, STATUS_CHANGED
 from .runs import CLOSED_THREAD_STATUSES
@@ -170,7 +170,7 @@ def set_route(
         for snapshot in snapshots:
             if snapshot["agent_id"] not in taken:
                 repos.participants.add(
-                    participant_row(snapshot, discussion_id, row_id=host.new_id(), now=now)
+                    agent_participant_row(snapshot, discussion_id, row_id=host.new_id(), now=now)
                 )
         view = route_view(
             thread.__replace__(route_json=stored, route_source=source, route_changed_at=now)

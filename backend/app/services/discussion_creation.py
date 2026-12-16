@@ -12,7 +12,6 @@ import logging
 
 from ..core.context import ActorContext
 from ..core.errors import ApiError, ValidationFailure
-from ..db.generated.board import DiscussionParticipantsRow
 from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories
 from ..schemas.discussions import DiscussionCreate, PrivateDiscussionCreate
@@ -37,7 +36,7 @@ from .discussion_private_threads import (
     resolve_member,
     with_roles,
 )
-from .discussion_rows import new_thread_row, opening_message_row
+from .discussion_rows import agent_participant_row, new_thread_row, opening_message_row
 from .discussion_titles import checked_title, ticket_title
 from .discussion_views import DiscussionEntry
 from .global_roles import RolesView, not_started, organisation_agent_ids
@@ -94,21 +93,7 @@ def create_thread(
         capture_for_thread(repos, discussion_id, now)
         for snapshot in snapshots:
             repos.participants.add(
-                DiscussionParticipantsRow(
-                    id=host.new_id(),
-                    discussion_id=discussion_id,
-                    participant_id=snapshot["agent_id"],
-                    participant_type="agent",
-                    display_name=snapshot["agent_name"],
-                    role_template_id=snapshot["role_template_id"],
-                    role_template_name=snapshot["role_template_name"],
-                    role_template_updated_at=snapshot["role_template_updated_at"],
-                    role_source=snapshot["role_source"],
-                    system_prompt=snapshot["system_prompt"],
-                    system_prompt_sha256=snapshot["system_prompt_sha256"],
-                    snapshot_at=now,
-                    joined_at=now,
-                )
+                agent_participant_row(snapshot, discussion_id, row_id=host.new_id(), now=now)
             )
         repos.messages.add(
             opening_message_row(

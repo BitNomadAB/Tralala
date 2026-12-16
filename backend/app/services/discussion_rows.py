@@ -1,16 +1,31 @@
-"""The rows of a discussion thread and its messages, built in one place.
+"""The rows of a discussion thread, its participants and its messages, built in one place.
 
 Every way of opening a thread (on a Ticket, on the board, on the global board, a private one)
 writes its thread row through ``new_thread_row`` and its question through ``opening_message_row``,
-so a change to a thread's fields is made once. Every message is built here too: a person's
-(``posted_message_row``) and an agent's in a round (``agent_message_row``). The module imports
-only the generated rows, so the round engine builds its rows here without an import cycle.
+so a change to a thread's fields is made once. Every participant is built here too, with its role
+snapshot when it is a local agent (``participant_row``, and ``agent_participant_row`` for an agent
+a thread is opened or routed with; AGENTS.md rule 11). Every message is built here as well: a
+person's (``posted_message_row``) and an agent's in a round (``agent_message_row``). The module
+imports only the generated rows at run time, so the round engine builds its rows here without an
+import cycle.
 """
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Final
+
 from ..core.context import ActorContext
-from ..db.generated.board import DiscussionMessagesRow, DiscussionThreadsRow
+from ..db.generated.board import (
+    DiscussionMessagesRow,
+    DiscussionParticipantsRow,
+    DiscussionThreadsRow,
+)
+
+if TYPE_CHECKING:
+    from .agents import RoleSnapshot
+
+NO_ROLE: Final = "none"
+"""The ``role_source`` of a key or a person: they take part without a role prompt."""
 
 
 def new_thread_row(
@@ -58,6 +73,52 @@ def new_thread_row(
         closed_by_type=None,
         deleted_at=None,
         human_goal=human_goal,
+    )
+
+
+def participant_row(
+    *,
+    row_id: str,
+    discussion_id: str,
+    participant_id: str,
+    participant_type: str,
+    display_name: str,
+    snapshot: RoleSnapshot | None,
+    now: str,
+) -> DiscussionParticipantsRow:
+    """A participant joining a thread now: a local agent with its role as it is now (AGENTS.md
+    rule 11), a key or a person without a role prompt (``NO_ROLE``)."""
+    return DiscussionParticipantsRow(
+        id=row_id,
+        discussion_id=discussion_id,
+        participant_id=participant_id,
+        participant_type=participant_type,
+        display_name=display_name,
+        role_template_id=None if snapshot is None else snapshot["role_template_id"],
+        role_template_name=None if snapshot is None else snapshot["role_template_name"],
+        role_template_updated_at=(
+            None if snapshot is None else snapshot["role_template_updated_at"]
+        ),
+        role_source=NO_ROLE if snapshot is None else snapshot["role_source"],
+        system_prompt="" if snapshot is None else snapshot["system_prompt"],
+        system_prompt_sha256="" if snapshot is None else snapshot["system_prompt_sha256"],
+        snapshot_at=now,
+        joined_at=now,
+    )
+
+
+def agent_participant_row(
+    snapshot: RoleSnapshot, discussion_id: str, *, row_id: str, now: str
+) -> DiscussionParticipantsRow:
+    """A local agent taking part in a thread, named and identified by its role snapshot."""
+    return participant_row(
+        row_id=row_id,
+        discussion_id=discussion_id,
+        participant_id=snapshot["agent_id"],
+        participant_type="agent",
+        display_name=snapshot["agent_name"],
+        snapshot=snapshot,
+        now=now,
     )
 
 
