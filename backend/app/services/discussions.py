@@ -1,16 +1,15 @@
 from __future__ import annotations
 
 import json
-import logging
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict
-from typing import Protocol, TypedDict
+from typing import TypedDict
 from uuid import uuid4
 
 from ..core.context import ActorContext
 from ..core.dates import utcnow
-from ..core.errors import ApiError, Conflict, Forbidden, NotFound, ValidationFailure
+from ..core.errors import Conflict, Forbidden, NotFound, ValidationFailure
 from ..db.generated.board import (
     CardsRow,
     DiscussionMessagesRow,
@@ -33,14 +32,12 @@ from ..schemas.discussions import (
     PrivateDiscussionNamed,
     PrivateParticipantIn,
 )
-from .activity import discussion_activity
-from .agents import RoleSnapshot
-from .board_reference import capture_for_thread
 from .board_work import BoardReach, RouteKey
 from .boards import GLOBAL_BOARD_MISSING
 from .conversation_plain import require_for_you
 from .discussion_answers import read_answer
 from .discussion_closing import CLOSED, close_thread, reopen_thread
+from .discussion_creation import create_private_thread, create_thread
 from .discussion_editing import (
     delete_message as soft_delete_message,
 )
@@ -55,9 +52,18 @@ from .discussion_editing import (
 )
 from .discussion_inbox import InboxPage, decided_by, last_reply_by, read_inbox, replies_of
 from .discussion_notices import Notices, global_board_id, read_global_notices, read_notices
+from .discussion_parts import (
+    BoardChecks,
+    RoleSnapshots,
+    human_text,
+    installation_names,
+    is_global,
+    log,
+    publish,
+    record,
+    resolve_ticket,
+)
 from .discussion_privacy import (
-    OPEN,
-    PRIVATE,
     closed_by_silence,
     effective,
     ensure_may_write,
@@ -71,18 +77,10 @@ from .discussion_privacy import (
 )
 from .discussion_private_names import resolve_named
 from .discussion_private_threads import (
-    PRIVATE_MAX_ROUNDS,
-    Member,
     PrivateThreadView,
-    ensure_may_open,
-    ensure_parent,
-    member_row,
     member_view,
     private_thread_view,
-    requested_members,
-    resolve_member,
     state_of,
-    with_roles,
 )
 from .discussion_route_access import WriteReach, routed_boards
 from .discussion_routes import (
@@ -99,15 +97,11 @@ from .discussion_routes import (
     source_of,
 )
 from .discussion_synthesis import latest_answers, positions, read_synthesis
-from .discussion_titles import checked_title, ticket_title
-from .events import HUMAN_REVIEW_COMPLETED, MESSAGE_CREATED, STATUS_CHANGED, Event, EventService
-from .global_roles import RolesView, not_started, organisation_agent_ids, read_roles
-from .loops import ensure_ticket_writable
+from .events import HUMAN_REVIEW_COMPLETED, MESSAGE_CREATED, STATUS_CHANGED, EventService
+from .global_roles import read_roles
 from .mentions import extract_mentions
 from .organisation_overview import OrganisationOverview
 from .runs import CLOSED_THREAD_STATUSES, RunEntry, RunService, recent_runs
-
-logger = logging.getLogger("tralala.discussions")
 
 REVIEW_DECISIONS = {"approve": "approved", "veto": "vetoed", "rework": "rework_requested"}
 # A human message starts one round in these modes; manual threads wait for an explicit run.
@@ -137,16 +131,6 @@ class ReadMarker(TypedDict):
     discussion_id: str
     actor_id: str
     last_read_at: str
-
-
-class BoardChecks(Protocol):
-    def require_row(self, board_id: str) -> object: ...
-
-    def ensure_active(self, board_id: str) -> object: ...
-
-
-class RoleSnapshots(Protocol):
-    def role_snapshot(self, agent_id: str) -> RoleSnapshot: ...
 
 
 def requests_agent_reply(content: str, participants: Sequence[Mapping[str, object]]) -> bool:
@@ -228,17 +212,6 @@ def participant_entry(row: DiscussionParticipantsRow) -> ParticipantEntry:
         "system_prompt_sha256": row.system_prompt_sha256,
         "snapshot_at": row.snapshot_at,
     }
-
-
-def resolve_ticket(repos: BoardRepositories, reference: str) -> CardsRow:
-    """The Ticket a message points at, by its id or its key, on this board; unknown is ``422``."""
-    card = repos.cards.get(reference) or repos.cards.by_key(reference)
-    if card is None:
-        raise ValidationFailure(
-            "The message points at a Ticket that is not on this board",
-            details={"field": "ticket", "ticket": reference},
-        )
-    return card
 
 
 def detail(
@@ -390,43 +363,15 @@ class DiscussionService:
         self.reach = reach
         self.board_work = reach.board_work
 
-    def _record(
-        self,
-        repos: BoardRepositories,
-        discussion_id: str,
-        type: str,
-        payload: Mapping[str, object],
-        actor: ActorContext | None = None,
-    ) -> Event:
-        return self.events.record(
-            repos, discussion_id=discussion_id, type=type, payload=payload, actor=actor
-        )
+    @property
+    def clock(self) -> Callable[[], str]:
+        """The service's clock, as the parts it delegates to read it (``discussion_parts``)."""
+        return self._clock
 
-    def _publish(self, board_id: str, *events: Event | None) -> None:
-        for event in events:
-            if event is not None:
-                self.events.publish(board_id, event)
-
-    def _log(
-        self,
-        repos: BoardRepositories,
-        actor: ActorContext,
-        action: str,
-        thread: DiscussionThreadsRow,
-        changes: Mapping[str, object],
-        now: str,
-    ) -> None:
-        repos.activity.add(
-            discussion_activity(
-                actor,
-                action=action,
-                card_id=thread.card_id,
-                discussion_id=thread.id,
-                changes=changes,
-                entry_id=self._new_id(),
-                timestamp=now,
-            )
-        )
+    @property
+    def new_id(self) -> Callable[[], str]:
+        """The service's id maker, as the parts it delegates to read it."""
+        return self._new_id
 
     def review(
         self,
@@ -480,7 +425,8 @@ class DiscussionService:
                     created_at=now,
                 )
             )
-            self._log(
+            log(
+                self,
                 repos,
                 actor,
                 "discussion.reviewed",
@@ -488,17 +434,19 @@ class DiscussionService:
                 {"discussion_id": discussion_id, "decision": decision},
                 now,
             )
-            review_event = self._record(
+            review_event = record(
+                self,
                 repos,
                 discussion_id,
                 HUMAN_REVIEW_COMPLETED,
                 {"decision": decision, "reason": stated, "status": target},
                 actor,
             )
-            status_event = self._record(
+            status_event = record(
+                self,
                 repos, discussion_id, STATUS_CHANGED, {"status": target, "run_state": "idle"}, actor
             )
-        self._publish(board_id, review_event, status_event)
+        publish(self, board_id, review_event, status_event)
         return self.get(board_id, discussion_id, reader=actor)
 
     def close(self, actor: ActorContext, board_id: str, discussion_id: str) -> DiscussionEntry:
@@ -517,7 +465,7 @@ class DiscussionService:
                 new_id=self._new_id,
                 events=self.events,
             )
-        self._publish(board_id, event)
+        publish(self, board_id, event)
         return self.get(board_id, discussion_id, reader=actor)
 
     def reopen(self, actor: ActorContext, board_id: str, discussion_id: str) -> DiscussionEntry:
@@ -538,7 +486,7 @@ class DiscussionService:
                 new_id=self._new_id,
                 events=self.events,
             )
-        self._publish(board_id, event)
+        publish(self, board_id, event)
         return self.get(board_id, discussion_id, reader=actor)
 
     def set_route(
@@ -587,7 +535,8 @@ class DiscussionService:
             view = route_view(
                 thread.__replace__(route_json=stored, route_source=source, route_changed_at=now)
             )
-            self._log(
+            log(
+                self,
                 repos,
                 actor,
                 "discussion.routed",
@@ -600,14 +549,15 @@ class DiscussionService:
                 },
                 now,
             )
-            event = self._record(
+            event = record(
+                self,
                 repos,
                 discussion_id,
                 STATUS_CHANGED,
                 {"status": thread.status, "run_state": thread.run_state or "idle", "route": view},
                 actor,
             )
-        self._publish(board_id, event)
+        publish(self, board_id, event)
         return self.get(board_id, discussion_id, reader=actor)
 
     # --- queries -------------------------------------------------------------
@@ -721,7 +671,7 @@ class DiscussionService:
 
     def _is_global(self, board_id: str) -> bool:
         """Whether the board is the global one, the home of threads that belong to no project."""
-        return board_id == global_board_id(self.registry)
+        return is_global(self, board_id)
 
     def _reach(self, actor: ActorContext) -> BoardReach:
         """The boards as a route reads them for the actor: what it worked with only when a route
@@ -805,27 +755,6 @@ class DiscussionService:
             raise NotFound("The global board does not exist yet", code=GLOBAL_BOARD_MISSING)
         return board_id, self.create(actor, board_id, payload)
 
-    def _installation_names(self) -> list[str]:
-        """Board, repository and agent names that ``for_you`` text may use without tripping
-        the code-symbol check."""
-        with self.registry.reader() as registry:
-            return [
-                *(row.name for row in registry.boards.all() if row.is_global == 0),
-                *(row.name for row in registry.code_repositories.all()),
-                *(row.name for row in registry.agents.listing(contains=None, enabled=None)),
-            ]
-
-    @staticmethod
-    def _human_text(
-        actor: ActorContext, text: str | None, *, known: Sequence[str]
-    ) -> str | None:
-        """Validate ``for_you`` text for AI keys; accept optional text for signed-in people."""
-        if actor.credential_id is not None:
-            return require_for_you(text, field="for_you", known=known)
-        if text is None:
-            return None
-        return text.strip() or None
-
     def create(
         self,
         actor: ActorContext,
@@ -843,116 +772,7 @@ class DiscussionService:
         ``start_roles=False``, so the thread keeps the agents it named and no second round is
         started beside its own."""
         actor.require("discussions:write")
-        board = self.board_service.ensure_active(board_id)
-        board_name = board.name if isinstance(board, BoardsRow) else ""
-        install_names = self._installation_names() if actor.credential_id is not None else []
-        on_global = self._is_global(board_id)
-        participant_ids = list(payload.participant_ids)
-        if on_global and start_roles:
-            with self.registry.reader() as registry:
-                roles = organisation_agent_ids(registry)
-            participant_ids = list(dict.fromkeys([*participant_ids, *roles]))
-        now = self._clock()
-        discussion_id = self._new_id()
-        with self.store.writer(board_id) as repos:
-            title = self._title(repos, payload)
-            ref = resolve_ticket(repos, ticket) if ticket else None
-            human_goal = self._human_text(
-                actor,
-                payload.human_goal,
-                known=[board_name, *install_names, title, ref.title if ref is not None else ""],
-            )
-            snapshots = self._snapshots(participant_ids)
-            thread = DiscussionThreadsRow(
-                id=discussion_id,
-                card_id=payload.card_id,
-                title=title,
-                goal=payload.goal,
-                mode=payload.mode,
-                status="open",
-                created_by_actor_id=actor.actor_id,
-                created_by_type=actor.actor_type,
-                created_by_name=actor.actor_name,
-                max_rounds=payload.max_rounds,
-                origin_comment_id=None,
-                escalation_depth=0,
-                created_at=now,
-                updated_at=now,
-                last_activity_at=now,
-                round_count=0,
-                run_state="idle",
-                tokens_used=0,
-                elapsed_ms=0,
-                closed_at=None,
-                closed_by_actor_id=None,
-                route_json="{}",
-                route_source=None,
-                route_changed_at=None,
-                visibility=OPEN,
-                parent_discussion_id=None,
-                closed_by_type=None,
-                deleted_at=None,
-                human_goal=human_goal,
-            )
-            repos.threads.add(thread)
-            # The board's reference material as it stands now holds for the whole thread.
-            capture_for_thread(repos, discussion_id, now)
-            for snapshot in snapshots:
-                repos.participants.add(
-                    DiscussionParticipantsRow(
-                        id=self._new_id(),
-                        discussion_id=discussion_id,
-                        participant_id=snapshot["agent_id"],
-                        participant_type="agent",
-                        display_name=snapshot["agent_name"],
-                        role_template_id=snapshot["role_template_id"],
-                        role_template_name=snapshot["role_template_name"],
-                        role_template_updated_at=snapshot["role_template_updated_at"],
-                        role_source=snapshot["role_source"],
-                        system_prompt=snapshot["system_prompt"],
-                        system_prompt_sha256=snapshot["system_prompt_sha256"],
-                        snapshot_at=now,
-                        joined_at=now,
-                    )
-                )
-            repos.messages.add(
-                DiscussionMessagesRow(
-                    id=self._new_id(),
-                    discussion_id=discussion_id,
-                    parent_message_id=None,
-                    author_actor_id=actor.actor_id,
-                    author_type=actor.actor_type,
-                    author_name=actor.actor_name,
-                    author_role=None,
-                    content=payload.goal,
-                    status="posted",
-                    model=None,
-                    created_at=now,
-                    deleted_at=None,
-                    round_number=0,
-                    content_sha256=None,
-                    answer_json="{}",
-                    after_closed=0,
-                    ref_card_id=ref.id if ref is not None else None,
-                    human_content=human_goal,
-                    edited_at=None,
-                )
-            )
-            self._log(
-                repos,
-                actor,
-                "discussion.created",
-                thread,
-                {"discussion_id": discussion_id, "title": title},
-                now,
-            )
-        refused: RolesView | None = None
-        if on_global and start_roles:
-            refused = self._start_roles(actor, board_id, discussion_id, roles=len(snapshots))
-        entry = self.get(board_id, discussion_id, reader=actor)
-        if refused is not None:
-            entry["roles"] = refused
-        return entry
+        return create_thread(self, actor, board_id, payload, ticket=ticket, start_roles=start_roles)
 
     def create_private(
         self,
@@ -972,115 +792,7 @@ class DiscussionService:
         person is ``422 participant_unknown``. No round starts and nobody else is signalled; the
         thread is a manual one."""
         actor.require("discussions:write")
-        board = self.board_service.ensure_active(board_id)
-        title = checked_title(payload.title, on_ticket=False)
-        board_name = board.name if isinstance(board, BoardsRow) else ""
-        install_names = self._installation_names() if actor.credential_id is not None else []
-        human_goal = self._human_text(
-            actor, payload.human_goal, known=[board_name, *install_names, title]
-        )
-        reach = self.write_reach(actor, board_id) if parent_id is not None else None
-        requested = requested_members(actor, payload.participants)
-        with self.registry.reader() as registry:
-            found = [resolve_member(registry, kind, member_id) for kind, member_id in requested[1:]]
-        opener = Member(kind=requested[0][0], participant_id=actor.actor_id, name=actor.actor_name)
-        members = with_roles([opener, *found], self.agent.role_snapshot)
-        now = self._clock()
-        discussion_id = self._new_id()
-        with self.store.writer(board_id) as repos:
-            resolved_parent_id: str | None = None
-            if parent_id is not None:
-                parent = readable(repos, actor, parent_id)
-                ensure_parent(parent)
-                ensure_may_open(
-                    actor,
-                    parent,
-                    wrote_in_parent=any(
-                        message.author_actor_id == actor.actor_id
-                        for message in repos.messages.for_thread(parent.id)
-                    ),
-                    agent_in_parent=any(
-                        row.participant_id == actor.actor_id
-                        for row in repos.participants.for_thread(parent.id)
-                    ),
-                    reach=reach,
-                )
-                resolved_parent_id = parent.id
-            thread = DiscussionThreadsRow(
-                id=discussion_id,
-                card_id=None,
-                title=title,
-                goal=payload.question,
-                mode="manual",
-                status="open",
-                created_by_actor_id=actor.actor_id,
-                created_by_type=actor.actor_type,
-                created_by_name=actor.actor_name,
-                max_rounds=PRIVATE_MAX_ROUNDS,
-                origin_comment_id=None,
-                escalation_depth=0,
-                created_at=now,
-                updated_at=now,
-                last_activity_at=now,
-                round_count=0,
-                run_state="idle",
-                tokens_used=0,
-                elapsed_ms=0,
-                closed_at=None,
-                closed_by_actor_id=None,
-                route_json="{}",
-                route_source=None,
-                route_changed_at=None,
-                visibility=PRIVATE,
-                parent_discussion_id=resolved_parent_id,
-                closed_by_type=None,
-                deleted_at=None,
-                human_goal=human_goal,
-            )
-            repos.threads.add(thread)
-            # The board's reference material as it stands now holds for the whole thread.
-            capture_for_thread(repos, discussion_id, now)
-            for member in members:
-                repos.participants.add(
-                    member_row(member, discussion_id, row_id=self._new_id(), now=now)
-                )
-            repos.messages.add(
-                DiscussionMessagesRow(
-                    id=self._new_id(),
-                    discussion_id=discussion_id,
-                    parent_message_id=None,
-                    author_actor_id=actor.actor_id,
-                    author_type=actor.actor_type,
-                    author_name=actor.actor_name,
-                    author_role=None,
-                    content=payload.question,
-                    status="posted",
-                    model=None,
-                    created_at=now,
-                    deleted_at=None,
-                    round_number=0,
-                    content_sha256=None,
-                    answer_json="{}",
-                    after_closed=0,
-                    ref_card_id=None,
-                    human_content=human_goal,
-                    edited_at=None,
-                )
-            )
-            self._log(
-                repos,
-                actor,
-                "discussion.created",
-                thread,
-                {
-                    "discussion_id": discussion_id,
-                    "title": title,
-                    "visibility": PRIVATE,
-                    "parent_discussion_id": resolved_parent_id,
-                },
-                now,
-            )
-        return self.get(board_id, discussion_id, reader=actor)
+        return create_private_thread(self, actor, board_id, parent_id, payload)
 
     def create_private_named(
         self,
@@ -1110,71 +822,6 @@ class DiscussionService:
         )
         return self.create_private(actor, board_id, parent_id, resolved)
 
-    def _start_roles(
-        self, actor: ActorContext, board_id: str, discussion_id: str, *, roles: int
-    ) -> RolesView | None:
-        """Start the round of a new thread on the global board in the background, with the
-        organisation roles that take part. The run keeps the round's budgets and refuses a second
-        active run (``RunService.start``). Without a role there is nothing to start, which is not
-        an error: the thread stays open for everyone. The thread is already open, so a start that
-        is refused never fails the question: it is logged, and the answer says the roles did not
-        start and why. None when the round started or there was nothing to start."""
-        where = {"board_id": board_id, "discussion_id": discussion_id}
-        if not roles:
-            logger.info("global_thread_without_roles", extra=where)
-            return None
-        try:
-            self.runs.start(
-                actor, board_id, discussion_id, rounds=1, autonomous=False, background=True
-            )
-        except Exception as error:  # noqa: BLE001 - the question is open whatever the round does
-            reason = error.code if isinstance(error, ApiError) else type(error).__name__
-            logger.warning(
-                "global_thread_roles_not_started",
-                extra={**where, "error": type(error).__name__},
-            )
-            return not_started(reason)
-        logger.info("global_thread_roles_started", extra={**where, "roles": roles})
-        return None
-
-    @staticmethod
-    def _title(repos: BoardRepositories, payload: DiscussionCreate) -> str:
-        """The thread's title. On a Ticket: the one given, held to the length of a title, or one
-        named after the Ticket (``discussion_titles.ticket_title``), which must exist and whose
-        Loop must take writes. On the board: the one given, which the schema requires and which
-        is a short title for people (``422 title_invalid``)."""
-        if payload.card_id is None:
-            if payload.title is None or not payload.title.strip():
-                raise ValidationFailure(
-                    "A discussion on the board needs a title", details={"field": "title"}
-                )
-            return checked_title(payload.title, on_ticket=False)
-        card = repos.cards.get(payload.card_id)
-        if card is None or card.archived_at is not None:
-            raise ValidationFailure(
-                "Discussion must reference an existing ticket",
-                details={"card_id": payload.card_id},
-            )
-        ensure_ticket_writable(repos, payload.card_id)
-        if payload.title is None or not payload.title.strip():
-            return ticket_title(card.title)
-        return checked_title(payload.title, on_ticket=True)
-
-    def _snapshots(self, participant_ids: list[str]) -> list[RoleSnapshot]:
-        """Each participant's role as it is now; only an enabled agent may take part."""
-        snapshots: list[RoleSnapshot] = []
-        for participant_id in participant_ids:
-            with self.registry.reader() as registry:
-                agent = registry.agents.get(participant_id)
-            if agent is None or not agent.enabled:
-                raise ValidationFailure(
-                    "Participant must be an enabled agent",
-                    details={"participant_id": participant_id},
-                )
-            snapshot = self.agent.role_snapshot(agent.id)
-            snapshots.append({**snapshot, "agent_id": agent.id, "agent_name": agent.name})
-        return snapshots
-
     def edit(
         self,
         actor: ActorContext,
@@ -1195,7 +842,7 @@ class DiscussionService:
             )
         board = self.board_service.ensure_active(board_id)
         board_name = board.name if isinstance(board, BoardsRow) else ""
-        install_names = self._installation_names() if actor.credential_id is not None else []
+        install_names = installation_names(self) if actor.credential_id is not None else []
         reach = self.write_reach(actor, board_id)
         with self.store.writer(board_id) as repos:
             thread = _thread(repos, discussion_id)
@@ -1236,7 +883,7 @@ class DiscussionService:
                 new_id=self._new_id,
                 events=self.events,
             )
-        self._publish(board_id, *recorded)
+        publish(self, board_id, *recorded)
         return self.get(board_id, discussion_id, reader=actor)
 
     def delete(
@@ -1260,7 +907,7 @@ class DiscussionService:
                 events=self.events,
             )
         for event in recorded:
-            self._publish(board_id, event)
+            publish(self, board_id, event)
         return {"deleted": True, "discussion_id": discussion_id}
 
     def edit_message(
@@ -1275,12 +922,12 @@ class DiscussionService:
         actor.require("discussions:write")
         board = self.board_service.ensure_active(board_id)
         board_name = board.name if isinstance(board, BoardsRow) else ""
-        install_names = self._installation_names() if actor.credential_id is not None else []
+        install_names = installation_names(self) if actor.credential_id is not None else []
         reach = self.write_reach(actor, board_id)
         with self.store.writer(board_id) as repos:
             thread = _thread(repos, discussion_id)
             ensure_may_write(repos, actor, thread, reach)
-            human_content = self._human_text(
+            human_content = human_text(
                 actor,
                 payload.human_content,
                 known=[board_name, *install_names, thread.title],
@@ -1297,7 +944,7 @@ class DiscussionService:
                 new_id=self._new_id,
                 events=self.events,
             )
-        self._publish(board_id, *recorded)
+        publish(self, board_id, *recorded)
         return self.get(board_id, discussion_id, reader=actor)
 
     def delete_message(
@@ -1322,7 +969,7 @@ class DiscussionService:
                 new_id=self._new_id,
                 events=self.events,
             )
-        self._publish(board_id, *recorded)
+        publish(self, board_id, *recorded)
         return self.get(board_id, discussion_id, reader=actor)
 
     def add_message(
@@ -1340,7 +987,7 @@ class DiscussionService:
         actor.require("discussions:write")
         board = self.board_service.ensure_active(board_id)
         board_name = board.name if isinstance(board, BoardsRow) else ""
-        install_names = self._installation_names() if actor.credential_id is not None else []
+        install_names = installation_names(self) if actor.credential_id is not None else []
         reach = self.write_reach(actor, board_id)
         now = self._clock()
         with self.store.writer(board_id) as repos:
@@ -1358,7 +1005,7 @@ class DiscussionService:
             ):
                 raise ValidationFailure("Parent message does not belong to this discussion")
             ref = resolve_ticket(repos, payload.ticket) if payload.ticket else None
-            human_content = self._human_text(
+            human_content = human_text(
                 actor,
                 payload.human_content,
                 known=[
@@ -1395,7 +1042,8 @@ class DiscussionService:
             )
             # A closed thread keeps its status: only an open one becomes ``discussing``.
             repos.threads.note_message(discussion_id, now=now)
-            self._log(
+            log(
+                self,
                 repos,
                 actor,
                 "discussion.message_posted",
@@ -1407,7 +1055,8 @@ class DiscussionService:
                 {"participant_id": row.participant_id, "display_name": row.display_name}
                 for row in repos.participants.for_thread(discussion_id)
             ]
-            message_event = self._record(
+            message_event = record(
+                self,
                 repos,
                 discussion_id,
                 MESSAGE_CREATED,
@@ -1424,7 +1073,7 @@ class DiscussionService:
                 },
                 actor,
             )
-        self._publish(board_id, message_event)
+        publish(self, board_id, message_event)
         auto_run = (
             "thread_closed"
             if closed
