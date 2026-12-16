@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Generator, Mapping
+from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Unpack
 
-from sqlalchemy import TextClause, text
 from sqlalchemy.engine import Connection
 
 from ..core.config import Settings
@@ -18,9 +17,9 @@ class Registry:
     """Central registry database: global board metadata, actors and credentials.
 
     ``connect`` and ``reader`` are the two ways in: the registry unit of work
-    (``repositories/sql/registry.py``) is built on them, and code not converted to repositories
-    yet still reads through ``read``. Every table has its repository in ``repositories/sql``; the
-    board-row methods below stay for the code that still calls them.
+    (``repositories/sql/registry.py``) is built on them. Every table has its repository in
+    ``repositories/sql``, and there is no door for SQL text of its own; the board-row methods below
+    serve the Migration Manager through the board-row repository.
     """
 
     def __init__(self, settings: Settings) -> None:
@@ -39,21 +38,6 @@ class Registry:
         with self.engine.connect() as conn:
             yield conn
 
-    def read(
-        self, statement: str | TextClause, params: Mapping[str, object] | None = None
-    ) -> list[dict[str, object]]:
-        """Every row as a dict. A string is SQL text; a prepared statement is passed as it is."""
-        if isinstance(statement, str):
-            statement = text(statement)
-        with self.reader() as conn:
-            return [dict(row) for row in conn.execute(statement, params or {}).mappings()]
-
-    def read_one(
-        self, statement: str | TextClause, params: Mapping[str, object] | None = None
-    ) -> dict[str, object] | None:
-        rows = self.read(statement, params)
-        return rows[0] if rows else None
-
     # --- boards ---------------------------------------------------------------------------------
     # The Migration Manager reads and writes board rows through these; the SQL is the board-row
     # repository's, so it exists once.
@@ -61,6 +45,10 @@ class Registry:
     def board(self, board_id: str) -> BoardsRow | None:
         with self.reader() as conn:
             return SqlBoardRowRepository(conn).get(board_id)
+
+    def board_ids_in_creation_order(self) -> list[str]:
+        with self.reader() as conn:
+            return SqlBoardRowRepository(conn).ids_in_creation_order()
 
     def update_board(self, board_id: str, **fields: Unpack[BoardChanges]) -> None:
         """Write ``fields``, editable columns of the board row; nothing when there are none."""

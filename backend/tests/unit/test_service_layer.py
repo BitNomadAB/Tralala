@@ -9,7 +9,7 @@ exceptions: every service module follows the rule.
 
 The composition root (``services/__init__.py``) builds the storage objects, so it may import them;
 it is held to the rest. It holds no SQL text: no ``text`` or ``exec_driver_sql`` call and no string
-literal that is an SQL statement (a ``Registry.read("SELECT ...")`` included). It reads through the
+literal that is an SQL statement (one handed to any call included). It reads through the
 units of work like every service.
 """
 

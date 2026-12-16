@@ -29,7 +29,6 @@ from sqlalchemy.engine import Connection, Engine
 from ..core.config import Settings
 from ..core.errors import NotFound
 from ..core.integrity import foreign_key_problem
-from ..db import values
 from ..db.generated.registry import BoardsRow
 from ..repositories.board_files import DatabaseProblem
 from ..repositories.board_rows import BoardChanges
@@ -125,10 +124,9 @@ class MigrationManager:
     def migrate_all_boards(self) -> list[MigrationReport]:
         """Eagerly migrate every registered board, sequentially. Never raises per board."""
         reports: list[MigrationReport] = []
-        rows = self.registry.read("SELECT id FROM boards ORDER BY created_at, id")
-        self._log("board_migration_batch_started", boards=len(rows))
-        for row in rows:
-            board_id = values.text(row, "id")
+        board_ids = self.registry.board_ids_in_creation_order()
+        self._log("board_migration_batch_started", boards=len(board_ids))
+        for board_id in board_ids:
             try:
                 reports.append(self.migrate_board(board_id))
             except Exception as exc:  # one board must not stop the others

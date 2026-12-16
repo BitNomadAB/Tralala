@@ -850,6 +850,10 @@ class FakeBoardRowRepository:
     def with_status(self, status: str) -> list[BoardsRow]:
         return [row for row in self._state.boards.values() if row.status == status]
 
+    def ids_in_creation_order(self) -> list[str]:
+        rows = sorted(self._state.boards.values(), key=lambda row: (row.created_at, row.id))
+        return [row.id for row in rows]
+
     def add(self, row: BoardsRow) -> None:
         if row.id in self._state.boards:
             raise ConstraintError(f"boards.id {row.id} exists")
