@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
-from sqlalchemy import text
-from sqlalchemy.engine import Connection
+from collections.abc import Sequence
+
+from sqlalchemy import bindparam, text
+from sqlalchemy.engine import Connection, RowMapping
 
 from ...core import sql
 from ...db import values
@@ -108,6 +110,13 @@ _ACTIVE_PHASES = text(
     " (SELECT json_extract(j.value, '$.id') FROM json_each(p.payload_json, '$.phases') AS j))"
     " ORDER BY ph.number"
 )
+_ACTIVE_PHASES_OF_LOOPS = text(
+    f"SELECT {sql.column_list(LOOP_PHASES_COLUMNS, 'ph')} FROM loop_phases ph"  # noqa: S608 - from LOOP_PHASES_COLUMNS
+    " JOIN loop_plans p ON p.loop_id = ph.loop_id AND p.status = 'active'"
+    " WHERE ph.loop_id IN :ids AND (ph.plan_id = p.id OR ph.id IN"
+    " (SELECT json_extract(j.value, '$.id') FROM json_each(p.payload_json, '$.phases') AS j))"
+    " ORDER BY ph.loop_id, ph.number"
+).bindparams(bindparam("ids", expanding=True))
 _ADD_PHASE = text(
     "INSERT INTO loop_phases (id, loop_id, plan_id, number, name, objective,"
     " entry_conditions_json, exit_conditions_json, is_qa_phase, created_at)"
@@ -160,6 +169,17 @@ _ACTIVE_ITEMS_WITH_CARDS = text(
     " json_each(j.value, '$.tickets') AS t))"
     " ORDER BY i.phase_number, i.ticket_sequence, i.key"
 )
+_ACTIVE_ITEMS_WITH_CARDS_OF_LOOPS = text(
+    f"SELECT {sql.column_list(LOOP_PLAN_ITEMS_COLUMNS, 'i')},"  # noqa: S608 - from LOOP_PLAN_ITEMS_COLUMNS
+    " c.id AS card_id, c.completed_at AS card_completed_at,"
+    " c.waiting_for AS card_waiting_for, c.workplace AS card_workplace FROM loop_plan_items i"
+    " JOIN loop_plans p ON p.loop_id = i.loop_id AND p.status = 'active'"
+    " LEFT JOIN cards c ON c.plan_item_id = i.id"
+    " WHERE i.loop_id IN :ids AND (i.plan_id = p.id OR i.id IN"
+    " (SELECT json_extract(t.value, '$.id') FROM json_each(p.payload_json, '$.phases') AS j,"
+    " json_each(j.value, '$.tickets') AS t))"
+    " ORDER BY i.loop_id, i.phase_number, i.ticket_sequence, i.key"
+).bindparams(bindparam("ids", expanding=True))
 # An item's text is that of the plan it names; a later draft takes the item over, so an item of
 # an approved plan still holds the text that was approved.
 _APPROVED_FACES = text(
@@ -177,6 +197,10 @@ _DEPENDENCIES = text(
     f"SELECT {sql.column_list(LOOP_DEPENDENCIES_COLUMNS)} FROM loop_dependencies"  # noqa: S608 - from LOOP_DEPENDENCIES_COLUMNS
     " WHERE loop_id = :id ORDER BY rowid"
 )
+_DEPENDENCIES_OF_LOOPS = text(
+    f"SELECT {sql.column_list(LOOP_DEPENDENCIES_COLUMNS)} FROM loop_dependencies"  # noqa: S608 - from LOOP_DEPENDENCIES_COLUMNS
+    " WHERE loop_id IN :ids ORDER BY loop_id, rowid"
+).bindparams(bindparam("ids", expanding=True))
 _CLEAR_DEPENDENCIES = text("DELETE FROM loop_dependencies WHERE loop_id = :id")
 _ADD_DEPENDENCY = text(
     "INSERT OR IGNORE INTO loop_dependencies (id, loop_id, plan_id, source_type, source_id,"
@@ -294,6 +318,10 @@ class SqlLoopPhaseRepository:
         result = self._connection.execute(_ACTIVE_PHASES, {"id": loop_id})
         return [LoopPhasesRow.from_mapping(row) for row in result.mappings()]
 
+    def of_active_plans(self, loop_ids: Sequence[str]) -> list[LoopPhasesRow]:
+        result = self._connection.execute(_ACTIVE_PHASES_OF_LOOPS, {"ids": list(loop_ids)})
+        return [LoopPhasesRow.from_mapping(row) for row in result.mappings()]
+
     def add(self, row: LoopPhasesRow) -> None:
         self._connection.execute(_ADD_PHASE, _phase_values(row))
 
@@ -351,20 +379,27 @@ class SqlLoopPlanItemRepository:
 
     def active_with_cards(self, loop_id: str) -> list[PlannedItem]:
         result = self._connection.execute(_ACTIVE_ITEMS_WITH_CARDS, {"id": loop_id})
-        return [
-            PlannedItem(
-                item=LoopPlanItemsRow.from_mapping(row),
-                card_id=values.text_or_none(row, "card_id"),
-                completed_at=values.text_or_none(row, "card_completed_at"),
-                waiting_for=values.text_or_none(row, "card_waiting_for") or "nothing",
-                workplace=values.text_or_none(row, "card_workplace") or "unknown",
-            )
-            for row in result.mappings()
-        ]
+        return [_planned_item(row) for row in result.mappings()]
+
+    def active_with_cards_of_loops(self, loop_ids: Sequence[str]) -> list[PlannedItem]:
+        statement = _ACTIVE_ITEMS_WITH_CARDS_OF_LOOPS
+        result = self._connection.execute(statement, {"ids": list(loop_ids)})
+        return [_planned_item(row) for row in result.mappings()]
 
     def approved_faces(self, limit: int) -> list[LoopPlanItemsRow]:
         result = self._connection.execute(_APPROVED_FACES, {"limit": limit})
         return [LoopPlanItemsRow.from_mapping(row) for row in result.mappings()]
+
+
+def _planned_item(row: RowMapping) -> PlannedItem:
+    """A plan item and the card published from it, as the two item statements select them."""
+    return PlannedItem(
+        item=LoopPlanItemsRow.from_mapping(row),
+        card_id=values.text_or_none(row, "card_id"),
+        completed_at=values.text_or_none(row, "card_completed_at"),
+        waiting_for=values.text_or_none(row, "card_waiting_for") or "nothing",
+        workplace=values.text_or_none(row, "card_workplace") or "unknown",
+    )
 
 
 class SqlLoopDependencyRepository:
@@ -373,6 +408,10 @@ class SqlLoopDependencyRepository:
 
     def for_loop(self, loop_id: str) -> list[LoopDependenciesRow]:
         result = self._connection.execute(_DEPENDENCIES, {"id": loop_id})
+        return [LoopDependenciesRow.from_mapping(row) for row in result.mappings()]
+
+    def for_loops(self, loop_ids: Sequence[str]) -> list[LoopDependenciesRow]:
+        result = self._connection.execute(_DEPENDENCIES_OF_LOOPS, {"ids": list(loop_ids)})
         return [LoopDependenciesRow.from_mapping(row) for row in result.mappings()]
 
     def clear(self, loop_id: str) -> None:

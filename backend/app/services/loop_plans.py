@@ -36,6 +36,7 @@ from ..db.generated.board import (
     LoopsRow,
 )
 from ..repositories.board import BoardRepositories
+from ..repositories.loop_plans import PlannedItem
 from ..schemas.loops import PlanPayload
 from .activity import activity_entry
 from .cards_writes import known_label_ids
@@ -387,42 +388,8 @@ class LoopPlanService(PlanViews):
 
     def readiness(self, repos: BoardRepositories, loop: LoopsRow) -> Readiness:
         if repos.plans.active(loop.id) is None:
-            # A Loop without a plan that holds Tickets is under way in an execution stage
-            # (``compute_stage``); any other one waits for a plan.
-            allowed = loop.stage in EXECUTION_STAGES
-            waiting: BlockedReason | None = None
-            if not allowed:
-                waiting = {
-                    "code": "approval_required",
-                    "message": "No approved plan has been published for this Loop",
-                }
-            return {
-                "loop_id": loop.id,
-                "stage": loop.stage,
-                "execution_allowed": allowed,
-                "blocked_reason": waiting,
-                "items": [],
-                "phases": [],
-            }
-        phases = _phases(repos, loop)
-        execution_allowed = loop.stage in EXECUTION_STAGES
-        blocked_reason: BlockedReason | None = None
-        if not execution_allowed:
-            blocked_reason = {
-                "code": "plan_change_required"
-                if loop.stage == "replanning"
-                else "approval_required",
-                "message": "Execution transitions are frozen for this Loop stage",
-                "stage": loop.stage,
-            }
-        return {
-            "loop_id": loop.id,
-            "stage": loop.stage,
-            "execution_allowed": execution_allowed,
-            "blocked_reason": blocked_reason,
-            "items": [item for phase in phases for item in phase["tickets"]],
-            "phases": phases,
-        }
+            return plan_readiness(loop, None)
+        return plan_readiness(loop, _phases(repos, loop))
 
     def _log(
         self,
@@ -629,12 +596,63 @@ def _planned_card(
     )
 
 
-def _phases(repos: BoardRepositories, loop: LoopsRow) -> list[PhaseView]:
+def plan_readiness(loop: LoopsRow, phases: list[PhaseView] | None) -> Readiness:
+    """Whether delivery may run in the Loop's stage, and each planned Ticket's readiness, from the
+    Phases of its active plan (``loop_phase_views``), or ``None`` for a Loop without one."""
+    execution_allowed = loop.stage in EXECUTION_STAGES
+    if phases is None:
+        # A Loop without a plan that holds Tickets is under way in an execution stage
+        # (``compute_stage``); any other one waits for a plan.
+        waiting: BlockedReason | None = None
+        if not execution_allowed:
+            waiting = {
+                "code": "approval_required",
+                "message": "No approved plan has been published for this Loop",
+            }
+        return {
+            "loop_id": loop.id,
+            "stage": loop.stage,
+            "execution_allowed": execution_allowed,
+            "blocked_reason": waiting,
+            "items": [],
+            "phases": [],
+        }
+    blocked_reason: BlockedReason | None = None
+    if not execution_allowed:
+        blocked_reason = {
+            "code": "plan_change_required" if loop.stage == "replanning" else "approval_required",
+            "message": "Execution transitions are frozen for this Loop stage",
+            "stage": loop.stage,
+        }
+    return {
+        "loop_id": loop.id,
+        "stage": loop.stage,
+        "execution_allowed": execution_allowed,
+        "blocked_reason": blocked_reason,
+        "items": [item for phase in phases for item in phase["tickets"]],
+        "phases": phases,
+    }
+
+
+def loop_phase_views(
+    loop: LoopsRow,
+    phases: list[LoopPhasesRow],
+    items: list[PlannedItem],
+    edges: list[LoopDependenciesRow],
+) -> list[PhaseView]:
+    """The Phases of the Loop's active plan with their Tickets' readiness, from its Phases, its
+    planned items with their cards and its dependencies as the repositories read them."""
     return phase_views(
+        phases, items_by_phase(items), dependencies(edges), loop_closed=loop_closed(loop)
+    )
+
+
+def _phases(repos: BoardRepositories, loop: LoopsRow) -> list[PhaseView]:
+    return loop_phase_views(
+        loop,
         repos.phases.of_active_plan(loop.id),
-        items_by_phase(repos.plan_items.active_with_cards(loop.id)),
-        dependencies(repos.dependencies.for_loop(loop.id)),
-        loop_closed=loop_closed(loop),
+        repos.plan_items.active_with_cards(loop.id),
+        repos.dependencies.for_loop(loop.id),
     )
 
 
@@ -655,8 +673,10 @@ __all__ = [
     "dependencies",
     "downstream_phase_numbers",
     "items_by_phase",
+    "loop_phase_views",
     "phase_views",
     "plan_hash",
+    "plan_readiness",
     "untouched",
     "validate_plan",
 ]

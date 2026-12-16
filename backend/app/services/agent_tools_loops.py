@@ -35,7 +35,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, Literal, Protocol
+from typing import TYPE_CHECKING, Final, Literal, Protocol, TypedDict
 
 from ..core.context import ActorContext
 from ..core.errors import ValidationFailure
@@ -60,10 +60,21 @@ if TYPE_CHECKING:  # the composition root imports this module lazily, so keep th
     from .lists import ListEntry, ListService
     from .loops import LoopEntry, LoopService
     from .loops_stage import DocumentState
-    from .plan_views import LoopReadiness
+    from .plan_views import SummaryReadiness
     from .poc_decisions import PocDecisionService
 
 type WaitingOn = Literal["person", "agent", "anyone", "nobody"]
+type PersonAction = Literal[
+    "approve_analysis",
+    "approve_roadmap",
+    "clear_wait",
+    "confirm_ticket",
+    "accept_work",
+    "close_loop",
+    "review_qa",
+]
+"""The decision a person takes next in a Loop (``person_action``), named for the web, which words
+it; the dashboard's "Waits for you" lists the Loops that have one."""
 
 GOAL_CHARS: Final = 280
 """The most of a Loop's goal a row shows; read_loop shows the whole goal."""
@@ -84,6 +95,12 @@ _STAGE_DECISIONS: Final[dict[str, Decision]] = {
     "roadmap_review": "roadmap",
     "awaiting_qa": "qa",
 }
+_DECISION_ACTIONS: Final[dict[Decision, PersonAction]] = {
+    "analysis": "approve_analysis",
+    "roadmap": "approve_roadmap",
+    "qa": "review_qa",
+}
+_DELIVERY: Final = ("ready", "in_progress")
 
 
 class LoopSummarising(Protocol):
@@ -123,7 +140,7 @@ class TicketCounts:
     awaiting_confirmation: int = 0
 
 
-def ticket_counts(readiness: LoopReadiness) -> TicketCounts:
+def ticket_counts(readiness: SummaryReadiness) -> TicketCounts:
     """The planned Tickets by state, plus the ones added by hand (outside the plan, or every
     Ticket of a Loop without one; archived ones left out), which only their own wait can hold
     up. An open Ticket held up only by a person's confirmation is ready (``ticket_state``)."""
@@ -174,7 +191,7 @@ def _written(document: DocumentState) -> bool:
 
 
 def next_step(
-    entry: LoopEntry, readiness: LoopReadiness, counts: TicketCounts
+    entry: LoopEntry, readiness: SummaryReadiness, counts: TicketCounts
 ) -> tuple[str, WaitingOn]:
     """What has to happen next in a Loop, in one sentence, and who does it.
 
@@ -253,7 +270,7 @@ def next_step(
 
 
 def next_decision(
-    entry: LoopEntry, readiness: LoopReadiness, counts: TicketCounts
+    entry: LoopEntry, readiness: SummaryReadiness, counts: TicketCounts
 ) -> Decision | None:
     """The decision ``next_step`` waits on a person for, read from its answer so the two never
     disagree: the analysis or the RoadMap a person reviews (a RoadMap handed in while the Loop is
@@ -271,8 +288,41 @@ def next_decision(
     return "implementation" if sentence in (ALL_DONE, ALL_DONE_WITHOUT_PLAN) else None
 
 
+def person_action(
+    entry: LoopEntry, readiness: SummaryReadiness, counts: TicketCounts
+) -> PersonAction | None:
+    """The decision a person takes next in the Loop, read from ``next_step`` and
+    ``next_decision`` so the three never disagree: approving the analysis or the RoadMap, the
+    result in QA, accepting the implementation (closing the Loop when it runs without a plan), and
+    in delivery answering a Ticket's wait or confirming a person's task. None when the next step is
+    no person's, and when the person's step is no decision: writing the Info, or a Loop whose
+    stage holds delivery back."""
+    _, waiting_on = next_step(entry, readiness, counts)
+    if waiting_on != "person":
+        return None
+    decision = next_decision(entry, readiness, counts)
+    if decision == "implementation":
+        return "close_loop" if entry["without_plan"] else "accept_work"
+    if decision is not None:
+        return _DECISION_ACTIONS.get(decision)
+    if entry["stage"] not in _DELIVERY or readiness["blocked_reason"] is not None:
+        return None
+    if counts.needs_input:
+        return "clear_wait"
+    return "confirm_ticket" if counts.needs_person > counts.needs_input else None
+
+
+def review_calls(poc: PocCounts, *, workflow_mode: str) -> bool:
+    """Whether a Loop's POC decisions and what is missing from a person call a person to its
+    Decisions tab: a decision due for review, or something missing. On a Fasttrack board the
+    decisions stay quiet, and only something missing calls."""
+    if workflow_mode == "fasttrack":
+        return poc["missing_open"] > 0
+    return poc["due"] > 0 or poc["missing_open"] > 0
+
+
 def loop_decision_link(
-    entry: LoopEntry, readiness: LoopReadiness, *, public_url: str | None
+    entry: LoopEntry, readiness: SummaryReadiness, *, public_url: str | None
 ) -> str | None:
     """The address where a person takes the Loop's next decision (``next_decision``), or None.
     ``loop_summaries`` and ``read_loop`` both answer it, so they never point at different places.
@@ -301,7 +351,7 @@ def _goal(goal: str) -> str:
     return text if len(text) <= GOAL_CHARS else text[: GOAL_CHARS - 1].rstrip() + "…"
 
 
-def poc_summary(marks: Sequence[PocDecisionMark], readiness: LoopReadiness) -> PocCounts:
+def poc_summary(marks: Sequence[PocDecisionMark], readiness: SummaryReadiness) -> PocCounts:
     """A Loop's POC decisions and what is missing from a person, counted against its progress,
     as ``loop_summaries`` and ``read_loop`` both answer them."""
     return poc_counts(marks, loop_progress(readiness, readiness["unplanned"]))
@@ -329,14 +379,47 @@ def review_waiting(open_count: int, missing_open: int) -> str:
     return f"{' and '.join(parts)} {verb} for the person's review."
 
 
+class SummaryTickets(TypedDict):
+    """A Loop's Tickets as its summary counts them (``TicketCounts``), and by column."""
+
+    ready: int
+    needs_input: int
+    blocked: int
+    not_done: int
+    completed: int
+    total: int
+    needs_person: int
+    awaiting_confirmation: int
+    by_column: dict[str, int]
+
+
+class LoopSummaryRow(TypedDict):
+    """One Loop as ``loop_summaries`` shows it (``loop_row``)."""
+
+    id: str
+    key: str
+    name: str
+    goal: str
+    stage: str
+    execution_policy: str
+    without_plan: bool
+    next: str
+    waiting_on: WaitingOn
+    decision_link: str | None
+    execution_allowed: bool
+    tickets: SummaryTickets
+    documents: dict[str, str]
+    poc_decisions: PocCounts
+
+
 def loop_row(
     entry: LoopEntry,
-    readiness: LoopReadiness,
+    readiness: SummaryReadiness,
     columns: list[ListEntry],
     *,
     public_url: str | None,
     poc_marks: Sequence[PocDecisionMark] = (),
-) -> ToolResult:
+) -> LoopSummaryRow:
     """One Loop as ``loop_summaries`` shows it; ``poc_marks`` are the Loop's POC decisions and
     what is missing from a person, counted against the Loop's progress. Once every Ticket is done
     (``ALL_DONE``, ``ALL_DONE_WITHOUT_PLAN``), ``next`` also says how many of them wait for the
@@ -457,6 +540,9 @@ __all__ = [
     "ALL_DONE_WITHOUT_PLAN",
     "GOAL_CHARS",
     "LoopSummarising",
+    "LoopSummaryRow",
+    "PersonAction",
+    "SummaryTickets",
     "TicketCounts",
     "WaitingOn",
     "loop_decision_link",
@@ -465,7 +551,9 @@ __all__ = [
     "loop_tools",
     "next_decision",
     "next_step",
+    "person_action",
     "poc_summary",
+    "review_calls",
     "review_step",
     "review_waiting",
     "ticket_counts",

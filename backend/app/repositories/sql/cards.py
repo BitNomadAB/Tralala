@@ -115,6 +115,10 @@ _MANUAL = text(
     f"SELECT {sql.column_list(CARDS_COLUMNS)} FROM cards"  # noqa: S608 - from CARDS_COLUMNS
     " WHERE loop_id = :id AND kind = 'manual' ORDER BY created_at, id"
 )
+_MANUAL_OF_LOOPS = text(
+    f"SELECT {sql.column_list(CARDS_COLUMNS)} FROM cards"  # noqa: S608 - from CARDS_COLUMNS
+    " WHERE loop_id IN :ids AND kind = 'manual' ORDER BY loop_id, created_at, id"
+).bindparams(bindparam("ids", expanding=True))
 _PLANNED = text(
     f"SELECT {sql.column_list(CARDS_COLUMNS)} FROM cards"  # noqa: S608 - from CARDS_COLUMNS
     " WHERE loop_id = :id AND plan_item_id IS NOT NULL ORDER BY created_at, id"
@@ -458,6 +462,10 @@ class SqlCardRepository:
 
     def manual(self, loop_id: str) -> list[CardsRow]:
         result = self._connection.execute(_MANUAL, {"id": loop_id})
+        return [CardsRow.from_mapping(row) for row in result.mappings()]
+
+    def manual_of_loops(self, loop_ids: Sequence[str]) -> list[CardsRow]:
+        result = self._connection.execute(_MANUAL_OF_LOOPS, {"ids": list(loop_ids)})
         return [CardsRow.from_mapping(row) for row in result.mappings()]
 
     def planned(self, loop_id: str) -> list[CardsRow]:

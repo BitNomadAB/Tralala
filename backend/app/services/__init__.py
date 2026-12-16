@@ -70,6 +70,7 @@ from .subresources import ChecklistService, CommentService, LabelService
 from .templates import TemplateService
 from .ticket_returns import TicketReturnService
 from .ticket_work import TicketWorkService
+from .waiting_loops import WaitingLoopService
 from .web_errors import WebErrorService
 from .work_instructions import WorkInstructionService
 
@@ -193,6 +194,10 @@ class Services:
         # The board's own guidance to its agents: a person writes it, a key only proposes.
         self.board_reference = BoardReferenceService(self.board, self.board_store)
         self.reference_proposals = ReferenceProposalService(self.registry_store, self.board_store)
+        # The Loops that wait for a person across the boards in use: the dashboard's one read.
+        self.waiting_loops = WaitingLoopService(
+            self.settings, self.registry_store, self.board_store
+        )
         # How far an agent's work on a Loop goes in the repository; a person chooses it, and a
         # person keeps their own saved instructions to choose from.
         self.loop_work_instruction = LoopWorkInstructionService(self.board, self.board_store)

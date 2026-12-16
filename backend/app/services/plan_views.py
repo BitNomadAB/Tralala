@@ -7,6 +7,7 @@ plan and readiness routes return.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import NotRequired, Protocol, TypedDict
 
 from pydantic import JsonValue
@@ -148,12 +149,18 @@ class OpenDeliveryTicket(TypedDict):
     archived_at: str | None
 
 
-class LoopReadiness(Readiness):
-    """Readiness as the Loop answers it: the plan's Tickets, the Tickets added by hand (the work
-    outside the plan, or all of a Loop without one) and the delivery Tickets that are not
-    completed."""
+class SummaryReadiness(Readiness):
+    """Readiness as a Loop's summary reads it (``agent_tools_loops.loop_row``): the plan's
+    Tickets and the Tickets added by hand (the work outside the plan, or all of a Loop without
+    one)."""
 
     unplanned: list[UnplannedTicket]
+
+
+class LoopReadiness(SummaryReadiness):
+    """Readiness as the Loop answers it: what its summary reads, and the delivery Tickets that are
+    not completed."""
+
     open_delivery: list[OpenDeliveryTicket]
 
 
@@ -193,6 +200,12 @@ def unplanned_tickets(repos: BoardRepositories, loop: LoopsRow) -> list[Unplanne
     outside the plan of a Loop that has one, and every Ticket of a Loop without a plan. No plan
     blocks them, so ``ticket_state`` gives each one's state from its own wait: ``None`` once it is
     completed, and ``not_done`` when the Loop was closed without it."""
+    return unplanned_of(loop, repos.cards.manual(loop.id))
+
+
+def unplanned_of(loop: LoopsRow, manual: Sequence[CardsRow]) -> list[UnplannedTicket]:
+    """``unplanned_tickets`` from the Loop's manual cards as ``CardRepository.manual`` reads
+    them."""
     closed = loop_closed(loop)
     return [
         {
@@ -210,7 +223,7 @@ def unplanned_tickets(repos: BoardRepositories, loop: LoopsRow) -> list[Unplanne
                 loop_closed=closed,
             ),
         }
-        for card in repos.cards.manual(loop.id)
+        for card in manual
     ]
 
 
