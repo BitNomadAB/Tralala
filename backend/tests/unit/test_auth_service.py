@@ -978,11 +978,13 @@ def test_two_enabled_accounts_of_one_name_sign_in_as_the_oldest(registry: Regist
         "user-old", password_hash=hashed(MEMBER_PASSWORD)
     )
 
-    with registry.store.reader() as repos:
-        found = repos.users.enabled_by_name("Bob")
+    registry.state.actors[MEMBER_ID] = registry.state.actors[MEMBER_ID].__replace__(
+        disabled_at=EARLIER
+    )
 
-    assert found is not None
-    assert found.actor.id == "user-old"
+    result = registry.service.login("Bob", MEMBER_PASSWORD)
+
+    assert result["actor"]["id"] == "user-old"
 
 
 def test_the_sign_in_lookup_by_name_names_its_order() -> None:

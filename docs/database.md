@@ -206,7 +206,7 @@ Two independent Alembic chains live under `backend/migrations`:
 
 | Chain | Database | Version table | Head (current) |
 | --- | --- | --- | --- |
-| `registry` | `data/registry.sqlite` | `alembic_version` | `0026_credential_changes` |
+| `registry` | `data/registry.sqlite` | `alembic_version` | `0027_unique_enabled_user_names` |
 | `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0035_discussion_message_edits` |
 
 - The baseline revisions (`0001_registry_initial`, `0001_board_initial`) reproduce the schema that

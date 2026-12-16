@@ -69,8 +69,8 @@ _USER = (
     " FROM actors a JOIN user_credentials c ON c.actor_id = a.id"
 )
 _USER_BY_ID = text(f"{_USER} WHERE a.id = :id AND a.type = 'user'")
-# One row since ``ux_actors_enabled_user_name``; the order is what an installation that still
-# held two got until its upgrade: the oldest account.
+# One row since ``ux_actors_enabled_user_name``. The order only says which of two a database
+# from before that index answers until it is upgraded.
 _ENABLED_USER_BY_NAME = text(
     f"{_USER} WHERE a.name = :name AND a.type = 'user' AND a.disabled_at IS NULL"
     " ORDER BY a.created_at, a.id"

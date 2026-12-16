@@ -13,6 +13,7 @@ disabling the other. The index compares names as sign-in does, case-sensitively.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
@@ -23,6 +24,8 @@ revision: str = "0027_unique_enabled_user_names"
 down_revision: str | None = "0026_credential_changes"
 branch_labels: Sequence[str] | None = None
 depends_on: Sequence[str] | None = None
+
+logger = logging.getLogger("tralala.migrations")
 
 _SHADOWED = sa.text(
     "SELECT id FROM ("
@@ -59,6 +62,11 @@ def _disable_shadowed_accounts() -> None:
     bind.execute(_REVOKE_KEYS, {"ids": shadowed, "now": now})
     bind.execute(_REVOKE_SESSIONS, {"ids": shadowed, "now": now})
     bind.execute(_DISABLE, {"ids": shadowed + key_actors, "now": now})
+    # The one trace of who was switched off: ids only, never a user name.
+    logger.warning(
+        "duplicate_user_names_disabled",
+        extra={"actor_ids": shadowed, "revoked_key_actors": len(key_actors)},
+    )
 
 
 def upgrade() -> None:
