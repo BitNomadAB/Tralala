@@ -15,6 +15,7 @@ import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { useBoards, useDiscussionInbox, useWaitingLoops } from "@/lib/queries";
+import { shownOf } from "@/lib/shownOf";
 import { useDashboardTools } from "@/webmcp/useWebMcp";
 import { BoardGrid } from "./BoardGrid";
 import { groupBoards, tileLoops, waitingRows } from "./boardSummaries";
@@ -54,6 +55,8 @@ export function DashboardPage() {
   // counts each board's Loops for its tile.
   const waiting = useWaitingLoops();
   const boards = data?.items ?? [];
+  // The server sends a page of boards: when it counts more, the list says so.
+  const cut = shownOf(boards.length, data?.meta?.total, "boards");
   const { inUse, readOnly } = groupBoards(boards);
   const filtered = status !== "";
   useAnnounceResults(
@@ -187,6 +190,7 @@ export function DashboardPage() {
         ) : (
           <BoardGrid label="Boards" boards={inUse} {...tiles} />
         )}
+        {cut ? <p className="m-0 text-xs text-[var(--foreground-faint)]">{cut}</p> : null}
       </section>
 
       {readOnly.length > 0 ? (
