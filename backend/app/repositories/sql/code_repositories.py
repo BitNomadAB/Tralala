@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import IntegrityError
 
 from ...core import sql
 from ...db import values
@@ -21,6 +22,7 @@ from ..code_repositories import (
     MirrorRecord,
     RepositoryChanges,
 )
+from ..errors import ConstraintViolationError
 
 _BOARD = "board__"
 
@@ -115,6 +117,12 @@ class SqlCodeRepositoryRepository:
         return result.first() is not None
 
     def add(self, row: RepositoriesRow) -> None:
+        try:
+            self._add(row)
+        except IntegrityError as exc:
+            raise ConstraintViolationError(str(exc.orig)) from exc
+
+    def _add(self, row: RepositoriesRow) -> None:
         self._connection.execute(
             _ADD_REPOSITORY,
             {
@@ -145,7 +153,10 @@ class SqlCodeRepositoryRepository:
             "UPDATE repositories"  # noqa: S608 - from REPOSITORY_EDITABLE
             f" SET {assignments} WHERE id = :id"
         )
-        self._connection.execute(statement, {**changes, "id": repository_id})
+        try:
+            self._connection.execute(statement, {**changes, "id": repository_id})
+        except IntegrityError as exc:
+            raise ConstraintViolationError(str(exc.orig)) from exc
 
     def record_check(self, repository_id: str, *, status: str, detail: str, now: str) -> None:
         parameters = {"now": now, "status": status, "detail": detail, "id": repository_id}

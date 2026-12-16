@@ -1222,12 +1222,17 @@ class FakeCodeRepositoryRepository:
     def add(self, row: RepositoriesRow) -> None:
         if row.id in self._state.code_repositories:
             raise ConstraintError(f"repositories.id {row.id} exists")
+        if self.url_taken(row.url):
+            raise ConstraintViolationError("repositories.url is unique")
         self._state.code_repositories[row.id] = row
 
     def update(self, repository_id: str, changes: RepositoryChanges) -> None:
         row = self._state.code_repositories.get(repository_id)
-        if row is not None:
-            self._state.code_repositories[repository_id] = row.__replace__(**changes)
+        if row is None:
+            return
+        if "url" in changes and self.url_taken(changes["url"], other_than=repository_id):
+            raise ConstraintViolationError("repositories.url is unique")
+        self._state.code_repositories[repository_id] = row.__replace__(**changes)
 
     def record_check(self, repository_id: str, *, status: str, detail: str, now: str) -> None:
         row = self._state.code_repositories.get(repository_id)

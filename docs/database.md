@@ -31,7 +31,7 @@ then sees what the first committed, instead of failing with `database is locked`
 | `board_templates` | Reusable board templates: id, name (unique, case-insensitive), description, `lists_json`, `labels_json`, timestamps |
 | `work_instructions` (STRICT) | A person's saved work instructions (revision `0024_work_instructions`): `id`, `actor_id` → actors (CASCADE: the list is the person's own and goes with the account), `name` (TEXT COLLATE NOCASE), `text`, `created_at`, `updated_at`; UNIQUE `actor_id, name`, which also serves the foreign key, so a name is a person's once, case-insensitive. At most 20 per person, a name of 1 to 60 characters on one line and a text of 1 to 1 000, held by `services/work_instructions.py`. A Loop copies the text into its own `loops.work_instruction_json` and never refers to a row here |
 | `role_templates` | Central AI role definitions: name (unique), description, `system_prompt`, `default_system_prompt` (factory copy), `built_in`, `builtin_key` (unique), timestamps, `scope` (`board` by default, `organisation` for the profiles that answer the global threads) |
-| `repositories` | The code repositories boards are about: `id`, `name`, `provider` (CHECK `github`, `git_https`), `url`, `branch`, the sealed read-only token (`token_ciphertext`, `token_hint`), `enabled`, the last check (`last_checked_at`, `last_check_status`, `last_check_detail`), timestamps and, for a mirror, `default_branch`, `last_sha`, `fetched_at`, `mirror_bytes`, `mirror_error` |
+| `repositories` | The code repositories boards are about: `id`, `name`, `provider` (CHECK `github`, `git_https`), `url` (unique index `ux_repositories_url`, compared exactly; one repository per URL, and an add or edit that another request beat answers `409 repository_duplicate`), `branch`, the sealed read-only token (`token_ciphertext`, `token_hint`), `enabled`, the last check (`last_checked_at`, `last_check_status`, `last_check_detail`), timestamps and, for a mirror, `default_branch`, `last_sha`, `fetched_at`, `mirror_bytes`, `mirror_error` |
 | `board_repositories` | Which repositories a board is about: `board_id` → boards (CASCADE), `repository_id` → repositories (CASCADE), `created_at`, `focus_paths` and `exclude_paths` (JSON lists of globs, `[]` by default) (PK `board_id`, `repository_id`; index `repository_id`) |
 | `board_agents` | Which agents work on a board: `board_id` → boards (CASCADE), `agent_id` → agents (CASCADE), `created_at` (PK `board_id`, `agent_id`; index `agent_id`). On the global board only agents whose role has the scope `organisation` |
 | `agents` | AI agent identities: name (unique), role reference, optional prompt override, connection type/URL/model, encrypted API key + hint, sampling limits, enabled flag, last test result, `supports_json_schema` (0/1, written by every connection test: the model answered a call that asked for a JSON schema as the answer's format, so generations send one) and `supports_tools` (0/1, written by every connection test: the model answered a call offering one dummy tool with a call to it, so a run may give it tools) |
@@ -60,6 +60,13 @@ named CHECK, every existing board 0) and the partial unique index `ux_boards_glo
 itself refuses a second global board; the application creates the board at start when it is
 missing. `0022_board_work` adds `board_work`, `0023_private_log` adds `log_entries` and
 `log_settings`, and `0024_work_instructions` adds `work_instructions`.
+
+Registry revision `0028_unique_repository_urls` adds `ux_repositories_url`. Of the repositories an
+installation already held under one URL, one stays as it was (an enabled one before a disabled one,
+then the oldest); each other one is disabled and its URL gets `#duplicate-<id>` appended, so it
+stays in the list with its name, token and links until an administrator deletes it, and a board
+that linked only such a duplicate is linked to the one that stays, with the same paths. The
+warning `duplicate_repository_urls_set_aside` names the ids; nothing is deleted.
 
 `board_stats` and `board_work` rows cascade from `boards`, so deleting a board removes its counters
 and who worked with it.
@@ -227,7 +234,7 @@ Two independent Alembic chains live under `backend/migrations`:
 
 | Chain | Database | Version table | Head (current) |
 | --- | --- | --- | --- |
-| `registry` | `data/registry.sqlite` | `alembic_version` | `0027_unique_enabled_user_names` |
+| `registry` | `data/registry.sqlite` | `alembic_version` | `0028_unique_repository_urls` |
 | `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0037_card_value_checks` |
 
 - The baseline revisions (`0001_registry_initial`, `0001_board_initial`) reproduce the schema that

@@ -44,6 +44,7 @@ from ..core.secrets import (
 )
 from ..db.generated.registry import RepositoriesRow
 from ..repositories.code_repositories import MirrorRecord, RepositoryChanges
+from ..repositories.errors import ConstraintViolationError
 from ..repositories.registry import RegistryUnitOfWork
 from ..schemas.boards import RepositoryPaths
 from ..schemas.repositories import RepositoryCreate, RepositoryUpdate
@@ -134,6 +135,12 @@ def _size_kb(value: JsonValue) -> int:
     if isinstance(value, (list, dict)):
         raise TypeError(f"size is not a number: {type(value).__name__}")
     return int(value)
+
+
+def _duplicate() -> Conflict:
+    """A URL another repository has: found by the look before a write, or refused by the unique
+    index when another request wrote it in between."""
+    return Conflict("That repository is already in the list", code="repository_duplicate")
 
 
 def _new_id() -> str:
@@ -416,9 +423,13 @@ class RepositoryService:
         with self.store.reader() as repos:
             duplicate = repos.code_repositories.url_taken(row.url)
         if duplicate:
-            raise Conflict("That repository is already in the list", code="repository_duplicate")
-        with self.store.writer() as repos:
-            repos.code_repositories.add(row)
+            raise _duplicate()
+        try:
+            with self.store.writer() as repos:
+                repos.code_repositories.add(row)
+        except ConstraintViolationError as exc:
+            # Another request added the URL after the look above; the unique index refused it.
+            raise _duplicate() from exc
         logger.info(
             "repository_created",
             extra={
@@ -448,9 +459,7 @@ class RepositoryService:
             with self.store.reader() as repos:
                 duplicate = repos.code_repositories.url_taken(url, other_than=repository_id)
             if duplicate:
-                raise Conflict(
-                    "That repository is already in the list", code="repository_duplicate"
-                )
+                raise _duplicate()
         if payload.branch is not None:
             changes["branch"] = payload.branch.strip() or None
             self._require_branch(current.provider, changes["branch"])
@@ -462,8 +471,11 @@ class RepositoryService:
         elif payload.clear_token:
             changes["token_ciphertext"] = None
             changes["token_hint"] = None
-        with self.store.writer() as repos:
-            repos.code_repositories.update(repository_id, changes)
+        try:
+            with self.store.writer() as repos:
+                repos.code_repositories.update(repository_id, changes)
+        except ConstraintViolationError as exc:
+            raise _duplicate() from exc
         return self.get(repository_id)
 
     def delete(self, actor: ActorContext, repository_id: str) -> bool:
