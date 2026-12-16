@@ -13,7 +13,6 @@ from .common import (
     Id,
     LongText,
     Name,
-    OutModel,
     Priority,
     StrictModel,
     Summary,
@@ -175,19 +174,6 @@ class CardMove(StrictModel):
     version: int = Field(ge=1)
     list_id: Id
     position: int = Field(ge=0, description="Target index within the destination list")
-
-
-class CardTransfer(StrictModel):
-    version: int = Field(ge=1)
-    target_board_id: Id
-    target_list_id: Id
-
-    @field_validator("target_list_id")
-    @classmethod
-    def _not_empty(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("target_list_id must not be empty")
-        return value
 
 
 class BulkCardCreate(StrictModel):
@@ -359,14 +345,6 @@ class SearchHitOut(TicketFieldsOut):
     loop_key: str
     loop_name: str
     board_name: str | None = None
-
-
-class CardListOut(OutModel):
-    items: list[CardOut]
-    total: int
-    limit: int
-    offset: int
-    has_more: bool
 
 
 class BulkFailureOut(DeclaredOutModel):

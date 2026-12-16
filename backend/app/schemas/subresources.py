@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pydantic import Field
 
-from .common import CommentText, DeclaredOutModel, Id, Name, OutModel, StrictModel
+from .common import CommentText, DeclaredOutModel, Name, OutModel, StrictModel
 
 
 class LabelOut(DeclaredOutModel):
@@ -144,7 +144,3 @@ class ActivityOut(OutModel):
     request_id: str | None = None
     timestamp: str
     changes: dict[str, object] | None = None
-
-
-class IdRef(StrictModel):
-    id: Id

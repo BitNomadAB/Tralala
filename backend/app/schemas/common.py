@@ -50,10 +50,6 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
 
 
-class OrmModel(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-
 class OutModel(BaseModel):
     """Response model: documented in OpenAPI while tolerating additive fields."""
 
@@ -87,10 +83,3 @@ class DeclaredSparseOutModel(DeclaredOutModel):
             for name, value in answered.items()
             if name not in self.given_only or name in self.model_fields_set
         }
-
-
-class Page(BaseModel):
-    total: int
-    limit: int
-    offset: int
-    has_more: bool

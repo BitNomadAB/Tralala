@@ -439,14 +439,6 @@ class ReadinessOut(OutModel):
     )
 
 
-class ChangePreviewOut(OutModel):
-    added: list[dict[str, object]] = Field(default_factory=list[dict[str, object]])
-    changed: list[dict[str, object]] = Field(default_factory=list[dict[str, object]])
-    retained: list[dict[str, object]] = Field(default_factory=list[dict[str, object]])
-    superseded: list[dict[str, object]] = Field(default_factory=list[dict[str, object]])
-    revalidation_required: list[dict[str, object]] = Field(default_factory=list[dict[str, object]])
-
-
 class HumanConfirmation(StrictModel):
     version: int = Field(ge=1)
     note: ShortText = ""

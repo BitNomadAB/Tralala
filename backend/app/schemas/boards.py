@@ -11,7 +11,6 @@ from .common import (
     Id,
     LongText,
     Name,
-    OutModel,
     StrictModel,
 )
 
@@ -286,14 +285,6 @@ class BackupRestoredOut(DeclaredSparseOutModel):
     attachments: RestoredFilesOut
     verification: BoardValidationOut
     warning: str | None = None
-
-
-class BoardListOut(OutModel):
-    items: list[BoardOut]
-    total: int
-    limit: int
-    offset: int
-    has_more: bool
 
 
 class BoardDelete(StrictModel):

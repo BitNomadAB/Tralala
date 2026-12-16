@@ -19,7 +19,7 @@ from app.schemas.common import OutModel, StrictModel
 from app.schemas.loops import AnalysisPayload, GenerationRequest, QaInstructions
 
 # Response shapes that are neither requests nor `OutModel`s; nothing parses a request with them.
-RESPONSE_SHAPES = {"OrmModel", "Page", "Envelope", "ErrorBody", "ErrorEnvelope"}
+RESPONSE_SHAPES = {"Envelope", "ErrorBody", "ErrorEnvelope"}
 
 
 def _schema_models() -> list[type[BaseModel]]:
