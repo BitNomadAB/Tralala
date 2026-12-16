@@ -741,6 +741,10 @@ class FakeDiscussionRoundRepository:
         ]
         return max(rows, key=lambda entry: (entry[0], entry[1]))[2] if rows else None
 
+    def newest_for_threads(self, discussion_ids: Sequence[str]) -> dict[str, DiscussionRoundsRow]:
+        found = {key: self.newest_for_thread(key) for key in discussion_ids}
+        return {key: row for key, row in found.items() if row is not None}
+
     def add(self, row: DiscussionRoundsRow) -> None:
         self._state.rounds.append(row)
 

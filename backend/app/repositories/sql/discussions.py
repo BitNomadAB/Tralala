@@ -851,6 +851,11 @@ _NEWEST_ROUND = text(
     f"SELECT {_ROUNDS} FROM discussion_rounds"  # noqa: S608 - generated
     " WHERE discussion_id = :id ORDER BY created_at DESC, rowid DESC LIMIT 1"
 )
+_NEWEST_ROUNDS = text(
+    f"SELECT {_ROUNDS} FROM discussion_rounds r"  # noqa: S608 - generated
+    " WHERE r.discussion_id IN :ids AND r.id = (SELECT n.id FROM discussion_rounds n"
+    "   WHERE n.discussion_id = r.discussion_id ORDER BY n.created_at DESC, n.rowid DESC LIMIT 1)"
+).bindparams(bindparam("ids", expanding=True))
 _ADD_ROUND = text(
     "INSERT INTO discussion_rounds (id, discussion_id, run_id, round_number, status, answers, "
     "failures, repeats, tokens_used, elapsed_ms, created_at, finished_at, synthesis_json) VALUES "
@@ -937,6 +942,14 @@ class SqlDiscussionRoundRepository:
     def newest_for_thread(self, discussion_id: str) -> DiscussionRoundsRow | None:
         row = self._connection.execute(_NEWEST_ROUND, {"id": discussion_id}).mappings().first()
         return None if row is None else DiscussionRoundsRow.from_mapping(row)
+
+    def newest_for_threads(self, discussion_ids: Sequence[str]) -> dict[str, DiscussionRoundsRow]:
+        if not discussion_ids:
+            return {}
+        parameters = {"ids": list(discussion_ids)}
+        result = self._connection.execute(_NEWEST_ROUNDS, parameters).mappings()
+        rows = [DiscussionRoundsRow.from_mapping(row) for row in result]
+        return {row.discussion_id: row for row in rows}
 
     def add(self, row: DiscussionRoundsRow) -> None:
         self._connection.execute(_ADD_ROUND, asdict(row))

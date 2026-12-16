@@ -4,6 +4,7 @@ import { NO_ASKABLE_AGENT } from "@/features/discussions/inboxRules";
 import { formatDateTime } from "@/lib/utils";
 import { CARD_ID, ticketCard } from "./msw/cards";
 import { discussion, DISCUSSION_ID, QUESTION } from "./msw/discussions";
+import { server } from "./msw/server";
 import { MEMBER } from "./msw/session";
 import { ASKABLE, askedThread, ticketThread } from "./msw/ticketDiscussions";
 import { LOOP_URL as DISCUSSION_LOOP_URL, renderDiscussion } from "./renderDiscussion";
@@ -64,6 +65,23 @@ describe("the Ticket's Discussions tab", () => {
       `Agents are answeringQuestion t-running?Waits for the agentst-runnin · Opened by ${MEMBER.name} (person) · ${ASKED} · 5 replies`,
       `Yes, with conditionsQuestion t-decided?Vetoed by Grace Hoppert-decide · Opened by ${MEMBER.name} (person) · ${ASKED} · 5 replies`,
     ]);
+  });
+
+  it("reads the threads with their verdicts in one request, never one per thread", async () => {
+    const seen: string[] = [];
+    const record = ({ request }: { request: Request }) => {
+      const path = new URL(request.url).pathname;
+      if (path.includes("/discussions")) seen.push(path);
+    };
+    server.events.on("request:start", record);
+    try {
+      const { user } = await renderTicket(ticketCard(), LOOP_URL, { discussions: THREADS });
+      const list = await openTab(user, 4);
+      expect(within(list).getAllByText("Yes, with conditions")).toHaveLength(3);
+      expect(seen.filter((path) => path.includes("/discussions/"))).toEqual([]);
+    } finally {
+      server.events.removeListener("request:start", record);
+    }
   });
 
   it("opens a row's discussion in the Ticket's dialog over the Kanban", async () => {

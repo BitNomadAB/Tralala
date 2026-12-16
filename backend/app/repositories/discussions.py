@@ -438,6 +438,11 @@ class DiscussionRoundRepository(Protocol):
         """The thread's latest round over all its runs, the one whose synthesis is current."""
         ...
 
+    def newest_for_threads(self, discussion_ids: Sequence[str]) -> dict[str, DiscussionRoundsRow]:
+        """``newest_for_thread`` for every thread named, in one read, by thread id; a thread
+        without a round is not in it."""
+        ...
+
     def add(self, row: DiscussionRoundsRow) -> None: ...
 
 

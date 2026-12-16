@@ -16,6 +16,7 @@ from ..db.generated.board import (
     DiscussionMessagesRow,
     DiscussionOutcomesRow,
     DiscussionParticipantsRow,
+    DiscussionRoundsRow,
     DiscussionThreadsRow,
 )
 from ..db.generated.registry import BoardsRow
@@ -248,6 +249,15 @@ def resolve_ticket(repos: BoardRepositories, reference: str) -> CardsRow:
     return card
 
 
+def round_synthesis(newest: DiscussionRoundsRow | None) -> dict[str, object] | None:
+    """The decision support of a thread's newest round (the suggested verdict and who stands on
+    which side), with the round's id; ``None`` before a round or without a stored synthesis."""
+    if newest is None:
+        return None
+    stored = read_synthesis(newest.synthesis_json)
+    return None if stored is None else {**stored, "round_id": newest.id}
+
+
 def detail(
     repos: BoardRepositories,
     thread: DiscussionThreadsRow,
@@ -257,11 +267,7 @@ def detail(
     the thread's own, oldest first) and where each participant stands, the decision support of
     the newest round, and the runs."""
     participants = repos.participants.for_thread(thread.id)
-    newest = repos.rounds.newest_for_thread(thread.id)
-    synthesis: dict[str, object] | None = None
-    if newest is not None:
-        stored = read_synthesis(newest.synthesis_json)
-        synthesis = None if stored is None else {**stored, "round_id": newest.id}
+    synthesis = round_synthesis(repos.rounds.newest_for_thread(thread.id))
     runs: list[RunEntry] = recent_runs(repos, thread.id)
     refs = {
         card_id: repos.cards.get(card_id)
@@ -707,7 +713,11 @@ class DiscussionService:
                     silent_before=silent_before(now),
                 )
             unread = unread_for(repos, reader, threads)
-            replies = repos.messages.replies([thread.id for thread in threads]) if threads else {}
+            ids = [thread.id for thread in threads]
+            replies = repos.messages.replies(ids) if threads else {}
+            # Each thread's newest round, read once for the page: the verdict and the sides a
+            # Ticket's Discussions tab shows without reading every thread's detail.
+            rounds = repos.rounds.newest_for_threads(ids) if threads else {}
             entries: list[DiscussionEntry] = []
             for thread in threads:
                 entry = serialize(
@@ -717,6 +727,7 @@ class DiscussionService:
                     unread=thread.id in unread,
                     replies=replies.get(thread.id, NO_REPLIES),
                 )
+                entry["synthesis"] = round_synthesis(rounds.get(thread.id))
                 if on_global:
                     entry["roles"] = read_roles(repos, thread.id)
                     entry["route"] = route_view(thread)
