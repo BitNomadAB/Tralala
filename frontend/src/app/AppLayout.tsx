@@ -77,7 +77,7 @@ export function AppLayout({ pending = false }: { pending?: boolean | undefined }
             <TralalaLogo className="h-7" />
             <span className="text-sm font-semibold text-[var(--foreground)]">Tralala</span>
           </NavLink>
-          <nav className="flex flex-wrap items-center gap-1 text-sm">
+          <nav aria-label="Main" className="flex flex-wrap items-center gap-1 text-sm">
             <NavLink
               to="/"
               end
