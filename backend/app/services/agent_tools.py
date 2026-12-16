@@ -77,6 +77,7 @@ from .agent_tools_private_threads import (
 )
 from .agent_tools_read import (
     DECISION_LINK_RULE,
+    INFORMATION_RULE,
     NOTICES_RULE,
     REPORT_RULE,
     ToolArguments,
@@ -233,7 +234,7 @@ def tool_catalog() -> dict[str, AgentTool]:
                 "newest 50 attachments (read_attachment reads a text one), current column, "
                 "version, the keys of the POC decisions recorded on it (poc_decisions), "
                 "returned (why a person sent the work back from review, who and when; null "
-                "unless it was) and the actions that are allowed right now."
+                "unless it was) and the actions that are allowed right now. " + INFORMATION_RULE
             ),
             scopes=("cards:read",),
             input_schema=_object(
@@ -790,6 +791,7 @@ __all__ = [
     "FASTTRACK_DECIDE_RULE",
     "FOR_AI_DESCRIPTION",
     "FOR_YOU_DESCRIPTION",
+    "INFORMATION_RULE",
     "NOTICES_RULE",
     "NO_INPUT",
     "OBSTACLE_RULE",

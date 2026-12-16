@@ -21,7 +21,13 @@ from typing import TYPE_CHECKING, Protocol
 
 from ..core.context import ActorContext
 from .agent_tools_documents import MAX_START_LINE, PAGE_CHARS, text_page
-from .agent_tools_read import ToolArguments, ToolResult, _require, _whole_number
+from .agent_tools_read import (
+    INFORMATION_RULE,
+    ToolArguments,
+    ToolResult,
+    _require,
+    _whole_number,
+)
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
 from .attachments import attachment_summary, is_text
 
@@ -123,7 +129,8 @@ def attachment_tools(board_id: ArgumentSchema, card_id: ArgumentSchema) -> list[
                 f"at most {PAGE_CHARS} characters, with continue_from for the rest, as "
                 "read_document does; one that is not valid UTF-8 is refused "
                 "(attachment_not_text). Any other file answers its metadata and the REST route "
-                "that downloads its bytes with the same key, never its content."
+                "that downloads its bytes with the same key, never its content. "
+                + INFORMATION_RULE
             ),
             scopes=("cards:read",),
             input_schema=object_schema(
