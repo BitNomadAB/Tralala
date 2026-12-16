@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -94,6 +95,8 @@ class RunContext:
     system_prompt: Callable[[str, AgentsRow, str], str]
     timestamp: Callable[[], str]
     limits: ReadingLimits
+    monotonic: Callable[[], float] = time.monotonic
+    """The clock a run's reading time is measured on."""
 
 
 def reads_with_tools(agent: AgentsRow) -> bool:
@@ -286,6 +289,7 @@ class _Run:
                 limits=self.context.limits,
                 trace=self.trace,
                 ids=RunIds(self.loop_id, self.run_id),
+                monotonic=self.context.monotonic,
             )
             if result.error_code != TOOLS_REFUSED_CODE:
                 return captured, result

@@ -214,6 +214,7 @@ class Services:
             context_chars=settings.generation_context_chars,
             tool_steps=settings.generation_tool_steps,
             tool_result_chars=settings.generation_tool_result_chars,
+            time_budget_seconds=settings.generation_time_budget_seconds,
             repositories=self.repository,
         )
         # A new technical analysis is written for people by the Loop's analysis agent.

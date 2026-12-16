@@ -6,14 +6,17 @@ read-only tools (``repo_workspace``): it reads what the request needs, as often 
 run ends when it answers without a tool call. That answer goes through the same parse and repair
 rounds as a single call (``loop_generation_ask``).
 
-Two kinds of limit remain, and both are settings, not rules the model is told to obey:
+Three kinds of limit remain, and all are settings, not rules the model is told to obey:
 
 - *security*: the tools only read an in-memory index of the commit's archive; nothing from a
   repository is executed or written, and its text is data;
 - *the model's context window*: one tool answer is at most ``tool_result_chars`` characters (a long
   file comes in parts), the conversation stays under ``context_chars`` by setting the oldest tool
   answers aside (the model can read them again), and at most ``tool_steps`` tool calls are answered
-  before the model is asked for its answer.
+  before the model is asked for its answer;
+- *the run's time*: once the reading has taken ``time_budget_seconds`` of wall-clock time, checked
+  before each call, the model is asked for its answer the same way, so two slow runs cannot hold
+  every board's generation for hours (0 sets no limit).
 
 Every tool call, every note the model writes beside one, every repair round and every limit that
 applies is a step of the run's process tree (``loop_generation_trace``), written as it happens.
@@ -21,7 +24,8 @@ applies is a step of the run's process tree (``loop_generation_trace``), written
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 
 from pydantic import JsonValue, ValidationError
@@ -62,11 +66,18 @@ from .runtime_tools import (
 )
 
 TOOLS_REFUSED_CODE = "tools_refused"
-# The defaults of TRALALA_GENERATION_TOOL_STEPS and TRALALA_GENERATION_TOOL_RESULT_CHARS.
+# The defaults of TRALALA_GENERATION_TOOL_STEPS, TRALALA_GENERATION_TOOL_RESULT_CHARS and
+# TRALALA_GENERATION_TIME_BUDGET_SECONDS.
 DEFAULT_TOOL_STEPS = 60
 DEFAULT_TOOL_RESULT_CHARS = 60_000
+DEFAULT_TIME_BUDGET_SECONDS = 3600
 STEP_LIMIT_REQUEST = (
     "You have made the {steps} tool calls this run allows. Answer now with the JSON object alone, "
+    "without a tool call, from what you have read; put what you could not read under "
+    "open_questions."
+)
+TIME_LIMIT_REQUEST = (
+    "This run's time for reading is up ({seconds} seconds). Answer now with the JSON object alone, "
     "without a tool call, from what you have read; put what you could not read under "
     "open_questions."
 )
@@ -83,11 +94,13 @@ class ReadingLimits:
     """The context window's settings: the conversation's characters
     (``TRALALA_GENERATION_CONTEXT_CHARS``), the tool calls one run answers
     (``TRALALA_GENERATION_TOOL_STEPS``) and the characters of one tool answer
-    (``TRALALA_GENERATION_TOOL_RESULT_CHARS``)."""
+    (``TRALALA_GENERATION_TOOL_RESULT_CHARS``); and the wall-clock seconds the reading may take
+    (``TRALALA_GENERATION_TIME_BUDGET_SECONDS``, 0 for no limit)."""
 
     context_chars: int
     tool_steps: int
     tool_result_chars: int
+    time_budget_seconds: int = DEFAULT_TIME_BUDGET_SECONDS
 
 
 def workspace_tools() -> list[ToolDefinition]:
@@ -236,8 +249,10 @@ def read_and_answer(
     limits: ReadingLimits,
     trace: RunTrace,
     ids: RunIds | None = None,
+    monotonic: Callable[[], float] = time.monotonic,
 ) -> Outcome:
-    """Let the model read until it answers, then check the answer like a single call's."""
+    """Let the model read until it answers, then check the answer like a single call's; the
+    run's time is measured on ``monotonic`` from here."""
     files = workspace.list_files()
     request = user_message(captured, budget_chars=limits.context_chars, repository_files=files.text)
     trace.add(
@@ -258,6 +273,8 @@ def read_and_answer(
         messages=[{"role": "user", "content": request}],
         labels=context_labels(captured),
         ids=ids,
+        monotonic=monotonic,
+        started=monotonic(),
     )
     return reading.run()
 
@@ -279,6 +296,9 @@ class _Reading:
     """The board's label names the run was given; a RoadMap names no other."""
     ids: RunIds | None = None
     """The run, for the log lines of its repair rounds."""
+    monotonic: Callable[[], float] = time.monotonic
+    started: float = 0.0
+    """When the reading started, on ``monotonic``."""
     usage: dict[str, int] = field(default_factory=dict[str, int])
     model: str | None = None
     calls_made: int = 0
@@ -290,6 +310,7 @@ class _Reading:
     def run(self) -> Outcome:
         tools = workspace_tools()
         while not self.trace.cancelled:
+            self._watch_time()
             self._fit()
             completion = self.call_completion(
                 self.settings,
@@ -374,6 +395,23 @@ class _Reading:
                 {"role": "user", "content": STEP_LIMIT_REQUEST.format(steps=steps)}
             )
         return None
+
+    def _watch_time(self) -> None:
+        """Before each call: once the reading has taken the run's time, ask for the answer, as
+        the step limit does."""
+        budget = self.limits.time_budget_seconds
+        if self.final or budget <= 0 or self.monotonic() - self.started <= budget:
+            return
+        self.final = True
+        self.trace.add(
+            "repository",
+            "limit",
+            f"Reached the {budget} seconds this run allows for reading; "
+            "asked the model for its answer now",
+        )
+        self.messages.append(
+            {"role": "user", "content": TIME_LIMIT_REQUEST.format(seconds=budget)}
+        )
 
     def _check(self, text: str) -> Outcome | None:
         written = "a corrected answer" if self.repairs else "its answer"

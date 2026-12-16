@@ -123,6 +123,10 @@ class Settings(BaseSettings):
     generation_tool_steps: int = 60
     # The most characters one tool answer sends the model; a longer file comes in parts.
     generation_tool_result_chars: int = 60_000
+    # The wall-clock seconds such a model may spend reading, checked before each call; then it is
+    # asked for its answer, as after its last tool call. Generous for a slow local model; 0 sets
+    # no limit.
+    generation_time_budget_seconds: int = 3600
     # Git over HTTPS (the repository provider ``git_https``): the host names a mirror may fetch
     # from, comma-separated. A repository on any other host is refused when it is added and again
     # before every fetch.

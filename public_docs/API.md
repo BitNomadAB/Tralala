@@ -675,9 +675,11 @@ in-memory index of the commit's archive with the same filters. Every path starts
 name. The model calls them as often as it needs, and the run ends when it answers without a tool
 call; that answer gets the same schema check and up to two repair rounds. `response_format` is not
 sent beside the tools, because a provider that holds the answer to a schema can no longer call a
-tool; the prompt and the repair rounds hold the answer to it instead. Three settings bound the
+tool; the prompt and the repair rounds hold the answer to it instead. Four settings bound the
 conversation: `TRALALA_GENERATION_TOOL_STEPS` (default 60) tool calls per run, after which the model
-is asked for its answer with `tool_choice: "none"`; `TRALALA_GENERATION_TOOL_RESULT_CHARS` (default
+is asked for its answer with `tool_choice: "none"`; `TRALALA_GENERATION_TIME_BUDGET_SECONDS`
+(default 3600, `0` for none) seconds of reading, checked before each call, after which it is asked
+the same way; `TRALALA_GENERATION_TOOL_RESULT_CHARS` (default
 60 000) characters per tool answer, so a long file comes in parts; and
 `TRALALA_GENERATION_CONTEXT_CHARS` for the whole conversation, which sets the oldest tool answers
 aside first. A provider that refuses the tools on the first call (an error starting
