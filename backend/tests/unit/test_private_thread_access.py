@@ -10,7 +10,7 @@ every private thread. One test per path; the names say which.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 import pytest
@@ -133,7 +133,7 @@ def same_as_missing(call: Callable[[str], object], private: str) -> None:
     assert hidden == (404, "not_found", NOT_FOUND, None)
 
 
-def ids(entries: list[dict[str, object]]) -> list[object]:
+def ids(entries: Sequence[Mapping[str, object]]) -> list[object]:
     return [entry["id"] for entry in entries]
 
 
@@ -538,7 +538,7 @@ def test_a_question_lists_only_the_private_threads_the_reader_reads(settings: Se
         return [thread["discussion_id"] for thread in found]
 
     def in_detail(actor: ActorContext) -> object:
-        return s.discussions.get(GLOBAL, s.w.question, reader=actor)["private_threads"]
+        return s.discussions.get(GLOBAL, s.w.question, reader=actor).get("private_threads")
 
     assert listed(SHOP_KEY) == []
     assert in_detail(SHOP_KEY) == []

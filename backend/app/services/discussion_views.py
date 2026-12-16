@@ -19,32 +19,116 @@ from ..db.generated.board import (
     DiscussionThreadsRow,
 )
 from ..repositories.board import BoardRepositories
-from ..repositories.discussions import NO_REPLIES, Replies
+from ..repositories.discussions import NO_REPLIES, NamedVote, Replies
+from .board_work import RouteKey
 from .discussion_answers import read_answer
-from .discussion_inbox import decided_by, last_reply_by, replies_of
+from .discussion_inbox import ReplyAuthor, decided_by, last_reply_by, replies_of
 from .discussion_privacy import closed_by_silence, effective, is_private, opener_kind, thread_reader
 from .discussion_private_threads import (
+    MemberView,
     PrivateThreadView,
     member_view,
     private_thread_view,
     state_of,
 )
-from .discussion_routes import read_routing
-from .discussion_synthesis import latest_answers, positions, read_synthesis
+from .discussion_routes import RouteView, read_routing
+from .discussion_synthesis import Stance, latest_answers, positions, read_synthesis
+from .global_roles import RolesView
 from .runs import RunEntry, recent_runs
 
-DiscussionEntry = dict[str, object]
-"""A thread as the API answers it: its columns plus counts, the replies anyone but its opener
-wrote (``reply_count``, ``last_reply_by``), its ticket and, in detail, its
-participants, messages (each with its structured ``answer``), the newest round's ``synthesis``,
-each participant's current ``positions``, the votes and the runs. A thread on the global board
-also says where the organisation's roles stand (``roles``, a ``global_roles.RolesView``) and where
-it is routed (``route``, a ``discussion_routes.RouteView``). Every thread says whether it is
-``open`` or ``closed`` now (``state``; a private thread whose silence ran out is closed,
-``closed_by_silence``) and its ``visibility``; a private thread names its question
-(``parent_discussion_id``, ``parent_title``) and who takes part (``members``), and a question's
-detail lists its private threads (``private_threads``) and, for a signed-in person, the keys its
-route reaches (``route_keys``)."""
+
+class ThreadEntry(TypedDict):
+    """A thread as the API answers it: its columns plus counts, the replies anyone but its opener
+    wrote (``reply_count``, ``last_reply_by``), its ticket and, in detail, its participants,
+    messages (each with its structured ``answer``), the newest round's ``synthesis``, each
+    participant's current ``positions``, the votes and the runs. A thread on the global board also
+    says where the organisation's roles stand (``roles``) and where it is routed (``route``). Every
+    thread says whether it is ``open`` or ``closed`` now (``state``; a private thread whose silence
+    ran out is closed, ``closed_by_silence``) and its ``visibility``; a private thread names its
+    question (``parent_discussion_id``, ``parent_title``) and who takes part (``members``), and a
+    question's detail lists its private threads (``private_threads``) and, for a signed-in person,
+    the keys its route reaches (``route_keys``).
+
+    The thread's columns come first, as stored, but its route's (``route_json``, ``route_source``,
+    ``route_changed_at``), which a global thread answers as ``route``; ``created_by_type`` says the
+    opener's kind (``discussion_privacy.opener_kind``). ``DiscussionEntry`` adds the keys that are
+    not always there: the detail's, present only in a thread's detail (``serialize(...,
+    with_detail=True)``), and those the service adds: ``roles`` and ``route`` on the global board,
+    ``private_threads`` and ``route_keys`` in ``DiscussionService.get``, ``auto_run`` in the answer
+    to a posted message."""
+
+    id: str
+    card_id: str | None
+    title: str
+    goal: str
+    mode: str
+    status: str
+    created_by_actor_id: str
+    created_by_type: str
+    created_by_name: str
+    max_rounds: int
+    origin_comment_id: str | None
+    escalation_depth: int
+    created_at: str
+    updated_at: str
+    last_activity_at: str
+    round_count: int
+    run_state: str
+    tokens_used: int
+    elapsed_ms: int
+    closed_at: str | None
+    closed_by_actor_id: str | None
+    visibility: str
+    parent_discussion_id: str | None
+    closed_by_type: str | None
+    deleted_at: str | None
+    human_goal: str | None
+    state: str
+    closed_by_silence: bool
+    members: list[MemberView]
+    parent_title: str | None
+    unread: bool
+    opened_by_me: bool
+    participant_count: int
+    message_count: int
+    reply_count: int
+    last_reply_by: ReplyAuthor | None
+    card_title: str | None
+    ticket_key: str | None
+    loop_id: str | None
+    loop_key: str | None
+    loop_name: str | None
+    decided_by_name: str | None
+
+
+class DiscussionEntry(ThreadEntry, total=False):
+    """A thread's entry (``ThreadEntry``) with the keys that are not always there: its detail's
+    and those the service adds."""
+
+    participants: list[ParticipantEntry]
+    messages: list[dict[str, object]]
+    positions: list[Stance]
+    synthesis: dict[str, object] | None
+    votes: list[NamedVote]
+    runs: list[RunEntry]
+    active_run: RunEntry | None
+    roles: RolesView
+    route: RouteView
+    private_threads: list[PrivateThreadView]
+    route_keys: list[RouteKey]
+    auto_run: str | None
+
+
+class DiscussionDetail(TypedDict):
+    """What a thread's detail adds to its entry (``detail``)."""
+
+    participants: list[ParticipantEntry]
+    messages: list[dict[str, object]]
+    positions: list[Stance]
+    synthesis: dict[str, object] | None
+    votes: list[NamedVote]
+    runs: list[RunEntry]
+    active_run: RunEntry | None
 
 
 def ref_ticket(card: CardsRow | None) -> dict[str, object] | None:
@@ -110,7 +194,7 @@ def detail(
     repos: BoardRepositories,
     thread: DiscussionThreadsRow,
     messages: Sequence[DiscussionMessagesRow],
-) -> DiscussionEntry:
+) -> DiscussionDetail:
     """What a thread's detail adds to its columns: who takes part, what was said (``messages``,
     the thread's own, oldest first) and where each participant stands, the decision support of
     the newest round, and the runs."""
@@ -173,38 +257,65 @@ def serialize(
         replies = replies_of(thread.created_by_actor_id, messages)
     elif replies is None:
         replies = repos.messages.replies([thread.id]).get(thread.id, NO_REPLIES)
-    entry: DiscussionEntry = dict(asdict(thread))
-    # The route is a global thread's and is answered as ``route`` there (``on_global``).
-    for column in ("route_json", "route_source", "route_changed_at"):
-        entry.pop(column, None)
     members = repos.participants.members(thread.id) if is_private(thread) else []
-    entry["created_by_type"] = opener_kind(thread, members)
-    entry["state"] = state_of(thread)
-    entry["closed_by_silence"] = closed_by_silence(thread)
-    entry["members"] = [member_view(row) for row in members]
-    entry["parent_title"] = parent_title(repos, thread)
-    entry["unread"] = unread
-    entry["opened_by_me"] = opened_by(reader, thread)
-    entry["participant_count"] = repos.participants.count(thread.id)
-    entry["message_count"] = repos.messages.count(thread.id)
-    entry["reply_count"] = replies.count
-    entry["last_reply_by"] = last_reply_by(replies)
     card = repos.cards.get(thread.card_id) if thread.card_id is not None else None
     loop = repos.loops.get(card.loop_id) if card is not None and card.loop_id else None
     # The ticket is read with its Loop joined, so a card without a Loop reads as no ticket.
     joined = card is not None and loop is not None
-    entry["card_title"] = card.title if joined and card else None
-    entry["ticket_key"] = card.ticket_key if joined and card else None
-    entry["loop_id"] = card.loop_id if joined and card else None
-    entry["loop_key"] = loop.key if joined and loop else None
-    entry["loop_name"] = loop.name if joined and loop else None
-    entry["round_count"] = thread.round_count
-    entry["tokens_used"] = thread.tokens_used
-    entry["elapsed_ms"] = thread.elapsed_ms
-    entry["run_state"] = thread.run_state or "idle"
-    entry["decided_by_name"] = decided_by(repos.outcomes.newest(thread.id))
+    entry: DiscussionEntry = {
+        "id": thread.id,
+        "card_id": thread.card_id,
+        "title": thread.title,
+        "goal": thread.goal,
+        "mode": thread.mode,
+        "status": thread.status,
+        "created_by_actor_id": thread.created_by_actor_id,
+        "created_by_type": opener_kind(thread, members),
+        "created_by_name": thread.created_by_name,
+        "max_rounds": thread.max_rounds,
+        "origin_comment_id": thread.origin_comment_id,
+        "escalation_depth": thread.escalation_depth,
+        "created_at": thread.created_at,
+        "updated_at": thread.updated_at,
+        "last_activity_at": thread.last_activity_at,
+        "round_count": thread.round_count,
+        "run_state": thread.run_state or "idle",
+        "tokens_used": thread.tokens_used,
+        "elapsed_ms": thread.elapsed_ms,
+        "closed_at": thread.closed_at,
+        "closed_by_actor_id": thread.closed_by_actor_id,
+        # The route is a global thread's and is answered as ``route`` there (``on_global``).
+        "visibility": thread.visibility,
+        "parent_discussion_id": thread.parent_discussion_id,
+        "closed_by_type": thread.closed_by_type,
+        "deleted_at": thread.deleted_at,
+        "human_goal": thread.human_goal,
+        "state": state_of(thread),
+        "closed_by_silence": closed_by_silence(thread),
+        "members": [member_view(row) for row in members],
+        "parent_title": parent_title(repos, thread),
+        "unread": unread,
+        "opened_by_me": opened_by(reader, thread),
+        "participant_count": repos.participants.count(thread.id),
+        "message_count": repos.messages.count(thread.id),
+        "reply_count": replies.count,
+        "last_reply_by": last_reply_by(replies),
+        "card_title": card.title if joined and card else None,
+        "ticket_key": card.ticket_key if joined and card else None,
+        "loop_id": card.loop_id if joined and card else None,
+        "loop_key": loop.key if joined and loop else None,
+        "loop_name": loop.name if joined and loop else None,
+        "decided_by_name": decided_by(repos.outcomes.newest(thread.id)),
+    }
     if messages is not None:
-        entry.update(detail(repos, thread, messages))
+        shown = detail(repos, thread, messages)
+        entry["participants"] = shown["participants"]
+        entry["messages"] = shown["messages"]
+        entry["positions"] = shown["positions"]
+        entry["synthesis"] = shown["synthesis"]
+        entry["votes"] = shown["votes"]
+        entry["runs"] = shown["runs"]
+        entry["active_run"] = shown["active_run"]
     return entry
 
 

@@ -23,7 +23,7 @@ from app.services.agents import AgentService
 from app.services.board_work import BoardWorkService
 from app.services.discussion_privacy import thread_reader
 from app.services.discussion_route_access import WriteReach
-from app.services.discussions import DiscussionService
+from app.services.discussions import DiscussionEntry, DiscussionService
 from app.services.events import EventService
 from app.services.global_roles import no_roles, roles_view
 from app.services.orchestrator import Orchestrator
@@ -205,7 +205,7 @@ def world(settings: Settings, *, roles: bool = True, unreadable: bool = False) -
     return World(state, boards, agents, work, engine, runs, discussions)
 
 
-def ask(w: World, **extra: object) -> dict[str, object]:
+def ask(w: World, **extra: object) -> DiscussionEntry:
     payload = DiscussionCreate.model_validate(
         {
             "title": "Who owns the payment API?",
@@ -371,8 +371,8 @@ def test_a_global_thread_starts_a_round_with_the_organisation_roles(settings: Se
     (run,) = state.runs.values()
     assert (run.discussion_id, run.status, run.rounds_requested) == (thread_id, "running", 1)
     assert run.started_by_actor_id == "key-claude"
-    assert created["roles"] == roles_view(2, run, 0)
-    assert created["roles"] == {
+    assert created.get("roles") == roles_view(2, run, 0)
+    assert created.get("roles") == {
         "state": "answering",
         "reason": None,
         "message": "The organisation's roles are answering.",
@@ -441,11 +441,12 @@ def test_without_an_organisation_role_the_thread_says_so_and_stays_open(
     w = world(settings, roles=False)
     with caplog.at_level(logging.INFO, logger="tralala.discussions"):
         created = ask(w)
-    assert created["roles"] == no_roles()
+    assert created.get("roles") == no_roles()
     assert created["status"] == "open"
     assert w.boards[GLOBAL].state.runs == {}
     thread_id = str(created["id"])
-    assert [entry["roles"] for entry in w.discussions.list(GLOBAL, reader=OPENER)] == [no_roles()]
+    listed = w.discussions.list(GLOBAL, reader=OPENER)
+    assert [entry.get("roles") for entry in listed] == [no_roles()]
     assert events(caplog.records) == [
         {"event": "global_thread_without_roles", "board_id": GLOBAL, "discussion_id": thread_id}
     ]
@@ -455,7 +456,7 @@ def test_a_round_whose_calls_all_fail_says_why(settings: Settings) -> None:
     w = world(settings)
     without_a_round(w)  # opened without a start, then asked inline as a person would
     thread_id = str(ask(w)["id"])
-    assert w.discussions.get(GLOBAL, thread_id, reader=OPENER)["roles"] == {
+    assert w.discussions.get(GLOBAL, thread_id, reader=OPENER).get("roles") == {
         "state": "not_started",
         "reason": None,
         "message": "The organisation's roles take part but no round has run.",
@@ -464,7 +465,7 @@ def test_a_round_whose_calls_all_fail_says_why(settings: Settings) -> None:
     (run,) = w.boards[GLOBAL].state.runs.values()
     assert (run.status, run.stop_reason) == ("failed", "all_participants_failed")
     assert run.error == "Architect: could_not_connect; Coordinator: could_not_connect"
-    roles = w.discussions.get(GLOBAL, thread_id, reader=OPENER)["roles"]
+    roles = w.discussions.get(GLOBAL, thread_id, reader=OPENER).get("roles")
     assert roles == {
         "state": "failed",
         "reason": "Architect: could_not_connect; Coordinator: could_not_connect",
@@ -483,7 +484,7 @@ def test_a_round_with_an_answer_says_the_roles_answered(settings: Settings) -> N
         "agent-coord": [answer("Billing owns it.", "yes", guidance="Ask the billing team.")],
     }
     w.runs.start(OPENER, GLOBAL, thread_id, rounds=1, background=False)
-    assert w.discussions.get(GLOBAL, thread_id, reader=OPENER)["roles"] == {
+    assert w.discussions.get(GLOBAL, thread_id, reader=OPENER).get("roles") == {
         "state": "answered",
         "reason": None,
         "message": "The organisation's roles answered.",
@@ -524,10 +525,10 @@ def test_a_role_that_cannot_be_reached_says_so_under_its_name_and_fails_the_run(
     ]
     # The Architect's answer stands; the Coordinator has no position and reads as not answered.
     assert [p["participant"] for p in detail_rows(detail, "positions")] == ["Architect"]
-    synthesis = detail["synthesis"]
+    synthesis = detail.get("synthesis")
     assert isinstance(synthesis, dict)
     assert synthesis["missing"] == ["Coordinator"]
-    assert detail["roles"] == {
+    assert detail.get("roles") == {
         "state": "answered",
         "reason": "Coordinator: could_not_connect",
         "message": "The organisation's roles answered. Some could not; the thread says which.",
@@ -599,7 +600,7 @@ def test_a_start_that_is_refused_never_fails_the_question(
     without_a_round(w)
     with caplog.at_level(logging.WARNING, logger="tralala.discussions"):
         created = ask(w)
-    assert created["roles"] == {
+    assert created.get("roles") == {
         "state": "not_started",
         "reason": "board_schema_outdated",
         "message": "The organisation's roles take part but no round has run.",
@@ -680,6 +681,6 @@ def test_a_thread_with_only_a_key_s_messages_has_no_agent_answer(settings: Setti
     state.runs["run-1"] = run_row(status="completed").__replace__(discussion_id=thread_id)
     with w.boards[GLOBAL].reader(GLOBAL) as repos:
         assert repos.messages.agent_answers(thread_id) == 0
-    roles = w.discussions.get(GLOBAL, thread_id, reader=OPENER)["roles"]
+    roles = w.discussions.get(GLOBAL, thread_id, reader=OPENER).get("roles")
     assert isinstance(roles, dict)
     assert roles["state"] == "failed"

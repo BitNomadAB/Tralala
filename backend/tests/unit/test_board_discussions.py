@@ -314,12 +314,12 @@ def test_a_comment_in_a_closed_thread_is_kept_after_the_close_and_starts_no_roun
     (stored,) = w.state.discussion_messages
     assert stored.after_closed == 1
     assert w.state.discussions[THREAD].status == "closed"
-    assert (detail["auto_run"], w.state.runs, w.agents.calls) == ("thread_closed", {}, [])
-    (message,) = entries(detail["messages"])
+    assert (detail.get("auto_run"), w.state.runs, w.agents.calls) == ("thread_closed", {}, [])
+    (message,) = entries(detail.get("messages"))
     assert message["after_closed"] is True
     # A key's comment starts nothing either, and says why.
     keyed = w.discussions.add_message(BOT, BOARD_ID, THREAD, DiscussionMessageCreate(content="x"))
-    assert keyed["auto_run"] == "thread_closed"
+    assert keyed.get("auto_run") == "thread_closed"
 
 
 def test_a_closed_thread_starts_no_run_and_takes_no_review() -> None:
@@ -336,7 +336,7 @@ def test_a_closed_thread_starts_no_run_and_takes_no_review() -> None:
 def test_a_message_in_an_open_thread_is_not_after_the_close() -> None:
     w = world()
     detail = w.discussions.add_message(ADA, BOARD_ID, THREAD, DiscussionMessageCreate(content="x"))
-    (message,) = entries(detail["messages"])
+    (message,) = entries(detail.get("messages"))
     assert (message["after_closed"], message["ref_ticket"]) == (False, None)
     assert "ref_card_id" not in message
 
@@ -353,7 +353,7 @@ def test_a_message_points_at_a_ticket_by_its_id_or_its_key() -> None:
         )
     assert [m.ref_card_id for m in w.state.discussion_messages] == [CARD, CARD]
     detail = w.discussions.get(BOARD_ID, THREAD, reader=GRACE)
-    assert [m["ref_ticket"] for m in entries(detail["messages"])] == [
+    assert [m["ref_ticket"] for m in entries(detail.get("messages"))] == [
         {"card_id": CARD, "ticket_key": "L-1-001", "title": "Licence", "loop_id": "loop-a"}
     ] * 2
 

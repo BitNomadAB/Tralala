@@ -36,7 +36,7 @@ def worked(w: Private, actor_id: str, board_id: str, at: str, *, name: str = "")
 
 
 def route_keys(entry: DiscussionEntry) -> list[tuple[object, object, object]]:
-    return [(key["actor_id"], key["name"], key["boards"]) for key in items(entry["route_keys"])]
+    return [(key["actor_id"], key["name"], key["boards"]) for key in items(entry.get("route_keys"))]
 
 
 def routed(w: Private, *boards: str) -> None:
@@ -62,17 +62,17 @@ def test_a_key_reads_no_route_keys(settings: Settings) -> None:
     w = private_world(settings)
     routed(w, "Shop")
 
-    assert w.discussions.get(GLOBAL, w.question, reader=CODEX)["route_keys"] == []
-    assert w.discussions.get(GLOBAL, w.question, reader=SHOP_KEY)["route_keys"] == []
+    assert w.discussions.get(GLOBAL, w.question, reader=CODEX).get("route_keys") == []
+    assert w.discussions.get(GLOBAL, w.question, reader=SHOP_KEY).get("route_keys") == []
 
 
 def test_a_question_without_a_valid_route_reaches_no_key(settings: Settings) -> None:
     w = private_world(settings)
 
-    assert w.discussions.get(GLOBAL, w.question, reader=ADA)["route_keys"] == []
+    assert w.discussions.get(GLOBAL, w.question, reader=ADA).get("route_keys") == []
     routed(w, "Billing")
     # Billing is routed, but no key worked with it.
-    assert w.discussions.get(GLOBAL, w.question, reader=ADA)["route_keys"] == []
+    assert w.discussions.get(GLOBAL, w.question, reader=ADA).get("route_keys") == []
 
 
 def test_a_key_that_is_disabled_or_worked_before_the_window_is_not_listed(
@@ -95,4 +95,4 @@ def test_a_private_thread_lists_no_route_keys(settings: Settings) -> None:
     routed(w, "Shop")
     thread = open_private(w, ADA, (("key", CODEX.actor_id),))
 
-    assert w.discussions.get(GLOBAL, str(thread["id"]), reader=ADA)["route_keys"] == []
+    assert w.discussions.get(GLOBAL, str(thread["id"]), reader=ADA).get("route_keys") == []

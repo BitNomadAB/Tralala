@@ -713,6 +713,7 @@ def test_a_message_reopens_an_open_thread_and_checks_its_parent() -> None:
     )
     assert w.state.discussions[THREAD].status == "discussing"
     # Only a person's message starts a run on its own.
+    assert "auto_run" in detail
     assert detail["auto_run"] is None
 
 
@@ -902,19 +903,19 @@ def test_each_round_stores_its_synthesis_and_the_thread_answers_the_newest() -> 
     )
     assert json.loads(second.synthesis_json)["thread_round"] == 2
     detail = w.discussions.get(BOARD_ID, THREAD, reader=ADA)
-    synthesis = detail["synthesis"]
+    synthesis = detail.get("synthesis")
     assert isinstance(synthesis, dict)
     assert synthesis["round_id"] == second.id
     assert synthesis["suggestion"] == {
         "verdict": "unclear",
         "reason": "Not settled yet: 1 for going ahead and 1 cannot tell; read the open questions.",
     }
-    stances = entries(detail["positions"])
+    stances = entries(detail.get("positions"))
     assert [(s["participant"], s["position"]) for s in stances] == [
         ("Alpha", "yes"),
         ("Beta", "unclear"),
     ]
-    messages = entries(detail["messages"])
+    messages = entries(detail.get("messages"))
     assert [answered_position(m) for m in messages] == ["yes", "no", "yes", "unclear"]
     assert all("answer_json" not in m for m in messages)
 
@@ -923,6 +924,7 @@ def test_a_persons_message_has_no_answer_and_a_thread_without_rounds_no_synthesi
     w = world("alpha")
     w.discussions.add_message(BOT, BOARD_ID, THREAD, DiscussionMessageCreate(content="Note."))
     detail = w.discussions.get(BOARD_ID, THREAD, reader=ADA)
+    assert "synthesis" in detail
     assert detail["synthesis"] is None
-    assert detail["positions"] == []
-    assert [m["answer"] for m in entries(detail["messages"])] == [None]
+    assert detail.get("positions") == []
+    assert [m["answer"] for m in entries(detail.get("messages"))] == [None]

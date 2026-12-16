@@ -328,7 +328,7 @@ def test_a_private_thread_is_opened_out_of_a_question_with_an_agent_a_key_and_a_
         "key",
         0,
     )
-    assert question["private_threads"] == [child]
+    assert question.get("private_threads") == [child]
     say(w, ADA, thread_id)
     (replied,) = w.discussions.private_threads(GLOBAL, w.question, reader=ADA)
     assert replied["reply_count"] == 1
@@ -543,7 +543,7 @@ def test_a_comment_after_the_silent_close_is_marked_and_the_thread_stays_closed(
     )
     entry = w.discussions.get(GLOBAL, thread_id, reader=ADA)
     assert (entry["state"], entry["closed_by_silence"]) == ("closed", True)
-    assert items(entry["messages"])[-1]["after_closed"] is True
+    assert items(entry.get("messages"))[-1]["after_closed"] is True
 
 
 def test_a_silent_thread_starts_no_round_and_its_opener_opens_it_again(
