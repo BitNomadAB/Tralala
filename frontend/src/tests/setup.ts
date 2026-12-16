@@ -1,7 +1,9 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
+import { HttpNetworkFrame } from "msw/experimental";
 import { afterAll, afterEach, beforeAll } from "vitest";
 import { server } from "./msw/server";
+import { noteUnanswered, requireAllAnswered } from "./unanswered";
 
 // The announcer's live regions (components/ui/announcer.tsx) repeat for screen readers what a view
 // already shows, so a query for text finds the view's own copy; a test reads an announcement from
@@ -30,9 +32,6 @@ function sendFileBodiesAsBytes(): void {
       : send(input, init);
 }
 
-/** Every request no handler answered during the test, as "METHOD url". */
-const unanswered: string[] = [];
-
 // The documented Node integration of MSW: one server per test file, a request no handler answers
 // fails the test's fetch, and the handlers a test added are dropped once it has unmounted.
 // A failed fetch alone does not fail a test: a view takes a failed query as answered, and a query
@@ -40,9 +39,13 @@ const unanswered: string[] = [];
 // handler goes where the next test finds it (the shared handlers in ./msw or the test's helper).
 beforeAll(() => {
   server.listen({
-    onUnhandledRequest: (request, print) => {
-      unanswered.push(`${request.method} ${request.url}`);
-      print.error();
+    onUnhandledFrame: ({ frame, defaults }) => {
+      noteUnanswered(
+        frame instanceof HttpNetworkFrame
+          ? `${frame.data.request.method} ${frame.data.request.url}`
+          : `a ${frame.protocol} connection`,
+      );
+      defaults.error();
     },
   });
   sendFileBodiesAsBytes();
@@ -51,10 +54,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   server.resetHandlers();
-  const missed = unanswered.splice(0);
-  if (missed.length > 0) {
-    throw new Error(`No handler answered ${missed.join(", ")}; the test needs one for each.`);
-  }
+  requireAllAnswered();
 });
 
 afterAll(() => {

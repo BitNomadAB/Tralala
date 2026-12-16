@@ -316,6 +316,9 @@ describe("the locked document", () => {
     );
     await user.click(await screen.findByRole("button", { name: /Generate analysis/ }));
     expect(await screen.findByText(ANALYSIS_LINE)).toBeInTheDocument();
+    // The line shows as soon as the run is started; the run for AI has been read as running once
+    // before it ends, or the first read would already find it ended.
+    await waitFor(() => expect(runReads).toBe(1));
     stage = "rewriting";
     // The run for AI has ended and the run for people writes: nothing to review yet.
     await aPollLater();
