@@ -8,6 +8,10 @@ from ..core.dates import normalize_timestamp
 from .common import FaceList, FaceText, Id, LongText, Name, OutModel, Priority, StrictModel, Summary
 from .subresources import LabelOut
 
+# What a Ticket is: a card a person or a key made, one a published plan made, or a QA task. The
+# progress counts take a Ticket by it; board revision 0037 holds the same set as a CHECK.
+CardKind = Literal["manual", "ticket", "qa"]
+CARD_KINDS: tuple[str, ...] = get_args(CardKind)
 # Where a Ticket's work is done: it describes the work and assigns nothing. ``unknown`` is what
 # every Ticket created before the field existed reads, so nothing old claims what nobody said.
 Workplace = Literal["codebase", "outside", "unknown"]

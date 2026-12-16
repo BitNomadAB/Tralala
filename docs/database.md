@@ -212,6 +212,15 @@ adds `ck_loop_documents_is_current` and `ck_loop_documents_is_approved` (`IN (0,
 partial unique indexes of one current and one approved revision per kind rely on; a row with
 another value stops the upgrade with its id.
 
+Revision `0037_card_value_checks` rebuilds `cards` with `ck_cards_kind` (`manual`, `ticket`, `qa`),
+`ck_cards_required_actor` (`any`, `human`) and `ck_cards_execution_mode` (`normal`,
+`pre_phase_gate`), the sets `app/schemas` names and the plan items already hold: a Ticket is a
+person's own work only while it says exactly `human`, and the progress counts take a Ticket by its
+kind. A Ticket with another value stops the upgrade with its id. SQLAlchemy's reflection drops the
+column CHECKs that `0017_ticket_work` appended with `ADD COLUMN`, so the rebuild declares them again
+with the same expressions, named `ck_cards_workplace`, `ck_cards_waiting_for` and
+`ck_cards_waiting_reason`.
+
 ### Schema migrations (Alembic)
 
 Two independent Alembic chains live under `backend/migrations`:
@@ -219,7 +228,7 @@ Two independent Alembic chains live under `backend/migrations`:
 | Chain | Database | Version table | Head (current) |
 | --- | --- | --- | --- |
 | `registry` | `data/registry.sqlite` | `alembic_version` | `0027_unique_enabled_user_names` |
-| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0036_document_source_and_qa_run_keys` |
+| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0037_card_value_checks` |
 
 - The baseline revisions (`0001_registry_initial`, `0001_board_initial`) reproduce the schema that
   shipped before Alembic. A database that predates version tracking (no `alembic_version`) is
@@ -292,6 +301,10 @@ Runtime control: `app/storage/schema/runner.py` (programmatic Alembic), orchestr
 - Before a key is added, a reference whose row is gone is settled by meaning: an optional one
   becomes NULL, a NOT NULL one that the application cannot orphan stops the upgrade and names the
   rows. Nothing a person wrote is deleted.
+- A column the code reads as a closed set of values carries a CHECK that names it.
+  `CLOSED_VALUE_COLUMNS` in `tools/dbgen/rules.py` lists such columns with the reason, and
+  `python -m tools.dbgen` stops on one that no CHECK names (it reads every CHECK, table and column
+  constraints alike, from the table's `CREATE TABLE` text).
 - A key whose column is filled in later in the same transaction is `DEFERRABLE INITIALLY DEFERRED`,
   so SQLite checks it at the COMMIT: a plan revision is stored with `''` for its two roadmap
   revisions and linked to them before its transaction ends (`loop_plans.roadmap_ai_revision_id`,

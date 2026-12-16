@@ -31,11 +31,16 @@ copies the reflected ``sqlite_strict``), so it is not a creation and never conve
 STRICT accepts only the type names INT, INTEGER, REAL, TEXT, BLOB and ANY, while most older columns
 are VARCHAR, and the copy into a STRICT table fails on every stored value that does not fit, so
 converting a table is a revision of its own.
+
+**Closed value sets.** A column the code reads as a closed set of values (``CLOSED_VALUE_COLUMNS``,
+each with why) has a CHECK that names it. ``schema.read_tables`` takes every CHECK expression from
+the table's ``CREATE TABLE`` text, the column constraints an ``ADD COLUMN`` appended included.
 """
 
 from __future__ import annotations
 
 import keyword
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -71,7 +76,8 @@ class Index:
 
 @dataclass(frozen=True, slots=True)
 class Table:
-    """A table at the chain's head; ``created_by`` is the revision that created it."""
+    """A table at the chain's head; ``created_by`` is the revision that created it and ``checks``
+    the expression of every CHECK it declares, table and column constraints alike."""
 
     name: str
     columns: tuple[Column, ...]
@@ -79,6 +85,7 @@ class Table:
     indexes: tuple[Index, ...] = ()
     strict: bool = False
     created_by: str = ""
+    checks: tuple[str, ...] = ()
 
 
 type Schema = Mapping[str, Sequence[Table]]
@@ -467,6 +474,98 @@ def rule_new_tables_are_strict(
     return problems
 
 
+# --- closed value sets ----------------------------------------------------------------------------
+
+_CHECK = re.compile(r"\bCHECK\s*\(", re.IGNORECASE)
+_WORD = re.compile(r'"([^"]*)"|`([^`]*)`|\[([^\]]*)\]|([A-Za-z_][A-Za-z0-9_]*)')
+
+
+def _blank_literals(sql: str) -> str:
+    """``sql`` with the inside of every string literal blanked, so its positions stay the same."""
+    out: list[str] = []
+    quoted = False
+    for char in sql:
+        if char == "'":
+            quoted = not quoted  # '' inside a literal closes and reopens it: still inside
+            out.append(char)
+        else:
+            out.append(" " if quoted else char)
+    return "".join(out)
+
+
+def check_expressions(sql: str) -> tuple[str, ...]:
+    """The expression of every CHECK in a ``CREATE TABLE`` statement as SQLite keeps it, in order:
+    the table constraints and the column constraints an ``ALTER TABLE ... ADD COLUMN`` appended."""
+    blank = _blank_literals(sql)
+    found: list[str] = []
+    for match in _CHECK.finditer(blank):
+        depth, start = 1, match.end()
+        for position in range(start, len(blank)):
+            if blank[position] == "(":
+                depth += 1
+            elif blank[position] == ")":
+                depth -= 1
+                if depth == 0:
+                    found.append(sql[start:position].strip())
+                    break
+    return tuple(found)
+
+
+def check_columns(expression: str) -> frozenset[str]:
+    """The names a CHECK expression reads (columns, and the functions and keywords it calls)."""
+    return frozenset(
+        next(part for part in match.groups() if part is not None).lower()
+        for match in _WORD.finditer(_blank_literals(expression))
+    )
+
+
+# (chain, table, column) -> why the code reads the column as a closed set of values. Such a column
+# carries a CHECK that names it, so a value outside the set can never be stored and read in two
+# ways by two code paths.
+CLOSED_VALUE_COLUMNS: Final = _board(
+    {
+        ("cards", "kind"): (
+            "progress counts take a Ticket by its kind (manual, ticket or qa); another kind drops"
+            " out of them"
+        ),
+        ("cards", "required_actor"): (
+            "a Ticket is a person's own work only while it says exactly 'human' (rule 11a); any"
+            " other value lets a key complete it"
+        ),
+        ("cards", "execution_mode"): (
+            "the plan's order reads 'pre_phase_gate' against 'normal', the plan items' own set"
+        ),
+    }
+)
+
+
+def rule_closed_value_columns_have_a_check(
+    schema: Schema, closed: Exceptions = CLOSED_VALUE_COLUMNS
+) -> list[str]:
+    """Every listed column has a CHECK that names it, and every entry still names a column."""
+    problems: list[str] = []
+    present: set[ColumnKey] = set()
+    for chain, tables in schema.items():
+        for table in tables:
+            named = frozenset[str]().union(*(check_columns(check) for check in table.checks))
+            for column in table.columns:
+                key = (chain, table.name, column.name)
+                present.add(key)
+                if key in closed and column.name.lower() not in named:
+                    problems.append(
+                        f"{chain}: {table.name}.{column.name} holds a closed set of values but no"
+                        f" CHECK names it; add CHECK ({column.name} IN (...)) in a new revision"
+                        f" ({closed[key]})"
+                    )
+    problems.extend(
+        f"{key[0]}: {key[1]}.{key[2]} is on CLOSED_VALUE_COLUMNS but the schema has no such"
+        " column; remove the entry"
+        for key in closed
+        if key[0] in schema and key not in present
+    )
+    return problems
+
+
 SCHEMA_RULES: tuple[Callable[[Schema], list[str]], ...] = (
     rule_every_column_has_a_python_type,
     rule_names_fit_a_row,
@@ -475,6 +574,7 @@ SCHEMA_RULES: tuple[Callable[[Schema], list[str]], ...] = (
     rule_foreign_keys_are_indexed,
     rule_foreign_keys_declare_on_delete,
     rule_new_tables_are_strict,
+    rule_closed_value_columns_have_a_check,
 )
 
 

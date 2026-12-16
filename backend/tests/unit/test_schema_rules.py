@@ -267,6 +267,87 @@ def test_the_lists_are_frozen() -> None:
         assert isinstance(entries, MappingProxyType)
 
 
+# --- closed value sets carry a CHECK -------------------------------------------------------------
+
+CARDS_SQL = (
+    'CREATE TABLE "cards" (\n\tid VARCHAR NOT NULL, \n\tkind VARCHAR DEFAULT \'manual\' NOT NULL,'
+    " \n\tnote VARCHAR DEFAULT 'CHECK (kind)' NOT NULL, \n\tPRIMARY KEY (id), \n\tCONSTRAINT"
+    " ck_cards_priority CHECK (priority IN ('none','low')), \n\tCONSTRAINT ck_cards_kind CHECK"
+    " (\"kind\" IN ('manual', 'ticket'))\n), workplace TEXT NOT NULL DEFAULT 'unknown' CHECK"
+    " (workplace IN ('codebase','outside')), waiting_reason TEXT CHECK (length(waiting_reason)"
+    " <= 500)"
+)
+
+
+def test_check_expressions_reads_every_table_and_column_check_outside_literals() -> None:
+    assert rules.check_expressions(CARDS_SQL) == (
+        "priority IN ('none','low')",
+        "\"kind\" IN ('manual', 'ticket')",
+        "workplace IN ('codebase','outside')",
+        "length(waiting_reason) <= 500",
+    )
+
+
+def test_a_check_names_the_columns_it_reads_and_not_its_literals() -> None:
+    assert rules.check_columns("\"kind\" IN ('manual', 'Ticket')") == frozenset({"kind", "in"})
+    assert rules.check_columns("length(waiting_reason) <= 500") == frozenset(
+        {"length", "waiting_reason"}
+    )
+
+
+CLOSED: Mapping[rules.ColumnKey, str] = {("board", "cards", "kind"): "read as a closed set"}
+
+
+def cards(*checks: str) -> Table:
+    return Table(
+        name="cards",
+        columns=(column("id", nullable=False), column("kind", nullable=False)),
+        strict=True,
+        checks=checks,
+    )
+
+
+def closed(table: Table) -> list[str]:
+    return rules.rule_closed_value_columns_have_a_check({"board": [table]}, CLOSED)
+
+
+def test_a_closed_value_column_without_a_check_stops_the_build() -> None:
+    assert closed(cards("id <> ''")) == [
+        "board: cards.kind holds a closed set of values but no CHECK names it; add"
+        " CHECK (kind IN (...)) in a new revision (read as a closed set)"
+    ]
+
+
+def test_a_closed_value_column_with_a_check_passes() -> None:
+    assert closed(cards("kind IN ('manual','ticket','qa')")) == []
+
+
+def test_a_closed_value_entry_for_a_column_the_schema_lacks_is_stale() -> None:
+    table = Table(name="cards", columns=(column("id", nullable=False),), strict=True)
+    assert closed(table) == [
+        "board: cards.kind is on CLOSED_VALUE_COLUMNS but the schema has no such column;"
+        " remove the entry"
+    ]
+
+
+def test_a_closed_value_entry_for_another_chain_is_not_judged_without_that_chain() -> None:
+    assert rules.rule_closed_value_columns_have_a_check({"registry": []}, CLOSED) == []
+
+
+def test_the_cards_columns_that_gate_human_work_are_closed_value_columns() -> None:
+    assert {
+        ("board", "cards", "kind"),
+        ("board", "cards", "required_actor"),
+        ("board", "cards", "execution_mode"),
+    } <= set(rules.CLOSED_VALUE_COLUMNS)
+    assert isinstance(rules.CLOSED_VALUE_COLUMNS, MappingProxyType)
+    assert all(reason.strip() for reason in rules.CLOSED_VALUE_COLUMNS.values())
+
+
+def test_the_check_rule_is_part_of_the_build() -> None:
+    assert rules.rule_closed_value_columns_have_a_check in rules.SCHEMA_RULES
+
+
 # --- STRICT tables -------------------------------------------------------------------------------
 
 # The last revision of each chain before STRICT became the rule for new tables.

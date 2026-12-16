@@ -18,6 +18,7 @@ from .rules import (
     ForeignKey,
     Index,
     Table,
+    check_expressions,
     migration_hint,
     python_type,
     sqlite_problem,
@@ -195,7 +196,7 @@ def _strict(database: sqlite3.Connection, table: str) -> bool:
 
 def read_tables(migrated: Migrated) -> list[Table]:
     """Every table outside the exclusion list: columns in declaration order, keys, indexes, whether
-    it is STRICT and the revision that created it."""
+    it is STRICT, the revision that created it and the expressions of its CHECKs."""
     database = migrated.database
     names = [
         str(name)
@@ -204,6 +205,10 @@ def read_tables(migrated: Migrated) -> list[Table]:
             " ORDER BY name"
         )
     ]
+    created: list[tuple[str, str | None]] = database.execute(
+        "SELECT name, sql FROM sqlite_master WHERE type = 'table'"
+    ).fetchall()
+    statements = {name: sql or "" for name, sql in created}
     tables: list[Table] = []
     for name in names:
         if name in EXCLUDED_TABLES:
@@ -243,6 +248,7 @@ def read_tables(migrated: Migrated) -> list[Table]:
                 indexes=tuple(indexes),
                 strict=_strict(database, name),
                 created_by=migrated.created_by.get(name, ""),
+                checks=check_expressions(statements.get(name, "")),
             )
         )
     return tables

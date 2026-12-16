@@ -114,6 +114,8 @@ from app.repositories.mention_jobs import MentionJobRepository
 from app.repositories.poc_decisions import PocDecisionRepository
 from app.repositories.search import CardSearch, CardSearchRepository, FoundIn, MentioningCard
 from app.repositories.ticket_returns import TicketReturnRepository
+from app.schemas.cards import CARD_KINDS
+from app.schemas.loops import EXECUTION_MODES, REQUIRED_ACTORS
 from app.services.boards import GLOBAL_BOARD_RESERVED
 from tests.unit.fakes.board_reference import FakeBoardReferenceRepository
 from tests.unit.fakes.card_notes import FakeCardNoteRepository
@@ -1736,6 +1738,12 @@ class FakeCardRepository:
             raise ConstraintError(f"cards.id {row.id} exists")
         if row.list_id not in self._state.lists or row.loop_id not in self._state.loops:
             raise ConstraintError(f"cards {row.id} names a list or Loop that does not exist")
+        if (
+            row.kind not in CARD_KINDS
+            or row.required_actor not in REQUIRED_ACTORS
+            or row.execution_mode not in EXECUTION_MODES
+        ):
+            raise ConstraintError(f"cards {row.id} breaks a CHECK of kind, actor or mode")
         self._state.cards[row.id] = row
 
     def _change(self, card_id: str, change: Callable[[CardsRow], CardsRow]) -> None:
