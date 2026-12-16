@@ -24,6 +24,7 @@ from pydantic import JsonValue, TypeAdapter
 from app.core.config import Settings
 from app.core.secrets import seal_secret
 from app.services import connections, endpoint_limits, runtime, runtime_tools
+from app.services.endpoint_deadline import Deadline
 
 Handler = Callable[[httpx.Request], httpx.Response]
 
@@ -81,7 +82,10 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> Callable[[Handler], Provider]:
     def install(handler: Handler) -> Provider:
         recorder = Provider(handler)
 
-        def client(*, timeout: float, allow_private: bool) -> httpx.Client:
+        def client(*, timeout: float, allow_private: bool, deadline: Deadline) -> httpx.Client:
+            # The provider here answers in process, so there is no wire for the deadline to hold;
+            # tests/unit/test_endpoint_deadline.py is where the call's time is tested.
+            assert isinstance(deadline, Deadline)
             recorder.client_options.append({"timeout": timeout, "allow_private": allow_private})
             return real_client(
                 timeout=timeout,

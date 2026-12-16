@@ -828,10 +828,15 @@ checked address only; a refused address is reported as `ForbiddenAddressError`.
 
 `timeout_seconds` defaults to 180 and may be at most 900: a reasoning or local model can need minutes
 for a structured answer, and a call that runs out of time fails with "No answer within N s (the
-agent's timeout setting)". A connection test waits at most 30 s per call whatever the agent's
-timeout, and says so when the model does not answer in time. `max_output_tokens` (at most 2 000 000)
-and `temperature` are sent only when set; empty leaves both to the provider's default, which avoids
-the providers that refuse an answer length above their own cap or any temperature at all.
+agent's timeout setting)". The timeout is the whole call's time, counted from when the call is sent:
+an answer that keeps arriving in small pieces is cut when the time is out, and a second request
+inside the same call gets only what the first left. Looking up the host name counts against the
+time but cannot be cut short. A connection test is not held to a total: each wait of each of its
+requests lasts at most 30 s whatever the agent's timeout, and it says so when the model does not
+answer in time.
+`max_output_tokens` (at most 2 000 000) and `temperature` are sent only when set; empty leaves both
+to the provider's default, which avoids the providers that refuse an answer length above their own
+cap or any temperature at all.
 
 API keys are sealed with Fernet (HKDF-derived from the install secret). Responses expose only
 `has_api_key` and a `••••ab12` hint — never the key itself. `/agents/directory` is the autocomplete

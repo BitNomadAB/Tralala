@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterator, Mapping
 from functools import partial
 from pathlib import Path
 
+import httpcore
 import httpx
 import pytest
 
@@ -27,6 +28,7 @@ from app.services.connections import (
     resolve_host,
     validate_endpoint,
 )
+from app.services.endpoint_deadline import Deadline
 
 PUBLIC_V4 = "93.184.215.14"
 PUBLIC_V6 = "2606:2800:220:1:248:1893:25c8:1946"
@@ -438,6 +440,43 @@ def test_only_the_gateway_and_the_probes_use_the_endpoint_client() -> None:
     # A model call goes through runtime.call_completion, which seals the key, classes the errors
     # and reports the usage and the model; connections only probes an endpoint.
     assert users == {"services/connections.py", "services/runtime.py"}
+
+
+def reaches_the_wire(node: ast.AST) -> bool:
+    """A use of httpcore, or of the transport that puts a call's deadline on its wire."""
+    if isinstance(node, ast.Import):
+        return any(alias.name.split(".")[0] == "httpcore" for alias in node.names)
+    if isinstance(node, ast.ImportFrom):
+        return (node.module or "").split(".")[0] == "httpcore" or any(
+            alias.name == "DeadlineTransport" for alias in node.names
+        )
+    if isinstance(node, ast.Name):
+        return node.id == "DeadlineTransport"
+    if isinstance(node, ast.Attribute):
+        return node.attr == "DeadlineTransport"
+    return False
+
+
+def test_only_the_pinned_client_connects_through_the_deadline_transport() -> None:
+    app = Path(connections.__file__).resolve().parents[1]
+    users = {
+        source.relative_to(app).as_posix()
+        for source in app.rglob("*.py")
+        if any(map(reaches_the_wire, ast.walk(ast.parse(source.read_text(encoding="utf-8")))))
+    }
+    # The deadline transport connects wherever it is told, so it is only ever the transport under
+    # the pinned one, which endpoint_client builds; nothing else in app/ names it or httpcore.
+    assert users == {"services/connections.py", "services/endpoint_deadline.py"}
+
+
+def test_a_deadline_is_never_dropped_without_a_word() -> None:
+    deadline = Deadline(10, lambda: 0.0)
+    with pytest.raises(ValueError, match="give no connect"):
+        endpoint_client(
+            timeout=5, allow_private=True, deadline=deadline, connect=httpx.HTTPTransport
+        )
+    with pytest.raises(ValueError, match="give the deadline too"):
+        endpoint_client(timeout=5, allow_private=True, network=httpcore.MockBackend([]))
 
 
 def test_each_name_has_its_own_connection_pool_and_closing_closes_them() -> None:

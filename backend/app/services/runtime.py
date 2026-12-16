@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from typing import NotRequired, TypedDict, TypeIs
 
@@ -22,6 +23,7 @@ from ..core.config import Settings
 from ..core.errors import ValidationFailure
 from ..core.secrets import CredentialError, open_secret
 from . import connections, endpoint_limits
+from .endpoint_deadline import Deadline
 from .runtime_tools import (
     TOOLS_REFUSED,
     Message,
@@ -286,6 +288,7 @@ def call_a2a(
     *,
     system_prompt: str,
     messages: Sequence[Message],
+    monotonic: Callable[[], float] = time.monotonic,
 ) -> Completion:
     """Send one message over the A2A protocol and return the answer text.
 
@@ -293,6 +296,9 @@ def call_a2a(
     when the card does not carry one. The answer is collected from message parts, task artifacts or
     the task status, in that order of likelihood. The card's ``url`` is the agent's own text, so it
     goes through the same pinned client and the endpoint rule holds for it when it is connected to.
+    The card and the message share the agent's timeout, counted on ``monotonic`` from when the
+    call was admitted to its model server (``endpoint_deadline``): a card that is missing costs
+    the time its refusal took, and one that never answers uses the call's time up.
     """
     api_key = _agent_key(settings, agent_row)
     base_url = str(agent_row["base_url"]).rstrip("/")
@@ -305,6 +311,7 @@ def call_a2a(
             connections.endpoint_client(
                 timeout=timeout,
                 allow_private=_app_settings(settings).agents_allow_private_endpoints,
+                deadline=Deadline(timeout, monotonic),
             ) as client,
         ):
             card_url = (
@@ -318,6 +325,7 @@ def call_a2a(
                         endpoint = url
             except (httpx.HTTPError, ValueError):
                 # A missing card is not fatal: many deployments expose the RPC endpoint directly.
+                # One that used the call's time up is: the message below then has none left.
                 endpoint = base_url
             payload: dict[str, JsonValue] = {
                 "jsonrpc": "2.0",
@@ -375,6 +383,7 @@ def call_completion(
     response_schema: ResponseSchema | None = None,
     tools: Sequence[ToolDefinition] | None = None,
     tool_choice: ToolChoice = "auto",
+    monotonic: Callable[[], float] = time.monotonic,
 ) -> Completion:
     """Call an agent and return the raw answer, whichever transport it speaks.
 
@@ -395,9 +404,20 @@ def call_completion(
     ``ToolMessage`` per result). A provider that refuses the tools (a 400 or 422 that names them)
     is not asked again behind the caller's back: the error starts with ``TOOLS_REFUSED``, and the
     caller decides whether to go on without them. An A2A agent never gets tools.
+
+    The agent's timeout is the whole call's time, counted on ``monotonic`` from when the call was
+    admitted to its model server: a second request inside the call gets what the first left, and
+    an answer that keeps arriving in pieces is cut when the time is out (``endpoint_deadline``,
+    which also says what cannot be cut short: a name lookup).
     """
     if str(agent_row.get("connection_type") or "openai_compatible") == "a2a":
-        return call_a2a(settings, agent_row, system_prompt=system_prompt, messages=messages)
+        return call_a2a(
+            settings,
+            agent_row,
+            system_prompt=system_prompt,
+            messages=messages,
+            monotonic=monotonic,
+        )
     api_key = _agent_key(settings, agent_row)
     headers = _agent_headers(api_key)
     payload: dict[str, object] = {
@@ -432,6 +452,7 @@ def call_completion(
             connections.endpoint_client(
                 timeout=timeout,
                 allow_private=_app_settings(settings).agents_allow_private_endpoints,
+                deadline=Deadline(timeout, monotonic),
             ) as client,
         ):
             response = client.post(url, headers=headers, json=payload)
