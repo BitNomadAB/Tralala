@@ -47,7 +47,9 @@ message broker.
    coordination store.
 9. **Schema changes only through Alembic revisions.** Add a revision under
    `backend/migrations/registry` or `backend/migrations/board`; never edit a released revision and
-   never write DDL anywhere else. Use `batch_alter_table` for SQLite table reconstruction; the
+   never write DDL anywhere else. `backend/tools/dbgen/revisions.json` records a hash of every
+   revision file and dbgen stops on one that differs from it; a new revision, or one changed
+   before its branch is merged, is recorded with `python -m tools.dbgen --record-revisions`. Use `batch_alter_table` for SQLite table reconstruction; the
    runner applies revisions with foreign keys off and runs `foreign_key_check` before the COMMIT
    (SQLite's table-rebuild procedure), so any table may be rebuilt, and a column's `COLLATE`, which
    reflection drops, goes back through `reflect_args`. The Migration Manager

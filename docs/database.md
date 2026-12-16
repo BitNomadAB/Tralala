@@ -248,6 +248,14 @@ Two independent Alembic chains live under `backend/migrations`:
 | `registry` | `data/registry.sqlite` | `alembic_version` | `0028_unique_repository_urls` |
 | `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0039_sealed_loop_history` |
 
+- A released revision never changes: a database already at it would never run its new text.
+  `backend/tools/dbgen/revisions.json` records a SHA-256 of every revision file (line endings
+  aside), and every `python -m tools.dbgen` run, `--check` included, stops on a revision that
+  differs from the record, one the record lacks and one it names that is gone. Recording is a
+  deliberate step: `python -m tools.dbgen --record-revisions` (from `backend/`) writes the record
+  from the files as they are, for a new revision and for one changed before its branch was merged,
+  and the record's diff shows the reviewer which revision changed. A revision that another branch
+  re-parents at a merge is recorded again after the merge.
 - The baseline revisions (`0001_registry_initial`, `0001_board_initial`) reproduce the schema that
   shipped before Alembic. A database that predates version tracking (no `alembic_version`) is
   detected by its tables and **stamped** at the baseline, then upgraded.

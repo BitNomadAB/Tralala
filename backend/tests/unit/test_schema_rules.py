@@ -708,3 +708,46 @@ def test_a_revision_on_the_trigger_list_may_drop_one_and_a_needless_entry_is_sta
 def test_the_trigger_rule_is_part_of_the_build_and_its_list_is_frozen() -> None:
     assert rules.rule_revisions_keep_their_triggers in rules.REVISION_RULES
     assert isinstance(rules.TRIGGERS_DROPPED_BY_DESIGN, MappingProxyType)
+
+
+# --- a recorded revision never changes unseen ----------------------------------------------------
+
+FIRST = "board/versions/0001_board_initial.py"
+NEXT = "board/versions/0002_next.py"
+RECORD_HOW = (
+    " If it is a new revision, or one not yet released (its branch is not merged) that was changed"
+    " on purpose, record it: run python -m tools.dbgen --record-revisions in backend/ and commit"
+    " tools/dbgen/revisions.json with it. A released revision is never edited (AGENTS.md rule 9):"
+    " undo the change and put it in a new revision."
+)
+
+
+def test_a_revision_digest_ignores_line_endings_only() -> None:
+    assert rules.revision_digest(b"a\r\nb\n") == rules.revision_digest(b"a\nb\n")
+    assert rules.revision_digest(b"a\nb\n") != rules.revision_digest(b"a\nc\n")
+
+
+def test_revisions_as_recorded_pass() -> None:
+    files = {FIRST: "1", NEXT: "2"}
+    assert rules.rule_revisions_as_recorded(files, dict(files)) == []
+
+
+def test_a_changed_recorded_revision_stops_the_build_and_says_how_to_record() -> None:
+    assert rules.rule_revisions_as_recorded({FIRST: "1"}, {FIRST: "9"}) == [
+        f"{FIRST} changed after it was recorded in tools/dbgen/revisions.json, and a database"
+        f" already at that revision never runs its new text.{RECORD_HOW}"
+    ]
+
+
+def test_a_revision_that_is_not_recorded_stops_the_build_and_says_how_to_record() -> None:
+    assert rules.rule_revisions_as_recorded({FIRST: "1"}, {FIRST: "1", NEXT: "2"}) == [
+        f"{NEXT} is not recorded in tools/dbgen/revisions.json.{RECORD_HOW}"
+    ]
+
+
+def test_a_recorded_revision_that_is_gone_stops_the_build() -> None:
+    assert rules.rule_revisions_as_recorded({FIRST: "1", NEXT: "2"}, {FIRST: "1"}) == [
+        f"{NEXT} is recorded in tools/dbgen/revisions.json but no longer exists; a released"
+        " revision is never removed or renamed. If it was never released, record the revisions"
+        " again: run python -m tools.dbgen --record-revisions in backend/."
+    ]
