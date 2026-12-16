@@ -59,9 +59,9 @@ from .ticket_face import FACE_FIELDS
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
     from ..core.config import Settings
     from .cards import CardEntry, CardService
+    from .comments import CommentEntry, CommentService
     from .lists import ListService
     from .loops import LoopService
-    from .subresources import CommentEntry, CommentService
 
 # The refusals a completion meets on a Ticket that still takes comments; any other error (a
 # read-only Loop, an archived board, a missing Ticket) passes through and nothing is written.

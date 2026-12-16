@@ -34,12 +34,15 @@ from .board_work import BoardWorkService
 from .boards import BoardSchema, BoardService
 from .card_notes import CardNoteService
 from .cards import CardService
+from .checklists import ChecklistService
+from .comments import CommentService
 from .decision_outcomes import DecisionOutcomeService
 from .decision_requests import DecisionRequestService
 from .discussion_route_access import WriteReach
 from .discussions import DiscussionService
 from .events import EventService
 from .find import FindService
+from .labels import LabelService
 from .lists import ListService
 from .log_store import LogStore
 from .loop_agents import LoopAgentService
@@ -67,7 +70,6 @@ from .repositories import RepositoryService
 from .request_state import RequestStateService, system_clock
 from .runs import RunService
 from .search import SearchService
-from .subresources import ChecklistService, CommentService, LabelService
 from .templates import TemplateCatalogue, TemplateService
 from .ticket_returns import TicketReturnService
 from .ticket_work import TicketWorkService

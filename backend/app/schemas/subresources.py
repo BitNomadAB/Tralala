@@ -6,7 +6,7 @@ from .common import CommentText, DeclaredOutModel, Id, Name, OutModel, StrictMod
 
 
 class LabelOut(DeclaredOutModel):
-    """A label (``subresources.LabelEntry``)."""
+    """A label (``labels.LabelEntry``)."""
 
     id: str
     name: str
@@ -37,7 +37,7 @@ class ChecklistItemUpdate(StrictModel):
 
 
 class ChecklistItemOut(DeclaredOutModel):
-    """A checklist item (``subresources.ChecklistItemEntry``)."""
+    """A checklist item (``checklists.ChecklistItemEntry``)."""
 
     id: str
     checklist_id: str
@@ -57,7 +57,7 @@ class ChecklistUpdate(StrictModel):
 
 
 class ChecklistOut(DeclaredOutModel):
-    """A checklist with its items in display order (``subresources.ChecklistEntry``)."""
+    """A checklist with its items in display order (``checklists.ChecklistEntry``)."""
 
     id: str
     card_id: str
@@ -73,7 +73,7 @@ class CommentCreate(StrictModel):
 
 class CommentOut(DeclaredOutModel):
     """A comment, who wrote it, and whether after its Loop completed
-    (``subresources.CommentEntry``)."""
+    (``comments.CommentEntry``)."""
 
     id: str
     card_id: str

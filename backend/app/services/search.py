@@ -22,11 +22,11 @@ from ..repositories.search import CardSearch, FullTextIndex
 from .activity import activity_feed
 from .cards import CardRecord, card_record
 from .find import searchable_boards
+from .labels import LabelEntry, label_entries
 from .lists import BoardChecks
 from .loops import require_loop
 from .plan_views import Blocker, PlanViews, ReadinessItem
 from .search_query import fts_query
-from .subresources import LabelEntry, label_entries
 
 
 class SearchHit(CardRecord):

@@ -13,8 +13,10 @@ from pydantic import JsonValue
 
 from ..db.generated.board import CardsRow, LabelsRow, TicketReturnsRow
 from ..repositories.cards import CardCounts, CardSort, UnreportedTicket
+from .checklists import ChecklistEntry
+from .comments import CommentEntry
+from .labels import LabelEntry, label_entries
 from .plan_views import Blocker, Confirmation, ReadinessItem, plan_blocks
-from .subresources import ChecklistEntry, CommentEntry, LabelEntry, label_entries
 from .ticket_face import FaceView, face_view
 from .ticket_state import TicketState, needs_person, ticket_state
 from .ticket_summaries import summary_stale
