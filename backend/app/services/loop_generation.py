@@ -546,6 +546,11 @@ class LoopGenerationService:
                         "agent_name": agent.name,
                         "model": agent.model,
                         "purpose": request.purpose,
+                        # The sampling the agent was set to when the run was queued, as the call
+                        # sends it: None where nobody chose one, so nothing is sent and the
+                        # provider's own default applies, which the run cannot know.
+                        "temperature": agent.temperature,
+                        "max_output_tokens": agent.max_output_tokens or None,
                     }
                 ),
                 usage_json="{}",

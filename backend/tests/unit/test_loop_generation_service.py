@@ -445,6 +445,8 @@ def make(
     linked: LinkedRepositories | None = None,
     workflow_mode: str = "strict",
     board_description: str = "",
+    temperature: float | None = None,
+    max_output_tokens: int | None = None,
 ) -> World:
     state = BoardState()
     state.loops = {
@@ -459,6 +461,10 @@ def make(
     registry.boards[BOARD_ID] = board_row(BOARD_ID, name="Delivery", workflow_mode=workflow_mode)
     registry.role_templates["role-org"] = role_template_row("role-org", scope="organisation")
     registry.agents = {agent_id: AGENTS[agent_id] for agent_id in agents}
+    if "alpha" in registry.agents:
+        registry.agents["alpha"] = registry.agents["alpha"].__replace__(
+            temperature=temperature, max_output_tokens=max_output_tokens
+        )
     registry.agent_links = {
         (BOARD_ID, agent_id): board_agent_row(BOARD_ID, agent_id) for agent_id in board_agents
     }
@@ -665,6 +671,24 @@ def test_a_run_needs_the_generate_scope() -> None:
 
 
 # --- a run that succeeds -------------------------------------------------------------------------
+
+
+def test_a_queued_run_records_the_temperature_and_output_limit_it_is_sent() -> None:
+    """The run's snapshot names the agent's sampling settings as they stood when it was queued, so
+    a later change to the agent can be traced in what it wrote."""
+    w = make(temperature=0.2, max_output_tokens=4096)
+    start(w)
+    role = json.loads(w.state.generation_runs["id-1"].role_snapshot_json)
+    assert (role["temperature"], role["max_output_tokens"]) == (0.2, 4096)
+
+
+def test_a_queued_run_records_sampling_settings_nobody_chose_as_not_set() -> None:
+    """A setting nobody chose is not sent, so the snapshot says it was not set, never a guess at
+    the provider's default."""
+    w = make()
+    start(w)
+    role = json.loads(w.state.generation_runs["id-1"].role_snapshot_json)
+    assert (role["temperature"], role["max_output_tokens"]) == (None, None)
 
 
 def test_an_analysis_run_is_captured_generated_and_promoted() -> None:

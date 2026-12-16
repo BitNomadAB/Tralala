@@ -189,7 +189,8 @@ SQLite has no cross-file transactions, so:
 - AI roles are split in two on purpose: `role_templates` (shared, editable) and `agents` (identity,
   connection, sealed credential, template reference or override). Discussions, mentions and
   generation runs persist `AgentService.role_snapshot(...)`, so later template edits cannot rewrite
-  what an agent was told.
+  what an agent was told. A generation run's snapshot also names the temperature and output limit
+  the agent was set to when the run was queued, `null` for one nobody chose (then none is sent).
 
 ## Loop workflow
 
