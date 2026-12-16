@@ -32,9 +32,14 @@ STRICT accepts only the type names INT, INTEGER, REAL, TEXT, BLOB and ANY, while
 are VARCHAR, and the copy into a STRICT table fails on every stored value that does not fit, so
 converting a table is a revision of its own.
 
-**Closed value sets.** A column the code reads as a closed set of values (``CLOSED_VALUE_COLUMNS``,
-each with why) has a CHECK that names it. ``schema.read_tables`` takes every CHECK expression from
-the table's ``CREATE TABLE`` text, the column constraints an ``ADD COLUMN`` appended included.
+**Closed value sets (DA037).** A column has a CHECK that names it when the code reads it as a closed
+set of values (``CLOSED_VALUE_COLUMNS``, each with why), when it is named like one (``status``,
+``role``, ``scope``, ``*_type``) or when it is an INTEGER with default 0 or 1 (a flag takes
+``IN (0, 1)``, a count a bound such as ``>= 0``). ``UNCHECKED`` lists, each with why, the older
+columns without one, which get theirs when their table is next rebuilt for another reason, and the
+few whose value is open; it only shrinks, and an entry that has a CHECK now, needs none or names no
+column is a problem too. ``schema.read_tables`` takes every CHECK expression from the table's
+``CREATE TABLE`` text, the column constraints an ``ADD COLUMN`` appended included.
 """
 
 from __future__ import annotations
@@ -49,10 +54,13 @@ from typing import Final
 
 @dataclass(frozen=True, slots=True)
 class Column:
+    """A column; ``default`` is its default as SQLite reports it (``'0'``, ``('')``), or None."""
+
     name: str
     declared: str
     python: str
     nullable: bool
+    default: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -522,27 +530,181 @@ def check_columns(expression: str) -> frozenset[str]:
 # (chain, table, column) -> why the code reads the column as a closed set of values. Such a column
 # carries a CHECK that names it, so a value outside the set can never be stored and read in two
 # ways by two code paths.
-CLOSED_VALUE_COLUMNS: Final = _board(
+CLOSED_VALUE_COLUMNS: Final = MappingProxyType(
     {
-        ("cards", "kind"): (
-            "progress counts take a Ticket by its kind (manual, ticket or qa); another kind drops"
-            " out of them"
+        **_board(
+            {
+                ("cards", "kind"): (
+                    "progress counts take a Ticket by its kind (manual, ticket or qa); another"
+                    " kind drops out of them"
+                ),
+                ("cards", "required_actor"): (
+                    "a Ticket is a person's own work only while it says exactly 'human' (rule"
+                    " 11a); any other value lets a key complete it"
+                ),
+                ("cards", "execution_mode"): (
+                    "the plan's order reads 'pre_phase_gate' against 'normal', the plan items'"
+                    " own set"
+                ),
+                ("discussion_threads", "run_state"): "a thread's run state",
+                ("discussion_threads", "route_source"): "who set a global thread's route",
+                ("discussion_votes", "position"): "an agent's position in a vote",
+                ("loop_history", "conformance"): "how the history was recorded",
+                ("loop_history", "qa_status"): "the QA outcome the history records",
+            }
         ),
-        ("cards", "required_actor"): (
-            "a Ticket is a person's own work only while it says exactly 'human' (rule 11a); any"
-            " other value lets a key complete it"
-        ),
-        ("cards", "execution_mode"): (
-            "the plan's order reads 'pre_phase_gate' against 'normal', the plan items' own set"
+        **_registry(
+            {
+                ("user_credentials", "theme_mode"): "the appearance a person chose",
+                ("user_credentials", "theme_kit"): "the theme kit a person chose",
+            }
         ),
     }
 )
 
 
+# The names a closed set of values goes by: such a column has a CHECK unless UNCHECKED says why.
+CLOSED_NAMES: Final = frozenset({"status", "role", "scope"})
+CLOSED_SUFFIX: Final = "_type"
+
+BEFORE_CHECK_RULE: Final = (
+    "older than the rule; it gets its CHECK when its table is next rebuilt for another reason"
+)
+COUNT_BEFORE_CHECK_RULE: Final = (
+    "a count older than the rule; it gets a bound (>= 0) when its table is next rebuilt for"
+    " another reason"
+)
+OPEN_VALUE: Final = "named like a closed set, but its value is open"
+
+# (chain, table, column) -> why a column the rule judges has no CHECK: today's older columns, which
+# get theirs when their table is rebuilt for another reason, and the few whose value is open. A
+# column on CLOSED_VALUE_COLUMNS may wait here too. This list only shrinks.
+UNCHECKED: Final = MappingProxyType(
+    {
+        **_board(
+            {
+                ("activity_log", "actor_type"): BEFORE_CHECK_RULE,
+                ("activity_log", "entity_type"): BEFORE_CHECK_RULE,
+                ("attachments", "content_type"): OPEN_VALUE + " (a MIME type)",
+                ("board_reference_revisions", "author_type"): BEFORE_CHECK_RULE,
+                ("card_events", "actor_type"): BEFORE_CHECK_RULE,
+                ("cards", "assignee_type"): BEFORE_CHECK_RULE,
+                ("cards", "version"): COUNT_BEFORE_CHECK_RULE,
+                ("checklist_items", "completed"): BEFORE_CHECK_RULE,
+                ("comment_mention_jobs", "attempts"): COUNT_BEFORE_CHECK_RULE,
+                ("comment_mention_jobs", "requested_by_type"): BEFORE_CHECK_RULE,
+                ("comment_mention_jobs", "status"): BEFORE_CHECK_RULE,
+                ("comment_mention_jobs", "tokens_used"): COUNT_BEFORE_CHECK_RULE,
+                ("discussion_events", "actor_type"): BEFORE_CHECK_RULE,
+                ("discussion_messages", "author_type"): BEFORE_CHECK_RULE,
+                ("discussion_messages", "round_number"): COUNT_BEFORE_CHECK_RULE,
+                ("discussion_messages", "status"): BEFORE_CHECK_RULE,
+                ("discussion_rounds", "answers"): COUNT_BEFORE_CHECK_RULE,
+                ("discussion_rounds", "elapsed_ms"): COUNT_BEFORE_CHECK_RULE,
+                ("discussion_rounds", "failures"): COUNT_BEFORE_CHECK_RULE,
+                ("discussion_rounds", "repeats"): COUNT_BEFORE_CHECK_RULE,
+                ("discussion_rounds", "tokens_used"): COUNT_BEFORE_CHECK_RULE,
+                ("discussion_runs", "autonomy"): BEFORE_CHECK_RULE,
+                ("discussion_runs", "elapsed_ms"): COUNT_BEFORE_CHECK_RULE,
+                ("discussion_runs", "rounds_completed"): COUNT_BEFORE_CHECK_RULE,
+                ("discussion_runs", "rounds_requested"): COUNT_BEFORE_CHECK_RULE,
+                ("discussion_runs", "started_by_type"): BEFORE_CHECK_RULE,
+                ("discussion_runs", "tokens_used"): COUNT_BEFORE_CHECK_RULE,
+                ("discussion_threads", "created_by_type"): BEFORE_CHECK_RULE,
+                ("discussion_threads", "elapsed_ms"): COUNT_BEFORE_CHECK_RULE,
+                ("discussion_threads", "escalation_depth"): COUNT_BEFORE_CHECK_RULE,
+                ("discussion_threads", "round_count"): COUNT_BEFORE_CHECK_RULE,
+                ("discussion_threads", "route_source"): BEFORE_CHECK_RULE,
+                ("discussion_threads", "run_state"): BEFORE_CHECK_RULE,
+                ("discussion_threads", "tokens_used"): COUNT_BEFORE_CHECK_RULE,
+                ("discussion_votes", "position"): BEFORE_CHECK_RULE,
+                ("discussion_votes", "round_number"): COUNT_BEFORE_CHECK_RULE,
+                ("loop_documents", "author_actor_type"): BEFORE_CHECK_RULE,
+                ("loop_generation_runs", "attempts"): COUNT_BEFORE_CHECK_RULE,
+                ("loop_generation_runs", "created_by_actor_type"): BEFORE_CHECK_RULE,
+                ("loop_history", "conformance"): BEFORE_CHECK_RULE,
+                ("loop_history", "qa_status"): BEFORE_CHECK_RULE,
+                ("loop_history_artifacts", "media_type"): OPEN_VALUE + " (a MIME type)",
+                ("loop_notes", "author_actor_type"): BEFORE_CHECK_RULE,
+                ("loop_phases", "is_qa_phase"): BEFORE_CHECK_RULE,
+                ("loop_qa_cycles", "instruction_revision"): COUNT_BEFORE_CHECK_RULE,
+                ("loop_qa_results", "actor_type"): BEFORE_CHECK_RULE,
+                ("loop_qa_results", "instruction_revision"): COUNT_BEFORE_CHECK_RULE,
+                ("loops", "created_by_actor_type"): BEFORE_CHECK_RULE,
+                ("loops", "version"): COUNT_BEFORE_CHECK_RULE,
+                ("poc_decisions", "created_by_type"): BEFORE_CHECK_RULE,
+            }
+        ),
+        **_registry(
+            {
+                ("agents", "enabled"): BEFORE_CHECK_RULE,
+                ("api_credentials", "scope_version"): COUNT_BEFORE_CHECK_RULE,
+                ("board_stats", "card_count"): COUNT_BEFORE_CHECK_RULE,
+                ("board_stats", "list_count"): COUNT_BEFORE_CHECK_RULE,
+                ("board_stats", "loop_count"): COUNT_BEFORE_CHECK_RULE,
+                ("credential_changes", "actor_type"): BEFORE_CHECK_RULE,
+                ("log_entries", "error_type"): OPEN_VALUE + " (an exception's class name)",
+                ("log_entries", "status"): OPEN_VALUE + " (an HTTP status code)",
+                ("repositories", "enabled"): BEFORE_CHECK_RULE,
+                ("role_templates", "built_in"): BEFORE_CHECK_RULE,
+                ("role_templates", "scope"): BEFORE_CHECK_RULE,
+                ("user_credentials", "role"): BEFORE_CHECK_RULE,
+                ("user_credentials", "theme_kit"): BEFORE_CHECK_RULE,
+                ("user_credentials", "theme_mode"): BEFORE_CHECK_RULE,
+            }
+        ),
+    }
+)
+
+
+def _unquoted(default: str) -> str:
+    """A column default as SQLite reports it (``0``, ``'0'``, ``('0')``), without its wrapping."""
+    value = default.strip()
+    while len(value) >= 2 and (value[0], value[-1]) in {("(", ")"), ("'", "'"), ('"', '"')}:
+        value = value[1:-1].strip()
+    return value
+
+
+def _needs_check(column: Column) -> str | None:
+    """Why the column must carry a CHECK by its name or its type and default, or None."""
+    if column.name in CLOSED_NAMES or column.name.endswith(CLOSED_SUFFIX):
+        return "named"
+    flag_type = column.python in {"int", "bool"}
+    if flag_type and column.default is not None and _unquoted(column.default) in {"0", "1"}:
+        return "flag"
+    return None
+
+
+def _missing_check(chain: str, table: str, column: str, why: str) -> str:
+    where = f"{chain}: {table}.{column}"
+    unless = (
+        " or list the column on UNCHECKED in tools/dbgen/rules.py with the reason it cannot have"
+        " one"
+    )
+    if why == "named":
+        return (
+            f"{where} is named like a closed set of values (status, *_type, role, scope) but no"
+            f" CHECK names it; add CHECK ({column} IN (...)) in a new revision,{unless}"
+        )
+    if why == "flag":
+        return (
+            f"{where} is an INTEGER with default 0 or 1 but no CHECK names it; add CHECK ({column}"
+            f" IN (0, 1)) for a flag, or a bound such as CHECK ({column} >= 0) for a count, in a"
+            f" new revision,{unless}"
+        )
+    return (
+        f"{where} holds a closed set of values but no CHECK names it; add CHECK ({column} IN"
+        f" (...)) in a new revision ({why})"
+    )
+
+
 def rule_closed_value_columns_have_a_check(
-    schema: Schema, closed: Exceptions = CLOSED_VALUE_COLUMNS
+    schema: Schema,
+    closed: Exceptions = CLOSED_VALUE_COLUMNS,
+    unchecked: Exceptions = UNCHECKED,
 ) -> list[str]:
-    """Every listed column has a CHECK that names it, and every entry still names a column."""
+    """A column on ``closed``, named like a closed set or an INTEGER flag with default 0 or 1 has a
+    CHECK that names it unless ``unchecked`` lists it; both lists stay exact."""
     problems: list[str] = []
     present: set[ColumnKey] = set()
     for chain, tables in schema.items():
@@ -551,18 +713,25 @@ def rule_closed_value_columns_have_a_check(
             for column in table.columns:
                 key = (chain, table.name, column.name)
                 present.add(key)
-                if key in closed and column.name.lower() not in named:
-                    problems.append(
-                        f"{chain}: {table.name}.{column.name} holds a closed set of values but no"
-                        f" CHECK names it; add CHECK ({column.name} IN (...)) in a new revision"
-                        f" ({closed[key]})"
-                    )
-    problems.extend(
-        f"{key[0]}: {key[1]}.{key[2]} is on CLOSED_VALUE_COLUMNS but the schema has no such"
-        " column; remove the entry"
-        for key in closed
-        if key[0] in schema and key not in present
-    )
+                why = closed[key] if key in closed else _needs_check(column)
+                has_check = column.name.lower() in named
+                if key in unchecked:
+                    stale = "has a CHECK now" if has_check else None
+                    stale = stale or ("needs no CHECK" if why is None else None)
+                    if stale:
+                        problems.append(
+                            f"{chain}: {table.name}.{column.name} {stale}; remove it from"
+                            " UNCHECKED in tools/dbgen/rules.py"
+                        )
+                elif why is not None and not has_check:
+                    problems.append(_missing_check(chain, table.name, column.name, why))
+    for name, entries in (("CLOSED_VALUE_COLUMNS", closed), ("UNCHECKED", unchecked)):
+        problems.extend(
+            f"{key[0]}: {key[1]}.{key[2]} is on {name} but the schema has no such column;"
+            " remove the entry"
+            for key in entries
+            if key[0] in schema and key not in present
+        )
     return problems
 
 

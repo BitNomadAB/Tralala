@@ -2,8 +2,9 @@
 
 Every column that names a row has a foreign key or one reasoned list entry, every foreign key
 starts an index and every foreign key declares its ON DELETE rule; every table a revision creates
-after the listed ones is STRICT. ``python -m tools.dbgen`` runs the same functions over the migrated
-schema and stops on the first problem.
+after the listed ones is STRICT; every column that holds a closed set of values, a flag or a count
+has a CHECK that names it, or one reasoned entry. ``python -m tools.dbgen`` runs the same functions
+over the migrated schema and stops on the first problem.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from tools.dbgen import rules
 from tools.dbgen.rules import Column, Exceptions, ForeignKey, Index, Table
 
 NO_LISTS: Mapping[str, Exceptions] = {}
+NO_UNCHECKED: Exceptions = {}
 
 
 def column(name: str, *, nullable: bool = True) -> Column:
@@ -308,7 +310,7 @@ def cards(*checks: str) -> Table:
 
 
 def closed(table: Table) -> list[str]:
-    return rules.rule_closed_value_columns_have_a_check({"board": [table]}, CLOSED)
+    return rules.rule_closed_value_columns_have_a_check({"board": [table]}, CLOSED, {})
 
 
 def test_a_closed_value_column_without_a_check_stops_the_build() -> None:
@@ -331,7 +333,7 @@ def test_a_closed_value_entry_for_a_column_the_schema_lacks_is_stale() -> None:
 
 
 def test_a_closed_value_entry_for_another_chain_is_not_judged_without_that_chain() -> None:
-    assert rules.rule_closed_value_columns_have_a_check({"registry": []}, CLOSED) == []
+    assert rules.rule_closed_value_columns_have_a_check({"registry": []}, CLOSED, {}) == []
 
 
 def test_the_cards_columns_that_gate_human_work_are_closed_value_columns() -> None:
@@ -342,6 +344,100 @@ def test_the_cards_columns_that_gate_human_work_are_closed_value_columns() -> No
     } <= set(rules.CLOSED_VALUE_COLUMNS)
     assert isinstance(rules.CLOSED_VALUE_COLUMNS, MappingProxyType)
     assert all(reason.strip() for reason in rules.CLOSED_VALUE_COLUMNS.values())
+
+
+def flag(name: str, default: str | None) -> Column:
+    return Column(name=name, declared="INTEGER", python="int", nullable=False, default=default)
+
+
+def checked(
+    *columns: Column, checks: tuple[str, ...] = (), unchecked: Exceptions = NO_UNCHECKED
+) -> list[str]:
+    table = Table(
+        name="phases",
+        columns=(column("id", nullable=False), *columns),
+        strict=True,
+        checks=checks,
+    )
+    return rules.rule_closed_value_columns_have_a_check({"board": [table]}, {}, unchecked)
+
+
+@pytest.mark.parametrize("name", ["status", "actor_type", "role", "scope"])
+def test_a_column_named_like_a_closed_set_without_a_check_stops_the_build(name: str) -> None:
+    assert checked(column(name)) == [
+        f"board: phases.{name} is named like a closed set of values (status, *_type, role, scope)"
+        f" but no CHECK names it; add CHECK ({name} IN (...)) in a new revision, or list the"
+        " column on UNCHECKED in tools/dbgen/rules.py with the reason it cannot have one"
+    ]
+
+
+def test_a_column_that_only_contains_those_words_is_not_judged() -> None:
+    assert checked(column("last_check_status"), column("typed"), column("roles")) == []
+
+
+@pytest.mark.parametrize("default", ["0", "1", "'0'", "('1')"])
+def test_an_integer_with_default_0_or_1_without_a_check_stops_the_build(default: str) -> None:
+    assert checked(flag("is_open", default)) == [
+        "board: phases.is_open is an INTEGER with default 0 or 1 but no CHECK names it; add"
+        " CHECK (is_open IN (0, 1)) for a flag, or a bound such as CHECK (is_open >= 0) for a"
+        " count, in a new revision, or list the column on UNCHECKED in tools/dbgen/rules.py with"
+        " the reason it cannot have one"
+    ]
+
+
+@pytest.mark.parametrize("default", [None, "2", "-1", "'1.5'"])
+def test_an_integer_with_another_default_or_none_is_not_judged(default: str | None) -> None:
+    assert checked(flag("position", default)) == []
+
+
+def test_a_text_column_with_default_0_is_not_a_flag() -> None:
+    text = Column(name="code", declared="TEXT", python="str", nullable=False, default="'0'")
+    assert checked(text) == []
+
+
+def test_a_flag_a_count_and_a_status_with_a_check_pass() -> None:
+    columns = (flag("is_open", "0"), flag("attempts", "0"), column("status"))
+    checks = ("is_open IN (0, 1)", "attempts >= 0", "status IN ('open','closed')")
+    assert checked(*columns, checks=checks) == []
+
+
+def test_an_unchecked_column_needs_no_check() -> None:
+    assert checked(column("status"), unchecked={("board", "phases", "status"): "older"}) == []
+
+
+def test_an_unchecked_entry_for_a_column_with_a_check_now_is_stale() -> None:
+    unchecked = {("board", "phases", "status"): "older"}
+    assert checked(column("status"), checks=("status IN ('a')",), unchecked=unchecked) == [
+        "board: phases.status has a CHECK now; remove it from UNCHECKED in tools/dbgen/rules.py"
+    ]
+
+
+def test_an_unchecked_entry_for_a_column_that_needs_no_check_is_stale() -> None:
+    assert checked(column("name"), unchecked={("board", "phases", "name"): "older"}) == [
+        "board: phases.name needs no CHECK; remove it from UNCHECKED in tools/dbgen/rules.py"
+    ]
+
+
+def test_an_unchecked_entry_for_a_column_the_schema_lacks_is_stale() -> None:
+    assert checked(unchecked={("board", "phases", "gone"): "older"}) == [
+        "board: phases.gone is on UNCHECKED but the schema has no such column; remove the entry"
+    ]
+
+
+def test_a_closed_value_column_may_wait_on_unchecked_until_it_has_a_check() -> None:
+    entry: rules.ColumnKey = ("board", "cards", "kind")
+    waiting: Exceptions = {entry: "older"}
+    assert rules.rule_closed_value_columns_have_a_check({"board": [cards()]}, CLOSED, waiting) == []
+    checked_now = cards("kind IN ('manual')")
+    assert rules.rule_closed_value_columns_have_a_check(
+        {"board": [checked_now]}, CLOSED, waiting
+    ) == ["board: cards.kind has a CHECK now; remove it from UNCHECKED in tools/dbgen/rules.py"]
+
+
+def test_the_unchecked_list_is_frozen_and_reasoned() -> None:
+    assert isinstance(rules.UNCHECKED, MappingProxyType)
+    assert {chain for chain, _table, _column in rules.UNCHECKED} == {"registry", "board"}
+    assert all(reason.strip() for reason in rules.UNCHECKED.values())
 
 
 def test_the_check_rule_is_part_of_the_build() -> None:

@@ -213,7 +213,7 @@ def read_tables(migrated: Migrated) -> list[Table]:
     for name in names:
         if name in EXCLUDED_TABLES:
             continue
-        rows: list[tuple[int, str, str, int, object, int, int]] = database.execute(
+        rows: list[tuple[int, str, str, int, str | None, int, int]] = database.execute(
             "SELECT cid, name, type, \"notnull\", dflt_value, pk, hidden"
             " FROM pragma_table_xinfo(?)",
             (name,),
@@ -221,7 +221,7 @@ def read_tables(migrated: Migrated) -> list[Table]:
         key_columns = sum(1 for row in rows if row[5])
         columns: list[Column] = []
         indexes = _indexes(database, name)
-        for _cid, column, declared, not_null, _default, primary, hidden in rows:
+        for _cid, column, declared, not_null, default, primary, hidden in rows:
             if hidden:
                 raise BuildError(
                     f"{name}.{column} is a hidden column; a virtual table belongs on"
@@ -238,6 +238,7 @@ def read_tables(migrated: Migrated) -> list[Table]:
                     declared=declared,
                     python=python_type(declared) or "",
                     nullable=not not_null and not rowid,
+                    default=default,
                 )
             )
         tables.append(

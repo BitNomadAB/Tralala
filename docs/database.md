@@ -308,10 +308,15 @@ Runtime control: `app/storage/schema/runner.py` (programmatic Alembic), orchestr
 - Before a key is added, a reference whose row is gone is settled by meaning: an optional one
   becomes NULL, a NOT NULL one that the application cannot orphan stops the upgrade and names the
   rows. Nothing a person wrote is deleted.
-- A column the code reads as a closed set of values carries a CHECK that names it.
-  `CLOSED_VALUE_COLUMNS` in `tools/dbgen/rules.py` lists such columns with the reason, and
-  `python -m tools.dbgen` stops on one that no CHECK names (it reads every CHECK, table and column
-  constraints alike, from the table's `CREATE TABLE` text).
+- A column carries a CHECK that names it when the code reads it as a closed set of values
+  (`CLOSED_VALUE_COLUMNS` in `tools/dbgen/rules.py`, each with the reason), when it is named like
+  one (`status`, `role`, `scope`, `*_type`) or when it is an INTEGER with default 0 or 1: a flag
+  takes `CHECK (<column> IN (0, 1))`, a count a bound such as `CHECK (<column> >= 0)`.
+  `python -m tools.dbgen` stops on a column that no CHECK names (it reads every CHECK, table and
+  column constraints alike, from the table's `CREATE TABLE` text) unless `UNCHECKED` lists it with
+  its reason: the older columns, which get their CHECK when their table is next rebuilt for another
+  reason and then leave the list, and the few whose value is open (a MIME type, an HTTP status).
+  The list only shrinks, and an entry that has a CHECK now stops the build too.
 - A key whose column is filled in later in the same transaction is `DEFERRABLE INITIALLY DEFERRED`,
   so SQLite checks it at the COMMIT: a plan revision is stored with `''` for its two roadmap
   revisions and linked to them before its transaction ends (`loop_plans.roadmap_ai_revision_id`,
