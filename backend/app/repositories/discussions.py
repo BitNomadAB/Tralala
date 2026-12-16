@@ -170,6 +170,20 @@ class DiscussionThreadRepository(Protocol):
         filters nothing."""
         ...
 
+    def count_newest(
+        self,
+        *,
+        status: str | None,
+        card_id: str | None,
+        reader: ThreadReader,
+        silent_before: str,
+        board_level: bool | None = None,
+        state: ThreadState | None = None,
+    ) -> int:
+        """How many threads ``newest`` finds with the same filters and no limit: the threads the
+        reader reads, never one more."""
+        ...
+
     def inbox(self, *, limit: int, reader: ThreadReader) -> list[InboxThread]:
         """Every thread the reader reads that is not cancelled, by most recent activity, read in
         one statement with its Ticket, its Loop, its newest round, its newest outcome, how many

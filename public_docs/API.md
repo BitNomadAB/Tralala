@@ -898,7 +898,7 @@ Editing a template therefore changes future work and never rewrites a past discu
 | Method | Path | Scope |
 | --- | --- | --- |
 | GET | `/discussions/inbox` (the threads that are not cancelled on every board that is not archived, by who they wait for) | `boards:read` + `discussions:read` |
-| GET | `/boards/{board_id}/discussions?status=&card_id=&scope=&state=&limit=` | `discussions:read` |
+| GET | `/boards/{board_id}/discussions?status=&card_id=&scope=&state=&limit=` (`{items, total}`: at most `limit` threads, newest activity first, and `total`, every thread the same filters find for the caller, a private one only where the caller may read it) | `discussions:read` |
 | POST | `/boards/{board_id}/discussions` (on a Ticket with `card_id`, on the board with a `title` and no `card_id`) | `discussions:write` |
 | GET | `/boards/{board_id}/discussions/{id}` (participants, messages with their answers, positions, synthesis, votes, runs) | `discussions:read` |
 | POST | `/boards/{board_id}/discussions/{id}/read` (sets the caller's read marker to now) | `discussions:read` |

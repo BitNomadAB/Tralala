@@ -131,6 +131,13 @@ ROUTE_PRIVATE = "route_private"
 """The refusal of a route on a private thread: the route belongs to its question."""
 
 
+class DiscussionPage(TypedDict):
+    """One page of a board's threads and how many the same filters find for the same reader."""
+
+    items: list[DiscussionEntry]
+    total: int
+
+
 class ReadMarker(TypedDict):
     """When an actor last read a thread."""
 
@@ -619,6 +626,55 @@ class DiscussionService:
         state: ThreadState | None = None,
         reader: ActorContext,
     ) -> list[DiscussionEntry]:
+        """The threads of ``list_page`` without their count."""
+        return self._list(
+            board_id,
+            status=status,
+            card_id=card_id,
+            limit=limit,
+            scope=scope,
+            state=state,
+            reader=reader,
+            counted=False,
+        )["items"]
+
+    def list_page(
+        self,
+        board_id: str,
+        *,
+        status: str | None = None,
+        card_id: str | None = None,
+        limit: int = 50,
+        scope: DiscussionScope | None = None,
+        state: ThreadState | None = None,
+        reader: ActorContext,
+    ) -> DiscussionPage:
+        """At most ``limit`` threads as ``list`` reads them, and ``total``: how many the same
+        filters find for the same reader, counted in the same reader by the same condition, so a
+        private thread the reader may not read is neither listed nor counted."""
+        return self._list(
+            board_id,
+            status=status,
+            card_id=card_id,
+            limit=limit,
+            scope=scope,
+            state=state,
+            reader=reader,
+            counted=True,
+        )
+
+    def _list(
+        self,
+        board_id: str,
+        *,
+        status: str | None,
+        card_id: str | None,
+        limit: int,
+        scope: DiscussionScope | None,
+        state: ThreadState | None,
+        reader: ActorContext,
+        counted: bool,
+    ) -> DiscussionPage:
         """The board's threads by most recent activity, optionally in one status or on one
         Ticket (its Discussions tab); ``scope`` keeps those on the board itself (``board``) or
         those on a Ticket (``ticket``), ``state`` the open or the closed ones. Each row says
@@ -629,16 +685,27 @@ class DiscussionService:
         self.board_service.require_row(board_id)
         on_global = self._is_global(board_id)
         now = self._clock()
+        board_level = None if scope is None else scope == "board"
         with self.store.reader(board_id) as repos:
             threads = repos.threads.newest(
                 status=status or None,
                 card_id=card_id or None,
                 limit=limit,
-                board_level=None if scope is None else scope == "board",
+                board_level=board_level,
                 state=state,
                 reader=thread_reader(reader),
                 silent_before=silent_before(now),
             )
+            total = len(threads)
+            if counted:
+                total = repos.threads.count_newest(
+                    status=status or None,
+                    card_id=card_id or None,
+                    board_level=board_level,
+                    state=state,
+                    reader=thread_reader(reader),
+                    silent_before=silent_before(now),
+                )
             unread = unread_for(repos, reader, threads)
             replies = repos.messages.replies([thread.id for thread in threads]) if threads else {}
             entries: list[DiscussionEntry] = []
@@ -654,7 +721,7 @@ class DiscussionService:
                     entry["roles"] = read_roles(repos, thread.id)
                     entry["route"] = route_view(thread)
                 entries.append(entry)
-            return entries
+            return {"items": entries, "total": total}
 
     def get(self, board_id: str, discussion_id: str, *, reader: ActorContext) -> DiscussionEntry:
         """One thread with its detail, ``unread`` and ``opened_by_me`` as ``list`` reads them; a

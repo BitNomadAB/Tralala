@@ -85,13 +85,21 @@ _THREADS_BY_ID_PREFIX = text(
     f"SELECT {_T_THREADS} FROM discussion_threads t"  # noqa: S608 - generated
     f" WHERE substr(t.id, 1, length(:prefix)) = :prefix AND {_READABLE} ORDER BY t.id"
 )
-_NEWEST_THREADS = text(
-    f"SELECT {_T_THREADS} FROM discussion_threads t"  # noqa: S608 - generated
+# The threads ``newest`` lists and ``count_newest`` counts: one condition, so a count never counts
+# a thread the list would not show.
+_NEWEST_WHERE: Final = (
     " WHERE (:status IS NULL OR t.status = :status)"
     " AND (:card_id IS NULL OR t.card_id = :card_id)"
     " AND (:board_level IS NULL OR (t.card_id IS NULL) = :board_level)"
     f" AND (:state IS NULL OR {_CLOSED_NOW} = (:state = 'closed'))"
-    f" AND {_READABLE} ORDER BY t.last_activity_at DESC LIMIT :limit"
+    f" AND {_READABLE}"
+)
+_NEWEST_THREADS = text(
+    f"SELECT {_T_THREADS} FROM discussion_threads t"  # noqa: S608 - generated
+    f"{_NEWEST_WHERE} ORDER BY t.last_activity_at DESC LIMIT :limit"
+)
+_COUNT_NEWEST_THREADS = text(
+    f"SELECT COUNT(*) AS total FROM discussion_threads t{_NEWEST_WHERE}"  # noqa: S608 - generated
 )
 _CHILDREN = text(
     f"SELECT {_T_THREADS} FROM discussion_threads t"  # noqa: S608 - generated
@@ -300,6 +308,27 @@ class SqlDiscussionThreadRepository:
         }
         result = self._connection.execute(_NEWEST_THREADS, parameters)
         return [DiscussionThreadsRow.from_mapping(row) for row in result.mappings()]
+
+    def count_newest(
+        self,
+        *,
+        status: str | None,
+        card_id: str | None,
+        reader: ThreadReader,
+        silent_before: str,
+        board_level: bool | None = None,
+        state: ThreadState | None = None,
+    ) -> int:
+        parameters = {
+            "status": status or None,
+            "card_id": card_id or None,
+            "board_level": board_level,
+            "state": state,
+            "silent_before": silent_before,
+            **_reading(reader),
+        }
+        row = self._connection.execute(_COUNT_NEWEST_THREADS, parameters).mappings().one()
+        return values.integer(row, "total")
 
     def inbox(self, *, limit: int, reader: ThreadReader) -> list[InboxThread]:
         result = self._connection.execute(_INBOX, {"limit": limit, **_reading(reader)})

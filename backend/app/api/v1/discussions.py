@@ -52,7 +52,7 @@ def list_discussions(
     state: Annotated[DiscussionState | None, Query()] = None,
 ) -> dict[str, object]:
     ctx.actor.require("discussions:read")
-    items = ctx.services.discussion.list(
+    page = ctx.services.discussion.list_page(
         board_id,
         status=status,
         card_id=card_id,
@@ -61,7 +61,7 @@ def list_discussions(
         state=state,
         reader=ctx.actor,
     )
-    return ok(request, {"items": items, "total": len(items)})
+    return ok(request, page)
 
 
 @router.post(
