@@ -239,7 +239,7 @@ Two independent Alembic chains live under `backend/migrations`:
 | Chain | Database | Version table | Head (current) |
 | --- | --- | --- | --- |
 | `registry` | `data/registry.sqlite` | `alembic_version` | `0028_unique_repository_urls` |
-| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0037_card_value_checks` |
+| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0038_card_search_trigger_on_text` |
 
 - The baseline revisions (`0001_registry_initial`, `0001_board_initial`) reproduce the schema that
   shipped before Alembic. A database that predates version tracking (no `alembic_version`) is
@@ -384,7 +384,11 @@ Runtime control: `app/storage/schema/runner.py` (programmatic Alembic), orchestr
 CREATE VIRTUAL TABLE cards_fts USING fts5(title, description, content='cards', content_rowid='rowid');
 ```
 
-Insert/update/delete triggers keep the index in sync. `ensure_fts` runs after every board
+Insert/update/delete triggers keep the index in sync; the update trigger of `cards` fires only
+when `title` or `description` changes (`AFTER UPDATE OF title, description`), so a move, an
+assignment or a version bump leaves the index alone. Revision `0038_card_search_trigger_on_text`
+dropped the older trigger, which fired on every update, so `ensure_fts` creates the new one on an
+existing board. `ensure_fts` runs after every board
 migration: it creates what is missing and rebuilds an index that is new or whose triggers were
 missing (a revision that rebuilds `cards` or `loop_history` drops their triggers and renumbers the
 rows the index points at). If the runtime lacks FTS5 the migration layer skips the index and search

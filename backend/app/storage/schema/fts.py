@@ -27,8 +27,10 @@ FTS_STATEMENTS = [
         VALUES ('delete', old.rowid, old.title, old.description);
     END
     """,
+    # Only the indexed text: a move, an assignment, a wait or a version bump leaves the index alone.
+    # Board revision 0038 dropped the older form, which fired on every update of a card.
     """
-    CREATE TRIGGER IF NOT EXISTS cards_fts_au AFTER UPDATE ON cards BEGIN
+    CREATE TRIGGER IF NOT EXISTS cards_fts_au AFTER UPDATE OF title, description ON cards BEGIN
         INSERT INTO cards_fts(cards_fts, rowid, title, description)
         VALUES ('delete', old.rowid, old.title, old.description);
         INSERT INTO cards_fts(rowid, title, description)
