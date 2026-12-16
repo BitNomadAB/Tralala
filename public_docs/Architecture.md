@@ -314,8 +314,9 @@ the "one backend process per data directory" rule intact.
   repair message quotes every finding, one per line, and repeats the limits. Each repair logs
   `discussion_answer_repair` on `tralala.discussions` with the discussion, the participant, the
   round and the findings as field and rule (never the text); an answer that still breaks the
-  standard logs `discussion_answer_prose`, keeps its first prose and the position `unclear`, with
-  the findings as its `problem`. When the only findings left are `unclear` without an open
+  standard logs `discussion_answer_prose`, keeps its first prose (cut at `PROSE_CHARS`, 20 000
+  characters, with a note that says so) and the position `unclear`, with the findings as its
+  `problem`. When the only findings left are `unclear` without an open
   question or `yes_with_conditions` without a condition, the structured answer is kept instead
   (`kept_answer`, logged as `discussion_answer_kept`), with those findings as its `problem`. An
   answer stored under the older, looser limits is read as it is.

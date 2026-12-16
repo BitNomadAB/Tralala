@@ -1189,7 +1189,8 @@ pros: 5 items; at most 3
 ```
 
 One that still does not follow it is kept as prose with the position `unclear`, never dropped, and
-its `problem` holds those lines (cut at 300 characters). The one exception: when all that is left
+its `problem` holds those lines (cut at 300 characters). Its prose is cut at 20 000 characters, the
+bound of a comment, and then ends with a note that says it was cut and how long it was. The one exception: when all that is left
 is `unclear` without an open question or `yes_with_conditions` without a condition, the structured
 answer is kept as it is and `problem` names that line. An answer stored under the earlier, looser
 limits is read as it was written. A message's
