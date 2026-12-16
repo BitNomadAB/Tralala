@@ -34,6 +34,24 @@ site: without signing in a crawler reaches the sign-in page, the API documentati
 for AI clients, and none of them is to be listed. The web tier sends the same words on what it
 serves itself, and the shell carries them as a robots meta."""
 
+
+def answer_headers(path: str) -> dict[str, str]:
+    """The headers every answer of the backend carries, an error answer included.
+
+    Nothing guesses a content type, frames the answer, learns where a link was followed from or
+    lists the address in a search engine. An answer of the API or of the MCP endpoint is never
+    stored either: it is one actor's data at one moment.
+    """
+    headers = {
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "no-referrer",
+        "X-Robots-Tag": SEARCH_ENGINES,
+    }
+    if path.startswith("/api/") or path == "/mcp":
+        headers["Cache-Control"] = "no-store"
+    return headers
+
 # Published default kept only so an upgraded deployment can be detected and repaired.
 INSECURE_DEFAULT_SECRET = "dev-insecure-secret-change-me"  # noqa: S105 - refused, never used
 MIN_SECRET_LENGTH = 32

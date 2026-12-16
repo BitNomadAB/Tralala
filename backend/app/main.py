@@ -42,7 +42,7 @@ from .core.identifiers import accepted_request_id
 from .core.logging import bound_request_id, configure_logging
 from .core.ratelimit import LoginThrottle, RateLimiter
 from .core.request_log import bounded_message, request_line
-from .core.security import SEARCH_ENGINES
+from .core.security import answer_headers
 from .core.trace import error_fields
 from .services import Services
 from .services.meta import meta_data
@@ -71,9 +71,10 @@ def _error_response(
         "error": {"code": code, "message": message, "retryable": False, **extra},
         "request_id": getattr(request.state, "request_id", ""),
     }
-    return JSONResponse(
-        status_code=status_code, content=body, headers=error_headers(status_code, code)
-    )
+    # An error answered outside the request middleware (a body over the limit, an exception
+    # nothing handled) carries the same headers as every other answer.
+    headers = {**answer_headers(request.url.path), **(error_headers(status_code, code) or {})}
+    return JSONResponse(status_code=status_code, content=body, headers=headers)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -148,12 +149,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             response = await call_next(request)
             duration_ms = round((time.perf_counter() - started) * 1000, 2)
             response.headers["X-Request-ID"] = request_id
-            if request.url.path.startswith("/api/") or request.url.path == "/mcp":
-                response.headers["Cache-Control"] = "no-store"
-            response.headers["X-Content-Type-Options"] = "nosniff"
-            response.headers["X-Frame-Options"] = "DENY"
-            response.headers["Referrer-Policy"] = "no-referrer"
-            response.headers["X-Robots-Tag"] = SEARCH_ENGINES
+            response.headers.update(answer_headers(request.url.path))
             logger.info(
                 "http_request",
                 extra=request_line(
