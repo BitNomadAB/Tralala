@@ -11,6 +11,7 @@ import json
 from dataclasses import dataclass
 
 from app.db.generated.board import (
+    CommentMentionJobsRow,
     LoopGenerationRunsRow,
     LoopHistoryRow,
     LoopQaCyclesRow,
@@ -26,6 +27,7 @@ from app.schemas.loops import (
     QaCycleOut,
     QaResultOut,
 )
+from app.schemas.subresources import CommentMentionOut
 from app.services.loop_generation_runs import GenerationRunEntry, serialize_run
 from app.services.loop_history import (
     HistoryDetailEntry,
@@ -34,6 +36,7 @@ from app.services.loop_history import (
     summary_entry,
 )
 from app.services.loop_qa_cycles import QaCycleEntry, QaResultEntry, serialize_cycle
+from app.services.mentions import MentionJobEntry, serialize_job
 from tests.unit.fakes.board import BOARD_ID, BoardState, FakeBoardUnitOfWork
 
 SECRET = "an internal column nobody declared"
@@ -337,3 +340,91 @@ def test_the_history_models_declare_every_answered_field() -> None:
     assert set(HistorySummary.model_fields) == set(HistorySummaryEntry.__required_keys__)
     assert set(HistoryDetail.model_fields) == set(HistoryDetailEntry.__required_keys__)
     assert set(HistoryArtifactOut.model_fields) == set(ArtifactSummary.__required_keys__)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _WiderMentionJob(CommentMentionJobsRow):
+    internal_note: str = SECRET
+
+
+PRIVATE_ROLE = "the agent's private prompt override"
+
+
+def _mention_job() -> _WiderMentionJob:
+    return _WiderMentionJob(
+        id="job-1",
+        card_id="card-1",
+        comment_id="comment-1",
+        agent_id="agent-1",
+        agent_name="Alpha",
+        status="failed",
+        attempts=1,
+        error="error_status",
+        response_comment_id=None,
+        role_snapshot_json=json.dumps(
+            {
+                "system_prompt": PRIVATE_ROLE,
+                "role_template_id": "role-1",
+                "role_template_name": "Reviewer",
+                "role_source": "template",
+                "system_prompt_sha256": "sha-1",
+            }
+        ),
+        tokens_used=7,
+        requested_by_actor_id="actor-1",
+        requested_by_type="human",
+        requested_by_name="Ada",
+        created_at="2026-12-16T10:00:00Z",
+        started_at="2026-12-16T10:00:01Z",
+        finished_at="2026-12-16T10:00:02Z",
+    )
+
+
+def test_a_mention_job_answers_exactly_its_declared_fields() -> None:
+    answer = serialize_job(_mention_job())
+
+    assert set(answer) == set(MentionJobEntry.__required_keys__)
+    assert SECRET not in json.dumps(answer)
+
+
+def test_a_mention_job_never_answers_its_role_snapshot() -> None:
+    answer = serialize_job(_mention_job())
+
+    assert "role_snapshot_json" not in answer
+    assert PRIVATE_ROLE not in json.dumps(answer)
+
+
+def test_a_mention_job_keeps_every_field_it_answered_before() -> None:
+    answer = serialize_job(_mention_job())
+
+    assert set(answer) == {
+        "id",
+        "card_id",
+        "comment_id",
+        "agent_id",
+        "agent_name",
+        "status",
+        "attempts",
+        "error",
+        "error_reason",
+        "response_comment_id",
+        "tokens_used",
+        "role_template_id",
+        "role_template_name",
+        "role_source",
+        "system_prompt_sha256",
+        "requested_by_actor_id",
+        "requested_by_type",
+        "requested_by_name",
+        "created_at",
+        "started_at",
+        "finished_at",
+        "can_retry",
+    }
+    assert (answer["role_template_name"], answer["system_prompt_sha256"]) == ("Reviewer", "sha-1")
+    assert answer["can_retry"] is True
+
+
+def test_the_mention_job_model_declares_every_answered_field() -> None:
+    assert issubclass(CommentMentionOut, DeclaredOutModel)
+    assert set(CommentMentionOut.model_fields) == set(MentionJobEntry.__required_keys__)

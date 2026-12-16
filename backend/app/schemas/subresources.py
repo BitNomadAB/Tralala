@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pydantic import Field
 
-from .common import CommentText, Id, Name, OutModel, StrictModel
+from .common import CommentText, DeclaredOutModel, Id, Name, OutModel, StrictModel
 
 
 class LabelOut(OutModel):
@@ -80,7 +80,9 @@ class CommentOut(OutModel):
     after_loop_completed: bool = False
 
 
-class CommentMentionOut(OutModel):
+class CommentMentionOut(DeclaredOutModel):
+    """A mention job: the fields ``serialize_job`` gives (``MentionJobEntry``), no other."""
+
     id: str
     card_id: str
     comment_id: str
