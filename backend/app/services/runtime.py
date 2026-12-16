@@ -1,7 +1,9 @@
 """Agent runtime: call an OpenAI-compatible endpoint and extract a structured position.
 
 An OpenAI-compatible call may offer the model tools; the shapes of a tool, a call and the messages
-that carry them live in ``runtime_tools``.
+that carry them live in ``runtime_tools``. Every call first takes a slot on its model server
+(``endpoint_limits``), around the pinned client and never inside it, so its timeout starts once it
+is admitted.
 """
 
 from __future__ import annotations
@@ -10,6 +12,7 @@ import json
 import re
 import uuid
 from collections.abc import Mapping, Sequence
+from contextlib import AbstractContextManager
 from typing import NotRequired, TypedDict, TypeIs
 
 import httpx
@@ -18,7 +21,7 @@ from pydantic import JsonValue
 from ..core.config import Settings
 from ..core.errors import ValidationFailure
 from ..core.secrets import CredentialError, open_secret
-from . import connections
+from . import connections, endpoint_limits
 from .runtime_tools import (
     TOOLS_REFUSED,
     Message,
@@ -214,6 +217,12 @@ def _structured_verdict(text: str) -> tuple[str, str] | None:
     return None
 
 
+def _endpoint_slot(settings: object, base_url: str) -> AbstractContextManager[None]:
+    """A slot on ``base_url``'s model server, as many as ``agents_endpoint_concurrency`` allows."""
+    limit = _app_settings(settings).agents_endpoint_concurrency
+    return endpoint_limits.LIMITER.slot(base_url, limit)
+
+
 def _agent_headers(api_key: str | None) -> dict[str, str]:
     headers = {"Content-Type": "application/json"}
     if api_key:
@@ -291,9 +300,13 @@ def call_a2a(
     headers = _agent_headers(api_key)
     endpoint = base_url
     try:
-        with connections.endpoint_client(
-            timeout=timeout, allow_private=_app_settings(settings).agents_allow_private_endpoints
-        ) as client:
+        with (
+            _endpoint_slot(settings, base_url),
+            connections.endpoint_client(
+                timeout=timeout,
+                allow_private=_app_settings(settings).agents_allow_private_endpoints,
+            ) as client,
+        ):
             card_url = (
                 base_url if base_url.endswith(".json") else f"{base_url}/.well-known/agent.json"
             )
@@ -410,12 +423,17 @@ def call_completion(
     if tools and agent_row.get("supports_tools"):
         payload["tools"] = tool_definitions(tools)
         payload["tool_choice"] = tool_choice
-    url = f"{str(agent_row['base_url']).rstrip('/')}/chat/completions"
+    base_url = str(agent_row["base_url"]).rstrip("/")
+    url = f"{base_url}/chat/completions"
     timeout = _timeout(agent_row)
     try:
-        with connections.endpoint_client(
-            timeout=timeout, allow_private=_app_settings(settings).agents_allow_private_endpoints
-        ) as client:
+        with (
+            _endpoint_slot(settings, base_url),
+            connections.endpoint_client(
+                timeout=timeout,
+                allow_private=_app_settings(settings).agents_allow_private_endpoints,
+            ) as client,
+        ):
             response = client.post(url, headers=headers, json=payload)
             if "response_format" in payload and refuses_response_format(response):
                 del payload["response_format"]

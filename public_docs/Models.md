@@ -28,6 +28,13 @@ Tralala's Compose file maps the name (`extra_hosts: host.docker.internal:host-ga
 same address works on every system. Private addresses are allowed by default
 (`TRALALA_AGENTS_ALLOW_PRIVATE_ENDPOINTS`).
 
+Tralala sends at most `TRALALA_AGENTS_ENDPOINT_CONCURRENCY` (default `4`) calls at a time to one
+model server, counted by the scheme, host and port of the agent's address, so every agent on one
+local server shares its slots. Analyses, RoadMaps, discussions and answers to a mention all count;
+a call over the limit waits its turn, and its timeout starts only once it is sent. Set it to the
+number of requests your server handles at once (llama.cpp's `--parallel`, Ollama's
+`OLLAMA_NUM_PARALLEL`); raise it for a hosted provider, or set `0` for no limit.
+
 ## The model servers and their ports
 
 Each common model server has a preset in the agent form (**Provider preset**) that fills in the
