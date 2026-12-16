@@ -80,26 +80,82 @@ def test_the_request_middleware_and_every_error_answer_carry_them() -> None:
         assert header not in main
 
 
-def test_every_error_the_application_answers_is_built_by_the_one_function() -> None:
-    main = ast.parse(_text("backend/app/main.py"))
-    handlers = [
-        node
-        for node in ast.walk(main)
-        if isinstance(node, ast.AsyncFunctionDef)
-        and any(
+def _calls(node: ast.AST) -> set[str]:
+    """The names ``node`` calls: a plain function's name, a method's attribute."""
+    found: set[str] = set()
+    for inner in ast.walk(node):
+        if isinstance(inner, ast.Call):
+            if isinstance(inner.func, ast.Name):
+                found.add(inner.func.id)
+            elif isinstance(inner.func, ast.Attribute):
+                found.add(inner.func.attr)
+    return found
+
+
+def _error_answers_outside_the_one_function(source: str) -> list[str]:
+    """Where ``source`` answers an error without ``_error_response``: an exception handler,
+    plain or async, that does not call it; a handler registered by a call, which no decorator
+    shows; and a response the request middleware builds itself, which nothing sets a header on."""
+    tree = ast.parse(source)
+    found: list[str] = []
+    if "add_exception_handler" in _calls(tree):
+        found.append("add_exception_handler")
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        handles = any(
             isinstance(decorator, ast.Call)
             and isinstance(decorator.func, ast.Attribute)
             and decorator.func.attr == "exception_handler"
             for decorator in node.decorator_list
         )
-    ]
-    assert handlers
-    for handler in handlers:
-        assert "_error_response" in {
-            inner.func.id
-            for inner in ast.walk(handler)
-            if isinstance(inner, ast.Call) and isinstance(inner.func, ast.Name)
-        }, handler.name
+        if handles and "_error_response" not in _calls(node):
+            found.append(node.name)
+        if node.name == "observability":
+            found.extend(sorted(name for name in _calls(node) if name.endswith("Response")))
+    return found
+
+
+def test_every_error_the_application_answers_is_built_by_the_one_function() -> None:
+    main = _text("backend/app/main.py")
+    assert "exception_handler" in _calls(ast.parse(main))
+    assert _error_answers_outside_the_one_function(main) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        (
+            "@app.exception_handler(ApiError)\n"
+            "def plain(request, exc):\n    return JSONResponse({})\n",
+            ["plain"],
+        ),
+        (
+            "@app.exception_handler(ApiError)\n"
+            "async def waited(request, exc):\n    return JSONResponse({})\n",
+            ["waited"],
+        ),
+        ("app.add_exception_handler(ApiError, handler)\n", ["add_exception_handler"]),
+        (
+            "async def observability(request, call_next):\n"
+            "    if too_large:\n        return JSONResponse({}, status_code=413)\n"
+            "    return await call_next(request)\n",
+            ["JSONResponse"],
+        ),
+        (
+            "@app.exception_handler(ApiError)\n"
+            "async def kept(request, exc):\n    return _error_response(request, 400)\n"
+            "async def observability(request, call_next):\n"
+            "    if too_large:\n        return _error_response(request, 413)\n"
+            "    return await call_next(request)\n",
+            [],
+        ),
+    ],
+)
+def test_the_guard_sees_each_way_to_answer_an_error_without_it(
+    source: str, found: list[str]
+) -> None:
+    assert _error_answers_outside_the_one_function(source) == found
 
 
 def test_the_web_server_sends_it_for_the_whole_origin() -> None:
