@@ -54,7 +54,10 @@ def test_the_fake_refuses_a_value_outside_the_set(column: str) -> None:
     state = BoardState()
     state.loops = {"loop": loop_row("loop")}
     state.lists = {"todo": list_row("todo", "loop", 1024)}
-    row = card_row("c1", "todo", "loop")
+    # card_row's own kind and mode are outside the sets; start from a row the CHECKs take, so the
+    # refusal is for the one stray value.
+    row = card_row("c1", "todo", "loop").__replace__(kind="manual", execution_mode="normal")
+    FakeBoardRepositories(state).cards.add(row.__replace__(id="c0"))
     stray = {
         "kind": row.__replace__(kind="Human"),
         "required_actor": row.__replace__(required_actor="Human"),
@@ -62,4 +65,4 @@ def test_the_fake_refuses_a_value_outside_the_set(column: str) -> None:
     }[column]
     with pytest.raises(ConstraintError):
         FakeBoardRepositories(state).cards.add(stray)
-    assert state.cards == {}
+    assert set(state.cards) == {"c0"}

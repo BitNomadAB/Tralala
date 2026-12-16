@@ -5,7 +5,9 @@ exactly ``'human'``, so any other spelling let a key complete the Ticket (AGENTS
 ``cards.kind`` (``manual``, ``ticket``, ``qa``) decides what the progress counts take, and
 ``cards.execution_mode`` (``normal``, ``pre_phase_gate``) the plan's order; ``loop_plan_items``
 has held the same two sets as CHECKs since ``0008``. This revision rebuilds ``cards`` with a named
-CHECK for each of the three.
+CHECK for each of the three, and for the two older columns the rebuild reaches: ``assignee_type``
+(a registry actor's type, ``user``, ``agent`` or ``service``, or NULL) and ``version`` (written as
+1, one more on every change).
 
 The application has only ever written these values, so a Ticket with another one has no meaning
 the revision could restore: the upgrade stops and names the Tickets by id (the Migration Manager
@@ -40,6 +42,10 @@ _CHECKS = (
     ("ck_cards_kind", "kind IN ('manual','ticket','qa')"),
     ("ck_cards_required_actor", "required_actor IN ('any','human')"),
     ("ck_cards_execution_mode", "execution_mode IN ('normal','pre_phase_gate')"),
+    # An assignee is an enabled registry actor (actors.type) or a registered agent; NULL when none.
+    ("ck_cards_assignee_type", "assignee_type IN ('user','agent','service')"),
+    # A Ticket is written at version 1 and every change adds one.
+    ("ck_cards_version", "version >= 1"),
 )
 
 # The column CHECKs of 0017_ticket_work, word for word, which the rebuild would otherwise lose.
@@ -63,9 +69,9 @@ def upgrade() -> None:
             problems.append(f"{name} in {len(found)} Ticket(s): " + ", ".join(found[:20]))
     if problems:
         raise RuntimeError(
-            "Tickets hold a value outside the set: "
+            "Tickets hold a value the new CHECKs refuse: "
             + "; ".join(problems)
-            + "; set them to a value of the set and start again"
+            + "; set them to a value the CHECK allows and start again"
         )
 
     with op.batch_alter_table("cards", recreate="always") as batch:

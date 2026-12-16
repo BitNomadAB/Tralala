@@ -14,9 +14,12 @@ Existing rows are settled first, by what the columns mean; both are optional pro
 
 The rebuild of ``loop_documents`` also gives its two flags their CHECK (``IN (0, 1)``): the partial
 unique indexes ``WHERE is_current = 1`` and ``WHERE is_approved = 1`` keep one current and one
-approved revision per kind only while nothing else is stored. The application only writes 0 and 1,
-so a row with another value stops the upgrade with its id (the Migration Manager keeps the
-pre-migration backup and marks the board ``migration_failed``). Nothing is deleted.
+approved revision per kind only while nothing else is stored. The two rebuilds give the older value
+columns they reach theirs as well: ``loop_documents.author_actor_type`` holds the type of the actor
+a request ran as (``user``, ``agent``, ``service`` or the services' ``system``) and
+``loop_qa_cycles.instruction_revision`` starts at 0 and grows by one. The application only writes
+those values, so a row with another one stops the upgrade with its id (the Migration Manager keeps
+the pre-migration backup and marks the board ``migration_failed``). Nothing is deleted.
 
 Revision ID: 0036_document_source_and_qa_run_keys
 Revises: 0035_discussion_message_edits
@@ -46,8 +49,8 @@ _CLEAR = (
     " AND generation_run_id NOT IN (SELECT id FROM loop_generation_runs)",
 )
 
-# Flags that hold something other than 0 or 1: (the column, the rows that break it).
-_FLAGS = (
+# Values a new CHECK refuses: (the column, the rows that break it).
+_REFUSED = (
     (
         "loop_documents.is_current",
         "SELECT id FROM loop_documents WHERE is_current NOT IN (0, 1) ORDER BY id",
@@ -55,6 +58,15 @@ _FLAGS = (
     (
         "loop_documents.is_approved",
         "SELECT id FROM loop_documents WHERE is_approved NOT IN (0, 1) ORDER BY id",
+    ),
+    (
+        "loop_documents.author_actor_type",
+        "SELECT id FROM loop_documents WHERE NOT (author_actor_type IN"
+        " ('user','agent','service','system')) ORDER BY id",
+    ),
+    (
+        "loop_qa_cycles.instruction_revision",
+        "SELECT id FROM loop_qa_cycles WHERE NOT (instruction_revision >= 0) ORDER BY id",
     ),
 )
 
@@ -64,13 +76,13 @@ def upgrade() -> None:
     for statement in _CLEAR:
         op.execute(statement)
     connection = op.get_bind()
-    for column, query in _FLAGS:
+    for column, query in _REFUSED:
         found = [str(row) for (row,) in connection.exec_driver_sql(query)]
         if found:
             raise RuntimeError(
-                f"{column} holds a value other than 0 or 1 in {len(found)} row(s): "
+                f"{column} holds a value its new CHECK refuses in {len(found)} row(s): "
                 + ", ".join(found[:20])
-                + "; set them to 0 or 1 and start again"
+                + "; set them to a value the CHECK allows and start again"
             )
 
     # SET NULL: a revision's sources are provenance, as for its other sources (0012); the
@@ -85,6 +97,10 @@ def upgrade() -> None:
         )
         batch.create_check_constraint("ck_loop_documents_is_current", "is_current IN (0, 1)")
         batch.create_check_constraint("ck_loop_documents_is_approved", "is_approved IN (0, 1)")
+        batch.create_check_constraint(
+            "ck_loop_documents_author_type",
+            "author_actor_type IN ('user','agent','service','system')",
+        )
     op.create_index(
         "ix_loop_documents_source_info", "loop_documents", ["source_info_revision_id"]
     )
@@ -98,6 +114,9 @@ def upgrade() -> None:
             ["generation_run_id"],
             ["id"],
             ondelete="SET NULL",
+        )
+        batch.create_check_constraint(
+            "ck_loop_qa_cycles_instruction_revision", "instruction_revision >= 0"
         )
     op.create_index("ix_loop_qa_cycles_run", "loop_qa_cycles", ["generation_run_id"])
 

@@ -216,14 +216,18 @@ own Loop (`409 document_stale` otherwise), and QA instructions handed in without
 The revision first sets to NULL a source Info revision that is no Info revision of the document's
 own Loop and a run id that is `''` or names a run that is gone. Rebuilding `loop_documents` also
 adds `ck_loop_documents_is_current` and `ck_loop_documents_is_approved` (`IN (0, 1)`), which the
-partial unique indexes of one current and one approved revision per kind rely on; a row with
-another value stops the upgrade with its id.
+partial unique indexes of one current and one approved revision per kind rely on, and
+`ck_loop_documents_author_type` (`user`, `agent`, `service`, `system`: the type of the actor a
+request ran as); rebuilding `loop_qa_cycles` adds `ck_loop_qa_cycles_instruction_revision`
+(`>= 0`). A row with another value stops the upgrade with its id.
 
 Revision `0037_card_value_checks` rebuilds `cards` with `ck_cards_kind` (`manual`, `ticket`, `qa`),
 `ck_cards_required_actor` (`any`, `human`) and `ck_cards_execution_mode` (`normal`,
 `pre_phase_gate`), the sets `app/schemas` names and the plan items already hold: a Ticket is a
 person's own work only while it says exactly `human`, and the progress counts take a Ticket by its
-kind. A Ticket with another value stops the upgrade with its id. SQLAlchemy's reflection drops the
+kind. The rebuild also gives the two older columns it reaches their CHECKs: `ck_cards_assignee_type`
+(`user`, `agent`, `service`, or NULL) and `ck_cards_version` (`>= 1`). A Ticket with another value
+stops the upgrade with its id. SQLAlchemy's reflection drops the
 column CHECKs that `0017_ticket_work` appended with `ADD COLUMN`, so the rebuild declares them again
 with the same expressions, named `ck_cards_workplace`, `ck_cards_waiting_for` and
 `ck_cards_waiting_reason`.
