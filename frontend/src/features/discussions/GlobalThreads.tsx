@@ -39,8 +39,9 @@ export function GlobalThreads({ board }: { board: ReturnType<typeof useGlobalBoa
   // Asks nothing until the board's id is known.
   const threads = useGlobalThreads(boardId);
   const loading = !answered(board) || (boardId !== "" && !answered(threads.query));
-  // The threads under the filter shown; while another filter loads, the kept list's count.
-  const count = loading ? undefined : threads.query.data?.length;
+  // How many threads the filter shown finds (more than the list holds when it is cut); while
+  // another filter loads, the kept list's count.
+  const count = loading ? undefined : threads.query.data?.total;
   return (
     <Section
       title={GLOBAL_THREADS}

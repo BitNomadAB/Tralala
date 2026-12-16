@@ -8,6 +8,7 @@ import { Section } from "@/components/ui/section";
 import { Segmented, SegmentedPanel } from "@/components/ui/segmented";
 import { answered } from "@/lib/answered";
 import { describeError } from "@/lib/describeError";
+import { shownOf } from "@/lib/shownOf";
 import type { Discussion } from "@/lib/types";
 import {
   BOARD_DISCUSSION_FILTERS,
@@ -60,16 +61,21 @@ export function FilterRows({
       </p>
     );
   }
-  const rows = (state.data ?? []).map(item);
+  const rows = (state.data?.items ?? []).map(item);
   if (rows.length === 0) {
     return <EmptyState className="card-surface px-4 py-3.5" message={empty} />;
   }
+  // The server sends a page of threads: when it counts more, the list says so.
+  const cut = shownOf(rows.length, state.data?.total, "threads");
   return (
-    <DiscussionRows
-      rows={rows}
-      label={label}
-      hrefFor={(row) => boardDiscussionPath(boardId, row.id)}
-    />
+    <>
+      <DiscussionRows
+        rows={rows}
+        label={label}
+        hrefFor={(row) => boardDiscussionPath(boardId, row.id)}
+      />
+      {cut ? <p className="m-0 mt-2 text-xs text-[var(--foreground-faint)]">{cut}</p> : null}
+    </>
   );
 }
 

@@ -7,6 +7,7 @@ import type {
   DiscussionRouteInput,
   DiscussionRun,
   DiscussionRunSummary,
+  ThreadPage,
 } from "../types";
 import { json, request, type QueryValue } from "./client";
 
@@ -34,6 +35,20 @@ export const discussionsApi = {
     const search = query === "" ? "" : `?${query}`;
     return json(await request<{ items: Discussion[] }>(`/boards/${boardId}/discussions${search}`))
       .items;
+  },
+
+  /**
+   * One page of a board's threads (at most `limit`, 50 unless asked) and `total`, how many the
+   * same filters find for the caller.
+   */
+  async listDiscussionPage(boardId: string, filters: DiscussionFilters = {}): Promise<ThreadPage> {
+    const query = new URLSearchParams(
+      Object.entries<QueryValue>({ ...filters })
+        .filter(([, value]) => value !== undefined)
+        .map(([key, value]) => [key, String(value)]),
+    ).toString();
+    const search = query === "" ? "" : `?${query}`;
+    return json(await request<ThreadPage>(`/boards/${boardId}/discussions${search}`));
   },
 
   /** One Ticket's threads, newest activity first: the Ticket's Discussions tab. */
