@@ -44,6 +44,7 @@ from .core.ratelimit import LoginThrottle, RateLimiter
 from .core.request_log import bounded_message, request_line
 from .core.trace import error_fields
 from .services import Services
+from .services.attachments import attachment_rules
 from .services.meta import meta_data
 from .storage.sqlite import sqlite_supports_fts5
 
@@ -241,6 +242,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 fts5=sqlite_supports_fts5(),
                 migrations=ctx.services.migrations.status,
                 bootstrap_file=bootstrap_file,
+                attachments=attachment_rules(ctx.services.settings.attachment_max_bytes),
             ),
         }
 

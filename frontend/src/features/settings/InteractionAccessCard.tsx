@@ -8,6 +8,7 @@ import { useToast } from "@/components/ui/useToast";
 import { scopeChoicesFor } from "@/lib/agentAccess";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
+import { useApiMeta } from "@/lib/queries";
 import type { Credential } from "@/lib/types";
 import { AgentAccessGuide } from "./AgentAccessGuide";
 import { ConfirmDialog, type Confirmation } from "./ConfirmDialog";
@@ -16,7 +17,7 @@ import { CredentialRow } from "./CredentialRow";
 import { EditPermissionsDialog } from "./EditPermissionsDialog";
 import { IssuedTokenDialog } from "./IssuedTokenDialog";
 import { NewAccessDialog } from "./NewAccessDialog";
-import { useApiMeta, useCredentials } from "./settingsQueries";
+import { useCredentials } from "./settingsQueries";
 
 /** What the two buttons of a key do, said under each list and read as the buttons' description. */
 const ROTATE_AND_REVOKE =

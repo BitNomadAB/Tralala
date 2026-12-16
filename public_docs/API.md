@@ -118,7 +118,7 @@ same way even when it could hold the scope.
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/health` | Liveness |
-| GET | `/meta` | API version, `scopes`, `token_scopes` (the subset a token may hold), `member_token_scopes` and `member_token_limits` (what a person may grant themselves), `editor_decisions` (whether `TRALALA_EDITOR_DECISIONS` is on, so a person may give their own key `loops:decide`), feature flags, and for an administrator only (a signed-in person with the role admin, never a key) `migrations` (the schema heads the installation is on) and `bootstrap_password_file_present` (authenticated) |
+| GET | `/meta` | API version, `scopes`, `token_scopes` (the subset a token may hold), `member_token_scopes` and `member_token_limits` (what a person may grant themselves), `editor_decisions` (whether `TRALALA_EDITOR_DECISIONS` is on, so a person may give their own key `loops:decide`), `attachments` (`max_bytes`, the per-file limit `TRALALA_ATTACHMENT_MAX_BYTES`, and `types`, the allowlist from extension to content type, which the web checks a file against before it sends it), feature flags, and for an administrator only (a signed-in person with the role admin, never a key) `migrations` (the schema heads the installation is on) and `bootstrap_password_file_present` (authenticated) |
 
 ### Auth and credentials
 
@@ -1276,7 +1276,8 @@ Allowlist: `.docx .ppt .pptx .xlsx .pdf .txt .md .json .jpg .jpeg .png .gif`. Th
 first bytes must agree (ZIP for OOXML, `%PDF`, PNG/JPEG/GIF signatures, UTF-8 for text). Size limits:
 `TRALALA_ATTACHMENT_MAX_BYTES` (default 8 MiB per file, the same as the request ceiling) and
 `TRALALA_BOARD_ATTACHMENT_MAX_BYTES`
-(default 200 MiB per board). Bytes are stored as `data/boards/{uuid}/attachments/{attachment_id}.bin`;
+(default 200 MiB per board). `GET /meta` gives the allowlist and the per-file limit in force
+(`attachments`). Bytes are stored as `data/boards/{uuid}/attachments/{attachment_id}.bin`;
 the original filename is metadata only and is sanitized (no separators, no leading dots).
 
 The file is written to a staging name and moved into place before the row that names it is inserted,

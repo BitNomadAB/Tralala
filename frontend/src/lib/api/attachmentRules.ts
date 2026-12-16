@@ -1,39 +1,17 @@
 /**
  * What the server accepts as a Ticket attachment, checked before a file is sent so a person is not
- * made to wait for a refusal the client can already see. The server stays the authority: it also
- * checks the first bytes against the extension and the board's total, and its 422/413 is shown as
- * it words it.
+ * made to wait for a refusal the client can already see. The rules are the server's own, from
+ * `GET /meta` (`attachments`: the per-file limit and the allowlist), never a copy kept here. The
+ * server stays the authority: it also checks the first bytes against the extension and the board's
+ * total, and its 422/413 is shown as it words it.
  */
 
-/**
- * Extension -> content type, as `ALLOWED_TYPES` in `backend/app/services/attachments.py`:
- * .docx .ppt .pptx .xlsx .pdf .txt .md .json .jpg .jpeg .png .gif.
- */
-export const ATTACHMENT_TYPES: Readonly<Record<string, string>> = {
-  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  ".ppt": "application/vnd.ms-powerpoint",
-  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  ".pdf": "application/pdf",
-  ".txt": "text/plain",
-  ".md": "text/markdown",
-  ".json": "application/json",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".png": "image/png",
-  ".gif": "image/gif",
-};
+import type { AttachmentRules } from "../types";
 
-/** The extensions in the order the server lists them, for the file picker and the reason. */
-export const ATTACHMENT_EXTENSIONS: readonly string[] = Object.keys(ATTACHMENT_TYPES);
-
-/**
- * One file's limit: `attachment_max_bytes` in `backend/app/core/config.py`, 8 MiB by default
- * (`TRALALA_ATTACHMENT_MAX_BYTES`), the same as the request ceiling. The board's total,
- * `board_attachment_max_bytes` (200 MiB, `TRALALA_BOARD_ATTACHMENT_MAX_BYTES`), depends on what
- * the board holds, so only the server can check it.
- */
-export const ATTACHMENT_MAX_BYTES = 8 * 1024 * 1024;
+/** The extensions the server accepts, in the order it lists them, for the picker and the reason. */
+export function attachmentExtensions(rules: AttachmentRules): string[] {
+  return Object.keys(rules.types);
+}
 
 /** The content types that show a thumbnail. */
 const IMAGE_TYPES: ReadonlySet<string> = new Set(["image/jpeg", "image/png", "image/gif"]);
@@ -59,14 +37,21 @@ export function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** Why the server would refuse this file, or null when it may be sent. */
-export function attachmentRefusal(file: Pick<File, "name" | "size">): string | null {
-  if (!Object.hasOwn(ATTACHMENT_TYPES, extensionOf(file.name))) {
-    return `This type of file cannot be attached. Allowed: ${ATTACHMENT_EXTENSIONS.join(" ")}.`;
+/**
+ * Why the server would refuse this file, or null when it may be sent. Without the rules (`/meta`
+ * has not answered) only an empty file is stopped here, and the server judges the rest.
+ */
+export function attachmentRefusal(
+  file: Pick<File, "name" | "size">,
+  rules: AttachmentRules | undefined,
+): string | null {
+  if (rules !== undefined && !Object.hasOwn(rules.types, extensionOf(file.name))) {
+    const allowed = attachmentExtensions(rules).join(" ");
+    return `This type of file cannot be attached. Allowed: ${allowed}.`;
   }
   if (file.size === 0) return "The file is empty.";
-  if (file.size > ATTACHMENT_MAX_BYTES) {
-    return `The file is ${formatSize(file.size)}; the limit is ${formatSize(ATTACHMENT_MAX_BYTES)} per file.`;
+  if (rules !== undefined && file.size > rules.max_bytes) {
+    return `The file is ${formatSize(file.size)}; the limit is ${formatSize(rules.max_bytes)} per file.`;
   }
   return null;
 }
@@ -75,8 +60,11 @@ export function attachmentRefusal(file: Pick<File, "name" | "size">): string | n
  * The `Content-Type` an upload declares: the file's own type, or the allowlist's for its
  * extension when the browser gives none (it often does not for .md).
  */
-export function uploadContentType(file: Pick<File, "name" | "type">): string {
-  return (file.type || ATTACHMENT_TYPES[extensionOf(file.name)]) ?? "application/octet-stream";
+export function uploadContentType(
+  file: Pick<File, "name" | "type">,
+  types: Readonly<Record<string, string>> | undefined,
+): string {
+  return (file.type || types?.[extensionOf(file.name)]) ?? "application/octet-stream";
 }
 
 /** What a person calls each accepted extension, for the line under a drop zone. */
@@ -100,10 +88,10 @@ const KINDS: Readonly<Record<string, string>> = {
  * spreadsheets, PDF, text, Markdown, JSON and images, up to 8 MB each." An extension without a
  * word of its own is named as it is.
  */
-export function attachmentKindsText(): string {
-  const kinds = [...new Set(ATTACHMENT_EXTENSIONS.map((ext) => KINDS[ext] ?? ext))];
+export function attachmentKindsText(rules: AttachmentRules): string {
+  const kinds = [...new Set(attachmentExtensions(rules).map((ext) => KINDS[ext] ?? ext))];
   const last = kinds.pop() ?? "";
   const named = kinds.length > 0 ? `${kinds.join(", ")} and ${last}` : last;
-  const size = formatSize(ATTACHMENT_MAX_BYTES).replace(".0 ", " ");
+  const size = formatSize(rules.max_bytes).replace(".0 ", " ");
   return `${named.charAt(0).toUpperCase()}${named.slice(1)}, up to ${size} each.`;
 }

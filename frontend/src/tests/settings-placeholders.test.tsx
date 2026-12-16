@@ -15,6 +15,7 @@ import type { ApiMeta, RoleTemplate } from "@/lib/types";
 import { ThemeProvider } from "@/themes/ThemeProvider";
 import { apiPath, failure, ok } from "./msw/envelope";
 import { heldAnswers } from "./msw/held";
+import { ATTACHMENT_RULES } from "./msw/meta";
 import { server } from "./msw/server";
 import { memberSession } from "./msw/session";
 import { ADMIN, authFor } from "./renderLogPage";
@@ -28,6 +29,7 @@ const META: ApiMeta = {
   member_token_limits: { live: 5, default_days: 7, max_days: 60 },
   can_issue_tokens: true,
   editor_decisions: false,
+  attachments: ATTACHMENT_RULES,
   features: {},
   bootstrap_password_file_present: true,
 };

@@ -12,7 +12,6 @@ import {
 } from "@/features/cards/useCardAttachments";
 import { ApiError } from "@/lib/api";
 import {
-  ATTACHMENT_MAX_BYTES,
   attachmentRefusal,
   extensionOf,
   formatSize,
@@ -23,7 +22,11 @@ import { ATTACHMENTS_PATH, attachment, attachmentHandlers } from "./msw/attachme
 import { CARD_ID, PERSON_ID } from "./msw/cards";
 import { apiPath } from "./msw/envelope";
 import { BOARD_ID } from "./msw/loops";
+import { ATTACHMENT_RULES } from "./msw/meta";
 import { server } from "./msw/server";
+
+const ATTACHMENT_MAX_BYTES = ATTACHMENT_RULES.max_bytes;
+const refusal = (file: { name: string; size: number }) => attachmentRefusal(file, ATTACHMENT_RULES);
 
 const IMAGE = attachment({
   id: "att-2",
@@ -84,20 +87,26 @@ describe("the rules the client checks before sending", () => {
   });
 
   it("refuses an unknown extension, an empty file and one over the limit, with the reason", () => {
-    expect(attachmentRefusal({ name: "run.exe", size: 10 })).toMatch(
+    expect(refusal({ name: "run.exe", size: 10 })).toMatch(
       /^This type of file cannot be attached\. Allowed: \.docx .* \.gif\.$/,
     );
-    expect(attachmentRefusal({ name: "empty.txt", size: 0 })).toBe("The file is empty.");
-    expect(attachmentRefusal({ name: "big.pdf", size: ATTACHMENT_MAX_BYTES + 1 })).toBe(
+    expect(refusal({ name: "empty.txt", size: 0 })).toBe("The file is empty.");
+    expect(refusal({ name: "big.pdf", size: ATTACHMENT_MAX_BYTES + 1 })).toBe(
       "The file is 8.0 MB; the limit is 8.0 MB per file.",
     );
-    expect(attachmentRefusal({ name: "fine.pdf", size: ATTACHMENT_MAX_BYTES })).toBeNull();
+    expect(refusal({ name: "fine.pdf", size: ATTACHMENT_MAX_BYTES })).toBeNull();
   });
 
   it("declares the file's own type, or the allowlist's when the browser gives none", () => {
-    expect(uploadContentType({ name: "a.png", type: "image/png" })).toBe("image/png");
-    expect(uploadContentType({ name: "notes.md", type: "" })).toBe("text/markdown");
-    expect(uploadContentType({ name: "odd", type: "" })).toBe("application/octet-stream");
+    expect(uploadContentType({ name: "a.png", type: "image/png" }, ATTACHMENT_RULES.types)).toBe(
+      "image/png",
+    );
+    expect(uploadContentType({ name: "notes.md", type: "" }, ATTACHMENT_RULES.types)).toBe(
+      "text/markdown",
+    );
+    expect(uploadContentType({ name: "odd", type: "" }, ATTACHMENT_RULES.types)).toBe(
+      "application/octet-stream",
+    );
   });
 
   it("words a read-only refusal, the server's own message and a network failure", () => {

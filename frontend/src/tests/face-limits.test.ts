@@ -11,6 +11,7 @@ import {
 import { planEntryText, prosConsHint, stepsFoot } from "@/features/cards/ticketText";
 import { ApiError } from "@/lib/api";
 import { attachmentKindsText } from "@/lib/api/attachmentRules";
+import { ATTACHMENT_RULES } from "./msw/meta";
 import { READINESS } from "./msw/ticketView";
 
 describe("the face's counting rules, as the server's", () => {
@@ -141,7 +142,7 @@ describe("the face's lines", () => {
   });
 
   it("names the accepted kinds of file and the size limit in words", () => {
-    expect(attachmentKindsText()).toBe(
+    expect(attachmentKindsText(ATTACHMENT_RULES)).toBe(
       "Documents, presentations, spreadsheets, PDF, text, Markdown, JSON and images, up to 8 MB each.",
     );
   });

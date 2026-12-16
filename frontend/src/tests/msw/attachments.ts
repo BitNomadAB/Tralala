@@ -3,6 +3,7 @@ import type { Attachment } from "@/lib/types";
 import { CARD_ID, PERSON_ID } from "./cards";
 import { apiPath, failure, ok, REQUEST_ID } from "./envelope";
 import { BOARD_ID, NOW } from "./loops";
+import { META } from "./meta";
 
 /** The board's attachments route, e.g. `${ATTACHMENTS_PATH}/att-1/download`. */
 export const ATTACHMENTS_PATH = `/boards/${BOARD_ID}/attachments`;
@@ -38,6 +39,7 @@ export interface SeenUpload {
  * The attachment routes over the rows in `state.rows`. An upload appends a row (the server derives
  * the stored type from the extension) unless `state.refuse` names a refusal to answer instead, the
  * way the server's 422/413/409 read. `state.uploads` and `state.deleted` record what was sent.
+ * `/meta` answers the default attachment rules; a test that wants others puts its own first.
  */
 export function attachmentHandlers(initial: Attachment[] = []) {
   const state = {
@@ -49,6 +51,7 @@ export function attachmentHandlers(initial: Attachment[] = []) {
   };
 
   const handlers = [
+    http.get(apiPath("/meta"), () => ok(META)),
     http.get(apiPath(ATTACHMENTS_PATH), ({ request }) => {
       const cardId = new URL(request.url).searchParams.get("card_id");
       return ok(state.rows.filter((row) => row.card_id === cardId));

@@ -3,7 +3,8 @@ import { DropZone } from "@/components/ui/drop-zone";
 import { QuietPlaceholder, SkeletonRows } from "@/components/ui/placeholder";
 import { Section } from "@/components/ui/section";
 import { useAnnounce } from "@/components/ui/useAnnounce";
-import { ATTACHMENT_EXTENSIONS, attachmentKindsText } from "@/lib/api/attachmentRules";
+import { attachmentExtensions, attachmentKindsText } from "@/lib/api/attachmentRules";
+import { useApiMeta } from "@/lib/queries";
 import { afterDeletedRow, rowIndex, rowOf } from "./afterDelete";
 import { AttachmentRow, UploadList } from "./AttachmentItems";
 import { useCardAttachments } from "./useCardAttachments";
@@ -43,7 +44,9 @@ export function TicketFiles({
 }) {
   const own = useRef<HTMLInputElement>(null);
   const input = picker ?? own;
-  const files = useCardAttachments({ boardId, cardId, onChanged });
+  // The server's attachment rules; until they come the drop zone names no kinds and limits nothing.
+  const rules = useApiMeta().data?.attachments;
+  const files = useCardAttachments({ boardId, cardId, rules, onChanged });
   const announce = useAnnounce();
   const focusAfter = useFocusAfter();
   const body = useRef<HTMLDivElement>(null);
@@ -76,9 +79,9 @@ export function TicketFiles({
         {readOnly ? null : (
           <DropZone
             hint="Drop a file here, or use Add file."
-            detail={attachmentKindsText()}
+            detail={rules ? attachmentKindsText(rules) : undefined}
             dragHint="Drop the files to attach them."
-            accept={ATTACHMENT_EXTENSIONS.join(",")}
+            accept={rules ? attachmentExtensions(rules).join(",") : undefined}
             pickerLabel="Choose files to attach"
             inputRef={input}
             onFiles={files.addFiles}

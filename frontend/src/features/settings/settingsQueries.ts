@@ -1,19 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import type { Answerable } from "@/lib/answered";
 import { api } from "@/lib/api";
-import { useAgents, useRoleTemplates, useTemplates, useWorkInstructions } from "@/lib/queries";
-
-/**
- * What the installation says about itself (`/meta`): the scopes a key may hold, a member's limits,
- * whether the generated first password is still there. One query for every card that reads it.
- */
-export function useApiMeta() {
-  return useQuery({
-    queryKey: ["api-meta"],
-    queryFn: () => api.meta(),
-    staleTime: 5 * 60_000,
-  });
-}
+import {
+  useAgents,
+  useApiMeta,
+  useRoleTemplates,
+  useTemplates,
+  useWorkInstructions,
+} from "@/lib/queries";
 
 /** The agent access an administrator sees (every key) or a member sees (their own). */
 export function useCredentials(isAdmin: boolean) {
