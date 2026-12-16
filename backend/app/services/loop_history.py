@@ -13,9 +13,10 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Mapping
-from dataclasses import asdict
-from typing import Protocol
+from typing import Protocol, TypedDict
 from uuid import uuid4
+
+from pydantic import JsonValue
 
 from ..core.context import ActorContext
 from ..core.dates import utcnow
@@ -27,7 +28,7 @@ from ..db.generated.board import (
 )
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.board_files import AttachmentFiles
-from ..repositories.loop_history import HistoryQuery
+from ..repositories.loop_history import ArtifactSummary, HistoryQuery
 from ..repositories.search import FullTextIndex
 from ..schemas.loops import LegacyImportRequest
 from .activity import activity_entry
@@ -49,7 +50,47 @@ MAX_ARTIFACT_TOTAL = 20 * 1024 * 1024
 LEGACY_LABEL = "Imported legacy reference - may not follow the current standard"
 
 HistoryEntry = dict[str, object]
-"""A stored snapshot as the API answers it."""
+"""A stored snapshot as finalizing answers it (``HistoryRecordEntry``), as an open object the
+acceptance and the QA decision add their own fields to."""
+
+
+class HistorySummaryEntry(TypedDict):
+    """A stored snapshot as the history list answers it: the fields ``HistorySummary`` declares,
+    taken one by one. The snapshot itself and its search text stay in the record."""
+
+    id: str
+    history_schema_version: int
+    source_kind: str
+    conformance: str
+    board_id: str
+    loop_id: str | None
+    loop_key: str | None
+    loop_name: str
+    qa_status: str
+    content_hash: str
+    completed_at: str | None
+    imported_at: str | None
+    imported_by_actor_id: str | None
+    source_project: str | None
+    source_reference: str | None
+    source_format: str | None
+    source_version: str | None
+    created_at: str
+    warnings: JsonValue
+    label: str
+    without_plan: bool
+
+
+class HistoryRecordEntry(HistorySummaryEntry):
+    """A stored snapshot with the snapshot itself (``envelope``), as finalizing answers it."""
+
+    envelope: JsonValue
+
+
+class HistoryDetailEntry(HistoryRecordEntry):
+    """A stored snapshot as its detail answers it: the record and its evidence files."""
+
+    artifacts: list[ArtifactSummary]
 
 
 class BoardChecks(Protocol):
@@ -74,18 +115,56 @@ def _closed_without_plan(envelope: object) -> bool:
     return is_object(loop) and loop.get("without_plan") is True
 
 
-def serialize(record: LoopHistoryRow, *, with_envelope: bool) -> HistoryEntry:
-    entry: HistoryEntry = dict(asdict(record))
-    entry.pop("validation_warnings_json", None)
-    entry["warnings"] = json.loads(record.validation_warnings_json or "[]")
-    entry["label"] = LEGACY_LABEL if record.source_kind == "imported_legacy" else ""
-    entry.pop("envelope_json", None)
-    envelope: object = json.loads(record.envelope_json or "{}")
-    entry["without_plan"] = _closed_without_plan(envelope)
-    if with_envelope:
-        entry["envelope"] = envelope
-    entry.pop("search_text", None)
-    return entry
+def _warnings(record: LoopHistoryRow) -> JsonValue:
+    value: JsonValue = json.loads(record.validation_warnings_json or "[]")
+    return value
+
+
+def _envelope(record: LoopHistoryRow) -> JsonValue:
+    value: JsonValue = json.loads(record.envelope_json or "{}")
+    return value
+
+
+def summary_entry(record: LoopHistoryRow) -> HistorySummaryEntry:
+    """A stored snapshot as the history list answers it: the declared fields, taken one by one."""
+    return {
+        "id": record.id,
+        "history_schema_version": record.history_schema_version,
+        "source_kind": record.source_kind,
+        "conformance": record.conformance,
+        "board_id": record.board_id,
+        "loop_id": record.loop_id,
+        "loop_key": record.loop_key,
+        "loop_name": record.loop_name,
+        "qa_status": record.qa_status,
+        "content_hash": record.content_hash,
+        "completed_at": record.completed_at,
+        "imported_at": record.imported_at,
+        "imported_by_actor_id": record.imported_by_actor_id,
+        "source_project": record.source_project,
+        "source_reference": record.source_reference,
+        "source_format": record.source_format,
+        "source_version": record.source_version,
+        "created_at": record.created_at,
+        "warnings": _warnings(record),
+        "label": LEGACY_LABEL if record.source_kind == "imported_legacy" else "",
+        "without_plan": _closed_without_plan(_envelope(record)),
+    }
+
+
+def record_entry(record: LoopHistoryRow) -> HistoryRecordEntry:
+    """A stored snapshot with the snapshot itself, as finalizing answers it."""
+    return {**summary_entry(record), "envelope": _envelope(record)}
+
+
+def detail_entry(record: LoopHistoryRow, artifacts: list[ArtifactSummary]) -> HistoryDetailEntry:
+    """A stored snapshot as its detail answers it: the record and its evidence files."""
+    return {**record_entry(record), "artifacts": artifacts}
+
+
+def _finalized(record: LoopHistoryRow) -> HistoryEntry:
+    """The record as finalizing answers it, which the QA decision extends with what it adds."""
+    return dict(record_entry(record))
 
 
 def _new_id() -> str:
@@ -150,7 +229,7 @@ class LoopHistoryService:
             raise NotFound("Loop not found", code="loop_not_found")
         existing = repos.history.native_for(board_id, loop_id)
         if existing is not None:
-            return serialize(existing, with_envelope=True)
+            return _finalized(existing)
         no_plan = without_plan(loop)
         if no_plan:
             if loop.implementation_approval_id is None:
@@ -201,7 +280,7 @@ class LoopHistoryService:
         record = repos.history.get(history_id)
         if record is None:
             raise NotFound("History record not found")
-        return serialize(record, with_envelope=True)
+        return _finalized(record)
 
     def _store_artifacts(
         self,
@@ -257,17 +336,15 @@ class LoopHistoryService:
             record = repos.history.native_for(board_id, loop_id)
         if record is None:
             raise NotFound("This Loop has no completed history record", code="qa_incomplete")
-        return serialize(record, with_envelope=True)
+        return _finalized(record)
 
-    def detail(self, board_id: str, history_id: str) -> HistoryEntry:
+    def detail(self, board_id: str, history_id: str) -> HistoryDetailEntry:
         with self.store.reader(board_id) as repos:
             record = repos.history.get(history_id)
             if record is None:
                 raise NotFound("History record not found")
             artifacts = repos.history.artifacts(history_id)
-        entry = serialize(record, with_envelope=True)
-        entry["artifacts"] = artifacts
-        return entry
+        return detail_entry(record, artifacts)
 
     def search(
         self,
@@ -308,7 +385,7 @@ class LoopHistoryService:
             total = repos.history.count(query, fts=fts)
             records = repos.history.page(query, fts=fts, limit=limit, offset=offset)
         return {
-            "items": [serialize(record, with_envelope=False) for record in records],
+            "items": [summary_entry(record) for record in records],
             "total": total,
             "limit": limit,
             "offset": offset,
@@ -320,7 +397,7 @@ class LoopHistoryService:
 
     def import_legacy(
         self, actor: ActorContext, board_id: str, payload: LegacyImportRequest
-    ) -> tuple[HistoryEntry, bool]:
+    ) -> tuple[HistoryDetailEntry, bool]:
         """Validate and store the envelope only; never create Tickets or approvals."""
         actor.require("boards:write")
         actor.require_human("Importing legacy material")
@@ -426,3 +503,4 @@ __all__ = [
     "fts_query",
     "generation_provenance",
 ]
+

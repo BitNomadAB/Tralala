@@ -10,10 +10,29 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
-from app.db.generated.board import LoopGenerationRunsRow, LoopQaCyclesRow, LoopQaResultsRow
+from app.db.generated.board import (
+    LoopGenerationRunsRow,
+    LoopHistoryRow,
+    LoopQaCyclesRow,
+    LoopQaResultsRow,
+)
+from app.repositories.loop_history import ArtifactSummary
 from app.schemas.common import DeclaredOutModel
-from app.schemas.loops import GenerationRunOut, QaCycleOut, QaResultOut
+from app.schemas.loops import (
+    GenerationRunOut,
+    HistoryArtifactOut,
+    HistoryDetail,
+    HistorySummary,
+    QaCycleOut,
+    QaResultOut,
+)
 from app.services.loop_generation_runs import GenerationRunEntry, serialize_run
+from app.services.loop_history import (
+    HistoryDetailEntry,
+    HistorySummaryEntry,
+    detail_entry,
+    summary_entry,
+)
 from app.services.loop_qa_cycles import QaCycleEntry, QaResultEntry, serialize_cycle
 from tests.unit.fakes.board import BOARD_ID, BoardState, FakeBoardUnitOfWork
 
@@ -215,3 +234,106 @@ def test_the_qa_models_declare_every_answered_field() -> None:
     assert issubclass(QaResultOut, DeclaredOutModel)
     assert set(QaCycleOut.model_fields) == set(QaCycleEntry.__required_keys__)
     assert set(QaResultOut.model_fields) == set(QaResultEntry.__required_keys__)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _WiderHistory(LoopHistoryRow):
+    internal_note: str = SECRET
+
+
+HISTORY_FIELDS_BEFORE = {
+    "id",
+    "history_schema_version",
+    "source_kind",
+    "conformance",
+    "board_id",
+    "loop_id",
+    "loop_key",
+    "loop_name",
+    "qa_status",
+    "content_hash",
+    "completed_at",
+    "imported_at",
+    "imported_by_actor_id",
+    "source_project",
+    "source_reference",
+    "source_format",
+    "source_version",
+    "created_at",
+    "warnings",
+    "label",
+    "without_plan",
+}
+
+
+def _history() -> _WiderHistory:
+    return _WiderHistory(
+        id="history-1",
+        history_schema_version=1,
+        source_kind="native",
+        conformance="native",
+        board_id=BOARD_ID,
+        loop_id="loop-1",
+        loop_key="SE038",
+        loop_name="Declared answers",
+        qa_status="accepted",
+        envelope_json=json.dumps({"loop": {"without_plan": True}}),
+        search_text="every word of the Loop",
+        content_hash="hash-1",
+        completed_at="2026-12-16T10:00:00Z",
+        imported_at=None,
+        imported_by_actor_id=None,
+        source_project=None,
+        source_reference=None,
+        source_format=None,
+        source_version=None,
+        validation_warnings_json=json.dumps(["checked"]),
+        created_at="2026-12-16T10:00:00Z",
+    )
+
+
+ARTIFACT: ArtifactSummary = {
+    "id": "artifact-1",
+    "filename": "evidence.txt",
+    "media_type": "text/plain",
+    "content_hash": "hash-2",
+    "size_bytes": 4,
+    "inclusion": "included",
+}
+
+
+def test_a_history_summary_answers_exactly_its_declared_fields() -> None:
+    answer = summary_entry(_history())
+
+    assert set(answer) == set(HistorySummaryEntry.__required_keys__)
+    assert SECRET not in json.dumps(answer)
+    assert "search_text" not in answer
+    assert "envelope" not in answer
+
+
+def test_a_history_detail_answers_exactly_its_declared_fields() -> None:
+    answer = detail_entry(_history(), [ARTIFACT])
+
+    assert set(answer) == set(HistoryDetailEntry.__required_keys__)
+    assert SECRET not in json.dumps(answer)
+
+
+def test_a_history_record_keeps_every_field_it_answered_before() -> None:
+    summary = summary_entry(_history())
+    detail = detail_entry(_history(), [ARTIFACT])
+
+    assert set(summary) == HISTORY_FIELDS_BEFORE
+    assert set(detail) == HISTORY_FIELDS_BEFORE | {"envelope", "artifacts"}
+    assert summary["warnings"] == ["checked"]
+    assert summary["without_plan"] is True
+    assert detail["envelope"] == {"loop": {"without_plan": True}}
+    assert detail["artifacts"] == [ARTIFACT]
+
+
+def test_the_history_models_declare_every_answered_field() -> None:
+    assert issubclass(HistorySummary, DeclaredOutModel)
+    assert issubclass(HistoryDetail, DeclaredOutModel)
+    assert issubclass(HistoryArtifactOut, DeclaredOutModel)
+    assert set(HistorySummary.model_fields) == set(HistorySummaryEntry.__required_keys__)
+    assert set(HistoryDetail.model_fields) == set(HistoryDetailEntry.__required_keys__)
+    assert set(HistoryArtifactOut.model_fields) == set(ArtifactSummary.__required_keys__)

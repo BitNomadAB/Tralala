@@ -743,8 +743,23 @@ class QaCycleOut(DeclaredOutModel):
 HistorySourceKind = Literal["native", "imported_legacy"]
 
 
-class HistorySummary(OutModel):
+class HistoryArtifactOut(DeclaredOutModel):
+    """An evidence file of a stored snapshot, without its bytes."""
+
     id: str
+    filename: str
+    media_type: str
+    content_hash: str
+    size_bytes: int
+    inclusion: str
+
+
+class HistorySummary(DeclaredOutModel):
+    """A stored snapshot in the history list: the fields ``summary_entry`` gives
+    (``HistorySummaryEntry``), no other."""
+
+    id: str
+    history_schema_version: int = 1
     source_kind: str
     conformance: str
     board_id: str
@@ -754,6 +769,11 @@ class HistorySummary(OutModel):
     qa_status: str
     completed_at: str | None = None
     imported_at: str | None = None
+    imported_by_actor_id: str | None = None
+    source_project: str | None = None
+    source_reference: str | None = None
+    source_format: str | None = None
+    source_version: str | None = None
     created_at: str
     content_hash: str
     warnings: list[str] = Field(default_factory=list)
@@ -762,8 +782,11 @@ class HistorySummary(OutModel):
 
 
 class HistoryDetail(HistorySummary):
+    """A stored snapshot with the snapshot itself and its evidence files
+    (``HistoryDetailEntry``), no other."""
+
     envelope: dict[str, object] = Field(default_factory=dict)
-    artifacts: list[dict[str, object]] = Field(default_factory=list[dict[str, object]])
+    artifacts: list[HistoryArtifactOut] = Field(default_factory=list[HistoryArtifactOut])
 
 
 class LegacyImportRequest(StrictModel):
