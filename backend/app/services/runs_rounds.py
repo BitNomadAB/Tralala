@@ -258,11 +258,12 @@ def finish_run(
     run_states: Mapping[str, str],
     error: str | None = None,
 ) -> tuple[Event | None, ...]:
-    """End (or pause) the run, with ``error`` when it failed; the events to publish, none while
-    the run is still running."""
-    if status == "paused":
-        repos.runs.pause(run_id, reason)
-    else:
+    """End the run, with ``error`` when it failed, or tell of the pause the run already
+    carries; the events to publish, none while the run is still running."""
+    # A round that found its run paused ends nothing and pauses nothing: the request that asked
+    # for the pause wrote it. Pausing here again would pause a run that was resumed while the
+    # round was still being answered, and nobody would be running it.
+    if status != "paused":
         repos.runs.end(run_id, status=status, reason=reason, now=now, error=error)
     run = require_run(repos, discussion_id, run_id)
     if run.status == "running":

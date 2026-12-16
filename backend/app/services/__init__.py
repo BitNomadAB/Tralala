@@ -331,6 +331,9 @@ class Services:
             # that inside the transaction that writes and before each round, against the boards
             # as the discussion service reads them for every other write in a thread.
             write_reach=self.thread_reach,
+            # Before each round the registry is asked whether the one behind the run would still
+            # be let in: a key revoked or an account disabled gets no further round.
+            standing=self.auth.still_stands,
         )
         self.discussion = DiscussionService(
             self.board,

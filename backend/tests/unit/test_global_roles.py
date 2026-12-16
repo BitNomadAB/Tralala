@@ -184,6 +184,7 @@ def world(settings: Settings, *, roles: bool = True, unreadable: bool = False) -
         store_of_boards,
         events,
         write_reach=reach,
+        standing=lambda _actor, _scope: True,
         clock=lambda: NOW,
         new_id=ids,
     )
@@ -585,6 +586,7 @@ def without_a_round(w: World) -> None:
         w.engine,
         Boards(w.boards),
         write_reach=w.discussions.reach,
+        standing=lambda _actor, _scope: True,
     )
     refusing.shutdown()
     w.discussions.runs = refusing

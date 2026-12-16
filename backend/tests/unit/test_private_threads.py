@@ -171,6 +171,7 @@ def private_world(settings: Settings) -> Private:
         boards,
         events,
         write_reach=reach,
+        standing=lambda _actor, _scope: True,
         clock=clock,
         new_id=ids,
     )

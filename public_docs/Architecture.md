@@ -334,9 +334,11 @@ the "one backend process per data directory" rule intact.
   answer the message and vote are not inserted again; a round with only repeats ends the run as
   `no_progress` and is never read as agreement.
 - Termination is explicit: `completed` (rounds used up), `completed` with `stop_reason=consensus`,
-  `stopped` (at a caller's request, or with `stop_reason=access_ended` when the key that
+  `stopped` (at a caller's request, or with `stop_reason=access_ended` when the one who
   started or resumed the run may no longer write in its thread, which is checked before every
-  round), `failed` (every participant errored, `all_participants_failed`, or one did while the
+  round: a key routed out, revoked, expired or without the right, a participant who left a
+  private thread, an account disabled or a board archived; a person's session is not asked
+  again), `failed` (every participant errored, `all_participants_failed`, or one did while the
   others answered, `participant_failed`), `budget_exhausted` or `no_progress`. A participant whose
   call failed leaves an entry under its own name (`status` `failed`, no answer and no vote) that
   says it could not answer and the class of the reason (could not connect, timed out, an error

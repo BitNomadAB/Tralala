@@ -283,6 +283,7 @@ def discussion_services(
         store,
         events,
         write_reach=reach,
+        standing=lambda _actor, _scope: True,
         clock=lambda: now,
         new_id=ids,
     )

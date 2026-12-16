@@ -8,6 +8,11 @@ leaves out gets no further round and the run stops, saying so; a route never nar
 participant rule of a private thread is asked in the same two places; nothing in the product removes
 a participant today, so those tests take one away in the stored state. The composition root gives
 the run service the discussion service's own reading of the boards.
+
+The same question before each round also asks the registry whether the one behind the run would
+still be let in (a key revoked, an account disabled, the right taken off the key) and whether the
+board still takes writes. And a pause that a round brings back is not written a second time, so a
+run resumed while that round was still being answered goes on.
 """
 
 from __future__ import annotations
@@ -23,7 +28,7 @@ import pytest
 
 from app.core.config import Settings
 from app.core.context import ActorContext
-from app.core.errors import Forbidden, NotFound
+from app.core.errors import Conflict, Forbidden, NotFound
 from app.db.generated.board import DiscussionRunsRow
 from app.repositories.board import BoardRepositories, BoardUnitOfWork
 from app.services import runs as runs_module
@@ -31,7 +36,7 @@ from app.services.board_work import BoardReach
 from app.services.discussion_privacy import NOT_FOUND
 from app.services.discussion_route_access import ROUTED_ELSEWHERE
 from app.services.orchestrator import RoundOutcome
-from app.services.runs import ACCESS_ENDED, RunService, ThreadWriteReach
+from app.services.runs import ACCESS_ENDED, WRITE_SCOPE, RunService, Standing, ThreadWriteReach
 from tests.unit.fakes.board import BoardState, FakeBoardChecks
 from tests.unit.fakes.registry import actor_row
 from tests.unit.test_discussion_route_access import (
@@ -67,6 +72,8 @@ class Rounds:
 
     during: Callable[[int], None] = nothing
     asked: list[int] = field(default_factory=list[int])
+    # The rounds in which a participant found the run paused, so the round stopped there.
+    saw_a_pause: frozenset[int] = frozenset()
 
     def run_round(
         self,
@@ -87,7 +94,7 @@ class Rounds:
             "failures": [],
             "tokens": 0,
             "elapsed_ms": 0,
-            "interrupted": None,
+            "interrupted": "paused" if round_number in self.saw_a_pause else None,
             "budget_hit": False,
             "unanimous": False,
             "participants": 2,
@@ -108,15 +115,22 @@ class RunIds:
 
 
 class InlineRuns(RunService):
-    """Runs a background run's rounds at once, in the caller's thread, as a worker would later.
-    With ``inline`` off a submitted worker never gets to run: it stands for one that waits for
-    the worker already in a round, and finds nothing left to do after it."""
+    """Runs a background run's rounds at once, in the caller's thread, as a worker would later,
+    and counts the workers that were asked for. ``leaving`` runs once, just before a worker lets
+    its run go: what another request does in that moment."""
 
-    inline: bool = True
+    submitted: int = 0
+    leaving: Callable[[], None] | None = None
 
     def _submit(self, board_id: str, discussion_id: str, run_id: str) -> None:
-        if self.inline:
-            self._worker(board_id, discussion_id, run_id)
+        self.submitted += 1
+        self._worker(board_id, discussion_id, run_id)
+
+    def _release(self, run_id: str) -> None:
+        leaving, self.leaving = self.leaving, None
+        if leaving is not None:
+            leaving()
+        super()._release(run_id)
 
 
 @dataclass
@@ -141,15 +155,46 @@ class ChangedAsTheWriterOpens:
         return self.inner.writer(board_id)
 
 
+def stands(actor: ActorContext, scope: str) -> bool:
+    """Everyone still stands: the registry withdrew nothing."""
+    del actor, scope
+    return True
+
+
+@dataclass
+class Boards:
+    """The registry side of the boards; ``archived`` is filled when one stops taking writes and
+    ``gone`` when one is deleted."""
+
+    archived: set[str] = field(default_factory=set[str])
+    gone: set[str] = field(default_factory=set[str])
+
+    def require_row(self, board_id: str) -> object:
+        return board_id
+
+    def ensure_active(self, board_id: str) -> object:
+        if board_id in self.gone:
+            raise NotFound("Board not found")
+        if board_id in self.archived:
+            raise Conflict("Board is archived", code="board_archived")
+        return board_id
+
+
 def run_service(
-    store: BoardUnitOfWork, engine: Rounds, write_reach: ThreadWriteReach
+    store: BoardUnitOfWork,
+    engine: Rounds,
+    write_reach: ThreadWriteReach,
+    *,
+    standing: Standing = stands,
+    boards: Boards | FakeBoardChecks | None = None,
 ) -> InlineRuns:
     runs = InlineRuns(
         RunSettings(),
-        FakeBoardChecks(),
+        boards or FakeBoardChecks(),
         engine,
         store,
         write_reach=write_reach,
+        standing=standing,
         clock=lambda: NOW,
         new_id=RunIds(),
     )
@@ -202,10 +247,17 @@ def leave(state: BoardState, thread_id: str, actor_id: str) -> None:
 # --- how the run service is put together ----------------------------------------------------------
 
 
-def test_no_run_service_is_built_without_the_boards_a_route_reads() -> None:
-    reach = inspect.signature(RunService).parameters["write_reach"]
-    assert reach.kind is inspect.Parameter.KEYWORD_ONLY
-    assert reach.default is inspect.Parameter.empty
+@pytest.mark.parametrize("required", ["write_reach", "standing"])
+def test_no_run_service_is_built_without_what_a_round_is_checked_against(required: str) -> None:
+    parameter = inspect.signature(RunService).parameters[required]
+    assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
+    assert parameter.default is inspect.Parameter.empty
+
+
+def test_the_server_asks_the_registry_whether_the_one_behind_a_run_still_stands() -> None:
+    root = Path(inspect.getfile(runs_module)).with_name("__init__.py")
+    tree = ast.parse(root.read_text(encoding="utf-8"))
+    assert _built_with(tree, "RunService")["standing"] == "self.auth.still_stands"
 
 
 def _built_with(tree: ast.Module, service: str) -> dict[str | None, str]:
@@ -364,7 +416,6 @@ def test_a_run_resumed_during_a_round_goes_on_the_word_of_the_one_who_resumed_it
             if number != 1:
                 return
             (run,) = state_of(w).runs.values()
-            runs.inline = False
             runs.pause(resumer, GLOBAL, thread_id, run.id)
             runs.resume(resumer, GLOBAL, thread_id, run.id)
             route_to_shop(w, thread_id)
@@ -418,3 +469,156 @@ def test_a_key_that_no_longer_takes_part_in_a_private_thread_gets_no_further_rou
     assert (summary["run_status"], summary["stop_reason"]) == ("stopped", ACCESS_ENDED)
     (run,) = state.runs.values()
     assert (run.status, run.rounds_completed) == ("stopped", 1)
+
+
+# --- the registry and the board, between the rounds -----------------------------------------------
+
+
+@pytest.mark.parametrize("starter", [BILLING_KEY, SHOP_KEY, PERSON])
+def test_one_the_registry_no_longer_lets_in_gets_no_further_round(
+    settings: Settings, starter: ActorContext
+) -> None:
+    """A key revoked, an account disabled or the right taken off a key during round 1: the
+    registry is asked before round 2, with the right a round needs, and the run stops saying so."""
+    w, thread_id = routed_scene(settings)
+    withdrawn: set[str] = set()
+    asked: list[tuple[str, str]] = []
+
+    def standing(actor: ActorContext, scope: str) -> bool:
+        asked.append((actor.actor_id, scope))
+        return actor.actor_id not in withdrawn
+
+    engine = Rounds(during=lambda number: withdrawn.add(starter.actor_id) if number == 1 else None)
+    runs = run_service(w.runs.store, engine, w.discussions.write_reach, standing=standing)
+
+    summary = runs.start(starter, GLOBAL, thread_id, rounds=3, background=False)
+
+    assert engine.asked == [1]
+    assert (summary["run_status"], summary["stop_reason"]) == ("stopped", ACCESS_ENDED)
+    assert asked == [(starter.actor_id, WRITE_SCOPE)] * 2
+    assert WRITE_SCOPE == "discussions:write"
+    assert state_of(w).discussions[thread_id].run_state == "stopped"
+
+
+def test_a_resumed_run_asks_the_registry_about_the_one_who_resumed_it(settings: Settings) -> None:
+    w, thread_id = routed_scene(settings)
+    state_of(w).runs["run-1"] = stored_run(thread_id, status="paused", by=BILLING_KEY)
+    engine = Rounds()
+    asked: list[str] = []
+
+    def standing(actor: ActorContext, _scope: str) -> bool:
+        asked.append(actor.actor_id)
+        return actor.actor_id != BILLING_KEY.actor_id
+
+    runs = run_service(w.runs.store, engine, w.discussions.write_reach, standing=standing)
+    runs.resume(PERSON, GLOBAL, thread_id, "run-1")
+    assert engine.asked == [1, 2, 3]
+    assert asked == [PERSON.actor_id] * 3
+
+
+def test_a_board_that_stops_taking_writes_gets_no_further_round(settings: Settings) -> None:
+    w, thread_id = routed_scene(settings)
+    boards = Boards()
+    engine = Rounds(during=lambda number: boards.archived.add(GLOBAL) if number == 1 else None)
+    runs = run_service(w.runs.store, engine, w.discussions.write_reach, boards=boards)
+
+    summary = runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+
+    assert engine.asked == [1]
+    assert (summary["run_status"], summary["stop_reason"]) == ("stopped", ACCESS_ENDED)
+    assert summary["rounds_completed"] == 1
+
+
+def test_a_board_that_is_gone_fails_the_run_and_is_not_an_access_that_ended(
+    settings: Settings,
+) -> None:
+    w, thread_id = routed_scene(settings)
+    boards = Boards()
+    engine = Rounds(during=lambda number: boards.gone.add(GLOBAL) if number == 1 else None)
+    runs = run_service(w.runs.store, engine, w.discussions.write_reach, boards=boards)
+
+    runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+
+    assert engine.asked == [1]
+    (run,) = state_of(w).runs.values()
+    assert (run.status, run.stop_reason, run.error) == ("failed", "error", "round_failed:NotFound")
+
+
+# --- a pause that a round brings back -------------------------------------------------------------
+
+
+def test_a_run_paused_and_resumed_while_a_round_is_answered_goes_on(settings: Settings) -> None:
+    """A participant of round 1 finds the run paused, so the round stops there and comes back
+    saying so. By then the run was resumed. The pause is not written again over the resume: the
+    worker reads the run as running and answers the rounds that are left. The resume found the
+    run with its worker, so it asked for no other one, however often it was paused and resumed."""
+    w, thread_id = routed_scene(settings)
+    engine = Rounds(saw_a_pause=frozenset({1}))
+    runs = run_service(w.runs.store, engine, w.discussions.write_reach)
+
+    def during(number: int) -> None:
+        if number != 1:
+            return
+        (run,) = state_of(w).runs.values()
+        for _ in range(3):
+            runs.pause(PERSON, GLOBAL, thread_id, run.id)
+            runs.resume(PERSON, GLOBAL, thread_id, run.id)
+
+    engine.during = during
+    summary = runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+
+    assert engine.asked == [1, 2, 3]
+    assert (summary["run_status"], summary["stop_reason"]) == ("completed", "rounds_completed")
+    assert state_of(w).discussions[thread_id].run_state == "idle"
+    assert runs.submitted == 0
+
+
+def test_a_run_resumed_just_as_its_worker_leaves_goes_on_in_that_worker(
+    settings: Settings,
+) -> None:
+    """The worker read the run as paused and is on its way out, still holding the run, when the
+    resume comes: the resume asks for no worker, since one has the run. The worker lets go, reads
+    the run once more, finds it running and takes it back, so somebody answers what is left."""
+    w, thread_id = routed_scene(settings)
+    engine = Rounds(saw_a_pause=frozenset({1}))
+    runs = run_service(w.runs.store, engine, w.discussions.write_reach)
+
+    def during(number: int) -> None:
+        if number != 1:
+            return
+        (run,) = state_of(w).runs.values()
+        runs.pause(PERSON, GLOBAL, thread_id, run.id)
+
+        def resume() -> None:
+            runs.resume(PERSON, GLOBAL, thread_id, run.id)
+
+        runs.leaving = resume
+
+    engine.during = during
+    summary = runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+
+    assert engine.asked == [1, 2, 3]
+    assert (summary["run_status"], summary["stop_reason"]) == ("completed", "rounds_completed")
+    assert runs.submitted == 0
+
+
+def test_a_run_paused_while_a_round_is_answered_stays_paused(settings: Settings) -> None:
+    w, thread_id = routed_scene(settings)
+    engine = Rounds(saw_a_pause=frozenset({1}))
+    runs = run_service(w.runs.store, engine, w.discussions.write_reach)
+
+    def during(number: int) -> None:
+        if number == 1:
+            (run,) = state_of(w).runs.values()
+            runs.pause(PERSON, GLOBAL, thread_id, run.id)
+
+    engine.during = during
+    summary = runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+
+    assert engine.asked == [1]
+    assert (summary["run_status"], summary["stop_reason"]) == ("paused", "paused_by_user")
+    assert state_of(w).discussions[thread_id].run_state == "paused"
+    # Resumed later, when no worker has it, it gets one worker, which answers what is left.
+    assert runs.submitted == 0
+    runs.resume(PERSON, GLOBAL, thread_id, str(summary["run_id"]))
+    assert (engine.asked, runs.submitted) == ([1, 2, 3], 1)
