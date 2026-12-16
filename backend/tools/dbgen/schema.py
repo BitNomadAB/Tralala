@@ -107,13 +107,19 @@ def migrate(chain: str) -> Migrated:
 
 
 def _checks_now(connection: Connection) -> dict[str, TableChecks]:
-    """Every table outside the exclusion list with its columns and the expressions of its CHECKs."""
+    """Every table outside the exclusion list with its columns, the expressions of its CHECKs and
+    the names of its triggers."""
     statements: list[tuple[str, str | None]] = [
         (str(name), None if sql is None else str(sql))
         for name, sql in connection.exec_driver_sql(
             "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
         )
     ]
+    triggers: dict[str, list[str]] = {}
+    for trigger, table in connection.exec_driver_sql(
+        "SELECT name, tbl_name FROM sqlite_master WHERE type = 'trigger' ORDER BY name"
+    ):
+        triggers.setdefault(str(table), []).append(str(trigger))
     found: dict[str, TableChecks] = {}
     for name, sql in statements:
         if name in EXCLUDED_TABLES:
@@ -124,7 +130,11 @@ def _checks_now(connection: Connection) -> dict[str, TableChecks]:
                 "SELECT name FROM pragma_table_info(?)", (name,)
             )
         )
-        found[name] = TableChecks(columns=columns, checks=check_expressions(sql or ""))
+        found[name] = TableChecks(
+            columns=columns,
+            checks=check_expressions(sql or ""),
+            triggers=tuple(triggers.get(name, ())),
+        )
     return found
 
 

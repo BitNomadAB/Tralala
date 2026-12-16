@@ -168,8 +168,11 @@ class LoopHistoryService:
             repos, loop, board_id=board_id, completed_at=now, qa_status=stored_qa_status
         )
         envelope["qa_attestation"] = dict(attestation) if attestation else {}
-        blob = canonical(envelope)
         history_id = self._new_id()
+        # The evidence is judged first, so the manifest says what was embedded before the one
+        # INSERT writes the snapshot and its hash: the row is never changed afterwards (rule 11b).
+        artifacts = self._artifacts(repos, history_id, board_id, loop_id, manifest)
+        blob = canonical(envelope)
         repos.history.add_native(
             {
                 "id": history_id,
@@ -185,7 +188,8 @@ class LoopHistoryService:
                 "now": now,
             }
         )
-        self._store_artifacts(repos, history_id, board_id, loop_id, envelope, manifest)
+        for artifact in artifacts:
+            repos.history.add_artifact(artifact)
         repos.loops.complete(loop_id, history_id=history_id, now=now)
         repos.activity.add(
             activity_entry(
@@ -203,21 +207,19 @@ class LoopHistoryService:
             raise NotFound("History record not found")
         return serialize(record, with_envelope=True)
 
-    def _store_artifacts(
+    def _artifacts(
         self,
         repos: BoardRepositories,
         history_id: str,
         board_id: str,
         loop_id: str,
-        envelope: Envelope,
         manifest: list[dict[str, object]],
-    ) -> None:
-        """Bounded, self-contained evidence bytes; anything not embedded is disclosed."""
-        attachments = repos.archive.attachments(loop_id)
-        if not attachments:
-            return
+    ) -> list[LoopHistoryArtifactsRow]:
+        """Bounded, self-contained evidence bytes; anything not embedded is disclosed. Marks each
+        manifest entry with its inclusion and returns the rows to store after the history row."""
+        rows: list[LoopHistoryArtifactsRow] = []
         total = 0
-        for attachment in attachments:
+        for attachment in repos.archive.attachments(loop_id):
             included = False
             data: bytes | None = None
             if attachment.size_bytes <= MAX_ARTIFACT_BYTES and total < MAX_ARTIFACT_TOTAL:
@@ -231,7 +233,7 @@ class LoopHistoryService:
                         total += len(data)
                 except OSError:
                     data = None
-            repos.history.add_artifact(
+            rows.append(
                 LoopHistoryArtifactsRow(
                     id=self._new_id(),
                     history_id=history_id,
@@ -246,8 +248,7 @@ class LoopHistoryService:
             for entry in manifest:
                 if entry.get("attachment_id") == attachment.id:
                     entry["inclusion"] = "included" if included else "excluded"
-        sealed = canonical(envelope)
-        repos.history.seal(history_id, envelope_json=sealed, content_hash=_digest(sealed))
+        return rows
 
     # --- reads -----------------------------------------------------------------
 

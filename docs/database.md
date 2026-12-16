@@ -232,6 +232,13 @@ the column CHECKs that `0017_ticket_work` appended with `ADD COLUMN` are, so the
 again through `batch_alter_table(table_args=...)` with the same expressions, named
 `ck_cards_workplace`, `ck_cards_waiting_for` and `ck_cards_waiting_reason`.
 
+Revision `0039_sealed_loop_history` makes a completed Loop's snapshot immutable in the database
+too: the triggers `loop_history_never_updated` and `loop_history_never_deleted` refuse every
+UPDATE and DELETE of a `loop_history` row (`RAISE(ABORT, 'loop_history_sealed: ...')`).
+Finalization writes the row with its final envelope and hash in one INSERT and its evidence rows
+after it, and nothing else changes or deletes a history row; a board is removed, and a backup
+restored, as a whole file.
+
 ### Schema migrations (Alembic)
 
 Two independent Alembic chains live under `backend/migrations`:
@@ -239,7 +246,7 @@ Two independent Alembic chains live under `backend/migrations`:
 | Chain | Database | Version table | Head (current) |
 | --- | --- | --- | --- |
 | `registry` | `data/registry.sqlite` | `alembic_version` | `0028_unique_repository_urls` |
-| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0038_card_search_trigger_on_text` |
+| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0039_sealed_loop_history` |
 
 - The baseline revisions (`0001_registry_initial`, `0001_board_initial`) reproduce the schema that
   shipped before Alembic. A database that predates version tracking (no `alembic_version`) is
@@ -327,7 +334,9 @@ Runtime control: `app/storage/schema/runner.py` (programmatic Alembic), orchestr
   when a revision leaves a table it keeps with fewer CHECKs, or a column it keeps without the CHECK
   it had, unless `CHECKS_DROPPED_BY_DESIGN` in `tools/dbgen/rules.py` names the revision with its
   reason. A rebuild restates an unnamed CHECK, named, in `table_args`; a column or table the
-  revision drops takes its CHECKs with it.
+  revision drops takes its CHECKs with it. The same comparison holds the triggers a revision
+  created (those of `loop_history` since `0039`): a rebuild drops them with the old table, so the
+  revision creates them again, unless `TRIGGERS_DROPPED_BY_DESIGN` names it.
 - A key whose column is filled in later in the same transaction is `DEFERRABLE INITIALLY DEFERRED`,
   so SQLite checks it at the COMMIT: a plan revision is stored with `''` for its two roadmap
   revisions and linked to them before its transaction ends (`loop_plans.roadmap_ai_revision_id`,

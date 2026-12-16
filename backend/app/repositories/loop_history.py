@@ -134,6 +134,9 @@ class LoopArchiveRepository(Protocol):
 
 
 class LoopHistoryRepository(Protocol):
+    """Snapshots are added whole and never changed or deleted (AGENTS.md rule 11b): board
+    revision 0039 makes SQLite refuse an UPDATE or DELETE of a ``loop_history`` row."""
+
     def get(self, history_id: str) -> LoopHistoryRow | None: ...
 
     def native_for(self, board_id: str, loop_id: str) -> LoopHistoryRow | None:
@@ -143,10 +146,6 @@ class LoopHistoryRepository(Protocol):
     def add_native(self, entry: NativeHistory) -> None: ...
 
     def add_imported(self, entry: ImportedHistory) -> None: ...
-
-    def seal(self, history_id: str, *, envelope_json: str, content_hash: str) -> None:
-        """Store the snapshot as it is final, with the hash of exactly that text."""
-        ...
 
     def add_artifact(self, row: LoopHistoryArtifactsRow) -> None: ...
 

@@ -205,9 +205,6 @@ _ADD_IMPORTED = text(
     " :imported_by_actor_id, :source_project, :source_reference, :source_format,"
     " :source_version, :validation_warnings_json, :now)"
 )
-_SEAL = text(
-    "UPDATE loop_history SET envelope_json = :envelope, content_hash = :hash WHERE id = :id"
-)
 _ADD_ARTIFACT = text(
     "INSERT INTO loop_history_artifacts (id, history_id, filename, media_type, content_hash,"
     " size_bytes, inclusion, data) VALUES (:id, :history_id, :filename, :media_type,"
@@ -249,10 +246,6 @@ class SqlLoopHistoryRepository:
 
     def add_imported(self, entry: ImportedHistory) -> None:
         self._connection.execute(_ADD_IMPORTED, dict(entry))
-
-    def seal(self, history_id: str, *, envelope_json: str, content_hash: str) -> None:
-        parameters = {"envelope": envelope_json, "hash": content_hash, "id": history_id}
-        self._connection.execute(_SEAL, parameters)
 
     def add_artifact(self, row: LoopHistoryArtifactsRow) -> None:
         self._connection.execute(_ADD_ARTIFACT, asdict(row))

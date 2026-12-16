@@ -657,3 +657,54 @@ def test_the_list_of_revisions_that_drop_a_check_is_frozen_and_reasoned() -> Non
 
 def test_the_revision_rule_is_part_of_the_build() -> None:
     assert rules.rule_revisions_keep_their_checks in rules.REVISION_RULES
+
+
+# --- a revision keeps every trigger a table had --------------------------------------------------
+
+HISTORY_BEFORE = rules.TableChecks(
+    columns=("id", "envelope_json"),
+    checks=(),
+    triggers=("loop_history_never_deleted", "loop_history_never_updated"),
+)
+
+
+def triggers_kept(
+    *steps: rules.RevisionCheck,
+    exempt: Mapping[tuple[str, str], str] = MappingProxyType({}),
+) -> list[str]:
+    return rules.rule_revisions_keep_their_triggers({"board": steps}, exempt)
+
+
+def test_a_rebuild_that_loses_a_trigger_stops_the_build() -> None:
+    rebuilt = rules.TableChecks(columns=("id", "envelope_json"), checks=())
+    steps = (after("0039_a", loop_history=HISTORY_BEFORE), after("0040_b", loop_history=rebuilt))
+    assert triggers_kept(*steps) == [
+        "board: revision 0040_b leaves loop_history without its trigger(s)"
+        " loop_history_never_deleted, loop_history_never_updated; a rebuild by batch_alter_table"
+        " drops a table's triggers, so create them again in the same revision, or list the"
+        " revision on TRIGGERS_DROPPED_BY_DESIGN in tools/dbgen/rules.py with the reason"
+    ]
+
+
+def test_a_kept_or_recreated_trigger_and_a_dropped_table_pass() -> None:
+    steps = (
+        after("0039_a", loop_history=HISTORY_BEFORE),
+        after("0040_b", loop_history=HISTORY_BEFORE),
+    )
+    assert triggers_kept(*steps) == []
+    assert triggers_kept(after("0039_a", loop_history=HISTORY_BEFORE), after("0040_b")) == []
+
+
+def test_a_revision_on_the_trigger_list_may_drop_one_and_a_needless_entry_is_stale() -> None:
+    bare = rules.TableChecks(columns=("id", "envelope_json"), checks=())
+    steps = (after("0039_a", loop_history=HISTORY_BEFORE), after("0040_b", loop_history=bare))
+    assert triggers_kept(*steps, exempt={("board", "0040_b"): "a person decided"}) == []
+    assert triggers_kept(steps[0], exempt={("board", "0039_a"): "a person decided"}) == [
+        "board: revision 0039_a is on TRIGGERS_DROPPED_BY_DESIGN, but it drops no trigger; remove"
+        " the entry from tools/dbgen/rules.py"
+    ]
+
+
+def test_the_trigger_rule_is_part_of_the_build_and_its_list_is_frozen() -> None:
+    assert rules.rule_revisions_keep_their_triggers in rules.REVISION_RULES
+    assert isinstance(rules.TRIGGERS_DROPPED_BY_DESIGN, MappingProxyType)

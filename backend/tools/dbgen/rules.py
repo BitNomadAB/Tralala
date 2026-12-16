@@ -48,7 +48,11 @@ of every table after each revision (``TableChecks``), and ``REVISION_RULES`` com
 with the one before it: a table that is still there keeps at least as many CHECKs, and every column
 a CHECK read before is still read by one, unless ``CHECKS_DROPPED_BY_DESIGN`` names the revision
 with its reason. A column or a table the revision drops takes its CHECKs with it. Comparing columns,
-not only the count, catches a rebuild that loses one rule while it adds another.
+not only the count, catches a rebuild that loses one rule while it adds another. A rebuild also
+drops the table's triggers, so a trigger a revision created (``loop_history`` refuses every UPDATE
+and DELETE since board revision ``0039``) is still there after every later revision that keeps the
+table, unless ``TRIGGERS_DROPPED_BY_DESIGN`` names it. The FTS triggers are created after the chain
+(``ensure_fts``), so the comparison never sees them.
 """
 
 from __future__ import annotations
@@ -745,10 +749,12 @@ def rule_closed_value_columns_have_a_check(
 
 @dataclass(frozen=True, slots=True)
 class TableChecks:
-    """A table's column names and the expressions of its CHECKs, as they stand after a revision."""
+    """A table's column names, the expressions of its CHECKs and the names of its triggers, as
+    they stand after a revision."""
 
     columns: tuple[str, ...]
     checks: tuple[str, ...]
+    triggers: tuple[str, ...] = ()
 
 
 # Per chain, in the order the revisions apply: (revision, table -> its CHECKs after it).
@@ -817,8 +823,49 @@ def rule_revisions_keep_their_checks(
     return problems
 
 
+# (chain, revision) -> why that revision may leave a table it keeps without a trigger it had.
+# Empty: no revision so far drops one.
+TRIGGERS_DROPPED_BY_DESIGN: Final[Mapping[tuple[str, str], str]] = MappingProxyType({})
+
+
+def rule_revisions_keep_their_triggers(
+    history: CheckHistory,
+    exempt: Mapping[tuple[str, str], str] = TRIGGERS_DROPPED_BY_DESIGN,
+) -> list[str]:
+    """No revision leaves a table it keeps without a trigger it had, unless ``exempt`` names it;
+    every entry still names a revision that does."""
+    problems: list[str] = []
+    needed: set[tuple[str, str]] = set()
+    for chain, revisions in history.items():
+        previous: Mapping[str, TableChecks] = {}
+        for revision, tables in revisions:
+            for name, before in previous.items():
+                now = tables.get(name)
+                lost = [] if now is None else sorted(set(before.triggers) - set(now.triggers))
+                if not lost:
+                    continue
+                if (chain, revision) in exempt:
+                    needed.add((chain, revision))
+                    continue
+                problems.append(
+                    f"{chain}: revision {revision} leaves {name} without its trigger(s)"
+                    f" {', '.join(lost)}; a rebuild by batch_alter_table drops a table's triggers,"
+                    " so create them again in the same revision, or list the revision on"
+                    " TRIGGERS_DROPPED_BY_DESIGN in tools/dbgen/rules.py with the reason"
+                )
+            previous = tables
+    problems.extend(
+        f"{chain}: revision {revision} is on TRIGGERS_DROPPED_BY_DESIGN, but it drops no trigger;"
+        " remove the entry from tools/dbgen/rules.py"
+        for chain, revision in exempt
+        if chain in history and (chain, revision) not in needed
+    )
+    return problems
+
+
 REVISION_RULES: tuple[Callable[[CheckHistory], list[str]], ...] = (
     rule_revisions_keep_their_checks,
+    rule_revisions_keep_their_triggers,
 )
 
 
