@@ -104,8 +104,6 @@ class Settings(BaseSettings):
     )
     bootstrap_username: str = "admin"
     bootstrap_password: str = "admin"  # noqa: S105 - a placeholder bootstrap_admin replaces
-    max_page_size: int = 200
-    default_page_size: int = 50
     bulk_limit: int = 100
     idempotency_ttl_seconds: int = 24 * 60 * 60
     enable_docs: bool = True
