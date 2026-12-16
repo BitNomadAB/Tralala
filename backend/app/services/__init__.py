@@ -36,6 +36,7 @@ from .card_notes import CardNoteService
 from .cards import CardService
 from .decision_outcomes import DecisionOutcomeService
 from .decision_requests import DecisionRequestService
+from .discussion_route_access import WriteReach
 from .discussions import DiscussionService
 from .events import EventService
 from .find import FindService
@@ -280,13 +281,6 @@ class Services:
         self.decision_request = DecisionRequestService(
             self.board, self.board_store, self.registry_store
         )
-        self.discussion = DiscussionService(
-            self.board,
-            self.agent,
-            self.board_store,
-            self.registry_store,
-            board_work=self.board_work,
-        )
         self.event = EventService(self.board, self.board_store)
         self.card_note = CardNoteService(self.board, self.board_store, self.event)
         # The overview the organisation's roles answer a global thread from.
@@ -301,6 +295,10 @@ class Services:
             overview=self.organisation_overview.read,
             role_snapshot=self.agent.role_snapshot,
         )
+        # The boards as a route reads them, for every write in a thread: the discussion service
+        # and the run service are given this one object, so the run service needs nothing of the
+        # discussion service and is built first.
+        self.thread_reach = WriteReach(self.board_work)
         self.run = RunService(
             settings,
             self.board,
@@ -311,12 +309,19 @@ class Services:
             # read, and to a key outside a routed global thread's route. The run service checks
             # that inside the transaction that writes and before each round, against the boards
             # as the discussion service reads them for every other write in a thread.
-            write_reach=self.discussion.write_reach,
+            write_reach=self.thread_reach,
         )
-        self.discussion.runs = self.run
-        self.discussion.events = self.event
-        # A route on a global thread is checked against the same overview the roles are given.
-        self.discussion.overview = self.organisation_overview.read
+        self.discussion = DiscussionService(
+            self.board,
+            self.agent,
+            self.board_store,
+            self.registry_store,
+            runs=self.run,
+            events=self.event,
+            # A route on a global thread is checked against the same overview the roles are given.
+            overview=self.organisation_overview.read,
+            reach=self.thread_reach,
+        )
         self.mention = MentionService(
             settings,
             self.board,

@@ -27,7 +27,7 @@ from ..core.context import ActorContext
 from ..core.errors import Forbidden
 from ..db.generated.board import DiscussionThreadsRow
 from ..repositories.discussions import UNROUTED, RouteReach
-from .board_work import BoardReach
+from .board_work import BoardReach, BoardWorkService
 from .discussion_routes import RoutePoint, read_route
 
 ROUTED_QUESTION: Final = "routed_question"
@@ -41,6 +41,33 @@ def narrowed(actor: ActorContext) -> bool:
     """Whether a route narrows what the actor is signalled and may write: only a call that came
     through a key."""
     return actor.credential_id is not None
+
+
+class WriteReach:
+    """The boards as a route reads them for an actor, read from the registry's board work.
+
+    The discussion service checks every write in a thread against it, and the run service each
+    round (``RunService``'s ``write_reach``). One object over one ``BoardWorkService``, built before
+    both, gives both the same reading, and the run service needs nothing of the discussion service:
+    it is built first and handed to the discussion service, which starts its runs."""
+
+    def __init__(self, board_work: BoardWorkService) -> None:
+        self.board_work = board_work
+
+    def of(self, actor: ActorContext) -> BoardReach:
+        """The boards as a route reads them for the actor: what it worked with only when a route
+        narrows it (``narrowed``)."""
+        return self.board_work.reach(actor.actor_id if narrowed(actor) else None)
+
+    def __call__(self, actor: ActorContext, board_id: str) -> BoardReach | None:
+        """The reach a write by the actor on the board is checked against: ``None`` when no route
+        can narrow it, for a person or on a board that is not the global one. It is read before
+        the board's transaction opens; the thread, its route and its participants are read inside
+        the transaction that writes (``discussion_privacy.ensure_may_write``)."""
+        if not narrowed(actor):
+            return None
+        reach = self.of(actor)
+        return reach if reach.global_id == board_id else None
 
 
 def route_reach(actor: ActorContext, reach: BoardReach) -> RouteReach:
@@ -85,6 +112,7 @@ def ensure_route_admits(
 __all__ = [
     "ROUTED_ELSEWHERE",
     "ROUTED_QUESTION",
+    "WriteReach",
     "ensure_route_admits",
     "narrowed",
     "route_reach",

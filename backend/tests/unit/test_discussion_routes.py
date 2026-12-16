@@ -240,7 +240,6 @@ class Routed:
 def routed_world(settings: Settings) -> Routed:
     w = world(settings)
     w.engine.role_snapshot = w.discussions.agent.role_snapshot
-    w.discussions.overview = w.engine.overview
     thread_id = str(ask(w)["id"])
     (run,) = w.boards[GLOBAL].state.runs.values()
     return Routed(w, thread_id, run.id)

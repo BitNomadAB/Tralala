@@ -36,7 +36,7 @@ from ..schemas.discussions import (
 from .activity import discussion_activity
 from .agents import RoleSnapshot
 from .board_reference import capture_for_thread
-from .board_work import BoardReach, BoardWorkService, RouteKey
+from .board_work import BoardReach, RouteKey
 from .boards import GLOBAL_BOARD_MISSING
 from .conversation_plain import require_for_you
 from .discussion_answers import read_answer
@@ -84,7 +84,7 @@ from .discussion_private_threads import (
     state_of,
     with_roles,
 )
-from .discussion_route_access import narrowed, routed_boards
+from .discussion_route_access import WriteReach, routed_boards
 from .discussion_routes import (
     RouteNames,
     checked_or_refused,
@@ -364,9 +364,12 @@ class DiscussionService:
         store: BoardUnitOfWork,
         registry: RegistryUnitOfWork,
         *,
+        runs: RunService,
+        events: EventService,
+        overview: Callable[[], OrganisationOverview],
+        reach: WriteReach,
         clock: Callable[[], str] = utcnow,
         new_id: Callable[[], str] = _new_id,
-        board_work: BoardWorkService | None = None,
     ) -> None:
         self.board_service = board_service
         self.agent = agent_service
@@ -374,13 +377,18 @@ class DiscussionService:
         self.registry = registry
         self._clock = clock
         self._new_id = new_id
-        # Which key works with which board: a routed global thread reaches those keys alone
-        # (``discussion_route_access``).
-        self.board_work = board_work if board_work is not None else BoardWorkService(registry)
-        self.runs: RunService | None = None
-        self.events: EventService | None = None
+        # Every part is required, so no composition leaves one out: a thread's events are always
+        # recorded, a round that should start is always asked for, and a route is always checked.
+        # The rounds of a thread (``RunService``), built before this service: it reads the boards
+        # through ``reach``, never through this service.
+        self.runs = runs
+        self.events = events
         # The installation's overview a route is checked against (``organisation_overview``).
-        self.overview: Callable[[], OrganisationOverview] | None = None
+        self.overview = overview
+        # Which key works with which board: a routed global thread reaches those keys alone
+        # (``discussion_route_access``); the same object the run service checks a round with.
+        self.reach = reach
+        self.board_work = reach.board_work
 
     def _record(
         self,
@@ -389,16 +397,12 @@ class DiscussionService:
         type: str,
         payload: Mapping[str, object],
         actor: ActorContext | None = None,
-    ) -> Event | None:
-        if self.events is None:
-            return None
+    ) -> Event:
         return self.events.record(
             repos, discussion_id=discussion_id, type=type, payload=payload, actor=actor
         )
 
     def _publish(self, board_id: str, *events: Event | None) -> None:
-        if self.events is None:
-            return
         for event in events:
             if event is not None:
                 self.events.publish(board_id, event)
@@ -559,7 +563,7 @@ class DiscussionService:
                     details={"discussion_id": discussion_id},
                 )
             present = [row.participant_id for row in repos.participants.for_thread(discussion_id)]
-        overview = self.overview() if self.overview is not None else OrganisationOverview((), (), 0)
+        overview = self.overview()
         names: RouteNames = {
             "boards": list(payload.boards),
             "repositories": list(payload.repositories),
@@ -722,19 +726,16 @@ class DiscussionService:
     def _reach(self, actor: ActorContext) -> BoardReach:
         """The boards as a route reads them for the actor: what it worked with only when a route
         narrows it (``discussion_route_access.narrowed``)."""
-        return self.board_work.reach(actor.actor_id if narrowed(actor) else None)
+        return self.reach.of(actor)
 
     def write_reach(self, actor: ActorContext, board_id: str) -> BoardReach | None:
         """The reach a write by the actor on the board is checked against: ``None`` when no route
         can narrow it, for a person or on a board that is not the global one. It is read from the
         registry before the board's transaction opens; the thread, its route and its participants
         are read inside the transaction that writes (``discussion_privacy.ensure_may_write``), and
-        so does a round and pausing, resuming or stopping one (``RunService``, which is given this
-        method)."""
-        if not narrowed(actor):
-            return None
-        reach = self._reach(actor)
-        return reach if reach.global_id == board_id else None
+        so does a round and pausing, resuming or stopping one (``RunService``, which is given the
+        same ``WriteReach``)."""
+        return self.reach(actor, board_id)
 
     def inbox(self, actor: ActorContext) -> InboxPage:
         """What waits for the person across every board that is not archived: the threads that
@@ -1122,8 +1123,6 @@ class DiscussionService:
         if not roles:
             logger.info("global_thread_without_roles", extra=where)
             return None
-        if self.runs is None:
-            return None
         try:
             self.runs.start(
                 actor, board_id, discussion_id, rounds=1, autonomous=False, background=True
@@ -1454,7 +1453,7 @@ class DiscussionService:
         and the post itself never fails because no run could be started. Returns what happened so
         the client can explain a skipped answer.
         """
-        if self.runs is None or not actor.is_user:
+        if not actor.is_user:
             return None
         if mode not in AUTO_RUN_MODES and not requests_agent_reply(content, participants):
             return None

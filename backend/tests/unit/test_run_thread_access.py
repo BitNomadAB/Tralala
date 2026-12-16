@@ -50,6 +50,7 @@ from tests.unit.test_global_roles import (
     RunSettings,
     World,
     ask,
+    without_a_round,
     world,
 )
 from tests.unit.test_private_threads import CODEX, Private, open_private, private_world
@@ -160,19 +161,17 @@ def routed_scene(settings: Settings) -> tuple[World, str]:
     """A global thread the opening key asked, with the organisation's roles as its participants,
     no round started and no route; Shop's key works with Shop and Billing's key with Billing."""
     w = world(settings)
-    w.discussions.overview = w.engine.overview
     for key in (SHOP_KEY, BILLING_KEY, OPENER):
         w.registry.actors[key.actor_id] = actor_row(key.actor_id, type_="agent")
     assert w.work.record(SHOP_KEY.actor_id, PROJECT)
     assert w.work.record(BILLING_KEY.actor_id, BILLING)
-    w.discussions.runs = None
+    without_a_round(w)
     return w, str(ask(w)["id"])
 
 
 def private_thread(settings: Settings) -> tuple[Private, str]:
     """A private thread between the asking key, Codex, Ada and a local agent, no round started."""
     w = private_world(settings)
-    w.discussions.runs = None
     return w, str(open_private(w)["id"])
 
 
@@ -209,19 +208,26 @@ def test_no_run_service_is_built_without_the_boards_a_route_reads() -> None:
     assert reach.default is inspect.Parameter.empty
 
 
-def test_the_server_gives_the_run_service_the_discussion_service_s_own_reading() -> None:
-    root = Path(inspect.getfile(runs_module)).with_name("__init__.py")
-    tree = ast.parse(root.read_text(encoding="utf-8"))
+def _built_with(tree: ast.Module, service: str) -> dict[str | None, str]:
     built = [
         node
         for node in ast.walk(tree)
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Name)
-        and node.func.id == "RunService"
+        and node.func.id == service
     ]
-    assert len(built) == 1
-    given = {keyword.arg: ast.unparse(keyword.value) for keyword in built[0].keywords}
-    assert given["write_reach"] == "self.discussion.write_reach"
+    assert len(built) == 1, service
+    return {keyword.arg: ast.unparse(keyword.value) for keyword in built[0].keywords}
+
+
+def test_the_server_gives_the_run_service_the_discussion_service_s_own_reading() -> None:
+    """The run service and the discussion service are given one ``WriteReach``, so a round is
+    checked against the boards as the discussion service reads them for every other write."""
+    root = Path(inspect.getfile(runs_module)).with_name("__init__.py")
+    tree = ast.parse(root.read_text(encoding="utf-8"))
+    assert _built_with(tree, "RunService")["write_reach"] == "self.thread_reach"
+    assert _built_with(tree, "DiscussionService")["reach"] == "self.thread_reach"
+    assert _built_with(tree, "WriteReach") == {}
 
 
 def test_the_reading_a_write_is_checked_against_narrows_only_a_key_on_the_global_board(

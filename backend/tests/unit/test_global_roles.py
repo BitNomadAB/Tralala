@@ -22,7 +22,9 @@ from app.schemas.discussions import DiscussionCreate, DiscussionMessageCreate
 from app.services.agents import AgentService
 from app.services.board_work import BoardWorkService
 from app.services.discussion_privacy import thread_reader
+from app.services.discussion_route_access import WriteReach
 from app.services.discussions import DiscussionService
+from app.services.events import EventService
 from app.services.global_roles import no_roles, roles_view
 from app.services.orchestrator import Orchestrator
 from app.services.organisation_overview import (
@@ -171,28 +173,34 @@ def world(settings: Settings, *, roles: bool = True, unreadable: bool = False) -
         overview=overview.read,
     )
     checks = FakeBoardChecks()
-    discussions = DiscussionService(
-        checks,
-        AgentService(settings, store),
-        store_of_boards,
-        store,
-        clock=lambda: NOW,
-        new_id=ids,
-        board_work=work,
-    )
-    # As the composition root wires it: a round is a write in the thread.
+    # As the composition root builds them: a round is a write in the thread, checked against the
+    # same reading of the boards as every other write, and the run service comes first.
+    reach = WriteReach(work)
+    events = EventService(checks, store_of_boards, clock=lambda: NOW)
     runs = RunService(
         RunSettings(),
         checks,
         engine,
         store_of_boards,
-        write_reach=discussions.write_reach,
+        events,
+        write_reach=reach,
         clock=lambda: NOW,
         new_id=ids,
     )
     # Nothing executes a background round in a unit test: a test runs the round itself.
     runs.shutdown()
-    discussions.runs = runs
+    discussions = DiscussionService(
+        checks,
+        AgentService(settings, store),
+        store_of_boards,
+        store,
+        runs=runs,
+        events=events,
+        overview=overview.read,
+        reach=reach,
+        clock=lambda: NOW,
+        new_id=ids,
+    )
     return World(state, boards, agents, work, engine, runs, discussions)
 
 
@@ -444,7 +452,7 @@ def test_without_an_organisation_role_the_thread_says_so_and_stays_open(
 
 def test_a_round_whose_calls_all_fail_says_why(settings: Settings) -> None:
     w = world(settings)
-    w.discussions.runs = None  # opened without a start, then asked inline as a person would
+    without_a_round(w)  # opened without a start, then asked inline as a person would
     thread_id = str(ask(w)["id"])
     assert w.discussions.get(GLOBAL, thread_id, reader=OPENER)["roles"] == {
         "state": "not_started",
@@ -467,7 +475,7 @@ def test_a_round_whose_calls_all_fail_says_why(settings: Settings) -> None:
 
 def test_a_round_with_an_answer_says_the_roles_answered(settings: Settings) -> None:
     w = world(settings)
-    w.discussions.runs = None
+    without_a_round(w)
     thread_id = str(ask(w)["id"])
     w.agents.scripts = {
         "agent-arch": [answer("Both call shop-api.", "yes", guidance="Ask the shop team.")],
@@ -485,7 +493,7 @@ def test_a_role_that_cannot_be_reached_says_so_under_its_name_and_fails_the_run(
     settings: Settings,
 ) -> None:
     w = world(settings)
-    w.discussions.runs = None
+    without_a_round(w)
     thread_id = str(ask(w)["id"])
     # The Coordinator has no script: its provider cannot be reached.
     w.agents.scripts = {
@@ -548,7 +556,8 @@ def detail_rows(detail: Mapping[str, object], key: str) -> list[Mapping[str, obj
 
 
 class RefusingRuns(RunService):
-    """A run service whose start is refused, as a board under repair refuses it."""
+    """A run service whose start is refused, as a board under repair refuses it: a thread then
+    opens without its round."""
 
     def start(
         self,
@@ -567,19 +576,25 @@ class RefusingRuns(RunService):
         raise ServiceUnavailable("Board is being repaired", code="board_schema_outdated")
 
 
-def test_a_start_that_is_refused_never_fails_the_question(
-    settings: Settings, caplog: pytest.LogCaptureFixture
-) -> None:
-    w = world(settings)
+def without_a_round(w: World) -> None:
+    """The threads the world opens from here on start no round of their own (the start is
+    refused), so a test runs the round itself through ``w.runs``."""
     refusing = RefusingRuns(
         RunSettings(),
         FakeBoardChecks(),
         w.engine,
         Boards(w.boards),
-        write_reach=w.discussions.write_reach,
+        write_reach=w.discussions.reach,
     )
     refusing.shutdown()
     w.discussions.runs = refusing
+
+
+def test_a_start_that_is_refused_never_fails_the_question(
+    settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    w = world(settings)
+    without_a_round(w)
     with caplog.at_level(logging.WARNING, logger="tralala.discussions"):
         created = ask(w)
     assert created["roles"] == {
@@ -648,7 +663,7 @@ def test_a_run_that_failed_with_some_roles_reads_answered_only_when_a_role_answe
 def test_a_thread_with_only_a_key_s_messages_has_no_agent_answer(settings: Settings) -> None:
     """A key writes as an agent too; its question and its comment are no answer of the roles."""
     w = world(settings)
-    w.discussions.runs = None
+    without_a_round(w)
     thread_id = str(ask(w)["id"])
     w.discussions.add_message(
         OPENER,

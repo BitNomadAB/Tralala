@@ -33,6 +33,7 @@ from app.services.discussion_private_threads import (
     PARENT_PRIVATE,
     PARTICIPANT_UNKNOWN,
 )
+from app.services.discussion_route_access import WriteReach
 from app.services.discussions import ROUTE_PRIVATE, DiscussionEntry, DiscussionService
 from app.services.events import EventService
 from app.services.find import FindService
@@ -159,30 +160,33 @@ def private_world(settings: Settings) -> Private:
     )
     checks = FakeBoardChecks()
     agent = AgentService(settings, store)
-    discussions = DiscussionService(
-        checks,
-        agent,
-        boards,
-        store,
-        clock=clock,
-        new_id=ids,
-        board_work=work,
-    )
+    # As the composition root builds them: the run service first, with the same reading of the
+    # boards the discussion service is given.
+    reach = WriteReach(work)
+    events = EventService(checks, boards, clock=clock, new_id=ids)
     runs = RunService(
         RunSettings(),
         checks,
         engine,
         boards,
-        write_reach=discussions.write_reach,
+        events,
+        write_reach=reach,
         clock=clock,
         new_id=ids,
     )
     runs.shutdown()
-    events = EventService(checks, boards, clock=clock, new_id=ids)
-    discussions.runs = runs
-    discussions.events = events
-    runs.events = events
-    discussions.overview = OrganisationOverviewService(store, boards, work).read
+    discussions = DiscussionService(
+        checks,
+        agent,
+        boards,
+        store,
+        runs=runs,
+        events=events,
+        overview=OrganisationOverviewService(store, boards, work).read,
+        reach=reach,
+        clock=clock,
+        new_id=ids,
+    )
     question = discussions.create(OPENER, GLOBAL, asking(), start_roles=False)
     return Private(
         clock,

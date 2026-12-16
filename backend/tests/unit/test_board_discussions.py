@@ -176,9 +176,7 @@ OTHER_KEY = ActorContext(
 
 
 def with_events(w: World) -> EventService:
-    events = EventService(FakeBoardChecks(), w.store, clock=lambda: NOW)
-    w.discussions.events = events
-    return events
+    return w.discussions.events
 
 
 def closed(w: World) -> None:
