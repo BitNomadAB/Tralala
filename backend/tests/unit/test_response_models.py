@@ -89,6 +89,10 @@ _CARDS = "card routes: a Ticket and what it carries, answered from its row, not 
 _LOOPS = "Loop routes: a Loop, its documents, plan and readiness, not yet declared"
 _POC = "POC decisions and the stop list: answered from their rows, not yet declared"
 _OTHER = "answered from its rows or an open mapping, not yet declared"
+_EVENTS = (
+    "a Ticket's event as the streams send it (events.Event), an open mapping: typed with the "
+    "discussion events, not declared yet"
+)
 UNDECLARED: dict[str, str] = {
     "agents.AgentCompletionResult": _AGENTS,
     "agents.AgentDirectoryEntry": _AGENTS,
@@ -110,11 +114,6 @@ UNDECLARED: dict[str, str] = {
     "board_reference.WaitingProposalOut": _BOARDS,
     "board_reference.WaitingProposalsOut": _BOARDS,
     "card_notes.CardNoteOut": _CARDS,
-    "cards.BoardTicketOut": _CARDS,
-    "cards.BulkCreateResult": _CARDS,
-    "cards.CardOut": _CARDS,
-    "cards.TicketFaceOut": _CARDS,
-    "cards.TicketReturnedOut": _CARDS,
     "find.BoardHitOut": _OTHER,
     "find.DirectHitOut": _OTHER,
     "find.DiscussionHitOut": _OTHER,
@@ -156,12 +155,8 @@ UNDECLARED: dict[str, str] = {
     "repositories.RepositoryCheckOut": _OTHER,
     "repositories.RepositoryOut": _OTHER,
     "subresources.ActivityOut": _BOARDS,
-    "subresources.CardEventListOut": _CARDS,
-    "subresources.CardEventOut": _CARDS,
-    "subresources.ChecklistItemOut": _CARDS,
-    "subresources.ChecklistOut": _CARDS,
-    "subresources.CommentOut": _CARDS,
-    "subresources.LabelOut": _CARDS,
+    "subresources.CardEventListOut": _EVENTS,
+    "subresources.CardEventOut": _EVENTS,
     "templates.TemplateListOut": _OTHER,
     "templates.TemplateOut": _OTHER,
     "work_instructions.SavedWorkInstructionDeleted": _LOOPS,
@@ -230,6 +225,19 @@ DECLARED_IN_SE038 = (
     "boards.FileVerificationOut",
     "boards.BackupRestoredOut",
     "boards.RestoredFilesOut",
+    "cards.CardOut",
+    "cards.BoardTicketOut",
+    "cards.BulkCreateResult",
+    "cards.BulkFailureOut",
+    "cards.TicketFaceOut",
+    "cards.TicketReturnedOut",
+    "cards.BlockerOut",
+    "cards.ConfirmationOut",
+    "cards.SearchHitOut",
+    "subresources.LabelOut",
+    "subresources.ChecklistOut",
+    "subresources.ChecklistItemOut",
+    "subresources.CommentOut",
 )
 
 

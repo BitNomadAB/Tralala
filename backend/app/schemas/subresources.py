@@ -5,7 +5,9 @@ from pydantic import Field
 from .common import CommentText, DeclaredOutModel, Id, Name, OutModel, StrictModel
 
 
-class LabelOut(OutModel):
+class LabelOut(DeclaredOutModel):
+    """A label (``subresources.LabelEntry``)."""
+
     id: str
     name: str
     color: str
@@ -34,7 +36,9 @@ class ChecklistItemUpdate(StrictModel):
     position: int | None = Field(default=None, ge=0)
 
 
-class ChecklistItemOut(OutModel):
+class ChecklistItemOut(DeclaredOutModel):
+    """A checklist item (``subresources.ChecklistItemEntry``)."""
+
     id: str
     checklist_id: str
     text: str
@@ -52,7 +56,9 @@ class ChecklistUpdate(StrictModel):
     expected_title: str | None = Field(default=None, max_length=200)
 
 
-class ChecklistOut(OutModel):
+class ChecklistOut(DeclaredOutModel):
+    """A checklist with its items in display order (``subresources.ChecklistEntry``)."""
+
     id: str
     card_id: str
     title: str
@@ -65,7 +71,10 @@ class CommentCreate(StrictModel):
     human_content: CommentText | None = None
 
 
-class CommentOut(OutModel):
+class CommentOut(DeclaredOutModel):
+    """A comment, who wrote it, and whether after its Loop completed
+    (``subresources.CommentEntry``)."""
+
     id: str
     card_id: str
     actor_id: str

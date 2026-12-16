@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import (
     BaseModel,
@@ -69,20 +69,23 @@ class DeclaredOutModel(OutModel):
 
 
 class DeclaredSparseOutModel(DeclaredOutModel):
-    """A ``DeclaredOutModel`` whose optional fields are answered only when the service gave
-    them: a field its ``TypedDict`` marks ``NotRequired`` is declared with a default, so the
-    OpenAPI document names it, and stays out of an answer that does not carry it, as it did
-    before it was declared, instead of reading as ``null``."""
+    """A ``DeclaredOutModel`` with fields that are answered only when the service gave them.
+
+    ``given_only`` names the fields the service's ``TypedDict`` marks ``NotRequired``. Each is
+    declared with a default, so the OpenAPI document names it, and stays out of an answer that
+    does not carry it, as it did before it was declared, instead of reading as ``null``. Every
+    other field is answered as declared, its default included."""
+
+    given_only: ClassVar[frozenset[str]] = frozenset()
 
     # No return annotation: pydantic would describe the annotation instead of the fields.
     @model_serializer(mode="wrap")
     def _given_fields(self, handler: SerializerFunctionWrapHandler):
         answered = handler(self)
-        fields = type(self).model_fields
         return {
             name: value
             for name, value in answered.items()
-            if name in self.model_fields_set or fields[name].is_required()
+            if name not in self.given_only or name in self.model_fields_set
         }
 
 

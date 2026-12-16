@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import AfterValidator, Field, JsonValue, StringConstraints
 
@@ -268,6 +268,8 @@ class RestoredFilesOut(DeclaredSparseOutModel):
     """The board's files a restore put back (``backups.RestoredFiles``); ``reason`` says why
     none were, and is answered only then."""
 
+    given_only: ClassVar[frozenset[str]] = frozenset({"reason"})
+
     restored: int
     skipped: bool
     reason: str | None = None
@@ -276,6 +278,8 @@ class RestoredFilesOut(DeclaredSparseOutModel):
 class BackupRestoredOut(DeclaredSparseOutModel):
     """A board restored from a snapshot (``backups.BackupRestored``); ``warning`` is answered
     only when the board's files were not part of the snapshot."""
+
+    given_only: ClassVar[frozenset[str]] = frozenset({"warning"})
 
     restored_from: str
     board_id: str
