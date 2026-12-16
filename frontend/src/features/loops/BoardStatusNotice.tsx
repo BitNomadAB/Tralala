@@ -16,6 +16,7 @@ export function BoardStatusNotice({ board }: { board: Board }) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: keys.board(board.id) });
       void queryClient.invalidateQueries({ queryKey: ["loops", board.id] });
+      void queryClient.invalidateQueries({ queryKey: keys.waitingLoops });
       toast.push({ title: "Migration retried", variant: "success" });
     },
     onError: (error) => {

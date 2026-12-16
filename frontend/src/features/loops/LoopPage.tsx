@@ -84,6 +84,7 @@ function LoopContent({ boardId, loopId }: { boardId: string; loopId: string }) {
     void queryClient.invalidateQueries({ queryKey: keys.readiness(boardId, loopId) });
     void queryClient.invalidateQueries({ queryKey: keys.loop(boardId, loopId) });
     void queryClient.invalidateQueries({ queryKey: keys.loopSummaries(boardId) });
+    void queryClient.invalidateQueries({ queryKey: keys.waitingLoops });
     void queryClient.invalidateQueries({ queryKey: keys.board(boardId) });
     // A Ticket done can make a POC decision due; a feedback answer is a new Ticket.
     void queryClient.invalidateQueries({ queryKey: keys.pocDecisions(boardId, loopId) });

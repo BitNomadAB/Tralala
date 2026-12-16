@@ -46,6 +46,7 @@ export function ReadyToVerifyList({
 
   const invalidateBoard = (boardId: string, loopId: string) => {
     void queryClient.invalidateQueries({ queryKey: keys.loopSummaries(boardId) });
+    void queryClient.invalidateQueries({ queryKey: keys.waitingLoops });
     void queryClient.invalidateQueries({ queryKey: keys.loops(boardId, false) });
     void queryClient.invalidateQueries({ queryKey: keys.loops(boardId, true) });
     void queryClient.invalidateQueries({ queryKey: keys.loop(boardId, loopId) });

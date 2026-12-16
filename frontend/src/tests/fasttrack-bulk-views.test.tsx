@@ -6,13 +6,19 @@ import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/ui/toast";
-import { waitingRows, type BoardSummaries } from "@/features/boards/boardSummaries";
+import { waitingRows } from "@/features/boards/boardSummaries";
 import { BulkCloseLoopsDialog } from "@/features/loops/BulkCloseLoopsDialog";
 import { isReadyToQuickClose, toCloseableTarget } from "@/features/loops/fasttrackReady";
 import { ReadyToVerifyList } from "@/features/loops/ReadyToVerifyList";
+import type { Board } from "@/lib/types";
 import { board, summary } from "./msw/boards";
 import { apiPath, failure, ok } from "./msw/envelope";
 import { server } from "./msw/server";
+
+/** A row's board fields as `GET /loops/waiting` gives them. */
+function where(entry: Board) {
+  return { board_id: entry.id, board_name: entry.name, workflow_mode: entry.workflow_mode };
+}
 
 function renderNode(element: ReactNode) {
   const queryClient = new QueryClient({
@@ -28,15 +34,10 @@ function renderNode(element: ReactNode) {
 }
 
 describe("Quiet POC log on Fasttrack boards", () => {
-  it("hides routine open POC decisions on Fasttrack boards while keeping missing items and Strict rows visible", () => {
+  it("words a Fasttrack board's row by what is missing alone, a Strict board's by the decisions due", () => {
     const fastBoard = board("b-fast", "Fast project", { workflow_mode: "fasttrack" });
     const strictBoard = board("b-strict", "Strict project", { workflow_mode: "strict" });
 
-    const quietLoop = summary("l-quiet", "Quiet POC", {
-      stage: "in_progress",
-      waiting_on: "anyone",
-      poc_decisions: { open: 3, built_on_open: 0, missing_open: 0, due: 3, answered: 0 },
-    });
     const missingLoop = summary("l-miss", "Needs API key", {
       stage: "in_progress",
       waiting_on: "anyone",
@@ -48,12 +49,17 @@ describe("Quiet POC log on Fasttrack boards", () => {
       poc_decisions: { open: 2, built_on_open: 0, missing_open: 0, due: 2, answered: 0 },
     });
 
-    const map = new Map<string, BoardSummaries>([
-      ["b-fast", { loops: [quietLoop, missingLoop], pending: false, failed: false }],
-      ["b-strict", { loops: [strictLoop], pending: false, failed: false }],
-    ]);
-
-    const rows = waitingRows([fastBoard, strictBoard], map);
+    // The server leaves a Fasttrack board's routine decisions out (`review_calls`), so only a Loop
+    // that misses something comes from there; its words then name only what is missing.
+    const rows = waitingRows({
+      items: [
+        { ...where(fastBoard), kind: "poc", action: "review_decisions", loop: missingLoop },
+        { ...where(strictBoard), kind: "poc", action: "review_decisions", loop: strictLoop },
+      ],
+      total: 2,
+      boards: [],
+      unreadable: [],
+    });
     const pocRows = rows.filter((row) => row.kind === "poc");
     expect(pocRows.map((row) => row.loop.id)).toEqual(["l-miss", "l-strict"]);
     expect(pocRows[0]?.action.waiting).toBe("1 thing is missing from a person.");

@@ -49,6 +49,7 @@ export function NewLoopDialog({
       setName("");
       setPolicyChoice(null);
       void queryClient.invalidateQueries({ queryKey: ["loops", boardId] });
+      void queryClient.invalidateQueries({ queryKey: keys.waitingLoops });
       void queryClient.invalidateQueries({ queryKey: keys.board(boardId) });
       toast.push({ title: "Loop created", variant: "success" });
       void navigate(`/boards/${boardId}/loops/${loop.id}`);

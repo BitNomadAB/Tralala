@@ -85,6 +85,7 @@ function PlannedCompletionDialog({
     void queryClient.invalidateQueries({ queryKey: keys.readiness(boardId, loop.id) });
     void queryClient.invalidateQueries({ queryKey: keys.pocDecisions(boardId, loop.id) });
     void queryClient.invalidateQueries({ queryKey: ["loops", boardId] });
+    void queryClient.invalidateQueries({ queryKey: keys.waitingLoops });
     void queryClient.invalidateQueries({ queryKey: keys.history(boardId, {}) });
     onChanged();
   };

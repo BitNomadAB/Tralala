@@ -1,4 +1,4 @@
-import type { Loop, LoopStage, LoopSummary } from "@/lib/types";
+import type { Loop, LoopStage, LoopSummary, PersonAction } from "@/lib/types";
 
 /** The Loop page's tabs (`?tab=`; the Kanban is the default and needs none). */
 export type LoopTab = "kanban" | "plan" | "notes" | "decisions";
@@ -70,10 +70,47 @@ function documentState(summary: LoopSummary, kind: keyof LoopSummary["documents"
   return summary.documents[kind].split(" ")[0] ?? "";
 }
 
+/**
+ * A person's decision as the server names it (`PersonAction`, from `GET /loops/waiting`), worded:
+ * the line, the button and the tab it opens. The counts in the line are the summary's.
+ */
+export function personActionWords(action: PersonAction, summary: LoopSummary): LoopNextAction {
+  const counts = summary.tickets;
+  switch (action) {
+    case "approve_analysis":
+      return act("Waits for you to approve the analysis", "Approve analysis", "plan", true);
+    case "approve_roadmap":
+      return act("Waits for you to approve the RoadMap", "Approve RoadMap", "plan", true);
+    case "clear_wait":
+      return act(
+        `Waits for your answer on ${tickets(counts.needs_input)}`,
+        "Clear the wait",
+        "kanban",
+        true,
+      );
+    case "confirm_ticket":
+      return act(
+        `Waits for you to confirm ${tickets(counts.needs_person - counts.needs_input)}`,
+        "Confirm Ticket",
+        "kanban",
+        true,
+      );
+    case "accept_work":
+      return act("Waits for you to accept the work", "Accept work", "kanban", true);
+    case "close_loop":
+      return act("Waits for you to close the Loop", "Close Loop", "kanban", true);
+    case "review_qa":
+      return qaAction();
+  }
+}
+
 function review(summary: LoopSummary, document: "analysis" | "RoadMap"): LoopNextAction {
   const ask = document === "analysis" ? "Ask for analysis" : "Ask for RoadMap";
   if (summary.waiting_on === "person") {
-    return act(`Waits for you to approve the ${document}`, `Approve ${document}`, "plan", true);
+    return personActionWords(
+      document === "analysis" ? "approve_analysis" : "approve_roadmap",
+      summary,
+    );
   }
   return act(`Waits for a new ${document}`, ask, "plan");
 }
@@ -85,33 +122,19 @@ function review(summary: LoopSummary, document: "analysis" | "RoadMap"): LoopNex
 function delivery(summary: LoopSummary): LoopNextAction {
   const counts = summary.tickets;
   const personTasks = counts.needs_person - counts.needs_input;
-  if (counts.needs_input > 0) {
-    return act(
-      `Waits for your answer on ${tickets(counts.needs_input)}`,
-      "Clear the wait",
-      "kanban",
-      true,
-    );
-  }
+  if (counts.needs_input > 0) return personActionWords("clear_wait", summary);
   if (counts.ready > personTasks) {
     return act(`${tickets(counts.ready - personTasks)} ready to start`, null, "kanban");
   }
-  if (personTasks > 0) {
-    return act(
-      `Waits for you to confirm ${tickets(personTasks)}`,
-      "Confirm Ticket",
-      "kanban",
-      true,
-    );
-  }
+  if (personTasks > 0) return personActionWords("confirm_ticket", summary);
   if (counts.blocked > 0) {
     return act(`${tickets(counts.blocked)} waiting for earlier work`, null, "kanban");
   }
   if (summary.without_plan && counts.total > 0 && counts.completed === counts.total) {
-    return act("Waits for you to close the Loop", "Close Loop", "kanban", true);
+    return personActionWords("close_loop", summary);
   }
   if (summary.waiting_on === "person" && counts.completed === counts.total) {
-    return act("Waits for you to accept the work", "Accept work", "kanban", true);
+    return personActionWords("accept_work", summary);
   }
   return act("Waits for a person", "Open Loop", "kanban");
 }
@@ -143,7 +166,7 @@ export function loopNextAction(summary: LoopSummary): LoopNextAction {
     case "replanning":
       return act("The Info changed: the RoadMap is planned again", "Ask for RoadMap", "plan");
     case "awaiting_qa":
-      return qaAction();
+      return personActionWords("review_qa", summary);
     case "ready":
     case "in_progress":
       return delivery(summary);

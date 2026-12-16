@@ -71,6 +71,7 @@ export function BulkCloseLoopsDialog({
 
     for (const boardId of touchedBoards) {
       void queryClient.invalidateQueries({ queryKey: keys.loopSummaries(boardId) });
+      void queryClient.invalidateQueries({ queryKey: keys.waitingLoops });
       void queryClient.invalidateQueries({ queryKey: keys.loops(boardId, false) });
       void queryClient.invalidateQueries({ queryKey: keys.loops(boardId, true) });
       void queryClient.invalidateQueries({ queryKey: keys.history(boardId, {}) });

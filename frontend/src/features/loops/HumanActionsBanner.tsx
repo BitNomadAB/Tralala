@@ -38,6 +38,7 @@ export function HumanActionsBanner({
       void queryClient.invalidateQueries({ queryKey: keys.loop(boardId, loopId) });
       void queryClient.invalidateQueries({ queryKey: keys.loopCardsPrefix(boardId, loopId) });
       void queryClient.invalidateQueries({ queryKey: keys.loopSummaries(boardId) });
+      void queryClient.invalidateQueries({ queryKey: keys.waitingLoops });
       onChanged();
       toast.push({
         title: `Confirmed ${result.confirmed_count} human ${result.confirmed_count === 1 ? "Ticket" : "Tickets"}`,

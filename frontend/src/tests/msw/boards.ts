@@ -8,6 +8,7 @@ import type {
 } from "@/lib/types";
 import { apiPath, ok, requestPath } from "./envelope";
 import { LOOP, NOW } from "./loops";
+import { waitingAnswer } from "./waitingLoops";
 
 /** A board as `GET /boards` lists it; `extra` replaces any field. */
 export function board(id: string, name: string, extra: Partial<Board> = {}): Board {
@@ -87,15 +88,17 @@ export function summary(
 
 /**
  * The dashboard's network: `GET /boards` answers `boards` (any filter), each board's summaries
- * answer `summaries[board id]`, the discussion inbox answers `discussions` and the proposals for
- * the reference material that wait answer `proposals`. `state.requests` is every request, as
- * "METHOD /path".
+ * answer `summaries[board id]`, `GET /loops/waiting` answers what the server's rule makes of them
+ * (`waitingAnswer`, with the `unreadable` boards named), the discussion inbox answers
+ * `discussions` and the proposals for the reference material that wait answer `proposals`.
+ * `state.requests` is every request, as "METHOD /path".
  */
 export function dashboardHandlers(
   boards: Board[],
   summaries: Record<string, LoopSummary[]> = {},
   discussions: DiscussionInboxRow[] = [],
   proposals: WaitingReferenceProposal[] = [],
+  unreadable: string[] = [],
 ) {
   const state = { requests: [] as string[] };
   const handlers = [
@@ -112,6 +115,7 @@ export function dashboardHandlers(
     http.get(apiPath("/reference-material/proposals"), () =>
       ok({ items: proposals, total: proposals.length }),
     ),
+    http.get(apiPath("/loops/waiting"), () => ok(waitingAnswer(boards, summaries, unreadable))),
     http.get(apiPath("/boards/:boardId/loop-summaries"), ({ params }) => {
       const id = String(params.boardId);
       const loops = summaries[id] ?? [];

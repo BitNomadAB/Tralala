@@ -141,8 +141,15 @@ export function pocAction(
   summary: LoopSummary,
   options: PocActionOptions = {},
 ): LoopNextAction | null {
+  return pocCalls(summary.poc_decisions, options) ? pocWords(summary, options) : null;
+}
+
+/**
+ * The row's words for a Loop whose POC decisions or missing things call a person: the server's
+ * `review_decisions` (`GET /loops/waiting`), worded from the Loop's counts.
+ */
+export function pocWords(summary: LoopSummary, options: PocActionOptions = {}): LoopNextAction {
   const counts = summary.poc_decisions;
-  if (!pocCalls(counts, options)) return null;
   const parts = [
     !options.quietDecisions && counts.due > 0 ? dueNotice(counts.due, null) : null,
     counts.missing_open > 0 ? missingNotice(counts.missing_open) : null,

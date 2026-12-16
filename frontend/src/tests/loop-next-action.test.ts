@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { summarisable, tileCounts, waitingRows } from "@/features/boards/boardSummaries";
+import { tileLoops, waitingRows } from "@/features/boards/boardSummaries";
 import { loopHref, loopNextAction, STAGE_WORDS } from "@/features/loops/loopNextAction";
-import type { LoopSummary } from "@/lib/types";
+import type { LoopSummary, WaitingLoop } from "@/lib/types";
 import { board, summary } from "./msw/boards";
 
 const WRITTEN = {
@@ -193,68 +193,76 @@ describe("a Loop's next action for a person", () => {
   });
 });
 
-describe("the dashboard's summaries", () => {
+describe("the dashboard's rows and tiles", () => {
   const review = summary("r", "Review", { stage: "analysis_review", waiting_on: "person" });
-  const done = summary("d", "Done", { stage: "completed", waiting_on: "nobody" });
 
-  it("lists only an active board's decisions, in the boards' order", () => {
-    const active = board("b1", "One");
-    const archived = board("b2", "Two", { status: "archived" });
-    const second = board("b3", "Three");
-    const entries = new Map([
-      ["b1", { loops: [summary("x", "Draft"), review], pending: false, failed: false }],
-      ["b2", { loops: [review], pending: false, failed: false }],
-      ["b3", { loops: [review], pending: false, failed: false }],
-    ]);
-    const rows = waitingRows([active, archived, second], entries);
-    expect(rows.map((row) => `${row.board.name}/${row.loop.name}`)).toEqual([
-      "One/Review",
-      "Three/Review",
-    ]);
-  });
+  /** A row of `GET /loops/waiting` on board One. */
+  function item(loop: LoopSummary, action: WaitingLoop["action"]): WaitingLoop {
+    const kind = action === "review_decisions" ? "poc" : "next";
+    return { board_id: "b1", board_name: "One", workflow_mode: "strict", kind, action, loop };
+  }
 
-  it("lists a Loop in planning whose RoadMap waits for a person's review", () => {
-    const handedIn = summary("p", "Plan", { stage: "planning", waiting_on: "person" });
-    const asked = summary("q", "Asked", { stage: "planning", waiting_on: "agent" });
-    const entries = new Map([["b1", { loops: [asked, handedIn], pending: false, failed: false }]]);
-    const rows = waitingRows([board("b1", "One")], entries);
-    expect(rows.map((row) => [row.loop.name, row.action.label, row.action.tab])).toEqual([
-      ["Plan", "Approve RoadMap", "plan"],
-    ]);
-  });
-
-  it("counts open Loops and decisions, none on a read-only board", () => {
-    expect(tileCounts([review, done, summary("x", "Draft")], false)).toEqual({
-      open: 2,
-      waiting: 1,
-    });
-    expect(tileCounts([review], true)).toEqual({ open: 1, waiting: 0 });
-  });
-
-  it("lists a Loop without a plan whose Tickets are all done as waiting to be closed", () => {
+  it("words each row the server names, in the server's order", () => {
+    const plan = summary("p", "Plan", { stage: "planning", waiting_on: "person" });
     const closing = summary("c", "Typos", {
       stage: "in_progress",
       without_plan: true,
       tickets: { total: 3, completed: 3 },
     });
-    const working = summary("w", "Small fixes", {
-      stage: "ready",
-      without_plan: true,
-      waiting_on: "anyone",
-      tickets: { ready: 1, total: 1 },
+    const asks = summary("a", "Asks", {
+      stage: "in_progress",
+      tickets: { needs_input: 2, needs_person: 3, total: 4 },
     });
-    const active = board("b1", "One");
-    const entries = new Map([["b1", { loops: [working, closing], pending: false, failed: false }]]);
-    const rows = waitingRows([active], entries);
-    expect(rows.map((row) => [row.loop.name, row.action.waiting, row.action.label])).toEqual([
-      ["Typos", "Waits for you to close the Loop", "Close Loop"],
+    const items = [
+      item(review, "approve_analysis"),
+      item(plan, "approve_roadmap"),
+      item(closing, "close_loop"),
+      item(asks, "clear_wait"),
+      item(asks, "confirm_ticket"),
+      item(closing, "accept_work"),
+      item(review, "review_qa"),
+    ];
+    const rows = waitingRows({ items, total: items.length, boards: [], unreadable: [] });
+    expect(rows.map((row) => [row.board.name, row.action.waiting, row.action.label])).toEqual([
+      ["One", "Waits for you to approve the analysis", "Approve analysis"],
+      ["One", "Waits for you to approve the RoadMap", "Approve RoadMap"],
+      ["One", "Waits for you to close the Loop", "Close Loop"],
+      ["One", "Waits for your answer on 2 Tickets", "Clear the wait"],
+      ["One", "Waits for you to confirm 1 Ticket", "Confirm Ticket"],
+      ["One", "Waits for you to accept the work", "Accept work"],
+      ["One", "Review QA before closing the Loop", "Review QA"],
     ]);
-    expect(tileCounts([working, closing], false)).toEqual({ open: 2, waiting: 1 });
+    expect(rows.map((row) => row.action.tab)).toEqual([
+      "plan",
+      "plan",
+      "kanban",
+      "kanban",
+      "kanban",
+      "kanban",
+      "kanban",
+    ]);
+    expect(waitingRows(undefined)).toEqual([]);
   });
 
-  it("asks only a board that can be opened", () => {
-    expect(summarisable(board("a", "A"))).toBe(true);
-    expect(summarisable(board("a", "A", { status: "archived" }))).toBe(true);
-    expect(summarisable(board("a", "A", { status: "migration_failed" }))).toBe(false);
+  it("counts a board in use from the answer, and says when it could not be read", () => {
+    const boards = [
+      board("b1", "One"),
+      board("b2", "Two", { status: "archived" }),
+      board("b3", "3"),
+    ];
+    const answer = {
+      items: [],
+      total: 0,
+      boards: [{ board_id: "b1", open: 2, waiting: 1 }],
+      unreadable: ["b3"],
+    };
+    expect([...tileLoops(boards, answer, false)]).toEqual([
+      ["b1", { state: "read", open: 2, waiting: 1 }],
+      ["b3", { state: "failed" }],
+    ]);
+    expect(tileLoops(boards, undefined, false).get("b1")).toEqual({ state: "pending" });
+    expect(tileLoops(boards, undefined, true).get("b1")).toEqual({ state: "failed" });
+    // An archived board is read-only: nothing waits there, and its Loops are not counted.
+    expect(tileLoops(boards, answer, false).has("b2")).toBe(false);
   });
 });

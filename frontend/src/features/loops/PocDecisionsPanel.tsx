@@ -47,6 +47,7 @@ export function PocDecisionsPanel({
       setKept(new Map());
       void queryClient.invalidateQueries({ queryKey: keys.pocDecisions(boardId, loopId) });
       void queryClient.invalidateQueries({ queryKey: keys.loopSummaries(boardId) });
+      void queryClient.invalidateQueries({ queryKey: keys.waitingLoops });
       onChanged();
       toast.push({
         title: `Approved ${result.answered_count} POC ${result.answered_count === 1 ? "decision" : "decisions"}`,

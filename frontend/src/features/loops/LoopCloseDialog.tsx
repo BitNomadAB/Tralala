@@ -69,6 +69,7 @@ export function LoopCloseDialog({
       void queryClient.invalidateQueries({ queryKey: keys.readiness(boardId, loop.id) });
       void queryClient.invalidateQueries({ queryKey: keys.pocDecisions(boardId, loop.id) });
       void queryClient.invalidateQueries({ queryKey: keys.loopSummaries(boardId) });
+      void queryClient.invalidateQueries({ queryKey: keys.waitingLoops });
       void queryClient.invalidateQueries({ queryKey: keys.history(boardId, {}) });
       onChanged();
       toast.push({ title: "Loop closed", variant: "success" });

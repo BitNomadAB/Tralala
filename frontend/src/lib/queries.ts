@@ -14,6 +14,11 @@ export const keys = {
     ["loops", boardId, includeCompleted] as const,
   /** Under `["loops", boardId]`, so every invalidation of a board's Loops refreshes it too. */
   loopSummaries: (boardId: string) => ["loops", boardId, "summaries"] as const,
+  /**
+   * Across the boards: the Loops that wait for a person ("Waits for you"). Whatever refreshes a
+   * board's Loop summaries refreshes it too.
+   */
+  waitingLoops: ["waiting-loops"] as const,
   loop: (boardId: string, loopId: string) => ["loop", boardId, loopId] as const,
   loopDocuments: (boardId: string, loopId: string) => ["loop-documents", boardId, loopId] as const,
   loopPlan: (boardId: string, loopId: string) => ["loop-plan", boardId, loopId] as const,
@@ -159,6 +164,15 @@ export function useLoopSummaries(boardId: string, enabled = true) {
     queryKey: keys.loopSummaries(boardId),
     queryFn: () => api.listLoopSummaries(boardId),
     enabled: enabled && Boolean(boardId),
+  });
+}
+
+/** What waits for a person across the boards in use, asked again every 30 s while visible. */
+export function useWaitingLoops() {
+  return useQuery({
+    queryKey: keys.waitingLoops,
+    queryFn: () => api.listWaitingLoops(),
+    refetchInterval: LIST_REFRESH_MS,
   });
 }
 

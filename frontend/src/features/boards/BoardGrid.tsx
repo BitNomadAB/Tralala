@@ -1,6 +1,6 @@
 import { KeptAnswer } from "@/components/ui/kept-answer";
 import type { Board } from "@/lib/types";
-import type { BoardSummaries } from "./boardSummaries";
+import type { TileLoops } from "./boardSummaries";
 import { BoardTile, type BoardLifecycleAction } from "./BoardTile";
 
 /**
@@ -13,7 +13,7 @@ export function BoardGrid({
   label,
   busy = false,
   boards,
-  summaries,
+  loops,
   onLifecycle,
   onDelete,
 }: {
@@ -21,7 +21,8 @@ export function BoardGrid({
   label: string;
   busy?: boolean | undefined;
   boards: readonly Board[];
-  summaries: ReadonlyMap<string, BoardSummaries>;
+  /** What each board's tile says of its Loops, by board id. */
+  loops: ReadonlyMap<string, TileLoops>;
   onLifecycle: (type: BoardLifecycleAction, board: Board) => void;
   onDelete: (board: Board) => void;
 }) {
@@ -36,7 +37,7 @@ export function BoardGrid({
           <BoardTile
             key={board.id}
             board={board}
-            summaries={summaries.get(board.id)}
+            loops={loops.get(board.id)}
             onLifecycle={(type) => onLifecycle(type, board)}
             onDelete={() => onDelete(board)}
           />

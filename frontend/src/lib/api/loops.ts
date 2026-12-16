@@ -5,6 +5,7 @@ import type {
   LoopNote,
   LoopNotePage,
   LoopSummaries,
+  WaitingLoops,
 } from "../types";
 import { json, request, type QueryValue } from "./client";
 
@@ -25,6 +26,11 @@ export const loopsApi = {
   /** Where each open Loop stands and who it waits for: one request a board. */
   async listLoopSummaries(boardId: string): Promise<LoopSummaries> {
     return json(await request<LoopSummaries>(`/boards/${boardId}/loop-summaries`));
+  },
+
+  /** What waits for a person across the boards in use: one request, however many boards. */
+  async listWaitingLoops(): Promise<WaitingLoops> {
+    return json(await request<WaitingLoops>("/loops/waiting"));
   },
 
   async createLoop(
