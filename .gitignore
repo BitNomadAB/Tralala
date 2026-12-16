@@ -37,3 +37,6 @@ analysis/
 
 # Claude Code agent worktrees live here while agents build in parallel; never tracked
 .claude/worktrees/
+
+# Local agent skills: installed on the machine that uses them, never tracked
+.claude/skills/
