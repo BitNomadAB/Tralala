@@ -3,12 +3,14 @@
 Each participant answers with a ``DiscussionAnswer`` (``discussion_answers``), asked and repaired by
 ``discussion_ask``; the prose is the message's ``content`` and the structure its ``answer_json``.
 The engine never decides whether another round should follow; ``RunService`` owns the loop, the
-budgets and the run record. A participant whose call failed is a failure of the round and leaves
-an entry under its own name that says it could not answer and the class of the reason
-(``discussion_ask.could_not_answer``); it is not an answer, so it carries no position and no
-vote. The round's failures, the run's error and the ``agent_failed`` event carry that class too
-(``failure_kinds.failure_kind``); the provider's own words go only to the server's log, as the
-line ``discussion_participant_failed``, which only an administrator reads.
+budgets and the run record. The engine checks the run's time budget before each participant, so a
+round, the first one included, asks nobody once the run's time is spent (``time_hit``). A
+participant whose call failed is a failure of the round and leaves an entry under its own name that
+says it could not answer and the class of the reason (``discussion_ask.could_not_answer``); it is
+not an answer, so it carries no position and no vote. The round's failures, the run's error and
+the ``agent_failed`` event carry that class too (``failure_kinds.failure_kind``); the provider's
+own words go only to the server's log, as the line ``discussion_participant_failed``, which only an
+administrator reads.
 
 On the global board the organisation's roles answer in their own form (``role_answers``): guidance
 and a route, which the engine checks against the overview (``discussion_routes.check_route``) and
@@ -37,6 +39,7 @@ from ..core.errors import NotFound
 from ..db.generated.board import (
     DiscussionMessagesRow,
     DiscussionParticipantsRow,
+    DiscussionRunsRow,
     DiscussionThreadsRow,
     DiscussionVotesRow,
 )
@@ -130,6 +133,8 @@ class RoundOutcome(TypedDict):
     elapsed_ms: int
     interrupted: str | None
     budget_hit: bool
+    time_hit: bool
+    """The run's time budget was spent before every participant was asked."""
     unanimous: bool
     participants: int
     latest_positions: list[Position]
@@ -269,6 +274,11 @@ class _Step:
     round_number: int
     token_budget: int | None
     tokens_before: int
+    # The run's time budget and the time it spent before this round, both in milliseconds, and
+    # when the round started (the engine's monotonic seconds).
+    time_budget_ms: int | None
+    elapsed_before_ms: int
+    started: float
     thread: DiscussionThreadsRow
     history: str
     place: _Place
@@ -286,6 +296,7 @@ class _Tally:
     failures: list[Failure] = field(default_factory=list[Failure])
     interrupted: str | None = None
     budget_hit: bool = False
+    time_hit: bool = False
     in_round: list[str] = field(default_factory=list[str])
     routes: list[Route] = field(default_factory=list[Route])
     struck: int = 0
@@ -323,12 +334,24 @@ class Orchestrator:
         self._new_id = new_id
         self._monotonic = monotonic
 
-    def _run_state(self, board_id: str, run_id: str) -> tuple[str, int]:
+    def _read_run(self, board_id: str, run_id: str) -> DiscussionRunsRow:
         with self.store.reader(board_id) as repos:
             run = repos.runs.get(run_id)
         if run is None:
             raise NotFound("Discussion run not found")
+        return run
+
+    def _run_state(self, board_id: str, run_id: str) -> tuple[str, int]:
+        run = self._read_run(board_id, run_id)
         return run.status, run.tokens_used
+
+    def _time_spent(self, step: _Step) -> bool:
+        """Whether the run's time budget is spent: the time of its earlier rounds and of this
+        round so far, against the budget."""
+        if step.time_budget_ms is None:
+            return False
+        in_round = int((self._monotonic() - step.started) * 1000)
+        return step.elapsed_before_ms + in_round > step.time_budget_ms
 
     def _emit(self, board_id: str, event: Event | None) -> None:
         if event is not None and self.events is not None:
@@ -394,13 +417,18 @@ class Orchestrator:
             prior_answers = repos.messages.agent_answers(discussion_id)
         place = _Place(ticket) if ticket is not None else self._place(board_id, thread.title)
 
-        _, tokens_before = self._run_state(board_id, run_id)
+        run = self._read_run(board_id, run_id)
         step = _Step(
             board_id=board_id,
             run_id=run_id,
             round_number=round_number,
             token_budget=token_budget,
-            tokens_before=tokens_before,
+            tokens_before=run.tokens_used,
+            time_budget_ms=(
+                None if run.time_budget_seconds is None else run.time_budget_seconds * 1000
+            ),
+            elapsed_before_ms=run.elapsed_ms,
+            started=started,
             thread=thread,
             history=history,
             place=place,
@@ -413,7 +441,8 @@ class Orchestrator:
                 break
         # A private thread is never routed: its question holds the route.
         overview = None if is_private(thread) else place.overview
-        if overview is not None and tally.interrupted is None and not tally.budget_hit:
+        stopped_early = tally.interrupted is not None or tally.budget_hit or tally.time_hit
+        if overview is not None and not stopped_early:
             joined = self._route(step, tally, overview)
             for participant in joined:
                 if not self._ask(step, participant, tally):
@@ -425,7 +454,8 @@ class Orchestrator:
         latest: dict[str, str] = {}
         for vote in votes:
             latest.setdefault(vote.participant_id, vote.position)
-        unanimous = is_unanimous(
+        # A round the time budget cut short did not hear everyone, so it agrees on nothing.
+        unanimous = not tally.time_hit and is_unanimous(
             latest,
             participants,
             mode=thread.mode,
@@ -442,6 +472,7 @@ class Orchestrator:
             "elapsed_ms": int((self._monotonic() - started) * 1000),
             "interrupted": tally.interrupted,
             "budget_hit": tally.budget_hit,
+            "time_hit": tally.time_hit,
             "unanimous": unanimous,
             "participants": len(participants),
             "latest_positions": [
@@ -460,7 +491,7 @@ class Orchestrator:
 
     def _ask(self, step: _Step, participant: DiscussionParticipantsRow, tally: _Tally) -> bool:
         """Ask one participant and keep its answer; False when the round must stop (the run was
-        paused or stopped, or the token budget is spent)."""
+        paused or stopped, or the token or the time budget is spent)."""
         board_id = step.board_id
         discussion_id = step.thread.id
         form = self._form(step, participant)
@@ -478,6 +509,9 @@ class Orchestrator:
         status, _ = self._run_state(board_id, step.run_id)
         if status != "running":
             tally.interrupted = status
+            return False
+        if self._time_spent(step):
+            tally.time_hit = True
             return False
         with self.registry.reader() as registry:
             agent = registry.agents.get(participant.participant_id)

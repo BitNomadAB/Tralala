@@ -324,8 +324,9 @@ the "one backend process per data directory" rule intact.
   verdict by fixed rules. Its reason (`suggest`) is one sentence of at most 20 words that counts
   each side and names nobody; the view names who cannot tell and who is missing from `unclear` and
   `missing`. No model writes it, and it is never a decision.
-- Budgets are enforced before a round starts (accumulated time) and after every answer (tokens), so
-  a runaway loop stops instead of spending the whole budget in one round. A run always has both: when
+- Budgets are enforced before each participant is asked (accumulated time, the first round
+  included) and after every answer (tokens), so a runaway loop stops instead of spending the whole
+  budget in one round. A run always has both: when
   the caller sends none, it takes `TRALALA_DISCUSSION_TOKEN_BUDGET` (default 200 000) and
   `TRALALA_DISCUSSION_TIME_BUDGET_SECONDS` (default 900), and an operator sets either to `0` to
   disable that default. The round cap bounds how many calls a question makes; the budgets bound how

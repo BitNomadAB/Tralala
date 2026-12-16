@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TypeIs
 
@@ -221,7 +221,42 @@ class Snapshots:
         }
 
 
-def world(*agent_ids: str, mode: str = "manual") -> World:
+@dataclass
+class SlowAgents(ScriptedAgents):
+    """Scripted agents whose every call takes ``seconds`` on ``clock``, the engine's monotonic
+    time: a round's time passes without a sleep."""
+
+    seconds: float = 0.0
+    clock: list[float] = field(default_factory=lambda: [0.0])
+
+    def monotonic(self) -> float:
+        return self.clock[0]
+
+    def __call__(
+        self,
+        settings: object,
+        agent_row: dict[str, object],
+        *,
+        system_prompt: str,
+        messages: Sequence[Message],
+        response_schema: ResponseSchema | None,
+    ) -> Completion:
+        self.clock[0] += self.seconds
+        return super().__call__(
+            settings,
+            agent_row,
+            system_prompt=system_prompt,
+            messages=messages,
+            response_schema=response_schema,
+        )
+
+
+def world(
+    *agent_ids: str,
+    mode: str = "manual",
+    agents: ScriptedAgents | None = None,
+    monotonic: Callable[[], float] = lambda: 0.0,
+) -> World:
     state = BoardState()
     state.loops["loop-a"] = loop_row("loop-a")
     state.lists["list-a"] = list_row("list-a", "loop-a", 1)
@@ -236,7 +271,7 @@ def world(*agent_ids: str, mode: str = "manual") -> World:
         registry.agents[agent_id] = agent_row(agent_id, name=agent_id.title())
     store = FakeBoardUnitOfWork(state)
     registry_store = registry_unit_of_work(registry)
-    agents = ScriptedAgents()
+    agents = ScriptedAgents() if agents is None else agents
     ids = Ids()
     engine = Orchestrator(
         object(),
@@ -245,7 +280,7 @@ def world(*agent_ids: str, mode: str = "manual") -> World:
         call_completion=agents,
         clock=lambda: NOW,
         new_id=ids,
-        monotonic=lambda: 0.0,
+        monotonic=monotonic,
     )
     checks = FakeBoardChecks()
     runs = RunService(Settings(), checks, engine, store, clock=lambda: NOW, new_id=ids)
@@ -494,6 +529,58 @@ def test_a_round_stops_when_the_run_is_no_longer_running() -> None:
     assert w.agents.calls == []
 
 
+def test_a_round_asks_no_participant_once_the_time_budget_is_spent() -> None:
+    """The run's time budget is checked before each participant, so a first round obeys it too:
+    once a slow answer spends it, nobody else in the round is asked."""
+    slow = SlowAgents(seconds=100.0)
+    w = world("alpha", "beta", "gamma", agents=slow, monotonic=slow.monotonic)
+    slow.scripts = {"alpha": [answer("Yes.")], "beta": [answer("Yes.")], "gamma": [answer("Yes.")]}
+    w.state.runs["run-1"] = run_row().__replace__(time_budget_seconds=60)
+    outcome = w.engine.run_round(
+        BOARD_ID, THREAD, run_id="run-1", round_number=1, token_budget=None
+    )
+    assert slow.calls == ["alpha"]
+    assert (outcome["answers"], outcome["time_hit"], outcome["unanimous"]) == (1, True, False)
+
+
+def test_the_time_a_run_spent_in_earlier_rounds_counts_before_each_participant() -> None:
+    slow = SlowAgents(seconds=20.0)
+    w = world("alpha", "beta", agents=slow, monotonic=slow.monotonic)
+    slow.scripts = {"alpha": [answer("Yes.")], "beta": [answer("Yes.")]}
+    w.state.runs["run-1"] = run_row().__replace__(time_budget_seconds=60, elapsed_ms=50_000)
+    outcome = w.engine.run_round(
+        BOARD_ID, THREAD, run_id="run-1", round_number=2, token_budget=None
+    )
+    assert slow.calls == ["alpha"]
+    assert outcome["time_hit"] is True
+
+
+def test_a_run_whose_first_round_spends_the_time_budget_ends_on_it() -> None:
+    slow = SlowAgents(seconds=100.0)
+    w = world("alpha", "beta", agents=slow, monotonic=slow.monotonic)
+    slow.scripts = {"alpha": [answer("Yes.")], "beta": [answer("Yes.")]}
+    w.runs.start(ADA, BOARD_ID, THREAD, rounds=3, time_budget_seconds=60, background=False)
+    assert slow.calls == ["alpha"]
+    (run,) = w.state.runs.values()
+    assert (run.status, run.stop_reason, run.rounds_completed) == (
+        "budget_exhausted",
+        "time_budget",
+        1,
+    )
+
+
+def test_a_round_within_its_time_budget_asks_everyone() -> None:
+    slow = SlowAgents(seconds=10.0)
+    w = world("alpha", "beta", agents=slow, monotonic=slow.monotonic)
+    slow.scripts = {"alpha": [answer("Yes.")], "beta": [answer("Yes.")]}
+    w.state.runs["run-1"] = run_row().__replace__(time_budget_seconds=60)
+    outcome = w.engine.run_round(
+        BOARD_ID, THREAD, run_id="run-1", round_number=1, token_budget=None
+    )
+    assert slow.calls == ["alpha", "beta"]
+    assert outcome["time_hit"] is False
+
+
 def test_an_unknown_thread_or_run_is_not_found() -> None:
     w = world("alpha")
     with pytest.raises(NotFound):
@@ -513,6 +600,7 @@ def outcome_of(**changes: object) -> RoundOutcome:
         "elapsed_ms": 0,
         "interrupted": None,
         "budget_hit": False,
+        "time_hit": False,
         "unanimous": False,
         "participants": 1,
         "latest_positions": [],
@@ -527,6 +615,8 @@ def outcome_of(**changes: object) -> RoundOutcome:
             outcome["unanimous"] = value
         elif key == "budget_hit" and isinstance(value, bool):
             outcome["budget_hit"] = value
+        elif key == "time_hit" and isinstance(value, bool):
+            outcome["time_hit"] = value
         elif key == "interrupted" and (value is None or isinstance(value, str)):
             outcome["interrupted"] = value
     return outcome
@@ -546,6 +636,8 @@ def test_classify_names_why_a_round_ends_the_run() -> None:
     assert classify(run, one_failed) == ("failed", "all_participants_failed")
     timed = run.__replace__(time_budget_seconds=1, elapsed_ms=2000)
     assert classify(timed, outcome_of()) == ("budget_exhausted", "time_budget")
+    # A round the time budget cut short ends the run on it, whatever its rounded time says.
+    assert classify(run, outcome_of(time_hit=True)) == ("budget_exhausted", "time_budget")
 
 
 def test_a_single_round_runs_inline_and_finishes_the_run() -> None:
