@@ -1145,10 +1145,10 @@ the others' answers stand), when answers repeat (duplicate guard), or when a bud
 A round is a write in its thread, so starting, pausing, resuming and stopping a run are refused
 exactly as a reply is (a private thread the caller takes no part in is `404`, a key outside a
 routed global thread's route is `403 routed_elsewhere`), and the same rule is asked again before
-every round of the one who started the run or, after a pause, resumed it: a key that may no longer
-write in the thread gets no further round, and the run ends as `stopped` with `stop_reason`
-`access_ended`. A round that is already being answered is not interrupted. A person is never
-narrowed, so a run a person started or resumed goes on.
+every round of the one who started the run or, after a pause, resumed it: a key that a new route
+leaves out gets no further round, and the run ends as `stopped` with `stop_reason`
+`access_ended`. A round that is already being answered is not interrupted. A route never narrows
+a person, so it never ends a run a person started or resumed.
 A participant that could not answer leaves a message under its own name with `status` `failed`
 and `answer` `null`, whose `content` says it could not answer and the class of the reason, never
 the error itself. Thread
