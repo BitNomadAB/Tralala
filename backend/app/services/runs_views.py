@@ -106,6 +106,10 @@ def recent_runs(
     return [serialize_run(repos, run) for run in repos.runs.recent(discussion_id, limit=limit)]
 
 
+# A run in one of these has rounds ahead of it; in any other it is over.
+ACTIVE_RUN_STATUSES = ("running", "paused")
+
+
 def require_run(repos: BoardRepositories, discussion_id: str, run_id: str) -> DiscussionRunsRow:
     run = repos.runs.get(run_id)
     if run is None or run.discussion_id != discussion_id:

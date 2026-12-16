@@ -36,7 +36,14 @@ from .runs_rounds import (
     run_error,
     time_exhausted,
 )
-from .runs_views import RunEntry, RunSummary, recent_runs, require_run, serialize_run
+from .runs_views import (
+    ACTIVE_RUN_STATUSES,
+    RunEntry,
+    RunSummary,
+    recent_runs,
+    require_run,
+    serialize_run,
+)
 
 __all__ = [
     "ACCESS_ENDED",
@@ -60,7 +67,6 @@ __all__ = [
 
 logger = logging.getLogger("tralala.runs")
 
-ACTIVE_RUN_STATUSES = ("running", "paused")
 # A thread in one of these starts no run and takes no review; ``closed`` is its opener's word.
 CLOSED_THREAD_STATUSES = frozenset({"approved", "vetoed", "cancelled", "closed"})
 WORKER_THREADS = 4
@@ -191,6 +197,10 @@ class RunService:
         with self._behind_guard:
             self._behind.pop(run_id, None)
 
+    def _who_stands_behind(self, run_id: str) -> ActorContext | None:
+        with self._behind_guard:
+            return self._behind.get(run_id)
+
     def _access_ended(self, board_id: str, discussion_id: str, run_id: str) -> str | None:
         """Why the one who stands behind the run may no longer write in its thread, or ``None``
         while they may; asked before each of its rounds, with everything a request for the same
@@ -199,8 +209,7 @@ class RunService:
         rule (``thread``). A run nobody stands behind gets no round (``nobody``). A thread or a
         board that is gone is not an access that ended: that raises, and the run fails as any
         broken round does."""
-        with self._behind_guard:
-            actor = self._behind.get(run_id)
+        actor = self._who_stands_behind(run_id)
         if actor is None:
             return "nobody"
         if not self._standing(actor, WRITE_SCOPE):
@@ -542,17 +551,20 @@ class RunService:
             self._submit(board_id, discussion_id, run_id)
 
     def _submit(self, board_id: str, discussion_id: str, run_id: str) -> None:
-        """Ask for a worker for a run the caller claimed; the claim goes back when none can be
-        asked for (the service is shutting down)."""
+        """Ask for a worker for a run the caller claimed. When none can be asked for (the
+        service is shutting down) the claim goes back and nobody stands behind the run any more:
+        it gets no round in this process, and the next start fails it (``recover``)."""
         with self._lock:
             executor = self._executor
         if executor is None:
             self._release(run_id)
+            self._forget(run_id)
             return
         try:
             executor.submit(carry_request_id(self._worker), board_id, discussion_id, run_id)
         except RuntimeError:
             self._release(run_id)
+            self._forget(run_id)
             raise
 
     def _worker(self, board_id: str, discussion_id: str, run_id: str) -> None:
@@ -603,7 +615,12 @@ class RunService:
                         board_id, discussion_id, run_id, "budget_exhausted", "time_budget"
                     )
                     break
+                behind = self._who_stands_behind(run_id)
                 cause = self._access_ended(board_id, discussion_id, run_id)
+                if cause is not None and self._who_stands_behind(run_id) is not behind:
+                    # Someone else resumed the run while the question was asked: it is asked
+                    # again, of them, once the run is read again.
+                    continue
                 if cause is not None:
                     logger.info(
                         "discussion_run_access_ended",
@@ -697,16 +714,26 @@ class RunService:
         self._publish(board_id, *published)
 
     def _fail(self, board_id: str, discussion_id: str, run_id: str, error: str) -> None:
+        """Fail a run that has rounds ahead of it. One that is over already (a person stopped
+        it) is left as it is and nothing is told of it: the thread's state may be a newer run's."""
         now = self._clock()
+        failed_event: Event | None = None
         with self.store.writer(board_id) as repos:
-            repos.runs.fail(run_id, error=error[:2000], now=now)
-            repos.threads.set_run_state(discussion_id, "idle", now=now)
-            failed_event = self._record(
-                repos,
-                discussion_id,
-                RUN_FINISHED,
-                {"run_id": run_id, "run_status": "failed", "stop_reason": "error", "error": error},
-            )
+            run = repos.runs.get(run_id)
+            if run is not None and run.status in ACTIVE_RUN_STATUSES:
+                repos.runs.fail(run_id, error=error[:2000], now=now)
+                repos.threads.set_run_state(discussion_id, "idle", now=now)
+                failed_event = self._record(
+                    repos,
+                    discussion_id,
+                    RUN_FINISHED,
+                    {
+                        "run_id": run_id,
+                        "run_status": "failed",
+                        "stop_reason": "error",
+                        "error": error,
+                    },
+                )
         self._publish(board_id, failed_event)
 
     # --- summaries -----------------------------------------------------------

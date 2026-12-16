@@ -25,7 +25,7 @@ from .events import (
 )
 from .global_roles import FAILED_REASONS, PARTLY_FAILED
 from .orchestrator import Failure, RoundOutcome
-from .runs_views import require_run
+from .runs_views import ACTIVE_RUN_STATUSES, require_run
 
 
 def classify(run: DiscussionRunsRow, outcome: RoundOutcome) -> tuple[str, str | None]:
@@ -145,8 +145,17 @@ def record_round(
     events: EventService | None,
 ) -> tuple[Event | None, Event | None, Event | None]:
     """Store a finished round on its run and thread with its decision support; the round, status
-    and consensus events."""
+    and consensus events.
+
+    A round that arrives when its run is over (a person stopped it while the round was being
+    answered) is stored with its counters and changes nothing else: the thread keeps its status,
+    whatever was done with it since the stop, and no agreement is proposed."""
+    live = require_run(repos, discussion_id, run.id).status in ACTIVE_RUN_STATUSES
+    proposed = live and outcome["unanimous"]
+    thread = repos.threads.get(discussion_id)
     thread_status = "consensus_proposed" if outcome["unanimous"] else "discussing"
+    if not live and thread is not None:
+        thread_status = thread.status
     failures = len(outcome["failures"])
     synthesis = round_synthesis(repos, discussion_id, outcome["round_number"])
     repos.rounds.add(
@@ -176,7 +185,7 @@ def record_round(
         elapsed_ms=outcome["elapsed_ms"],
         now=now,
     )
-    if outcome["unanimous"]:
+    if proposed:
         repos.outcomes.add(
             DiscussionOutcomesRow(
                 id=new_id(),
@@ -203,17 +212,21 @@ def record_round(
             "synthesis": synthesis,
         },
     )
-    status_event = record_event(
-        events,
-        repos,
-        discussion_id,
-        STATUS_CHANGED,
-        {
-            "status": thread_status,
-            "run_state": "running",
-            "run_id": run.id,
-            "round_number": outcome["round_number"],
-        },
+    status_event = (
+        record_event(
+            events,
+            repos,
+            discussion_id,
+            STATUS_CHANGED,
+            {
+                "status": thread_status,
+                "run_state": "running",
+                "run_id": run.id,
+                "round_number": outcome["round_number"],
+            },
+        )
+        if live
+        else None
     )
     consensus_event = (
         record_event(
@@ -223,7 +236,7 @@ def record_round(
             CONSENSUS_PROPOSED,
             {"run_id": run.id, "round_number": outcome["round_number"]},
         )
-        if outcome["unanimous"]
+        if proposed
         else None
     )
     log_run_activity(
@@ -259,17 +272,23 @@ def finish_run(
     error: str | None = None,
 ) -> tuple[Event | None, ...]:
     """End the run, with ``error`` when it failed, or tell of the pause the run already
-    carries; the events to publish, none while the run is still running."""
+    carries; the events to publish. None while the run is still running, and none for a run that
+    was over before this call (a person stopped it while the round was being answered): whoever
+    ended it told of it, and the thread's state may be a newer run's by now."""
     # A round that found its run paused ends nothing and pauses nothing: the request that asked
     # for the pause wrote it. Pausing here again would pause a run that was resumed while the
     # round was still being answered, and nobody would be running it. Any other ending ends the
     # run, also one that was paused after the round's last look at it: an agreement, a failed
     # participant or a used-up budget is not undone by a pause that came too late to stop it.
-    if status != "paused":
-        repos.runs.end(run_id, status=status, reason=reason, now=now, error=error)
     run = require_run(repos, discussion_id, run_id)
-    if run.status == "running":
-        return ()
+    if status == "paused":
+        if run.status != "paused":
+            return ()
+    else:
+        if run.status not in ACTIVE_RUN_STATUSES:
+            return ()
+        repos.runs.end(run_id, status=status, reason=reason, now=now, error=error)
+        run = require_run(repos, discussion_id, run_id)
     run_state = run_states.get(run.status, "idle")
     repos.threads.set_run_state(discussion_id, run_state, now=now)
     finished_event = record_event(
