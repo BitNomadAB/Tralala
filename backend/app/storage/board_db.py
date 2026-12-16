@@ -14,6 +14,7 @@ from sqlalchemy.exc import DBAPIError
 
 from ..core.config import Settings
 from ..core.errors import BoardUnreadable, NotFound, ServiceUnavailable
+from ..core.fts_setup import FtsSetup
 from ..core.identifiers import canonical_board_id
 from ..core.platform import remove_tree
 from .schema import ensure_fts, runner
@@ -106,7 +107,7 @@ class BoardDatabaseManager:
         self.validate_board_id(board_id)
         engine = create_sqlite_engine(self.path(board_id))
         runner.create_schema("board", engine)
-        self._fts[board_id] = ensure_fts(engine)
+        self._remember_fts(board_id, ensure_fts(engine))
         now = utcnow()
         with write_transaction(engine) as conn:
             conn.execute(
@@ -194,8 +195,14 @@ class BoardDatabaseManager:
     def fts_available(self, board_id: str) -> bool:
         if board_id not in self._fts:
             engine = self.open(board_id)
-            self._fts[board_id] = ensure_fts(engine)
+            return self._remember_fts(board_id, ensure_fts(engine))
         return self._fts[board_id]
+
+    def _remember_fts(self, board_id: str, setup: FtsSetup) -> bool:
+        """Keep the board's index answer unless it may change on the next try (a lock timeout)."""
+        if setup.lasting:
+            self._fts[board_id] = setup.available
+        return setup.available
 
     @contextmanager
     def session(self, board_id: str) -> Generator[Connection]:

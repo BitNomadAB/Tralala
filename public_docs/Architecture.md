@@ -476,7 +476,10 @@ channel (`queued` → `running` → `completed`/`failed`) and work runs on an in
 
 `cards_fts` (FTS5, external content over `cards`) is created when the runtime supports it; the
 migration layer degrades gracefully and search falls back to `LIKE`. The search response reports
-which engine answered so agents can reason about result quality.
+which engine answered so agents can reason about result quality. A board whose index could not be
+set up writes one `fts_unavailable` line to the log; when the setup only timed out waiting for the
+database's write lock, the board's next search tries again, and any other failure keeps `LIKE` for
+that board until the backend restarts.
 
 The search field in the header asks `GET /find`, which one service answers for the web and for
 `search_tickets` alike. It reads the text as an id first (a Ticket, Loop or POC decision key, or an
