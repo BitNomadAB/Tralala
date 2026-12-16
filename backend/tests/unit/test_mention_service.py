@@ -20,6 +20,7 @@ from app.db.generated.board import (
     ChecklistsRow,
     CommentsRow,
 )
+from app.schemas.common import COMMENT_MAX_CHARS
 from app.services.agents import AgentService, RoleSnapshot
 from app.services.events import AGENT_FAILED, EventService
 from app.services.mentions import MentionAgents, MentionService, serialize_job
@@ -196,6 +197,55 @@ def test_a_failed_mention_names_no_model(tmp_path: Path) -> None:
     comment(w, "c-1", "@Alpha")
     (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
     assert w.state.mention_jobs[job_id].model is None
+
+
+def test_an_empty_answer_posts_no_comment_and_fails_the_job_with_its_own_kind(
+    tmp_path: Path,
+) -> None:
+    w = world(tmp_path)
+    w.calls.answers = [ok("   \n  ")]
+    comment(w, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    job = w.state.mention_jobs[job_id]
+    assert (job.status, job.error, job.response_comment_id) == ("failed", "empty_answer", None)
+    assert [c.id for c in w.state.comments.values() if c.actor_id == "alpha"] == []
+    answered = serialize_job(job)
+    assert (answered["error_reason"], answered["can_retry"]) == (
+        "the agent answered with no text",
+        True,
+    )
+
+
+def test_an_answer_without_any_text_is_an_empty_answer(tmp_path: Path) -> None:
+    w = world(tmp_path)
+    w.calls.answers = [{"ok": True, "text": None, "usage": {}}]
+    comment(w, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    assert w.state.mention_jobs[job_id].error == "empty_answer"
+
+
+def test_an_over_long_answer_is_cut_to_a_comment_and_says_so(tmp_path: Path) -> None:
+    w = world(tmp_path)
+    w.calls.answers = [ok("x" * 300_000)]
+    comment(w, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    job = w.state.mention_jobs[job_id]
+    assert job.status == "completed"
+    answer = w.state.comments[job.response_comment_id or ""].content
+    assert len(answer) == COMMENT_MAX_CHARS
+    assert answer.startswith("x" * 1000)
+    assert answer.endswith(
+        "[Cut: the agent's answer had 300000 characters; a comment holds at most 20000.]"
+    )
+
+
+def test_an_answer_that_fits_a_comment_is_kept_whole(tmp_path: Path) -> None:
+    w = world(tmp_path)
+    w.calls.answers = [ok("y" * COMMENT_MAX_CHARS)]
+    comment(w, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    job = w.state.mention_jobs[job_id]
+    assert w.state.comments[job.response_comment_id or ""].content == "y" * COMMENT_MAX_CHARS
 
 
 def test_a_comment_without_a_known_agent_or_on_another_ticket_queues_nothing(

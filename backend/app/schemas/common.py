@@ -27,9 +27,11 @@ FACE_LIST_MAX_ITEMS = 20
 FaceText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=FACE_TEXT_MAX_CHARS)]
 FaceItem = Annotated[str, StringConstraints(strip_whitespace=True, max_length=FACE_ITEM_MAX_CHARS)]
 FaceList = Annotated[list[FaceItem], Field(max_length=FACE_LIST_MAX_ITEMS)]
-# A comment carries a progress note or a completion summary with its evidence, not a title.
+# A comment carries a progress note or a completion summary with its evidence, not a title. An
+# agent's answer to a mention is held to the same bounds (``services/mentions.py``).
+COMMENT_MAX_CHARS = 20_000
 CommentText = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20_000)
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=COMMENT_MAX_CHARS)
 ]
 Id = Annotated[str, StringConstraints(min_length=1, max_length=64)]
 Color = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]

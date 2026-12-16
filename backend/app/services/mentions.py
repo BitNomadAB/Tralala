@@ -10,6 +10,10 @@ answer insert is guarded by the job's ``response_comment_id``.
 
 The prompt a mentioned agent receives is built in ``mentions_prompt``.
 
+An answer is held to a comment's bounds (``schemas.common.CommentText``): an answer without text
+posts nothing and fails the job as ``empty_answer``, and one longer than a comment may be is cut to
+fit, with a note at its end that says it was cut and how long it was (``comment_answer``).
+
 A job that fails stores, logs on the Ticket and sends the class of the failure
 (``failure_kinds.reader_kind``), never the call's own error, which may hold the provider's words:
 those go to the server's log alone, as the line :data:`MENTION_FAILED`. A job stored before that
@@ -38,6 +42,7 @@ from ..db.generated.board import CommentMentionJobsRow, CommentsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.board_files import AttachmentFiles
 from ..repositories.registry import RegistryUnitOfWork
+from ..schemas.common import COMMENT_MAX_CHARS
 from . import runtime
 from .activity import activity_entry
 from .agents import RoleSnapshot
@@ -45,6 +50,7 @@ from .events import AGENT_COMPLETED, AGENT_FAILED, AGENT_STARTED, Event, EventSe
 from .failure_kinds import (
     AGENT_MISSING,
     COMMENT_DELETED,
+    EMPTY_ANSWER,
     WORKER_CRASHED,
     reader_kind,
     reason_words,
@@ -60,6 +66,9 @@ call reported (for an error status, the provider's own words, at most 200 charac
 
 WORKER_THREADS = 2
 MAX_MENTIONS_PER_COMMENT = 5
+
+CUT_NOTE = "\n\n[Cut: the agent's answer had {chars} characters; a comment holds at most {limit}.]"
+"""The end of an answer cut to fit a comment, so a reader sees that its end is missing."""
 
 MentionJobEntry = dict[str, object]
 """A job as the API answers it: its columns without the snapshot, the role it ran with, and
@@ -119,6 +128,19 @@ def extract_mentions(content: str, agents: list[dict[str, str]]) -> list[dict[st
             found.append(resolved)
         index += 1
     return found
+
+
+def comment_answer(text: object) -> str | None:
+    """The agent's answer as a comment holds it: stripped, cut to ``COMMENT_MAX_CHARS`` with a
+    note that says so when it is longer, or None when there is no text to post."""
+    answer = text.strip() if isinstance(text, str) else ""
+    if not answer:
+        return None
+    if len(answer) <= COMMENT_MAX_CHARS:
+        return answer
+    note = CUT_NOTE.format(chars=len(answer), limit=COMMENT_MAX_CHARS)
+    kept = answer[: COMMENT_MAX_CHARS - len(note)].rstrip()
+    return f"{kept}{note}"
 
 
 def _is_object(value: object) -> TypeGuard[dict[str, object]]:
@@ -393,7 +415,10 @@ class MentionService:
             if not result.get("ok"):
                 self._fail(board_id, job_id, str(result.get("error")), duration_ms=duration_ms)
                 return
-            answer = str(result.get("text")).strip()
+            answer = comment_answer(result.get("text"))
+            if answer is None:
+                self._fail(board_id, job_id, EMPTY_ANSWER, duration_ms=duration_ms)
+                return
             model = result.get("model")
             self._complete(
                 board_id,
@@ -583,4 +608,10 @@ class MentionService:
             self.events.publish(board_id, event)
 
 
-__all__ = ["MentionAgents", "MentionService", "extract_mentions", "serialize_job"]
+__all__ = [
+    "MentionAgents",
+    "MentionService",
+    "comment_answer",
+    "extract_mentions",
+    "serialize_job",
+]

@@ -35,10 +35,12 @@ FAILURE_REASONS: Final[dict[str, str]] = {
 WORKER_CRASHED: Final = "worker_crashed"
 COMMENT_DELETED: Final = "comment_deleted"
 PROCESS_RESTART: Final = "process_restart"
+EMPTY_ANSWER: Final = "empty_answer"
 OWN_ERRORS: Final[dict[str, str]] = {
     WORKER_CRASHED: "the job stopped unexpectedly",
     COMMENT_DELETED: "the comment it answers was deleted",
     PROCESS_RESTART: "the server restarted while it ran",
+    EMPTY_ANSWER: "the agent answered with no text",
 }
 """The errors a mention job ends with that Tralala writes itself, never a provider; the restart's
 is written by the mention job repository when the server starts."""
@@ -84,6 +86,7 @@ def reason_words(error: str) -> str:
 __all__ = [
     "AGENT_MISSING",
     "COMMENT_DELETED",
+    "EMPTY_ANSWER",
     "FAILURE_REASONS",
     "OWN_ERRORS",
     "PROCESS_RESTART",

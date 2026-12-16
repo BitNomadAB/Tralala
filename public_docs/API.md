@@ -1586,9 +1586,12 @@ label, or renaming one, to a name another label has answers `409 label_name_take
 Mention an enabled agent in a comment with `@[Agent Name]` (the composer inserts this form; a bare
 `@Name` also matches an enabled agent whose name is an exact prefix). Saving the comment queues one
 job per mentioned agent and returns immediately; each job answers as a normal agent-authored comment
-in the same thread. `mentions` exposes the jobs (`queued`, `running`, `completed`, `failed`) with
-`error`, `error_reason` and `can_retry`; a failed job's `error` is the class of the failure (the
-classes of `agent_failed` below, or `worker_crashed`, `comment_deleted`, `process_restart`) and
+in the same thread, held to a comment's bounds: an answer without text posts nothing and fails the
+job as `empty_answer`, and one longer than 20 000 characters is cut to fit, ending with a note that
+says it was cut and how long it was. `mentions` exposes the jobs (`queued`, `running`, `completed`,
+`failed`) with `error`, `error_reason` and `can_retry`; a failed job's `error` is the class of the
+failure (the classes of `agent_failed` below, or `worker_crashed`, `comment_deleted`,
+`process_restart`, `empty_answer`) and
 `error_reason` the plain sentence for it, never the provider's own words, which go only to the
 installation's log; a failed job can be retried with the retry endpoint, which never duplicates
 the comment. The ticket event stream carries `agent_started`, `agent_completed` and `agent_failed`
