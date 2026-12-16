@@ -38,9 +38,12 @@ and of the service methods it calls, and holds each entry to five rules:
    ``fasttrack_decide`` reach the seven methods of the daily Fasttrack decisions, each opening with
    one of the two checks and gated on the board (``require_decision_board``, or
    ``require_person_or_fasttrack_decision`` given the board's ``workflow_mode``). For this rule
-   the guard follows the service methods all the way down, through ``self.<method>`` and through
-   ``self.<attribute>.<method>`` of a service ``__init__`` stores (``reached_through``), so a
-   decision a reached method hands to another service is found however deep it is. A rule-11a
+   the guard follows the service methods all the way down, through ``self.<method>``, through
+   ``self.<attribute>.<method>`` of a service ``__init__`` stores, and into a module-level
+   function of a service module that a method hands its ``self`` to, where the parameter that
+   received it stands for ``self`` (``reached_through``), so a decision a reached method hands to
+   another service is found however deep it is, also when the method's body lives in a function
+   beside the class. A rule-11a
    method reached below an exception by design is named in ``REACHED_BY_DESIGN`` with its reason
    and holds only while it opens with its Fasttrack branch: today only finalizing a Loop, which a
    close through a Fasttrack key reaches.
@@ -306,6 +309,74 @@ class Entry:
 
 
 @dataclass(frozen=True, slots=True)
+class ModuleNames:
+    """What one service module defines and what it imports from its siblings."""
+
+    functions: Mapping[str, Function]  # its module-level functions
+    names: Mapping[str, tuple[str, str]]  # local name -> (sibling module, the name there)
+    modules: Mapping[str, str]  # local name -> the sibling module `from . import` binds to it
+
+
+class Library:
+    """The service modules, each read and parsed once, when it is first asked for."""
+
+    def __init__(self, read_module: Callable[[str], str]) -> None:
+        self._read = read_module
+        self._trees: dict[str, ast.Module | None] = {}
+        self._names: dict[str, ModuleNames | None] = {}
+
+    def tree(self, module: str) -> ast.Module | None:
+        if module not in self._trees:
+            try:
+                self._trees[module] = ast.parse(self._read(module), f"{module}.py")
+            except (KeyError, OSError):
+                self._trees[module] = None  # not a service module the guard can read
+        return self._trees[module]
+
+    def names(self, module: str) -> ModuleNames | None:
+        if module not in self._names:
+            tree = self.tree(module)
+            self._names[module] = None if tree is None else _module_names(tree)
+        return self._names[module]
+
+    def function(self, module: str, name: str) -> tuple[str, Function] | None:
+        """The module-level function ``name`` means in ``module``, with the module that defines
+        it: its own, or the one a sibling it is imported from defines, however often it was
+        imported on. None for anything else."""
+        seen: set[tuple[str, str]] = set()
+        while (module, name) not in seen:
+            seen.add((module, name))
+            found = self.names(module)
+            if found is None:
+                return None
+            function = found.functions.get(name)
+            if function is not None:
+                return module, function
+            origin = found.names.get(name)
+            if origin is None:
+                return None
+            module, name = origin
+        return None
+
+
+def _module_names(tree: ast.Module) -> ModuleNames:
+    """The relative imports anywhere in the module (one inside a function included) and the
+    functions at its top level."""
+    names: dict[str, tuple[str, str]] = {}
+    modules: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.ImportFrom) and node.level == 1):
+            continue
+        for alias in node.names:
+            if node.module:
+                names[alias.asname or alias.name] = (node.module, alias.name)
+            else:
+                modules[alias.asname or alias.name] = alias.name
+    functions = {node.name: node for node in tree.body if isinstance(node, Function)}
+    return ModuleNames(functions, names, modules)
+
+
+@dataclass(frozen=True, slots=True)
 class Code:
     """The syntax the guard reads: the catalogue module, the composition root and the services."""
 
@@ -316,6 +387,8 @@ class Code:
     methods: Mapping[str, Function]
     # class -> `self` attribute -> the service class `__init__` stores there
     members: Mapping[str, Mapping[str, str]]
+    homes: Mapping[str, str]  # class -> the service module that defines it
+    library: Library  # the service modules, for the functions a method hands its `self` to
 
 
 @dataclass(frozen=True, slots=True)
@@ -443,9 +516,10 @@ def build_code(catalogue: Sequence[str], root: str, read_module: Callable[[str],
         functions.update(module_functions(source))
     attributes, imported = composition(root)
     where: dict[str, str] = dict(imported)
-    trees: dict[str, ast.Module | None] = {}
+    library = Library(read_module)
     methods: dict[str, Function] = {}
     members: dict[str, Mapping[str, str]] = {}
+    homes: dict[str, str] = {}
     pending = sorted(set(attributes.values()))
     read: set[str] = set()
     while pending:
@@ -454,18 +528,14 @@ def build_code(catalogue: Sequence[str], root: str, read_module: Callable[[str],
         if class_name in read or module is None:
             continue  # built from elsewhere (storage, repositories); reach() reports a call to it
         read.add(class_name)
-        if module not in trees:
-            try:
-                trees[module] = ast.parse(read_module(module), f"{module}.py")
-            except (KeyError, OSError):
-                trees[module] = None  # not a service module the guard can read
-        tree = trees[module]
+        tree = library.tree(module)
         if tree is None:
             continue
         siblings = _sibling_classes(tree, module)
         for node in tree.body:
             if not (isinstance(node, ast.ClassDef) and node.name == class_name):
                 continue
+            homes[class_name] = module
             for item in node.body:
                 if not isinstance(item, Function):
                     continue
@@ -481,7 +551,7 @@ def build_code(catalogue: Sequence[str], root: str, read_module: Callable[[str],
                 for held_class in held.values():
                     where.setdefault(held_class, siblings[held_class])
                     pending.append(held_class)
-    return Code(functions, attributes, methods, members)
+    return Code(functions, attributes, methods, members, homes, library)
 
 
 def read_service_module(module: str) -> str:
@@ -601,43 +671,93 @@ def _receiver(call: ast.Call, function: Function, name: str | None, offset: int)
     return None
 
 
-def held_call(code: Code, owner: str, call: ast.Call) -> str | None:
+def held_call(code: Code, owner: str, call: ast.Call, host: str = "self") -> str | None:
     """``self.<method>(...)`` or ``self.<attribute>.<method>(...)`` in a method of ``owner``, as
-    "Class.method"; None for anything else or for an attribute that holds no service."""
+    "Class.method"; None for anything else or for an attribute that holds no service. In a
+    function the method handed its ``self`` to, ``host`` is the parameter that received it."""
     func = call.func
     if not isinstance(func, ast.Attribute):
         return None
     holder = func.value
-    if isinstance(holder, ast.Name) and holder.id == "self":
+    if isinstance(holder, ast.Name) and holder.id == host:
         return f"{owner}.{func.attr}"
     if (
         isinstance(holder, ast.Attribute)
         and isinstance(holder.value, ast.Name)
-        and holder.value.id == "self"
+        and holder.value.id == host
     ):
         held = code.members.get(owner, {}).get(holder.attr)
         return None if held is None else f"{held}.{func.attr}"
     return None
 
 
+@dataclass(frozen=True, slots=True)
+class Body:
+    """A body the walk reads for a service: a method, or a module-level function that a method
+    handed its ``self`` to."""
+
+    owner: str  # the service class whose object the body holds
+    host: str  # the name it holds it under: "self", or the parameter that received it
+    module: str  # the service module the body is in
+    name: str  # "Class.method" of a method, the function's own name otherwise
+    is_method: bool
+
+
+def _method_body(code: Code, key: str) -> Body:
+    owner = key.split(".", 1)[0]
+    return Body(owner, "self", code.homes.get(owner, ""), key, True)
+
+
+def _function_of(code: Code, body: Body) -> Function | None:
+    if body.is_method:
+        return code.methods.get(body.name)
+    names = code.library.names(body.module)
+    return None if names is None else names.functions.get(body.name)
+
+
+def handed_to(code: Code, body: Body, call: ast.Call) -> Body | None:
+    """The module-level function of a service module that ``call`` hands the body's service
+    object to, as ``function(self, ...)``, ``module.function(self, ...)`` or by keyword, with the
+    parameter that receives it; None when the call hands it to nothing the guard can read."""
+    func = call.func
+    found: tuple[str, Function] | None = None
+    if isinstance(func, ast.Name):
+        found = code.library.function(body.module, func.id)
+    elif isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+        names = code.library.names(body.module)
+        sibling = None if names is None else names.modules.get(func.value.id)
+        if sibling is not None:
+            found = code.library.function(sibling, func.attr)
+    if found is None:
+        return None
+    module, function = found
+    host = _receiver(call, function, body.host, 0)
+    return None if host is None else Body(body.owner, host, module, function.name, False)
+
+
 def reached_through(code: Code, methods: Iterable[str]) -> frozenset[str]:
     """``methods`` and every service method they reach through ``self``, all the way down: a
-    method of their own class (``self.<method>``) and a method of a service they hold
-    (``self.<attribute>.<method>``), each body read once."""
-    pending = list(methods)
-    seen: set[str] = set()
+    method of their own class (``self.<method>``), a method of a service they hold
+    (``self.<attribute>.<method>``), and whatever a module-level function reaches the same way
+    through the parameter a method handed its ``self`` to (``handed_to``, which may hand it on),
+    each body read once."""
+    pending = [_method_body(code, key) for key in methods]
+    seen: set[Body] = set()
     while pending:
-        key = pending.pop()
-        function = code.methods.get(key)
-        if key in seen or function is None:
+        body = pending.pop()
+        function = _function_of(code, body)
+        if body in seen or function is None:
             continue
-        seen.add(key)
-        owner = key.split(".", 1)[0]
+        seen.add(body)
         for call in _calls(function):
-            target = held_call(code, owner, call)
+            target = held_call(code, body.owner, call, body.host)
             if target is not None:
-                pending.append(target)
-    return frozenset(seen)
+                pending.append(_method_body(code, target))
+                continue
+            handed = handed_to(code, body, call)
+            if handed is not None:
+                pending.append(handed)
+    return frozenset(body.name for body in seen if body.is_method)
 
 
 def reach(code: Code, handler: str) -> Reach:
@@ -1290,12 +1410,16 @@ EDITOR_REVIEW = FIXTURE_DOCUMENTS.replace(
 )
 
 
-def _fixture_code(documents: str = FIXTURE_DOCUMENTS, qa: str = FIXTURE_QA) -> Code:
+def _fixture_code(
+    documents: str = FIXTURE_DOCUMENTS, qa: str = FIXTURE_QA, **beside: str
+) -> Code:
+    """The fixture services; ``beside`` adds modules of functions next to them, by name."""
     modules = {
         "cards": FIXTURE_CARDS,
         "documents": documents,
         "loops": FIXTURE_LOOPS,
         "qa": qa,
+        **beside,
     }
     return build_code([FIXTURE_HANDLERS], FIXTURE_ROOT, modules.__getitem__)
 
@@ -1718,6 +1842,95 @@ def test_the_guard_reads_the_services_a_class_holds_from_its_init() -> None:
         "LoopArchiveService.purge",
         "LoopHistoryService.finalize",
     }
+
+
+# A service whose methods keep their bodies in functions beside the class: the method hands the
+# function its ``self``, and the function calls the service's own methods and the services it
+# holds through that parameter.
+HANDING_QA = (
+    "from . import closing\n"
+    + DEEP_QA.replace(
+        """    def _close(self, actor, loop_id):
+        self.links.ping(loop_id)
+        self.archive.purge(actor, loop_id)
+        return self.history.finalize(None, loop_id, actor)
+""",
+        """    def _close(self, actor, loop_id):
+        return closing.close(self, actor, loop_id)
+
+    def _finish(self, actor, loop_id):
+        return self.history.finalize(None, loop_id, actor)
+""",
+    )
+)
+FIXTURE_CLOSING = """
+from .steps import purge_all as purge
+
+
+def close(host, actor, loop_id):
+    purge(actor, loop_id, service=host)
+    return host._finish(actor, loop_id)
+"""
+FIXTURE_STEPS = """
+def purge_all(actor, loop_id, *, service):
+    service.archive.purge(actor, loop_id)
+"""
+
+
+def test_the_guard_follows_a_method_into_the_function_it_hands_its_self_to() -> None:
+    """By module attribute and by an imported name under another name, positionally and by
+    keyword, one function handing it on to the next: the parameter stands for ``self``."""
+    code = _fixture_code(qa=HANDING_QA, closing=FIXTURE_CLOSING, steps=FIXTURE_STEPS)
+    assert reached_through(code, ["LoopQaService.accept_implementation"]) == {
+        "LoopQaService.accept_implementation",
+        "LoopQaService._close",
+        "LoopQaService._finish",
+        "LoopArchiveService.purge",
+        "LoopHistoryService.finalize",
+    }
+
+
+def test_a_decision_below_a_function_beside_the_class_is_reported() -> None:
+    code = _fixture_code(
+        documents=EDITOR_REVIEW, qa=HANDING_QA, closing=FIXTURE_CLOSING, steps=FIXTURE_STEPS
+    )
+    assert _human(_entry("ask_person", "_ask_person", "loops:read"), code=code) == [
+        "ask_person reaches LoopArchiveService.purge, which opens with require_human",
+        "ask_person reaches LoopHistoryService.finalize: finalizing a Loop is a person's "
+        "decision (AGENTS.md rule 11a)",
+    ]
+
+
+def test_a_function_that_is_not_handed_the_service_is_not_read_as_it() -> None:
+    """What stands for ``self`` in a function is the parameter the service was passed to, and
+    nothing else: a function called with other things holds no service."""
+    handed, other = "closing.close(self, actor, loop_id)", "closing.close(actor, 0, 0)"
+    without = HANDING_QA.replace(handed, other)
+    assert without != HANDING_QA
+    code = _fixture_code(qa=without, closing=FIXTURE_CLOSING, steps=FIXTURE_STEPS)
+    assert reached_through(code, ["LoopQaService.accept_implementation"]) == {
+        "LoopQaService.accept_implementation",
+        "LoopQaService._close",
+    }
+
+
+def test_a_function_the_guard_cannot_read_ends_the_walk_there() -> None:
+    code = _fixture_code(qa=HANDING_QA, closing=FIXTURE_CLOSING)  # no module `steps`
+    assert reached_through(code, ["LoopQaService.accept_implementation"]) == {
+        "LoopQaService.accept_implementation",
+        "LoopQaService._close",
+        "LoopQaService._finish",
+        "LoopHistoryService.finalize",
+    }
+
+
+def test_the_discussion_service_is_followed_into_the_modules_that_hold_its_bodies(
+    code: Code,
+) -> None:
+    """The discussion service keeps its bodies in functions beside it and starts runs from
+    there; the walk has to arrive at the run service through them."""
+    reached = reached_through(code, ["DiscussionService.add_message", "DiscussionService.create"])
+    assert {"RunService.start", "DiscussionService.get"} <= reached
 
 
 def test_a_decision_two_levels_below_an_exception_is_reported() -> None:
