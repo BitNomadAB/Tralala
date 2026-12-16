@@ -28,6 +28,12 @@ EARLIER_TOKEN = (
     "gAAAAABq6UX0iT0eisTSRw_buIakoJrmQ3Rj9SPNFy2LzoQmkmIbmm-F8S12zMtdO-QYQfc_VFATi2sc0IJZs7mb1bs"
     "ORRUgZ2dXvjLmz0twQSX8Mz-aPAQ="
 )
+# Sealed for a purpose by an earlier build (cryptography 50.0.2) with the secret above, so an
+# upgrade of the library that seals them is proven against a value it did not seal itself.
+EARLIER_PURPOSE_TOKEN = (
+    "gAAAAABrIvnvJ8eMru-9L_tuBvaN_dYL4XpeOyheisne3oV3HthiZBxmdVKm2_p1JVy4WaUXk8cjyI_cvE35otovJ6GD"
+    "OzTCsQ5X9_DgfJh6rI3REn9nyi3dsErZKc-G2zlbAvSu6u-O"
+)
 
 
 def _with(settings: Settings, secret: str, previous: str | None = None) -> Settings:
@@ -102,6 +108,11 @@ def test_a_value_sealed_for_a_purpose_opens_only_for_that_purpose() -> None:
         open_for_purpose(CURRENT, "purpose-two", sealed)
     with pytest.raises(SealedValueError):
         open_for_purpose(PREVIOUS, "purpose-one", sealed)
+
+
+def test_a_value_sealed_for_a_purpose_by_an_earlier_build_still_opens() -> None:
+    opened = open_for_purpose(EARLIER_SECRET, "purpose-one", EARLIER_PURPOSE_TOKEN)
+    assert opened == b"value sealed by an earlier build"
 
 
 def test_a_purpose_key_is_not_the_credential_key(settings: Settings) -> None:

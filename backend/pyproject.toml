@@ -9,7 +9,7 @@ dependencies = [
   "sqlalchemy>=2.0.53",
   "alembic>=1.14",
   "pydantic-settings>=2.6",
-  "cryptography>=50",
+  "cryptography>=51.0.1",
 ]
 
 [project.optional-dependencies]
