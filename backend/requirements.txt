@@ -3,9 +3,9 @@ uvicorn[standard]>=0.32,<1
 # Imported directly (run_in_threadpool, StarletteHTTPException), so pin it here rather than leave it
 # to whatever FastAPI resolves.
 starlette>=1.10,<2
-# 2.0.53: op.create_table(..., sqlite_strict=True) renders STRICT (2.0.37) and a batch rebuild
-# keeps it, because the table option is reflected (2.0.53).
-sqlalchemy>=2.0.53,<3
+# The 2.1 line, the one the project runs and tests: op.create_table(..., sqlite_strict=True)
+# renders STRICT, and a batch rebuild keeps it because the table option is reflected.
+sqlalchemy>=2.1.10,<3
 alembic>=1.14,<2
 pydantic-settings>=2.6,<3
 # The current major line, so OpenSSL fixes (new wheels on that line) reach the image. 51.0.1, never
