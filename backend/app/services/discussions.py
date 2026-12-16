@@ -445,7 +445,7 @@ class DiscussionService:
                 "An explanation is required for this decision", details={"field": "reason"}
             )
         self.board_service.ensure_active(board_id)
-        reach = self._write_reach(actor, board_id)
+        reach = self.write_reach(actor, board_id)
         now = self._clock()
         with self.store.writer(board_id) as repos:
             thread = effective(_thread(repos, discussion_id), now)
@@ -523,7 +523,7 @@ class DiscussionService:
         read is ``404`` (``discussion_privacy.ensure_may_write``)."""
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
-        reach = self._write_reach(actor, board_id)
+        reach = self.write_reach(actor, board_id)
         with self.store.writer(board_id) as repos:
             ensure_may_write(repos, actor, _thread(repos, discussion_id), reach)
             event = reopen_thread(
@@ -724,23 +724,17 @@ class DiscussionService:
         narrows it (``discussion_route_access.narrowed``)."""
         return self.board_work.reach(actor.actor_id if narrowed(actor) else None)
 
-    def _write_reach(self, actor: ActorContext, board_id: str) -> BoardReach | None:
+    def write_reach(self, actor: ActorContext, board_id: str) -> BoardReach | None:
         """The reach a write by the actor on the board is checked against: ``None`` when no route
-        can narrow it, for a person or on a board that is not the global one."""
+        can narrow it, for a person or on a board that is not the global one. It is read from the
+        registry before the board's transaction opens; the thread, its route and its participants
+        are read inside the transaction that writes (``discussion_privacy.ensure_may_write``), and
+        so does a round and pausing, resuming or stopping one (``RunService``, which is given this
+        method)."""
         if not narrowed(actor):
             return None
         reach = self._reach(actor)
         return reach if reach.global_id == board_id else None
-
-    def ensure_may_write(self, actor: ActorContext, board_id: str, discussion_id: str) -> None:
-        """Whether the actor may write in the thread (``discussion_privacy.ensure_may_write``): a
-        private thread the actor may not read is ``404``, as a thread that does not exist, and a
-        key outside a routed global thread's route is ``403 routed_elsewhere``, naming the routed
-        boards (``discussion_route_access``). A round, and pausing, resuming or stopping one
-        (``RunService``), asks this first."""
-        reach = self._write_reach(actor, board_id)
-        with self.store.reader(board_id) as repos:
-            ensure_may_write(repos, actor, _thread(repos, discussion_id), reach)
 
     def inbox(self, actor: ActorContext) -> InboxPage:
         """What waits for the person across every board that is not archived: the threads that
@@ -984,7 +978,7 @@ class DiscussionService:
         human_goal = self._human_text(
             actor, payload.human_goal, known=[board_name, *install_names, title]
         )
-        reach = self._write_reach(actor, board_id) if parent_id is not None else None
+        reach = self.write_reach(actor, board_id) if parent_id is not None else None
         requested = requested_members(actor, payload.participants)
         with self.registry.reader() as registry:
             found = [resolve_member(registry, kind, member_id) for kind, member_id in requested[1:]]
@@ -1203,7 +1197,7 @@ class DiscussionService:
         board = self.board_service.ensure_active(board_id)
         board_name = board.name if isinstance(board, BoardsRow) else ""
         install_names = self._installation_names() if actor.credential_id is not None else []
-        reach = self._write_reach(actor, board_id)
+        reach = self.write_reach(actor, board_id)
         with self.store.writer(board_id) as repos:
             thread = _thread(repos, discussion_id)
             ensure_may_write(repos, actor, thread, reach)
@@ -1255,7 +1249,7 @@ class DiscussionService:
         """Soft-delete a discussion thread (and its live private follow-up threads)."""
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
-        reach = self._write_reach(actor, board_id)
+        reach = self.write_reach(actor, board_id)
         with self.store.writer(board_id) as repos:
             ensure_may_write(repos, actor, _thread(repos, discussion_id), reach)
             recorded = soft_delete_thread(
@@ -1283,7 +1277,7 @@ class DiscussionService:
         board = self.board_service.ensure_active(board_id)
         board_name = board.name if isinstance(board, BoardsRow) else ""
         install_names = self._installation_names() if actor.credential_id is not None else []
-        reach = self._write_reach(actor, board_id)
+        reach = self.write_reach(actor, board_id)
         with self.store.writer(board_id) as repos:
             thread = _thread(repos, discussion_id)
             ensure_may_write(repos, actor, thread, reach)
@@ -1317,7 +1311,7 @@ class DiscussionService:
         """Soft-delete one live message in a discussion thread."""
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
-        reach = self._write_reach(actor, board_id)
+        reach = self.write_reach(actor, board_id)
         with self.store.writer(board_id) as repos:
             ensure_may_write(repos, actor, _thread(repos, discussion_id), reach)
             recorded = soft_delete_message(
@@ -1348,7 +1342,7 @@ class DiscussionService:
         board = self.board_service.ensure_active(board_id)
         board_name = board.name if isinstance(board, BoardsRow) else ""
         install_names = self._installation_names() if actor.credential_id is not None else []
-        reach = self._write_reach(actor, board_id)
+        reach = self.write_reach(actor, board_id)
         now = self._clock()
         with self.store.writer(board_id) as repos:
             thread = _thread(repos, discussion_id)

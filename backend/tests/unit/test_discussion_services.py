@@ -3,7 +3,6 @@ call replaced by a scripted answer: no model, no network, no database."""
 
 from __future__ import annotations
 
-import inspect
 import json
 import logging
 from collections.abc import Mapping, Sequence
@@ -257,7 +256,7 @@ def world(*agent_ids: str, mode: str = "manual") -> World:
         checks,
         engine,
         store,
-        write_check=discussions.ensure_may_write,
+        write_reach=discussions.write_reach,
         clock=lambda: NOW,
         new_id=ids,
     )
@@ -624,45 +623,6 @@ def test_pause_resume_and_stop_only_apply_in_their_states() -> None:
         w.runs.stop(ADA, BOARD_ID, THREAD, "run-1")
     with pytest.raises(NotFound):
         w.runs.get(BOARD_ID, "other-thread", "run-1", reader=ADA)
-
-
-def test_a_run_service_cannot_be_built_without_its_thread_access_check() -> None:
-    check = inspect.signature(RunService).parameters["write_check"]
-    assert check.kind is inspect.Parameter.KEYWORD_ONLY
-    assert check.default is inspect.Parameter.empty
-
-
-def test_a_refused_thread_access_check_stops_every_run_action_before_it_changes_anything() -> None:
-    w = world("alpha")
-    asked: list[tuple[str, str, str]] = []
-
-    def refuse(actor: ActorContext, board_id: str, discussion_id: str) -> None:
-        asked.append((actor.actor_id, board_id, discussion_id))
-        raise NotFound("Discussion not found")
-
-    runs = RunService(
-        Settings(),
-        FakeBoardChecks(),
-        w.engine,
-        w.store,
-        write_check=refuse,
-        clock=lambda: NOW,
-        new_id=Ids(),
-    )
-    runs.shutdown()
-    w.state.runs["run-1"] = run_row(status="paused")
-    before = (dict(w.state.runs), dict(w.state.discussions))
-    with pytest.raises(NotFound):
-        runs.start(ADA, BOARD_ID, THREAD, rounds=1, background=False)
-    with pytest.raises(NotFound):
-        runs.pause(ADA, BOARD_ID, THREAD, "run-1")
-    with pytest.raises(NotFound):
-        runs.resume(ADA, BOARD_ID, THREAD, "run-1")
-    with pytest.raises(NotFound):
-        runs.stop(ADA, BOARD_ID, THREAD, "run-1")
-    assert asked == [(ADA.actor_id, BOARD_ID, THREAD)] * 4
-    assert (dict(w.state.runs), dict(w.state.discussions)) == before
-    assert w.agents.calls == []
 
 
 def test_recover_fails_interrupted_runs_and_settles_their_threads() -> None:

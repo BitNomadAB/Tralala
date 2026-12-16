@@ -1142,6 +1142,13 @@ Run statuses: `running`, `paused`, `stopped`, `completed`, `failed`, `budget_exh
 `no_progress`. A run stops at consensus, when the requested rounds are used up, when a
 participant fails (`failed`, with `stop_reason` `all_participants_failed` or `participant_failed`;
 the others' answers stand), when answers repeat (duplicate guard), or when a budget is exhausted.
+A round is a write in its thread, so starting, pausing, resuming and stopping a run are refused
+exactly as a reply is (a private thread the caller takes no part in is `404`, a key outside a
+routed global thread's route is `403 routed_elsewhere`), and the same rule is asked again before
+every round of the one who started the run or, after a pause, resumed it: a key that may no longer
+write in the thread gets no further round, and the run ends as `stopped` with `stop_reason`
+`access_ended`. A round that is already being answered is not interrupted. A person is never
+narrowed, so a run a person started or resumed goes on.
 A participant that could not answer leaves a message under its own name with `status` `failed`
 and `answer` `null`, whose `content` says it could not answer and the class of the reason, never
 the error itself. Thread

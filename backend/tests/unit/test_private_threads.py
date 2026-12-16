@@ -173,7 +173,7 @@ def private_world(settings: Settings) -> Private:
         checks,
         engine,
         boards,
-        write_check=discussions.ensure_may_write,
+        write_reach=discussions.write_reach,
         clock=clock,
         new_id=ids,
     )

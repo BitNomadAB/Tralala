@@ -1,0 +1,346 @@
+"""A round is a write in its thread, and the run service holds that to the end, on the fakes.
+
+Starting, pausing, resuming and stopping a run are checked inside the transaction that writes them,
+so a route or a participant that changed after the registry was read still decides. Each round a run
+goes on to is checked again against the one who set it going: who started it, or after a pause who
+resumed it. A key that a new route leaves out, or that no longer takes part in a private thread,
+gets no further round and the run stops, saying so; a person is never narrowed. The composition
+root gives the run service the discussion service's own reading of the boards.
+"""
+
+from __future__ import annotations
+
+import ast
+import inspect
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+
+from app.core.config import Settings
+from app.core.context import ActorContext
+from app.core.errors import Forbidden, NotFound
+from app.db.generated.board import DiscussionRunsRow
+from app.repositories.board import BoardUnitOfWork
+from app.services import runs as runs_module
+from app.services.board_work import BoardReach
+from app.services.discussion_privacy import NOT_FOUND
+from app.services.discussion_route_access import ROUTED_ELSEWHERE
+from app.services.orchestrator import RoundOutcome
+from app.services.runs import ACCESS_ENDED, RunService, ThreadWriteReach
+from tests.unit.fakes.board import BoardState, FakeBoardChecks
+from tests.unit.fakes.registry import actor_row
+from tests.unit.test_discussion_route_access import (
+    BILLING_KEY,
+    PERSON,
+    SHOP_KEY,
+    route_to_shop,
+)
+from tests.unit.test_discussion_services import run_row
+from tests.unit.test_global_roles import (
+    BILLING,
+    GLOBAL,
+    NOW,
+    OPENER,
+    PROJECT,
+    RunSettings,
+    World,
+    ask,
+    world,
+)
+from tests.unit.test_private_threads import CODEX, Private, open_private, private_world
+
+
+def nothing(round_number: int) -> None:
+    del round_number
+
+
+@dataclass
+class Rounds:
+    """A round engine in which every participant says something new, so only the run service ends
+    the run. ``during`` runs while a round is being answered."""
+
+    during: Callable[[int], None] = nothing
+    asked: list[int] = field(default_factory=list[int])
+
+    def run_round(
+        self,
+        board_id: str,
+        discussion_id: str,
+        *,
+        run_id: str,
+        round_number: int,
+        token_budget: int | None,
+    ) -> RoundOutcome:
+        del board_id, discussion_id, run_id, token_budget
+        self.asked.append(round_number)
+        self.during(round_number)
+        return {
+            "round_number": round_number,
+            "answers": 1,
+            "repeats": 0,
+            "failures": [],
+            "tokens": 0,
+            "elapsed_ms": 0,
+            "interrupted": None,
+            "budget_hit": False,
+            "unanimous": False,
+            "participants": 2,
+            "latest_positions": [],
+            "card_id": None,
+        }
+
+
+@dataclass
+class RunIds:
+    """The ids of the rows a run writes, none of which the scene already holds."""
+
+    issued: int = 0
+
+    def __call__(self) -> str:
+        self.issued += 1
+        return f"run-row-{self.issued}"
+
+
+class InlineRuns(RunService):
+    """Runs a background run's rounds at once, in the caller's thread, as a worker would later."""
+
+    def _submit(self, board_id: str, discussion_id: str, run_id: str, actor: ActorContext) -> None:
+        self._worker(board_id, discussion_id, run_id, actor)
+
+
+def run_service(
+    store: BoardUnitOfWork, engine: Rounds, write_reach: ThreadWriteReach
+) -> RunService:
+    runs = InlineRuns(
+        RunSettings(),
+        FakeBoardChecks(),
+        engine,
+        store,
+        write_reach=write_reach,
+        clock=lambda: NOW,
+        new_id=RunIds(),
+    )
+    runs.shutdown()
+    return runs
+
+
+def routed_scene(settings: Settings) -> tuple[World, str]:
+    """A global thread the opening key asked, with the organisation's roles as its participants,
+    no round started and no route; Shop's key works with Shop and Billing's key with Billing."""
+    w = world(settings)
+    w.discussions.overview = w.engine.overview
+    for key in (SHOP_KEY, BILLING_KEY, OPENER):
+        w.registry.actors[key.actor_id] = actor_row(key.actor_id, type_="agent")
+    assert w.work.record(SHOP_KEY.actor_id, PROJECT)
+    assert w.work.record(BILLING_KEY.actor_id, BILLING)
+    w.discussions.runs = None
+    return w, str(ask(w)["id"])
+
+
+def private_thread(settings: Settings) -> tuple[Private, str]:
+    """A private thread between the asking key, Codex, Ada and a local agent, no round started."""
+    w = private_world(settings)
+    w.discussions.runs = None
+    return w, str(open_private(w)["id"])
+
+
+def state_of(w: World) -> BoardState:
+    return w.boards[GLOBAL].state
+
+
+def stored_run(
+    thread_id: str, *, status: str, by: ActorContext = PERSON, requested: int = 3
+) -> DiscussionRunsRow:
+    return run_row("run-1", status=status, requested=requested).__replace__(
+        discussion_id=thread_id,
+        started_by_actor_id=by.actor_id,
+        started_by_type=by.actor_type,
+        started_by_name=by.actor_name,
+    )
+
+
+def routed_meanwhile(w: World, thread_id: str) -> ThreadWriteReach:
+    """The discussion service's reading of the boards, after which a person routes the thread to
+    Shop: a route that is committed between the registry read and the write."""
+
+    def reach(actor: ActorContext, board_id: str) -> BoardReach | None:
+        found = w.discussions.write_reach(actor, board_id)
+        route_to_shop(w, thread_id)
+        return found
+
+    return reach
+
+
+def leave(state: BoardState, thread_id: str, actor_id: str) -> None:
+    """The actor no longer takes part in the thread."""
+    state.participants[:] = [
+        row
+        for row in state.participants
+        if (row.discussion_id, row.participant_id) != (thread_id, actor_id)
+    ]
+
+
+# --- how the run service is put together ----------------------------------------------------------
+
+
+def test_no_run_service_is_built_without_the_boards_a_route_reads() -> None:
+    reach = inspect.signature(RunService).parameters["write_reach"]
+    assert reach.kind is inspect.Parameter.KEYWORD_ONLY
+    assert reach.default is inspect.Parameter.empty
+
+
+def test_the_server_gives_the_run_service_the_discussion_service_s_own_reading() -> None:
+    root = Path(inspect.getfile(runs_module)).with_name("__init__.py")
+    tree = ast.parse(root.read_text(encoding="utf-8"))
+    built = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "RunService"
+    ]
+    assert len(built) == 1
+    given = {keyword.arg: ast.unparse(keyword.value) for keyword in built[0].keywords}
+    assert given["write_reach"] == "self.discussion.write_reach"
+
+
+def test_the_reading_a_write_is_checked_against_narrows_only_a_key_on_the_global_board(
+    settings: Settings,
+) -> None:
+    w, _ = routed_scene(settings)
+    assert w.discussions.write_reach(PERSON, GLOBAL) is None
+    assert w.discussions.write_reach(SHOP_KEY, PROJECT) is None
+    reach = w.discussions.write_reach(SHOP_KEY, GLOBAL)
+    assert reach is not None
+    assert (reach.global_id, reach.worked) == (GLOBAL, frozenset({PROJECT}))
+    assert set(reach.live) == {PROJECT, BILLING}
+
+
+# --- the check and the write are one step ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("action", "status"),
+    [("start", None), ("pause", "running"), ("resume", "paused"), ("stop", "running")],
+)
+def test_a_route_set_after_the_boards_were_read_still_refuses_the_run_action(
+    settings: Settings, action: str, status: str | None
+) -> None:
+    w, thread_id = routed_scene(settings)
+    state = state_of(w)
+    if status is not None:
+        state.runs["run-1"] = stored_run(thread_id, status=status)
+    before = dict(state.runs)
+    run_state = state.discussions[thread_id].run_state
+    engine = Rounds()
+    runs = run_service(w.runs.store, engine, routed_meanwhile(w, thread_id))
+
+    with pytest.raises(Forbidden) as refused:
+        if action == "start":
+            runs.start(BILLING_KEY, GLOBAL, thread_id, rounds=1, background=False)
+        elif action == "pause":
+            runs.pause(BILLING_KEY, GLOBAL, thread_id, "run-1")
+        elif action == "resume":
+            runs.resume(BILLING_KEY, GLOBAL, thread_id, "run-1")
+        else:
+            runs.stop(BILLING_KEY, GLOBAL, thread_id, "run-1")
+
+    assert refused.value.code == ROUTED_ELSEWHERE
+    assert dict(state.runs) == before
+    assert state.discussions[thread_id].run_state == run_state
+    assert engine.asked == []
+
+
+def test_a_key_that_left_after_the_boards_were_read_is_answered_as_for_no_thread(
+    settings: Settings,
+) -> None:
+    w, thread_id = private_thread(settings)
+    state = w.global_state()
+
+    def reach(actor: ActorContext, board_id: str) -> BoardReach | None:
+        found = w.discussions.write_reach(actor, board_id)
+        leave(state, thread_id, CODEX.actor_id)
+        return found
+
+    engine = Rounds()
+    runs = run_service(w.boards, engine, reach)
+    with pytest.raises(NotFound) as refused:
+        runs.start(CODEX, GLOBAL, thread_id, rounds=1, background=False)
+    assert refused.value.message == NOT_FOUND
+    assert state.runs == {}
+    assert engine.asked == []
+
+
+# --- between the rounds ---------------------------------------------------------------------------
+
+
+def test_a_key_that_a_new_route_leaves_out_gets_no_further_round(settings: Settings) -> None:
+    w, thread_id = routed_scene(settings)
+    engine = Rounds(during=lambda number: route_to_shop(w, thread_id) if number == 1 else None)
+    runs = run_service(w.runs.store, engine, w.discussions.write_reach)
+
+    summary = runs.start(BILLING_KEY, GLOBAL, thread_id, rounds=3, background=False)
+
+    assert engine.asked == [1]
+    assert (summary["run_status"], summary["stop_reason"]) == ("stopped", ACCESS_ENDED)
+    assert summary["rounds_completed"] == 1
+    (run,) = state_of(w).runs.values()
+    assert (run.status, run.stop_reason, run.finished_at) == ("stopped", ACCESS_ENDED, NOW)
+    assert state_of(w).discussions[thread_id].run_state == "stopped"
+    # The thread takes a new run from someone who may write in it.
+    again = runs.start(SHOP_KEY, GLOBAL, thread_id, rounds=1, background=False)
+    assert again["run_status"] == "completed"
+
+
+def test_a_run_a_key_inside_the_route_or_a_person_started_goes_on(settings: Settings) -> None:
+    for starter in (SHOP_KEY, OPENER, PERSON):
+        w, thread_id = routed_scene(settings)
+        engine = Rounds(during=lambda number: route_to_shop(w, thread_id) if number == 1 else None)  # noqa: B023 - called inside this pass of the loop
+        runs = run_service(w.runs.store, engine, w.discussions.write_reach)
+        summary = runs.start(starter, GLOBAL, thread_id, rounds=3, background=True)
+        assert engine.asked == [1, 2, 3], starter.actor_name
+        assert (summary["run_status"], summary["stop_reason"]) == ("completed", "rounds_completed")
+
+
+def test_a_resumed_run_goes_on_the_word_of_the_one_who_resumed_it(settings: Settings) -> None:
+    # A person started it; the key that resumes it is routed out during the next round.
+    w, thread_id = routed_scene(settings)
+    state_of(w).runs["run-1"] = stored_run(thread_id, status="paused", by=PERSON)
+    engine = Rounds(during=lambda number: route_to_shop(w, thread_id) if number == 1 else None)
+    runs = run_service(w.runs.store, engine, w.discussions.write_reach)
+    runs.resume(BILLING_KEY, GLOBAL, thread_id, "run-1")
+    assert engine.asked == [1]
+    run = state_of(w).runs["run-1"]
+    assert (run.status, run.stop_reason) == ("stopped", ACCESS_ENDED)
+    assert run.started_by_actor_id == PERSON.actor_id
+
+    # A key started it and is routed out; the person who resumes it stands behind the rest.
+    w, thread_id = routed_scene(settings)
+    state_of(w).runs["run-1"] = stored_run(thread_id, status="paused", by=BILLING_KEY)
+    route_to_shop(w, thread_id)
+    engine = Rounds()
+    runs = run_service(w.runs.store, engine, w.discussions.write_reach)
+    runs.resume(PERSON, GLOBAL, thread_id, "run-1")
+    assert engine.asked == [1, 2, 3]
+    run = state_of(w).runs["run-1"]
+    assert (run.status, run.stop_reason) == ("completed", "rounds_completed")
+
+
+def test_a_key_that_no_longer_takes_part_in_a_private_thread_gets_no_further_round(
+    settings: Settings,
+) -> None:
+    w, thread_id = private_thread(settings)
+    state = w.global_state()
+    engine = Rounds(
+        during=lambda number: leave(state, thread_id, CODEX.actor_id) if number == 1 else None
+    )
+    runs = run_service(w.boards, engine, w.discussions.write_reach)
+
+    summary = runs.start(CODEX, GLOBAL, thread_id, rounds=2, background=False)
+
+    assert engine.asked == [1]
+    assert (summary["run_status"], summary["stop_reason"]) == ("stopped", ACCESS_ENDED)
+    (run,) = state.runs.values()
+    assert (run.status, run.rounds_completed) == ("stopped", 1)

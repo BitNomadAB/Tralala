@@ -186,7 +186,7 @@ def world(settings: Settings, *, roles: bool = True, unreadable: bool = False) -
         checks,
         engine,
         store_of_boards,
-        write_check=discussions.ensure_may_write,
+        write_reach=discussions.write_reach,
         clock=lambda: NOW,
         new_id=ids,
     )
@@ -576,7 +576,7 @@ def test_a_start_that_is_refused_never_fails_the_question(
         FakeBoardChecks(),
         w.engine,
         Boards(w.boards),
-        write_check=w.discussions.ensure_may_write,
+        write_reach=w.discussions.write_reach,
     )
     refusing.shutdown()
     w.discussions.runs = refusing

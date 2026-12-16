@@ -308,8 +308,10 @@ class Services:
             self.board_store,
             self.event,
             # A round is a write in its thread: refused in a private thread the actor may not
-            # read, and to a key outside a routed global thread's route.
-            write_check=self.discussion.ensure_may_write,
+            # read, and to a key outside a routed global thread's route. The run service checks
+            # that inside the transaction that writes and before each round, against the boards
+            # as the discussion service reads them for every other write in a thread.
+            write_reach=self.discussion.write_reach,
         )
         self.discussion.runs = self.run
         self.discussion.events = self.event
