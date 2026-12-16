@@ -158,8 +158,6 @@ def private_world(settings: Settings) -> Private:
         monotonic=lambda: 0.0,
     )
     checks = FakeBoardChecks()
-    runs = RunService(RunSettings(), checks, engine, boards, clock=clock, new_id=ids)
-    runs.shutdown()
     agent = AgentService(settings, store)
     discussions = DiscussionService(
         checks,
@@ -170,12 +168,21 @@ def private_world(settings: Settings) -> Private:
         new_id=ids,
         board_work=work,
     )
+    runs = RunService(
+        RunSettings(),
+        checks,
+        engine,
+        boards,
+        write_check=discussions.ensure_may_write,
+        clock=clock,
+        new_id=ids,
+    )
+    runs.shutdown()
     events = EventService(checks, boards, clock=clock, new_id=ids)
     discussions.runs = runs
     discussions.events = events
     runs.events = events
     discussions.overview = OrganisationOverviewService(store, boards, work).read
-    runs.write_check = discussions.ensure_may_write
     question = discussions.create(OPENER, GLOBAL, asking(), start_roles=False)
     return Private(
         clock,

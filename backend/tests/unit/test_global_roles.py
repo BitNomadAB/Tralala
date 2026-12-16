@@ -171,9 +171,6 @@ def world(settings: Settings, *, roles: bool = True, unreadable: bool = False) -
         overview=overview.read,
     )
     checks = FakeBoardChecks()
-    runs = RunService(RunSettings(), checks, engine, store_of_boards, clock=lambda: NOW, new_id=ids)
-    # Nothing executes a background round in a unit test: a test runs the round itself.
-    runs.shutdown()
     discussions = DiscussionService(
         checks,
         AgentService(settings, store),
@@ -183,9 +180,19 @@ def world(settings: Settings, *, roles: bool = True, unreadable: bool = False) -
         new_id=ids,
         board_work=work,
     )
-    discussions.runs = runs
     # As the composition root wires it: a round is a write in the thread.
-    runs.write_check = discussions.ensure_may_write
+    runs = RunService(
+        RunSettings(),
+        checks,
+        engine,
+        store_of_boards,
+        write_check=discussions.ensure_may_write,
+        clock=lambda: NOW,
+        new_id=ids,
+    )
+    # Nothing executes a background round in a unit test: a test runs the round itself.
+    runs.shutdown()
+    discussions.runs = runs
     return World(state, boards, agents, work, engine, runs, discussions)
 
 
@@ -564,7 +571,13 @@ def test_a_start_that_is_refused_never_fails_the_question(
     settings: Settings, caplog: pytest.LogCaptureFixture
 ) -> None:
     w = world(settings)
-    refusing = RefusingRuns(RunSettings(), FakeBoardChecks(), w.engine, Boards(w.boards))
+    refusing = RefusingRuns(
+        RunSettings(),
+        FakeBoardChecks(),
+        w.engine,
+        Boards(w.boards),
+        write_check=w.discussions.ensure_may_write,
+    )
     refusing.shutdown()
     w.discussions.runs = refusing
     with caplog.at_level(logging.WARNING, logger="tralala.discussions"):

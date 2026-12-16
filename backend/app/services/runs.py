@@ -94,6 +94,10 @@ def _new_id() -> str:
     return str(uuid4())
 
 
+# Raises when the actor may not write in the thread; takes the actor, the board and the thread.
+ThreadWriteCheck = Callable[[ActorContext, str, str], None]
+
+
 class RunService:
     """Owns run records, the round loop, budgets and the duplicate guard."""
 
@@ -107,6 +111,7 @@ class RunService:
         store: BoardUnitOfWork,
         events: EventService | None = None,
         *,
+        write_check: ThreadWriteCheck,
         clock: Callable[[], str] = utcnow,
         new_id: Callable[[], str] = _new_id,
     ) -> None:
@@ -115,6 +120,11 @@ class RunService:
         self.engine = engine
         self.store = store
         self.events = events
+        # Whether the actor may write in the thread at all: not in a private thread it may not
+        # read, and not as a key outside a routed global thread's route
+        # (``DiscussionService.ensure_may_write``). Required, so a run service cannot exist
+        # without it: there is no composition in which a run is admitted unchecked.
+        self._write_check = write_check
         self._clock = clock
         self._new_id = new_id
         self._executor: ThreadPoolExecutor | None = ThreadPoolExecutor(
@@ -123,14 +133,9 @@ class RunService:
         self._lock = Lock()
         self._run_locks: WeakValueDictionary[str, Lock] = WeakValueDictionary()
         self._run_locks_guard = Lock()
-        # Whether the actor may write in the thread at all: not in a private thread it may not
-        # read, and not as a key outside a routed global thread's route
-        # (``DiscussionService.ensure_may_write``); set by the composition root.
-        self.write_check: Callable[[ActorContext, str, str], None] | None = None
 
     def _admit(self, actor: ActorContext, board_id: str, discussion_id: str) -> None:
-        if self.write_check is not None:
-            self.write_check(actor, board_id, discussion_id)
+        self._write_check(actor, board_id, discussion_id)
 
     def shutdown(self) -> None:
         with self._lock:

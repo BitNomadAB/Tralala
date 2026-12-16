@@ -302,11 +302,16 @@ class Services:
             role_snapshot=self.agent.role_snapshot,
         )
         self.run = RunService(
-            settings, self.board, self.orchestrator, self.board_store, self.event
+            settings,
+            self.board,
+            self.orchestrator,
+            self.board_store,
+            self.event,
+            # A round is a write in its thread: refused in a private thread the actor may not
+            # read, and to a key outside a routed global thread's route.
+            write_check=self.discussion.ensure_may_write,
         )
         self.discussion.runs = self.run
-        # A round in a routed global thread is a write in it, refused to a key outside the route.
-        self.run.write_check = self.discussion.ensure_may_write
         self.discussion.events = self.event
         # A route on a global thread is checked against the same overview the roles are given.
         self.discussion.overview = self.organisation_overview.read
