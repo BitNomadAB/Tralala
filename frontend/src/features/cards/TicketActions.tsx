@@ -1,5 +1,5 @@
 import { CircleCheck, Clock, Ellipsis, MessageSquare, Paperclip, Play, Undo2 } from "lucide-react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { ReasonButton } from "@/components/ui/reason-button";
 import { ALREADY_WAITS, SAVING } from "./ticketWork";
@@ -116,10 +116,11 @@ export function TicketActions({
 }
 
 /**
- * The quiet "more" button and the few actions it shows. Escape or a press outside closes it, and
- * Escape inside it never reaches the dialog around it. Choosing an item gives the focus back to
- * the button before the item runs, so it is not lost with the menu (a dialog the item opens gives
- * it back to the button too).
+ * The quiet "more" button and the few actions it shows. Escape, a press outside or the focus
+ * leaving it (Tab past its last item, Shift+Tab past its button) closes it, as `Menu` closes on
+ * Tab, so it never stays drawn over the control the focus moved to. Escape inside it never reaches
+ * the dialog around it. Choosing an item gives the focus back to the button before the item runs,
+ * so it is not lost with the menu (a dialog the item opens gives it back to the button too).
  */
 function MoreMenu({ items }: { items: { label: string; onSelect: () => void }[] }) {
   const [open, setOpen] = useState(false);
@@ -150,6 +151,13 @@ function MoreMenu({ items }: { items: { label: string; onSelect: () => void }[] 
     closeToButton();
   }
 
+  /** The focus left the button and the panel: the panel closes. */
+  function onBlur(event: FocusEvent<HTMLButtonElement>) {
+    const next = event.relatedTarget;
+    if (next instanceof Node && root.current?.contains(next)) return;
+    setOpen(false);
+  }
+
   return (
     <div ref={root} className="relative" data-keeps-escape={open ? "" : undefined}>
       <Button
@@ -160,6 +168,7 @@ function MoreMenu({ items }: { items: { label: string; onSelect: () => void }[] 
         aria-controls={open ? panelId : undefined}
         onClick={() => setOpen(!open)}
         onKeyDown={onKeyDown}
+        onBlur={onBlur}
       >
         <Ellipsis size={15} aria-hidden="true" />
       </Button>
@@ -175,6 +184,7 @@ function MoreMenu({ items }: { items: { label: string; onSelect: () => void }[] 
                 type="button"
                 autoFocus={item === items[0]}
                 onKeyDown={onKeyDown}
+                onBlur={onBlur}
                 onClick={() => {
                   closeToButton();
                   item.onSelect();
