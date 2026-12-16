@@ -227,10 +227,10 @@ Revision `0037_card_value_checks` rebuilds `cards` with `ck_cards_kind` (`manual
 person's own work only while it says exactly `human`, and the progress counts take a Ticket by its
 kind. The rebuild also gives the two older columns it reaches their CHECKs: `ck_cards_assignee_type`
 (`user`, `agent`, `service`, or NULL) and `ck_cards_version` (`>= 1`). A Ticket with another value
-stops the upgrade with its id. SQLAlchemy's reflection drops the
-column CHECKs that `0017_ticket_work` appended with `ADD COLUMN`, so the rebuild declares them again
-with the same expressions, named `ck_cards_workplace`, `ck_cards_waiting_for` and
-`ck_cards_waiting_reason`.
+stops the upgrade with its id. Alembic leaves an unnamed reflected CHECK out of a rebuild, which
+the column CHECKs that `0017_ticket_work` appended with `ADD COLUMN` are, so the rebuild passes them
+again through `batch_alter_table(table_args=...)` with the same expressions, named
+`ck_cards_workplace`, `ck_cards_waiting_for` and `ck_cards_waiting_reason`.
 
 ### Schema migrations (Alembic)
 
@@ -321,6 +321,13 @@ Runtime control: `app/storage/schema/runner.py` (programmatic Alembic), orchestr
   its reason: the older columns, which get their CHECK when their table is next rebuilt for another
   reason and then leave the list, and the few whose value is open (a MIME type, an HTTP status).
   The list only shrinks, and an entry that has a CHECK now stops the build too.
+- A revision never loses a CHECK by accident. Alembic leaves an unnamed reflected CHECK out of a
+  `batch_alter_table` rebuild (with a `UserWarning`, and without one once `table_args` holds any
+  CHECK), so `python -m tools.dbgen` reads the CHECKs of every table after each revision and stops
+  when a revision leaves a table it keeps with fewer CHECKs, or a column it keeps without the CHECK
+  it had, unless `CHECKS_DROPPED_BY_DESIGN` in `tools/dbgen/rules.py` names the revision with its
+  reason. A rebuild restates an unnamed CHECK, named, in `table_args`; a column or table the
+  revision drops takes its CHECKs with it.
 - A key whose column is filled in later in the same transaction is `DEFERRABLE INITIALLY DEFERRED`,
   so SQLite checks it at the COMMIT: a plan revision is stored with `''` for its two roadmap
   revisions and linked to them before its transaction ends (`loop_plans.roadmap_ai_revision_id`,

@@ -13,10 +13,12 @@ The application has only ever written these values, so a Ticket with another one
 the revision could restore: the upgrade stops and names the Tickets by id (the Migration Manager
 keeps the pre-migration backup and marks the board ``migration_failed``). Nothing is deleted.
 
-The rebuild copies what SQLAlchemy reflects, and its SQLite reflection drops the column CHECKs that
-``0017_ticket_work`` appended with ``ADD COLUMN`` (``workplace``, ``waiting_for`` and the length of
-``waiting_reason``). The rebuild declares them again with the same expressions, now named, so the
-table keeps every rule it had.
+The rebuild copies what SQLAlchemy reflects, and Alembic leaves out a reflected CHECK that has no
+name: the column CHECKs that ``0017_ticket_work`` appended with ``ADD COLUMN`` (``workplace``,
+``waiting_for`` and the length of ``waiting_reason``). The rebuild passes them again through
+``batch_alter_table(table_args=...)``, Alembic's documented way to restate an unnamed CHECK,
+with the same expressions and now named, so the table keeps every rule it had and Alembic has
+nothing to warn about.
 
 Rebuilding ``cards`` drops its FTS triggers and renumbers the rows the index points at;
 ``ensure_fts`` puts the triggers back and rebuilds the index once the upgrade is committed.
@@ -30,6 +32,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0037_card_value_checks"
@@ -74,8 +77,9 @@ def upgrade() -> None:
             + "; set them to a value the CHECK allows and start again"
         )
 
-    with op.batch_alter_table("cards", recreate="always") as batch:
-        for name, expression in (*_KEPT, *_CHECKS):
+    kept = tuple(sa.CheckConstraint(expression, name=name) for name, expression in _KEPT)
+    with op.batch_alter_table("cards", recreate="always", table_args=kept) as batch:
+        for name, expression in _CHECKS:
             batch.create_check_constraint(name, expression)
 
 

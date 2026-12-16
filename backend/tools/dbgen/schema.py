@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from sqlalchemy import create_engine
+from sqlalchemy import Connection, create_engine
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.pool import StaticPool
 
@@ -17,7 +17,10 @@ from .rules import (
     Column,
     ForeignKey,
     Index,
+    RevisionCheck,
+    RevisionChecks,
     Table,
+    TableChecks,
     check_expressions,
     migration_hint,
     python_type,
@@ -74,10 +77,12 @@ def chain_problems(chain: str) -> list[str]:
 
 @dataclass(frozen=True, slots=True)
 class Migrated:
-    """A chain migrated to its head, and the revision that created each table it holds there."""
+    """A chain migrated to its head, the revision that created each table it holds there and the
+    CHECKs of every table after each revision, in the order they applied."""
 
     database: sqlite3.Connection
     created_by: Mapping[str, str]
+    checks: RevisionChecks = field(default_factory=tuple[RevisionCheck, ...])
 
 
 def migrate(chain: str) -> Migrated:
@@ -86,25 +91,52 @@ def migrate(chain: str) -> Migrated:
     The revisions run in one transaction, as the Migration Manager runs them, but one upgrade call
     each, so the tables present after every revision are known: a table was created by the revision
     after which its name appears (and appears again, after a revision dropped it). A rebuild by
-    ``batch_alter_table`` keeps the name and is not a creation.
+    ``batch_alter_table`` keeps the name and is not a creation. The CHECKs of every table are read
+    after each revision too, so a rule can compare a revision with the one before it.
     """
     problem = sqlite_problem(sqlite3.sqlite_version_info)
     if problem:
         raise BuildError(problem)
     database = sqlite3.connect(":memory:", check_same_thread=False)
     try:
-        created_by = _upgrade(chain, database)
+        created_by, checks = _upgrade(chain, database)
     except BaseException:
         database.close()
         raise
-    return Migrated(database=database, created_by=created_by)
+    return Migrated(database=database, created_by=created_by, checks=checks)
 
 
-def _upgrade(chain: str, database: sqlite3.Connection) -> dict[str, str]:
-    """Apply the chain revision by revision; each table at the head with its creating revision."""
+def _checks_now(connection: Connection) -> dict[str, TableChecks]:
+    """Every table outside the exclusion list with its columns and the expressions of its CHECKs."""
+    statements: list[tuple[str, str | None]] = [
+        (str(name), None if sql is None else str(sql))
+        for name, sql in connection.exec_driver_sql(
+            "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+        )
+    ]
+    found: dict[str, TableChecks] = {}
+    for name, sql in statements:
+        if name in EXCLUDED_TABLES:
+            continue
+        columns = tuple(
+            str(column)
+            for (column,) in connection.exec_driver_sql(
+                "SELECT name FROM pragma_table_info(?)", (name,)
+            )
+        )
+        found[name] = TableChecks(columns=columns, checks=check_expressions(sql or ""))
+    return found
+
+
+def _upgrade(
+    chain: str, database: sqlite3.Connection
+) -> tuple[dict[str, str], RevisionChecks]:
+    """Apply the chain revision by revision; each table at the head with its creating revision,
+    and the CHECKs of every table after each revision."""
     revisions = [revision.revision for revision in runner.script_directory(chain).walk_revisions()]
     engine = create_engine("sqlite://", creator=lambda: database, poolclass=StaticPool)
     created_by: dict[str, str] = {}
+    checks: list[RevisionCheck] = []
     try:
         with engine.begin() as connection:
             for revision in reversed(revisions):
@@ -119,6 +151,7 @@ def _upgrade(chain: str, database: sqlite3.Connection) -> dict[str, str]:
                 created_by = {
                     name: created_by.get(name, revision) for name in runner.table_names(connection)
                 }
+                checks.append((revision, _checks_now(connection)))
         if chain == "board" and not ensure_fts(engine):
             raise BuildError(
                 "this Python's SQLite cannot create FTS5 tables, so the board's search statements"
@@ -126,7 +159,7 @@ def _upgrade(chain: str, database: sqlite3.Connection) -> dict[str, str]:
             )
     finally:
         engine.dispose(close=False)
-    return created_by
+    return created_by, tuple(checks)
 
 
 # --- tables -------------------------------------------------------------------------------------

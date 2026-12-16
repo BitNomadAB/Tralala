@@ -40,6 +40,15 @@ columns without one, which get theirs when their table is next rebuilt for anoth
 few whose value is open; it only shrinks, and an entry that has a CHECK now, needs none or names no
 column is a problem too. ``schema.read_tables`` takes every CHECK expression from the table's
 ``CREATE TABLE`` text, the column constraints an ``ADD COLUMN`` appended included.
+
+**A revision keeps every CHECK (DA037).** A rebuild by ``batch_alter_table`` copies what SQLAlchemy
+reflects, and Alembic leaves out a reflected CHECK that has no name (with a ``UserWarning``), so a
+rebuild can drop a rule without anyone writing that it should. ``schema.migrate`` records the CHECKs
+of every table after each revision (``TableChecks``), and ``REVISION_RULES`` compare each revision
+with the one before it: a table that is still there keeps at least as many CHECKs, and every column
+a CHECK read before is still read by one, unless ``CHECKS_DROPPED_BY_DESIGN`` names the revision
+with its reason. A column or a table the revision drops takes its CHECKs with it. Comparing columns,
+not only the count, catches a rebuild that loses one rule while it adds another.
 """
 
 from __future__ import annotations
@@ -729,6 +738,92 @@ def rule_closed_value_columns_have_a_check(
             if key[0] in schema and key not in present
         )
     return problems
+
+
+# --- a revision keeps every CHECK -----------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class TableChecks:
+    """A table's column names and the expressions of its CHECKs, as they stand after a revision."""
+
+    columns: tuple[str, ...]
+    checks: tuple[str, ...]
+
+
+# Per chain, in the order the revisions apply: (revision, table -> its CHECKs after it).
+type RevisionCheck = tuple[str, Mapping[str, TableChecks]]
+type RevisionChecks = Sequence[RevisionCheck]
+type CheckHistory = Mapping[str, RevisionChecks]
+
+# (chain, revision) -> why that revision may leave a table with fewer CHECKs, or a column without
+# the CHECK it had: a rule a person decided to drop or move, never one a rebuild lost. Empty: no
+# revision so far drops one.
+CHECKS_DROPPED_BY_DESIGN: Final[Mapping[tuple[str, str], str]] = MappingProxyType({})
+
+
+def _read_columns(table: TableChecks) -> frozenset[str]:
+    """The table's columns that some CHECK reads (lower case, as ``check_columns`` gives them)."""
+    names = frozenset[str]().union(*(check_columns(check) for check in table.checks))
+    return names & {column.lower() for column in table.columns}
+
+
+def _lost_checks(before: TableChecks, after: TableChecks) -> str | None:
+    """How ``after`` holds less than ``before`` did, or None."""
+    still_there = {column.lower() for column in after.columns}
+    lost = sorted((_read_columns(before) & still_there) - _read_columns(after))
+    if lost:
+        return f"without a CHECK on {', '.join(lost)}, which one held before it"
+    # A CHECK that read a column the revision dropped goes with the column.
+    gone = {column.lower() for column in before.columns} - still_there
+    kept = [check for check in before.checks if not check_columns(check) & gone]
+    if len(after.checks) < len(kept):
+        return f"with {len(after.checks)} CHECK(s) where it had {len(kept)}"
+    return None
+
+
+def rule_revisions_keep_their_checks(
+    history: CheckHistory,
+    exempt: Mapping[tuple[str, str], str] = CHECKS_DROPPED_BY_DESIGN,
+) -> list[str]:
+    """No revision leaves a table it keeps with fewer CHECKs, or a column it keeps without the
+    CHECK it had, unless ``exempt`` names it; every entry still names a revision that does."""
+    problems: list[str] = []
+    needed: set[tuple[str, str]] = set()
+    for chain, revisions in history.items():
+        previous: Mapping[str, TableChecks] = {}
+        for revision, tables in revisions:
+            for name, before in previous.items():
+                now = tables.get(name)
+                lost = None if now is None else _lost_checks(before, now)
+                if lost is None:
+                    continue
+                if (chain, revision) in exempt:
+                    needed.add((chain, revision))
+                    continue
+                problems.append(
+                    f"{chain}: revision {revision} leaves {name} {lost}; a rebuild by"
+                    " batch_alter_table drops an unnamed CHECK, so declare it again (by name, in"
+                    " table_args), or list the revision on CHECKS_DROPPED_BY_DESIGN in"
+                    " tools/dbgen/rules.py with the reason"
+                )
+            previous = tables
+    problems.extend(
+        f"{chain}: revision {revision} is on CHECKS_DROPPED_BY_DESIGN, but it drops no CHECK;"
+        " remove the entry from tools/dbgen/rules.py"
+        for chain, revision in exempt
+        if chain in history and (chain, revision) not in needed
+    )
+    return problems
+
+
+REVISION_RULES: tuple[Callable[[CheckHistory], list[str]], ...] = (
+    rule_revisions_keep_their_checks,
+)
+
+
+def revision_problems(history: CheckHistory) -> list[str]:
+    return [problem for rule in REVISION_RULES for problem in rule(history)]
 
 
 SCHEMA_RULES: tuple[Callable[[Schema], list[str]], ...] = (

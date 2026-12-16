@@ -568,3 +568,92 @@ def test_every_strict_type_but_any_maps_to_one_python_type(declared: str, python
 
 def test_any_has_no_single_python_type() -> None:
     assert rules.python_type("ANY") is None
+
+
+# --- a revision keeps every CHECK a table had ----------------------------------------------------
+
+CARDS_BEFORE = rules.TableChecks(
+    columns=("id", "kind", "workplace"),
+    checks=("kind IN ('manual','ticket')", "workplace IN ('codebase','outside')"),
+)
+
+
+def after(revision: str, **tables: rules.TableChecks) -> rules.RevisionCheck:
+    return revision, tables
+
+
+def kept(
+    *steps: rules.RevisionCheck,
+    exempt: Mapping[tuple[str, str], str] = MappingProxyType({}),
+) -> list[str]:
+    return rules.rule_revisions_keep_their_checks({"board": steps}, exempt)
+
+
+def test_a_rebuild_that_drops_the_checks_of_a_column_stops_the_build() -> None:
+    # The new CHECK of kind replaces the count, so only the column the rule reads tells the loss.
+    rebuilt = rules.TableChecks(
+        columns=("id", "kind", "workplace"),
+        checks=("kind IN ('manual','ticket','qa')", "id <> ''"),
+    )
+    assert kept(after("0001_a", cards=CARDS_BEFORE), after("0002_b", cards=rebuilt)) == [
+        "board: revision 0002_b leaves cards without a CHECK on workplace, which one held before"
+        " it; a rebuild by batch_alter_table drops an unnamed CHECK, so declare it again (by name,"
+        " in table_args), or list the revision on CHECKS_DROPPED_BY_DESIGN in tools/dbgen/rules.py"
+        " with the reason"
+    ]
+
+
+def test_a_revision_that_leaves_a_table_fewer_checks_stops_the_build() -> None:
+    merged = rules.TableChecks(
+        columns=("id", "kind", "workplace"),
+        checks=("kind IN ('manual','ticket') AND workplace IN ('codebase','outside')",),
+    )
+    assert kept(after("0001_a", cards=CARDS_BEFORE), after("0002_b", cards=merged)) == [
+        "board: revision 0002_b leaves cards with 1 CHECK(s) where it had 2; a rebuild by"
+        " batch_alter_table drops an unnamed CHECK, so declare it again (by name, in table_args),"
+        " or list the revision on CHECKS_DROPPED_BY_DESIGN in tools/dbgen/rules.py with the reason"
+    ]
+
+
+def test_a_widened_set_a_new_check_and_an_untouched_table_pass() -> None:
+    widened = rules.TableChecks(
+        columns=("id", "kind", "workplace", "version"),
+        checks=(
+            "kind IN ('manual','ticket','qa')",
+            "workplace IN ('codebase','outside','unknown')",
+            "version >= 1",
+        ),
+    )
+    steps = (after("0001_a", cards=CARDS_BEFORE), after("0002_b", cards=widened))
+    assert kept(*steps, after("0003_c", cards=widened)) == []
+
+
+def test_a_dropped_table_or_column_takes_its_checks_with_it() -> None:
+    without_workplace = rules.TableChecks(
+        columns=("id", "kind"), checks=("kind IN ('manual','ticket')",)
+    )
+    assert kept(after("0001_a", cards=CARDS_BEFORE), after("0002_b", cards=without_workplace)) == []
+    assert kept(after("0001_a", cards=CARDS_BEFORE), after("0002_b")) == []
+
+
+def test_a_revision_on_the_list_may_drop_a_check_and_a_needless_entry_is_stale() -> None:
+    bare = rules.TableChecks(columns=("id", "kind", "workplace"), checks=())
+    steps = (after("0001_a", cards=CARDS_BEFORE), after("0002_b", cards=bare))
+    assert kept(*steps, exempt={("board", "0002_b"): "the set moved to a lookup table"}) == []
+    assert kept(steps[0], exempt={("board", "0001_a"): "the set moved"}) == [
+        "board: revision 0001_a is on CHECKS_DROPPED_BY_DESIGN, but it drops no CHECK; remove the"
+        " entry from tools/dbgen/rules.py"
+    ]
+
+
+def test_an_entry_for_another_chain_is_not_judged_without_that_chain() -> None:
+    assert kept(after("0001_a"), exempt={("registry", "0001_a"): "moved"}) == []
+
+
+def test_the_list_of_revisions_that_drop_a_check_is_frozen_and_reasoned() -> None:
+    assert isinstance(rules.CHECKS_DROPPED_BY_DESIGN, MappingProxyType)
+    assert all(reason.strip() for reason in rules.CHECKS_DROPPED_BY_DESIGN.values())
+
+
+def test_the_revision_rule_is_part_of_the_build() -> None:
+    assert rules.rule_revisions_keep_their_checks in rules.REVISION_RULES

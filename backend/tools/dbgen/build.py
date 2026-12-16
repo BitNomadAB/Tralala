@@ -135,8 +135,10 @@ def _generate(databases: _Databases) -> list[str]:
     problems = [problem for chain in schema.CHAINS for problem in schema.chain_problems(chain)]
     if problems:
         return problems
-    tables = {chain: schema.read_tables(found) for chain, found in databases.migrated().items()}
-    problems = rules.schema_problems(tables)
+    migrated = databases.migrated()
+    tables = {chain: schema.read_tables(found) for chain, found in migrated.items()}
+    history = {chain: found.checks for chain, found in migrated.items()}
+    problems = rules.schema_problems(tables) + rules.revision_problems(history)
     if problems:
         return problems
     freshness.GENERATED_DIR.mkdir(parents=True, exist_ok=True)
