@@ -4,6 +4,7 @@ import { Field, Select, Textarea } from "@/components/ui/input";
 import { QuietPlaceholder, SkeletonLine } from "@/components/ui/placeholder";
 import { ReasonButton } from "@/components/ui/reason-button";
 import { answered } from "@/lib/answered";
+import { describeError } from "@/lib/describeError";
 import { useLoopStops } from "@/lib/queries";
 import type { Wait } from "@/lib/types";
 import {
@@ -24,13 +25,19 @@ export const WAIT_STOP_HINT = "Optional: the line of the Loop's stop list this w
 /** Why Save the wait is held while the stop list it may name has not come. */
 export const STOPS_NOT_YET = "The Loop's stop list has not come yet.";
 
+/** Why Save the wait is held while the stop list could not be read. */
+export const STOPS_UNREADABLE =
+  "The Loop's stop list could not be read, so a stop cannot be named. Retry first.";
+
 /**
  * "Mark as waiting": the kind, a required reason and, optionally, the line of the Loop's stop list
  * the wait is for, saved together. The kind takes the focus when the form opens; Cancel hands
  * `onCancel` what had the focus before, so it can go back there. The stop list is read when the
  * form opens; a Loop whose list is empty offers no stop. Until the list has come the stop's place
  * holds a field, silently (the focus is in the form and is read), and Save the wait says why it
- * waits, so a wait is not saved without the stop a person was about to name.
+ * waits, so a wait is not saved without the stop a person was about to name. A list that could not
+ * be read is said so, with Retry, and Save the wait stays held with its reason until the list is
+ * read: an unread list is not an empty one.
  */
 export function WaitForm({
   boardId,
@@ -50,6 +57,7 @@ export function WaitForm({
   const [stop, setStop] = useState(NO_STOP);
   const stopList = useLoopStops(boardId, loopId);
   const stopsKnown = answered(stopList);
+  const stopsUnreadable = stopList.data === undefined && stopList.isError;
   const stops = stopList.data?.stops ?? [];
   // Read while the form is first drawn, before its field takes the focus: the control that opened it.
   const [opener] = useState(() =>
@@ -95,6 +103,20 @@ export function WaitForm({
           <SkeletonLine className="h-3.5 w-24" />
           <SkeletonLine className="h-9" />
         </QuietPlaceholder>
+      ) : stopsUnreadable ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="m-0 text-sm text-[var(--destructive)]">
+            The Loop&apos;s stop list could not be read: {describeError(stopList.error)}
+          </p>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={stopList.isFetching}
+            onClick={() => void stopList.refetch()}
+          >
+            Retry
+          </Button>
+        </div>
       ) : stops.length > 0 ? (
         <Field label="Stop (optional)" htmlFor="ticket-wait-stop" hint={WAIT_STOP_HINT}>
           <Select
@@ -116,7 +138,15 @@ export function WaitForm({
           variant="secondary"
           size="sm"
           disabledReason={
-            !trimmed ? WAIT_REASON_FIRST : !stopsKnown ? STOPS_NOT_YET : pending ? SAVING : null
+            !trimmed
+              ? WAIT_REASON_FIRST
+              : !stopsKnown
+                ? STOPS_NOT_YET
+                : stopsUnreadable
+                  ? STOPS_UNREADABLE
+                  : pending
+                    ? SAVING
+                    : null
           }
           onClick={() => {
             void onSave({
