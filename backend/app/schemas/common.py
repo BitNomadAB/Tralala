@@ -2,7 +2,15 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    StringConstraints,
+    model_serializer,
+)
 
 SUMMARY_MAX_CHARS = 400
 
@@ -58,6 +66,24 @@ class DeclaredOutModel(OutModel):
     reaches a reader by accident. Every field a client reads is declared."""
 
     model_config = ConfigDict(extra="ignore")
+
+
+class DeclaredSparseOutModel(DeclaredOutModel):
+    """A ``DeclaredOutModel`` whose optional fields are answered only when the service gave
+    them: a field its ``TypedDict`` marks ``NotRequired`` is declared with a default, so the
+    OpenAPI document names it, and stays out of an answer that does not carry it, as it did
+    before it was declared, instead of reading as ``null``."""
+
+    # No return annotation: pydantic would describe the annotation instead of the fields.
+    @model_serializer(mode="wrap")
+    def _given_fields(self, handler: SerializerFunctionWrapHandler):
+        answered = handler(self)
+        fields = type(self).model_fields
+        return {
+            name: value
+            for name, value in answered.items()
+            if name in self.model_fields_set or fields[name].is_required()
+        }
 
 
 class Page(BaseModel):

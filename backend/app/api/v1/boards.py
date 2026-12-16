@@ -6,8 +6,20 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from starlette.concurrency import run_in_threadpool
 
 from ...core.errors import PayloadTooLarge
-from ...schemas.boards import BoardCreate, BoardDelete, BoardOut, BoardUpdate
-from ...schemas.envelope import Envelope, OpenObject
+from ...schemas.boards import (
+    BackupCreatedOut,
+    BackupOut,
+    BackupRestoredOut,
+    BoardActorsOut,
+    BoardCreate,
+    BoardDelete,
+    BoardDeletedOut,
+    BoardMigrationOut,
+    BoardOut,
+    BoardUpdate,
+    BoardValidationOut,
+)
+from ...schemas.envelope import Envelope
 from ..body import read_limited_body
 from ..deps import Pagination, RequestContext, get_context, idempotency_key, ok, pagination
 
@@ -131,7 +143,7 @@ def duplicate_board(
     return ok(request, ctx.services.board.duplicate(ctx.actor, board_id, name))
 
 
-@router.delete("/boards/{board_id}", response_model=Envelope[OpenObject])
+@router.delete("/boards/{board_id}", response_model=Envelope[BoardDeletedOut])
 def delete_board(
     board_id: str,
     payload: BoardDelete,
@@ -159,7 +171,7 @@ def export_board(
     )
 
 
-@router.get("/boards/{board_id}/actors", response_model=Envelope[OpenObject])
+@router.get("/boards/{board_id}/actors", response_model=Envelope[BoardActorsOut])
 def list_board_actors(
     board_id: str,
     ctx: Annotated[RequestContext, Depends(get_context)],
@@ -181,7 +193,7 @@ def list_board_actors(
     )
 
 
-@router.get("/boards/{board_id}/validate", response_model=Envelope[OpenObject])
+@router.get("/boards/{board_id}/validate", response_model=Envelope[BoardValidationOut])
 def validate_board(
     board_id: str,
     ctx: Annotated[RequestContext, Depends(get_context)],
@@ -190,7 +202,7 @@ def validate_board(
     return ok(request, ctx.services.backup.validate(ctx.actor, board_id))
 
 
-@router.post("/boards/{board_id}/migrate", response_model=Envelope[OpenObject])
+@router.post("/boards/{board_id}/migrate", response_model=Envelope[BoardMigrationOut])
 def retry_board_migration(
     board_id: str,
     ctx: Annotated[RequestContext, Depends(get_context)],
@@ -201,7 +213,7 @@ def retry_board_migration(
     return ok(request, report.to_dict())
 
 
-@router.get("/boards/{board_id}/backups", response_model=Envelope[list[OpenObject]])
+@router.get("/boards/{board_id}/backups", response_model=Envelope[list[BackupOut]])
 def list_backups(
     board_id: str,
     ctx: Annotated[RequestContext, Depends(get_context)],
@@ -210,7 +222,9 @@ def list_backups(
     return ok(request, ctx.services.backup.list(ctx.actor, board_id))
 
 
-@router.post("/boards/{board_id}/backups", response_model=Envelope[OpenObject], status_code=201)
+@router.post(
+    "/boards/{board_id}/backups", response_model=Envelope[BackupCreatedOut], status_code=201
+)
 def create_backup(
     board_id: str,
     ctx: Annotated[RequestContext, Depends(get_context)],
@@ -219,7 +233,9 @@ def create_backup(
     return ok(request, ctx.services.backup.create(ctx.actor, board_id))
 
 
-@router.post("/boards/{board_id}/backups/{name}/restore", response_model=Envelope[OpenObject])
+@router.post(
+    "/boards/{board_id}/backups/{name}/restore", response_model=Envelope[BackupRestoredOut]
+)
 def restore_backup(
     board_id: str,
     name: str,

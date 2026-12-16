@@ -3,9 +3,17 @@ from __future__ import annotations
 import re
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, Field, StringConstraints
+from pydantic import AfterValidator, Field, JsonValue, StringConstraints
 
-from .common import Id, LongText, Name, OutModel, StrictModel
+from .common import (
+    DeclaredOutModel,
+    DeclaredSparseOutModel,
+    Id,
+    LongText,
+    Name,
+    OutModel,
+    StrictModel,
+)
 
 BoardStatus = Literal["active", "archived", "maintenance", "error", "migration_failed"]
 WorkflowMode = Literal["strict", "fasttrack"]
@@ -123,12 +131,16 @@ class BoardUpdate(StrictModel):
     )
 
 
-class RepositoryPathsOut(OutModel):
+class RepositoryPathsOut(DeclaredOutModel):
+    """The globs of one linked repository (``repository_links.LinkPaths``)."""
+
     focus_paths: list[str]
     exclude_paths: list[str]
 
 
-class BoardOut(OutModel):
+class BoardOut(DeclaredOutModel):
+    """A board as ``BoardService.serialize`` answers it (``boards_registry.BoardEntry``)."""
+
     id: str
     name: str
     description: str
@@ -159,6 +171,117 @@ class BoardOut(OutModel):
         default="analysis_gate",
         description="Default Loop execution policy for Fasttrack boards",
     )
+
+
+class BoardDeletedOut(DeclaredOutModel):
+    """What deleting a board answers: its id, and that it is gone."""
+
+    id: str
+    deleted: bool
+
+
+class BoardPersonOut(DeclaredOutModel):
+    """A person a Ticket may be given to (``agents.AssignablePerson``)."""
+
+    id: str
+    name: str
+    type: str
+
+
+class AskableAgentOut(DeclaredOutModel):
+    """An agent a worker may ask on the board (``agents.AskableAgent``)."""
+
+    id: str
+    name: str
+    role_template_name: str | None
+
+
+class BoardActorsOut(DeclaredOutModel):
+    """Who a worker may assign (``people``) and who it may ask (``agents``) on a board."""
+
+    people: list[BoardPersonOut]
+    agents: list[AskableAgentOut]
+
+
+class BoardValidationOut(DeclaredOutModel):
+    """A board database's health (``backups.BoardValidation``): SQLite's integrity check, the
+    broken references each as SQLite names them, the schema and the row counts."""
+
+    board_id: str
+    integrity: str
+    foreign_key_violations: list[dict[str, JsonValue]]
+    schema_version: int
+    schema_revision: str | None
+    counts: dict[str, int]
+    ok: bool
+
+
+class BoardMigrationOut(DeclaredOutModel):
+    """What retrying a board's migration did (``MigrationReport``)."""
+
+    chain: str
+    board_id: str | None
+    status: str
+    from_revision: str | None
+    to_revision: str | None
+    backup: str | None
+    duration_ms: int
+    adopted: bool
+    error: str | None
+
+
+class BackupOut(DeclaredOutModel):
+    """One snapshot of a board (``backups.BackupEntry``)."""
+
+    name: str
+    size_bytes: int
+    has_attachments: bool
+    attachments_size_bytes: int
+    created_at: str
+
+
+class ArchivedFilesOut(DeclaredOutModel):
+    """The board's files archived beside a snapshot (``backups.ArchivedFiles``)."""
+
+    files: int
+    size_bytes: int
+
+
+class FileVerificationOut(DeclaredOutModel):
+    """SQLite's integrity check of one snapshot file (``FileVerification``)."""
+
+    integrity: str
+    ok: bool
+
+
+class BackupCreatedOut(DeclaredOutModel):
+    """A snapshot just written and verified (``backups.BackupCreated``)."""
+
+    name: str
+    size_bytes: int
+    attachments: ArchivedFilesOut
+    created_at: str
+    verification: FileVerificationOut
+
+
+class RestoredFilesOut(DeclaredSparseOutModel):
+    """The board's files a restore put back (``backups.RestoredFiles``); ``reason`` says why
+    none were, and is answered only then."""
+
+    restored: int
+    skipped: bool
+    reason: str | None = None
+
+
+class BackupRestoredOut(DeclaredSparseOutModel):
+    """A board restored from a snapshot (``backups.BackupRestored``); ``warning`` is answered
+    only when the board's files were not part of the snapshot."""
+
+    restored_from: str
+    board_id: str
+    attachments: RestoredFilesOut
+    verification: BoardValidationOut
+    warning: str | None = None
 
 
 class BoardListOut(OutModel):
