@@ -652,7 +652,7 @@ class FakeDiscussionRunRepository:
     def end(
         self, run_id: str, *, status: str, reason: str | None, now: str, error: str | None = None
     ) -> None:
-        if (row := self._in(run_id, ("running",))) is not None:
+        if (row := self._in(run_id, ACTIVE)) is not None:
             self._state.runs[run_id] = row.__replace__(
                 status=status, stop_reason=reason, error=error, finished_at=now
             )

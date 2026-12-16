@@ -316,22 +316,32 @@ class RunService:
         """Start a run. A single interactive round runs inline; anything longer runs in the back."""
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
-        run_id, deferred = self._prepare(
-            actor,
-            board_id,
-            discussion_id,
-            self._write_reach(actor, board_id),
-            rounds=rounds,
-            autonomous=autonomous,
-            token_budget=token_budget,
-            time_budget_seconds=time_budget_seconds,
-            background=background,
-        )
+        run_id = self._new_id()
+        # Before the run can be seen: once it is committed, a pause and a resume may come at
+        # once, and the resume must find who stands behind the run and that it has its worker
+        # (this request, or the one it asks for below), so it asks for no second one.
         self._stand_behind(run_id, actor)
-        if deferred:
-            self._hand_over(board_id, discussion_id, run_id)
-            return {**self._summary(board_id, discussion_id, run_id), "pending": True}
         self._claim(run_id)
+        try:
+            deferred = self._prepare(
+                actor,
+                board_id,
+                discussion_id,
+                self._write_reach(actor, board_id),
+                run_id=run_id,
+                rounds=rounds,
+                autonomous=autonomous,
+                token_budget=token_budget,
+                time_budget_seconds=time_budget_seconds,
+                background=background,
+            )
+        except BaseException:
+            self._release(run_id)
+            self._forget(run_id)
+            raise
+        if deferred:
+            self._submit(board_id, discussion_id, run_id)
+            return {**self._summary(board_id, discussion_id, run_id), "pending": True}
         return self._execute(board_id, discussion_id, run_id)
 
     def pause(
@@ -418,14 +428,15 @@ class RunService:
         discussion_id: str,
         reach: BoardReach | None,
         *,
+        run_id: str,
         rounds: int | None,
         autonomous: bool,
         token_budget: int | None,
         time_budget_seconds: int | None,
         background: bool | None,
-    ) -> tuple[str, bool]:
+    ) -> bool:
+        """Write the run ``run_id`` as running; whether its rounds are answered in the back."""
         now = self._clock()
-        run_id = self._new_id()
         with self.store.writer(board_id) as repos:
             stored = self._admit(repos, actor, discussion_id, reach)
             # A private thread whose silence ran out is closed and starts no round.
@@ -507,7 +518,7 @@ class RunService:
                 now,
             )
         self._publish(board_id, started_event)
-        return run_id, deferred
+        return deferred
 
     # --- execution -----------------------------------------------------------
 
@@ -524,19 +535,25 @@ class RunService:
             self._claimed.discard(run_id)
 
     def _hand_over(self, board_id: str, discussion_id: str, run_id: str) -> None:
-        """Give the run to a worker, unless one has it: a run resumed while its worker is still
-        in a round goes on in that worker (``_execute``), so pausing and resuming it any number
-        of times never takes a second worker from the other runs."""
+        """Give a resumed run to a worker, unless one has it: a run resumed while its worker is
+        still in a round goes on in that worker (``_execute``), so pausing and resuming it any
+        number of times never takes a second worker from the other runs."""
         if self._claim(run_id):
             self._submit(board_id, discussion_id, run_id)
 
     def _submit(self, board_id: str, discussion_id: str, run_id: str) -> None:
+        """Ask for a worker for a run the caller claimed; the claim goes back when none can be
+        asked for (the service is shutting down)."""
         with self._lock:
             executor = self._executor
         if executor is None:
             self._release(run_id)
             return
-        executor.submit(carry_request_id(self._worker), board_id, discussion_id, run_id)
+        try:
+            executor.submit(carry_request_id(self._worker), board_id, discussion_id, run_id)
+        except RuntimeError:
+            self._release(run_id)
+            raise
 
     def _worker(self, board_id: str, discussion_id: str, run_id: str) -> None:
         try:

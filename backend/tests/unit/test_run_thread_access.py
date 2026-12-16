@@ -35,6 +35,7 @@ from app.services import runs as runs_module
 from app.services.board_work import BoardReach
 from app.services.discussion_privacy import NOT_FOUND
 from app.services.discussion_route_access import ROUTED_ELSEWHERE
+from app.services.events import Event
 from app.services.orchestrator import RoundOutcome
 from app.services.runs import ACCESS_ENDED, WRITE_SCOPE, RunService, Standing, ThreadWriteReach
 from tests.unit.fakes.board import BoardState, FakeBoardChecks
@@ -74,6 +75,10 @@ class Rounds:
     asked: list[int] = field(default_factory=list[int])
     # The rounds in which a participant found the run paused, so the round stopped there.
     saw_a_pause: frozenset[int] = frozenset()
+    # The rounds in which every participant agreed, which ends the run.
+    agreed: frozenset[int] = frozenset()
+    # The rounds that broke.
+    broken: frozenset[int] = frozenset()
 
     def run_round(
         self,
@@ -87,6 +92,8 @@ class Rounds:
         del board_id, discussion_id, run_id, token_budget
         self.asked.append(round_number)
         self.during(round_number)
+        if round_number in self.broken:
+            raise RuntimeError("the round broke")
         return {
             "round_number": round_number,
             "answers": 1,
@@ -96,7 +103,7 @@ class Rounds:
             "elapsed_ms": 0,
             "interrupted": "paused" if round_number in self.saw_a_pause else None,
             "budget_hit": False,
-            "unanimous": False,
+            "unanimous": round_number in self.agreed,
             "participants": 2,
             "latest_positions": [],
             "card_id": None,
@@ -116,21 +123,51 @@ class RunIds:
 
 class InlineRuns(RunService):
     """Runs a background run's rounds at once, in the caller's thread, as a worker would later,
-    and counts the workers that were asked for. ``leaving`` runs once, just before a worker lets
-    its run go: what another request does in that moment."""
+    and counts the workers that were asked for. Each hook runs once and stands for what another
+    request does in that moment: ``started`` just after a new run is committed, ``leaving`` just
+    before a worker lets its run go, ``left`` just after."""
 
     submitted: int = 0
+    started: Callable[[], None] | None = None
     leaving: Callable[[], None] | None = None
+    left: Callable[[], None] | None = None
+
+    @property
+    def claimed(self) -> set[str]:
+        """The runs a worker has now."""
+        return set(self._claimed)
+
+    @property
+    def behind(self) -> set[str]:
+        """The runs somebody stands behind now."""
+        return set(self._behind)
 
     def _submit(self, board_id: str, discussion_id: str, run_id: str) -> None:
         self.submitted += 1
         self._worker(board_id, discussion_id, run_id)
+
+    def _publish(self, board_id: str, *events: Event | None) -> None:
+        super()._publish(board_id, *events)
+        started, self.started = self.started, None
+        if started is not None:
+            started()
 
     def _release(self, run_id: str) -> None:
         leaving, self.leaving = self.leaving, None
         if leaving is not None:
             leaving()
         super()._release(run_id)
+        left, self.left = self.left, None
+        if left is not None:
+            left()
+
+
+class Unserved(RunService):
+    """A run service after its shutdown: no worker can be asked for."""
+
+    @property
+    def claimed(self) -> set[str]:
+        return set(self._claimed)
 
 
 @dataclass
@@ -622,3 +659,157 @@ def test_a_run_paused_while_a_round_is_answered_stays_paused(settings: Settings)
     assert runs.submitted == 0
     runs.resume(PERSON, GLOBAL, thread_id, str(summary["run_id"]))
     assert (engine.asked, runs.submitted) == ([1, 2, 3], 1)
+
+
+def test_a_run_resumed_just_after_its_worker_left_gets_one_worker_and_the_first_is_done(
+    settings: Settings,
+) -> None:
+    """The worker read the run as paused and has let it go when the resume comes: nobody has the
+    run, so the resume asks for a worker, which answers what is left. The first worker reads the
+    run once more, finds nothing running that is free, and is done."""
+    w, thread_id = routed_scene(settings)
+    engine = Rounds(saw_a_pause=frozenset({1}))
+    runs = run_service(w.runs.store, engine, w.discussions.write_reach)
+
+    def during(number: int) -> None:
+        if number != 1:
+            return
+        (run,) = state_of(w).runs.values()
+        runs.pause(PERSON, GLOBAL, thread_id, run.id)
+
+        def resume() -> None:
+            runs.resume(PERSON, GLOBAL, thread_id, run.id)
+
+        runs.left = resume
+
+    engine.during = during
+    runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+
+    assert (engine.asked, runs.submitted) == ([1, 2, 3], 1)
+    (run,) = state_of(w).runs.values()
+    assert (run.status, run.stop_reason) == ("completed", "rounds_completed")
+    assert runs.claimed == set()
+
+
+@pytest.mark.parametrize("background", [False, True])
+def test_a_run_paused_and_resumed_as_it_starts_has_one_worker(
+    settings: Settings, background: bool
+) -> None:
+    """The run is committed and can be seen, and before the request that started it goes on, it
+    is paused and resumed. The run had its worker before it could be seen, so the resume asks for
+    none; the rounds are answered once, on the word of the one who resumed it."""
+    w, thread_id = routed_scene(settings)
+    asked: list[str] = []
+
+    def standing(actor: ActorContext, _scope: str) -> bool:
+        asked.append(actor.actor_id)
+        return True
+
+    engine = Rounds()
+    runs = run_service(w.runs.store, engine, w.discussions.write_reach, standing=standing)
+
+    def started() -> None:
+        (run,) = state_of(w).runs.values()
+        runs.pause(PERSON, GLOBAL, thread_id, run.id)
+        runs.resume(PERSON, GLOBAL, thread_id, run.id)
+
+    runs.started = started
+    runs.start(BILLING_KEY, GLOBAL, thread_id, rounds=3, background=background)
+
+    # In the back the start itself asks for the one worker; answered at once, nobody is asked.
+    assert (engine.asked, runs.submitted) == ([1, 2, 3], 1 if background else 0)
+    assert asked == [PERSON.actor_id] * 3
+    assert runs.claimed == set()
+
+
+def test_a_run_that_cannot_start_leaves_no_claim_and_nobody_behind_it(
+    settings: Settings,
+) -> None:
+    w, thread_id = routed_scene(settings)
+    state_of(w).runs["run-1"] = stored_run(thread_id, status="running")
+    runs = run_service(w.runs.store, Rounds(), w.discussions.write_reach)
+
+    with pytest.raises(Conflict):
+        runs.start(PERSON, GLOBAL, thread_id, rounds=1, background=False)
+
+    assert (runs.claimed, runs.behind) == (set(), set())
+    assert set(state_of(w).runs) == {"run-1"}
+
+
+def test_a_round_that_breaks_fails_the_run_and_lets_it_go(settings: Settings) -> None:
+    w, thread_id = routed_scene(settings)
+    engine = Rounds(broken=frozenset({2}))
+    runs = run_service(w.runs.store, engine, w.discussions.write_reach)
+
+    runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+
+    (run,) = state_of(w).runs.values()
+    assert (run.status, run.error) == ("failed", "round_failed:RuntimeError")
+    assert (engine.asked, runs.claimed, runs.behind) == ([1, 2], set(), set())
+
+
+def test_a_run_no_worker_can_be_asked_for_is_let_go(settings: Settings) -> None:
+    """After the shutdown there is no worker to ask: the claim the start took goes back, so the
+    run is not held by a worker that will never come."""
+    w, thread_id = routed_scene(settings)
+    runs = Unserved(
+        RunSettings(),
+        FakeBoardChecks(),
+        Rounds(),
+        w.runs.store,
+        write_reach=w.discussions.write_reach,
+        standing=stands,
+        clock=lambda: NOW,
+        new_id=RunIds(),
+    )
+    runs.shutdown()
+
+    summary = runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=True)
+
+    assert summary["run_status"] == "running"
+    assert runs.claimed == set()
+
+
+# --- an ending that a pause came too late for -----------------------------------------------------
+
+
+def test_an_agreement_ends_the_run_also_when_it_was_paused_while_the_round_was_answered(
+    settings: Settings,
+) -> None:
+    """The pause came after the round's last look at the run, so the round was answered to its
+    end and every participant agreed. The run is over: it does not stay paused, and a resume
+    cannot give it another round."""
+    w, thread_id = routed_scene(settings)
+    engine = Rounds(agreed=frozenset({1}))
+    runs = run_service(w.runs.store, engine, w.discussions.write_reach)
+
+    def during(number: int) -> None:
+        del number
+        (run,) = state_of(w).runs.values()
+        runs.pause(PERSON, GLOBAL, thread_id, run.id)
+
+    engine.during = during
+    summary = runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+
+    assert engine.asked == [1]
+    assert (summary["run_status"], summary["stop_reason"]) == ("completed", "consensus")
+    assert state_of(w).discussions[thread_id].run_state == "idle"
+    with pytest.raises(Conflict):
+        runs.resume(PERSON, GLOBAL, thread_id, str(summary["run_id"]))
+    assert engine.asked == [1]
+
+
+def test_a_run_a_person_stopped_is_not_ended_again_by_its_round(settings: Settings) -> None:
+    w, thread_id = routed_scene(settings)
+    engine = Rounds(agreed=frozenset({1}))
+    runs = run_service(w.runs.store, engine, w.discussions.write_reach)
+
+    def during(number: int) -> None:
+        del number
+        (run,) = state_of(w).runs.values()
+        runs.stop(PERSON, GLOBAL, thread_id, run.id)
+
+    engine.during = during
+    summary = runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+
+    assert (summary["run_status"], summary["stop_reason"]) == ("stopped", "human_stop")

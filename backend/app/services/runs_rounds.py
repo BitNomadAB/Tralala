@@ -262,7 +262,9 @@ def finish_run(
     carries; the events to publish, none while the run is still running."""
     # A round that found its run paused ends nothing and pauses nothing: the request that asked
     # for the pause wrote it. Pausing here again would pause a run that was resumed while the
-    # round was still being answered, and nobody would be running it.
+    # round was still being answered, and nobody would be running it. Any other ending ends the
+    # run, also one that was paused after the round's last look at it: an agreement, a failed
+    # participant or a used-up budget is not undone by a pause that came too late to stop it.
     if status != "paused":
         repos.runs.end(run_id, status=status, reason=reason, now=now, error=error)
     run = require_run(repos, discussion_id, run_id)

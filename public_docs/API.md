@@ -1154,7 +1154,9 @@ ends a run a person started or resumed. A person's session is not asked again: s
 changed or reset password and a session that ran out do not end a run the person started;
 disabling the account does, and anyone who may write in the thread can stop the run. A run that
 is paused and resumed while a round is being answered goes on with its next round, in the worker
-it already has; the round the pause interrupted is not taken up again.
+it already has; the round the pause interrupted is not taken up again. A pause that comes when
+the round already has what ends the run (consensus, a failed participant, a used-up budget) does
+not keep it open: the run ends as the round decided.
 A participant that could not answer leaves a message under its own name with `status` `failed`
 and `answer` `null`, whose `content` says it could not answer and the class of the reason, never
 the error itself. Thread

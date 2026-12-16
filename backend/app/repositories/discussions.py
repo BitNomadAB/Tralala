@@ -392,8 +392,9 @@ class DiscussionRunRepository(Protocol):
     def end(
         self, run_id: str, *, status: str, reason: str | None, now: str, error: str | None = None
     ) -> None:
-        """A running run ends in ``status`` with ``error`` (None for none); any other run is left
-        as it is."""
+        """A run that is running or paused ends in ``status`` with ``error`` (None for none):
+        what a round brought ends the run also when a pause came while the round was answered.
+        A run that is over (stopped by a person, failed) is left as it is."""
         ...
 
     def stop(self, run_id: str, *, now: str) -> None:
