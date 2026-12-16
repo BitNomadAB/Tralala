@@ -1,9 +1,11 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { Link, MemoryRouter, Navigate, Route, Routes, useNavigate } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppLayout } from "@/app/AppLayout";
 import { useRouteFocus } from "@/app/useRouteFocus";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -121,6 +123,54 @@ describe("the workspace layout", () => {
     const main = screen.getByRole("main");
     expect(main).toHaveFocus();
     expect(main).toHaveAttribute("id", "main");
+  });
+});
+
+/** A ResizeObserver whose last callback the test calls itself; jsdom has none and no layout. */
+class FakeResizeObserver {
+  static resized: () => void = () => undefined;
+  constructor(callback: () => void) {
+    FakeResizeObserver.resized = callback;
+  }
+  observe() {
+    return undefined;
+  }
+  disconnect() {
+    return undefined;
+  }
+}
+
+describe("room for the sticky header when focus scrolls a control in (WCAG 2.4.11)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("keeps the header's height in --header-height as the header grows and shrinks", () => {
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    let height = 56;
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.tagName === "HEADER" ? height : 0;
+    });
+    const root = document.documentElement;
+
+    renderLayout("/");
+    expect(root.style.getPropertyValue("--header-height")).toBe("56px");
+
+    height = 104;
+    act(() => FakeResizeObserver.resized());
+    expect(root.style.getPropertyValue("--header-height")).toBe("104px");
+  });
+
+  it("pads the page's scrolling by that height exactly while the header is sticky", () => {
+    renderLayout("/");
+    expect(screen.getByRole("banner")).toHaveClass("[@media(min-height:36rem)]:sticky");
+    const css = readFileSync(join(import.meta.dirname, "..", "index.css"), "utf8");
+    expect(css).toMatch(
+      /@media \(min-height: 36rem\) \{\s*html \{\s*scroll-padding-top: var\(--header-height, [^;]+\);/,
+    );
   });
 });
 
