@@ -1,11 +1,11 @@
 """What the discussion service shares with the parts it hands its work to.
 
-``DiscussionService`` (``discussions``) is the facade every interface calls; the work behind some
-of its methods lives in sibling modules (``discussion_creation``, ``discussion_messages``), which
-read the service's own parts through ``DiscussionHost`` while they run, so a part the service
-holds is the one they use. The helpers here record and publish a thread's events, write its
-activity and check the text a key writes for people, the same way for the facade and for each
-part.
+``DiscussionService`` (``discussions``) is the facade every interface calls; the work behind most
+of its methods lives in sibling modules (``discussion_creation``, ``discussion_messages``,
+``discussion_reading``, ``discussion_thread_changes``), which read the service's own parts
+through ``DiscussionHost`` while they run, so a part the service holds is the one they use. The
+helpers here record and publish a thread's events, write its activity and check the text a key
+writes for people, the same way for the facade and for each part.
 """
 
 from __future__ import annotations
@@ -23,7 +23,9 @@ from .agents import RoleSnapshot
 from .board_work import BoardReach
 from .conversation_plain import require_for_you
 from .discussion_notices import global_board_id
+from .discussion_views import DiscussionEntry
 from .events import Event, EventService
+from .organisation_overview import OrganisationOverview
 
 
 class BoardChecks(Protocol):
@@ -71,6 +73,9 @@ class DiscussionHost(Protocol):
     def events(self) -> EventService: ...
 
     @property
+    def overview(self) -> Callable[[], OrganisationOverview]: ...
+
+    @property
     def clock(self) -> Callable[[], str]: ...
 
     @property
@@ -78,7 +83,7 @@ class DiscussionHost(Protocol):
 
     def get(
         self, board_id: str, discussion_id: str, *, reader: ActorContext
-    ) -> dict[str, object]: ...
+    ) -> DiscussionEntry: ...
 
     def write_reach(self, actor: ActorContext, board_id: str) -> BoardReach | None: ...
 

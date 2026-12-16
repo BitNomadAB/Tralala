@@ -39,6 +39,7 @@ from .discussion_private_threads import (
 )
 from .discussion_rows import new_thread_row, opening_message_row
 from .discussion_titles import checked_title, ticket_title
+from .discussion_views import DiscussionEntry
 from .global_roles import RolesView, not_started, organisation_agent_ids
 from .loops import ensure_ticket_writable
 
@@ -53,7 +54,7 @@ def create_thread(
     *,
     ticket: str | None,
     start_roles: bool,
-) -> dict[str, object]:
+) -> DiscussionEntry:
     """``DiscussionService.create`` once the actor's scope is checked."""
     board = host.board_service.ensure_active(board_id)
     board_name = board.name if isinstance(board, BoardsRow) else ""
@@ -144,7 +145,7 @@ def create_private_thread(
     board_id: str,
     parent_id: str | None,
     payload: PrivateDiscussionCreate,
-) -> dict[str, object]:
+) -> DiscussionEntry:
     """``DiscussionService.create_private`` once the actor's scope is checked."""
     board = host.board_service.ensure_active(board_id)
     title = checked_title(payload.title, on_ticket=False)

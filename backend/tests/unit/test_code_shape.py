@@ -50,8 +50,8 @@ _DECLARED_DISCUSSIONS = (
 )
 # Each exception names the file and the function, with the reason; the list only shrinks.
 ASDICT_EXCEPTIONS: dict[str, str] = {
-    "app/services/discussions.py::message_entry": _DECLARED_DISCUSSIONS,
-    "app/services/discussions.py::serialize": _DECLARED_DISCUSSIONS,
+    "app/services/discussion_views.py::message_entry": _DECLARED_DISCUSSIONS,
+    "app/services/discussion_views.py::serialize": _DECLARED_DISCUSSIONS,
     "app/services/runs_views.py::round_entry": _DECLARED_DISCUSSIONS,
     "app/services/runs_views.py::serialize_run": _DECLARED_DISCUSSIONS,
 }

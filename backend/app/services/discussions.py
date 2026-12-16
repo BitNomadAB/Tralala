@@ -1,24 +1,14 @@
 from __future__ import annotations
 
-import json
-from collections.abc import Callable, Sequence
-from dataclasses import asdict
-from typing import TypedDict
+from collections.abc import Callable
 from uuid import uuid4
 
 from ..core.context import ActorContext
 from ..core.dates import utcnow
-from ..core.errors import Conflict, Forbidden, NotFound, ValidationFailure
-from ..db.generated.board import (
-    CardsRow,
-    DiscussionMessagesRow,
-    DiscussionOutcomesRow,
-    DiscussionParticipantsRow,
-    DiscussionThreadsRow,
-)
-from ..db.generated.registry import BoardsRow
-from ..repositories.board import BoardRepositories, BoardUnitOfWork
-from ..repositories.discussions import NO_REPLIES, Replies, ThreadState
+from ..core.errors import NotFound
+from ..db.generated.board import DiscussionThreadsRow
+from ..repositories.board import BoardUnitOfWork
+from ..repositories.discussions import NO_REPLIES, ThreadState
 from ..repositories.registry import RegistryUnitOfWork
 from ..schemas.discussions import (
     DiscussionCreate,
@@ -31,257 +21,38 @@ from ..schemas.discussions import (
     PrivateDiscussionNamed,
     PrivateParticipantIn,
 )
-from . import discussion_messages
+from . import discussion_messages, discussion_reading, discussion_thread_changes
 from .board_work import BoardReach, RouteKey
 from .boards import GLOBAL_BOARD_MISSING
-from .conversation_plain import require_for_you
-from .discussion_answers import read_answer
 from .discussion_closing import close_thread, reopen_thread
 from .discussion_creation import create_private_thread, create_thread
-from .discussion_editing import (
-    delete_thread as soft_delete_thread,
-)
-from .discussion_editing import (
-    edit_thread as update_thread,
-)
-from .discussion_inbox import InboxPage, decided_by, last_reply_by, read_inbox, replies_of
-from .discussion_messages import ref_ticket
+from .discussion_editing import delete_thread as soft_delete_thread
+from .discussion_inbox import InboxPage, read_inbox
 from .discussion_notices import Notices, global_board_id, read_global_notices, read_notices
-from .discussion_parts import (
-    BoardChecks,
-    RoleSnapshots,
-    installation_names,
-    is_global,
-    log,
-    publish,
-    record,
-    stored_thread,
-)
+from .discussion_parts import BoardChecks, RoleSnapshots, is_global, publish, stored_thread
 from .discussion_privacy import (
-    closed_by_silence,
     effective,
     ensure_may_write,
     is_private,
-    opener_kind,
     readable,
     signed_in_person,
     silent_before,
     thread_reader,
 )
 from .discussion_private_names import resolve_named
-from .discussion_private_threads import (
-    PrivateThreadView,
-    member_view,
-    private_thread_view,
-    state_of,
-)
+from .discussion_private_threads import PrivateThreadView
+from .discussion_reading import ReadMarker, unread_for
 from .discussion_route_access import WriteReach, routed_boards
-from .discussion_routes import (
-    RouteNames,
-    checked_or_refused,
-    ensure_global,
-    ensure_may_route,
-    joining,
-    participant_row,
-    reachable_agents,
-    read_routing,
-    route_json,
-    route_view,
-    source_of,
-)
-from .discussion_synthesis import latest_answers, positions, read_synthesis
-from .events import HUMAN_REVIEW_COMPLETED, STATUS_CHANGED, EventService
+from .discussion_routes import route_view
+from .discussion_views import DiscussionEntry, private_views, serialize
+from .events import EventService
 from .global_roles import read_roles
 from .organisation_overview import OrganisationOverview
-from .runs import CLOSED_THREAD_STATUSES, RunEntry, RunService, recent_runs
-
-REVIEW_DECISIONS = {"approve": "approved", "veto": "vetoed", "rework": "rework_requested"}
-DiscussionEntry = dict[str, object]
-"""A thread as the API answers it: its columns plus counts, the replies anyone but its opener
-wrote (``reply_count``, ``last_reply_by``), its ticket and, in detail, its
-participants, messages (each with its structured ``answer``), the newest round's ``synthesis``,
-each participant's current ``positions``, the votes and the runs. A thread on the global board
-also says where the organisation's roles stand (``roles``, a ``global_roles.RolesView``) and where
-it is routed (``route``, a ``discussion_routes.RouteView``). Every thread says whether it is
-``open`` or ``closed`` now (``state``; a private thread whose silence ran out is closed,
-``closed_by_silence``) and its ``visibility``; a private thread names its question
-(``parent_discussion_id``, ``parent_title``) and who takes part (``members``), and a question's
-detail lists its private threads (``private_threads``) and, for a signed-in person, the keys its
-route reaches (``route_keys``)."""
-
-ROUTE_PRIVATE = "route_private"
-"""The refusal of a route on a private thread: the route belongs to its question."""
-
-
-class ReadMarker(TypedDict):
-    """When an actor last read a thread."""
-
-    discussion_id: str
-    actor_id: str
-    last_read_at: str
+from .runs import RunService
 
 
 def _new_id() -> str:
     return str(uuid4())
-
-
-def message_entry(row: DiscussionMessagesRow, ref: CardsRow | None = None) -> dict[str, object]:
-    """A message as the API answers it: its columns, with the stored answer read as ``answer``
-    (and, for an organisation role's answer on a global thread, its guidance and checked route as
-    ``routing``), ``after_closed`` as a boolean and the Ticket it points at (``ref``) as
-    ``ref_ticket``."""
-    entry: dict[str, object] = dict(asdict(row))
-    entry.pop("answer_json", None)
-    entry.pop("ref_card_id", None)
-    entry["answer"] = read_answer(row.answer_json)
-    entry["routing"] = read_routing(row.answer_json)
-    entry["after_closed"] = bool(row.after_closed)
-    entry["ref_ticket"] = ref_ticket(ref)
-    return entry
-
-
-class ParticipantEntry(TypedDict):
-    """A participant as a thread's detail answers it: who it is and which role it ran with, by
-    name and by digest. The role text itself (``system_prompt``) never leaves the board: it may be
-    an agent's private override, and reading a thread needs only ``discussions:read``."""
-
-    id: str
-    participant_id: str
-    participant_type: str
-    display_name: str
-    role_template_id: str | None
-    role_template_name: str | None
-    role_source: str
-    system_prompt_sha256: str
-    snapshot_at: str
-
-
-def participant_entry(row: DiscussionParticipantsRow) -> ParticipantEntry:
-    """A participant row as the detail answers it: the fields ``DiscussionParticipantOut``
-    declares, taken one by one, never the whole row."""
-    return {
-        "id": row.id,
-        "participant_id": row.participant_id,
-        "participant_type": row.participant_type,
-        "display_name": row.display_name,
-        "role_template_id": row.role_template_id,
-        "role_template_name": row.role_template_name,
-        "role_source": row.role_source,
-        "system_prompt_sha256": row.system_prompt_sha256,
-        "snapshot_at": row.snapshot_at,
-    }
-
-
-def detail(
-    repos: BoardRepositories,
-    thread: DiscussionThreadsRow,
-    messages: Sequence[DiscussionMessagesRow],
-) -> DiscussionEntry:
-    """What a thread's detail adds to its columns: who takes part, what was said (``messages``,
-    the thread's own, oldest first) and where each participant stands, the decision support of
-    the newest round, and the runs."""
-    participants = repos.participants.for_thread(thread.id)
-    newest = repos.rounds.newest_for_thread(thread.id)
-    synthesis: dict[str, object] | None = None
-    if newest is not None:
-        stored = read_synthesis(newest.synthesis_json)
-        synthesis = None if stored is None else {**stored, "round_id": newest.id}
-    runs: list[RunEntry] = recent_runs(repos, thread.id)
-    refs = {
-        card_id: repos.cards.get(card_id)
-        for card_id in {row.ref_card_id for row in messages if row.ref_card_id is not None}
-    }
-    return {
-        "participants": [participant_entry(row) for row in participants],
-        "messages": [
-            message_entry(row, refs.get(row.ref_card_id) if row.ref_card_id else None)
-            for row in messages
-        ],
-        "positions": positions(participants, latest_answers(messages, participants)),
-        "synthesis": synthesis,
-        "votes": repos.votes.with_names(thread.id),
-        "runs": runs,
-        "active_run": next((run for run in runs if run["status"] in {"running", "paused"}), None),
-    }
-
-
-def unread_for(
-    repos: BoardRepositories, reader: ActorContext | None, threads: Sequence[DiscussionThreadsRow]
-) -> set[str]:
-    """Which of the threads hold something new for the reader, in one read for all of them; a
-    caller without a reader reads nothing as new."""
-    if reader is None or not threads:
-        return set()
-    return repos.reads.unread_ids(reader.actor_id, [thread.id for thread in threads])
-
-
-def opened_by(reader: ActorContext | None, thread: DiscussionThreadsRow) -> bool:
-    """Whether the reader opened the thread; a caller without a reader opened none."""
-    return reader is not None and reader.actor_id == thread.created_by_actor_id
-
-
-def parent_title(repos: BoardRepositories, thread: DiscussionThreadsRow) -> str | None:
-    """The title of the question a private thread came out of; ``None`` for any other thread. The
-    question is open to every reader (``discussion_private_threads.ensure_parent``), so whoever
-    reads the private thread may read its title."""
-    if thread.parent_discussion_id is None:
-        return None
-    parent = repos.threads.get(thread.parent_discussion_id)
-    return None if parent is None else parent.title
-
-
-def serialize(
-    repos: BoardRepositories,
-    thread: DiscussionThreadsRow,
-    *,
-    with_detail: bool = False,
-    reader: ActorContext | None = None,
-    unread: bool = False,
-    replies: Replies | None = None,
-) -> DiscussionEntry:
-    """A thread as the API answers it, as it stands now (the caller passes it through
-    ``discussion_privacy.effective``); ``unread`` (from ``unread_for``) and ``opened_by_me`` are
-    the reader's. ``reply_count`` and ``last_reply_by`` say what anyone but the opener wrote:
-    from ``replies`` when a list read them for all its threads at once, from the messages the
-    detail loads, else read for this thread."""
-    messages = repos.messages.for_thread(thread.id) if with_detail else None
-    if messages is not None:
-        replies = replies_of(thread.created_by_actor_id, messages)
-    elif replies is None:
-        replies = repos.messages.replies([thread.id]).get(thread.id, NO_REPLIES)
-    entry: DiscussionEntry = dict(asdict(thread))
-    # The route is a global thread's and is answered as ``route`` there (``on_global``).
-    for column in ("route_json", "route_source", "route_changed_at"):
-        entry.pop(column, None)
-    members = repos.participants.members(thread.id) if is_private(thread) else []
-    entry["created_by_type"] = opener_kind(thread, members)
-    entry["state"] = state_of(thread)
-    entry["closed_by_silence"] = closed_by_silence(thread)
-    entry["members"] = [member_view(row) for row in members]
-    entry["parent_title"] = parent_title(repos, thread)
-    entry["unread"] = unread
-    entry["opened_by_me"] = opened_by(reader, thread)
-    entry["participant_count"] = repos.participants.count(thread.id)
-    entry["message_count"] = repos.messages.count(thread.id)
-    entry["reply_count"] = replies.count
-    entry["last_reply_by"] = last_reply_by(replies)
-    card = repos.cards.get(thread.card_id) if thread.card_id is not None else None
-    loop = repos.loops.get(card.loop_id) if card is not None and card.loop_id else None
-    # The ticket is read with its Loop joined, so a card without a Loop reads as no ticket.
-    joined = card is not None and loop is not None
-    entry["card_title"] = card.title if joined and card else None
-    entry["ticket_key"] = card.ticket_key if joined and card else None
-    entry["loop_id"] = card.loop_id if joined and card else None
-    entry["loop_key"] = loop.key if joined and loop else None
-    entry["loop_name"] = loop.name if joined and loop else None
-    entry["round_count"] = thread.round_count
-    entry["tokens_used"] = thread.tokens_used
-    entry["elapsed_ms"] = thread.elapsed_ms
-    entry["run_state"] = thread.run_state or "idle"
-    entry["decided_by_name"] = decided_by(repos.outcomes.newest(thread.id))
-    if messages is not None:
-        entry.update(detail(repos, thread, messages))
-    return entry
 
 
 class DiscussionService:
@@ -342,70 +113,9 @@ class DiscussionService:
     ) -> DiscussionEntry:
         """Human-only final decision. Approving never executes ticket changes."""
         actor.require("discussions:admin")
-        if not actor.is_user:
-            raise Forbidden("Only a human reviewer can decide a discussion")
-        target = REVIEW_DECISIONS.get(decision)
-        if target is None:
-            raise ValidationFailure("Unknown review decision", details={"decision": decision})
-        if decision in {"veto", "rework"} and not reason.strip():
-            raise ValidationFailure(
-                "An explanation is required for this decision", details={"field": "reason"}
-            )
-        self.board_service.ensure_active(board_id)
-        reach = self.write_reach(actor, board_id)
-        now = self._clock()
-        with self.store.writer(board_id) as repos:
-            thread = effective(stored_thread(repos, discussion_id), now)
-            ensure_may_write(repos, actor, thread, reach)
-            if thread.status in CLOSED_THREAD_STATUSES:
-                raise Conflict("Discussion is already closed", details={"status": thread.status})
-            if repos.runs.active(discussion_id) is not None:
-                raise Conflict("A run is still active; stop it before reviewing")
-            if thread.status not in {"consensus_proposed", "human_review", "discussing"}:
-                raise Conflict(
-                    "Discussion is not ready for review", details={"status": thread.status}
-                )
-            repos.threads.decide(discussion_id, target, now=now)
-            stated = reason.strip()
-            repos.outcomes.add(
-                DiscussionOutcomesRow(
-                    id=self._new_id(),
-                    discussion_id=discussion_id,
-                    summary=f"{decision} by {actor.actor_name}" + (f": {stated}" if stated else ""),
-                    payload_json=json.dumps(
-                        {
-                            "decision": decision,
-                            "reason": stated,
-                            "actor_id": actor.actor_id,
-                            "actor_name": actor.actor_name,
-                        }
-                    ),
-                    created_at=now,
-                )
-            )
-            log(
-                self,
-                repos,
-                actor,
-                "discussion.reviewed",
-                thread,
-                {"discussion_id": discussion_id, "decision": decision},
-                now,
-            )
-            review_event = record(
-                self,
-                repos,
-                discussion_id,
-                HUMAN_REVIEW_COMPLETED,
-                {"decision": decision, "reason": stated, "status": target},
-                actor,
-            )
-            status_event = record(
-                self,
-                repos, discussion_id, STATUS_CHANGED, {"status": target, "run_state": "idle"}, actor
-            )
-        publish(self, board_id, review_event, status_event)
-        return self.get(board_id, discussion_id, reader=actor)
+        return discussion_thread_changes.review(
+            self, actor, board_id, discussion_id, decision=decision, reason=reason
+        )
 
     def close(self, actor: ActorContext, board_id: str, discussion_id: str) -> DiscussionEntry:
         """The opener closes the thread, and a signed-in person a private one
@@ -457,66 +167,7 @@ class DiscussionService:
         the overview does not hold ``422 route_unknown``. A routed agent with an address of its own
         joins the thread, so the next round asks it."""
         actor.require("discussions:write")
-        self.board_service.ensure_active(board_id)
-        ensure_global(self._is_global(board_id), discussion_id)
-        with self.store.reader(board_id) as repos:
-            routed = readable(repos, actor, discussion_id)
-            ensure_may_route(actor, routed)
-            if is_private(routed):
-                raise Conflict(
-                    "A private thread has no route of its own; route the question it came out of",
-                    code=ROUTE_PRIVATE,
-                    details={"discussion_id": discussion_id},
-                )
-            present = [row.participant_id for row in repos.participants.for_thread(discussion_id)]
-        overview = self.overview()
-        names: RouteNames = {
-            "boards": list(payload.boards),
-            "repositories": list(payload.repositories),
-            "agents": list(payload.agents),
-        }
-        route = checked_or_refused(names, overview)
-        snapshots = joining(reachable_agents(route, overview), present, self.agent.role_snapshot)
-        now = self._clock()
-        with self.store.writer(board_id) as repos:
-            thread = stored_thread(repos, discussion_id)
-            ensure_may_route(actor, thread)
-            source = source_of(actor)
-            stored = route_json(route)
-            repos.threads.set_route(discussion_id, route_json=stored, source=source, now=now)
-            taken = {row.participant_id for row in repos.participants.for_thread(discussion_id)}
-            for snapshot in snapshots:
-                if snapshot["agent_id"] not in taken:
-                    repos.participants.add(
-                        participant_row(snapshot, discussion_id, row_id=self._new_id(), now=now)
-                    )
-            view = route_view(
-                thread.__replace__(route_json=stored, route_source=source, route_changed_at=now)
-            )
-            log(
-                self,
-                repos,
-                actor,
-                "discussion.routed",
-                thread,
-                {
-                    "discussion_id": discussion_id,
-                    "boards": [point["name"] for point in route["boards"]],
-                    "repositories": [point["name"] for point in route["repositories"]],
-                    "agents": [point["name"] for point in route["agents"]],
-                },
-                now,
-            )
-            event = record(
-                self,
-                repos,
-                discussion_id,
-                STATUS_CHANGED,
-                {"status": thread.status, "run_state": thread.run_state or "idle", "route": view},
-                actor,
-            )
-        publish(self, board_id, event)
-        return self.get(board_id, discussion_id, reader=actor)
+        return discussion_thread_changes.set_route(self, actor, board_id, discussion_id, payload)
 
     # --- queries -------------------------------------------------------------
 
@@ -581,7 +232,7 @@ class DiscussionService:
             thread = effective(readable(repos, reader, discussion_id), now)
             unread = thread.id in unread_for(repos, reader, [thread])
             entry = serialize(repos, thread, with_detail=True, reader=reader, unread=unread)
-            entry["private_threads"] = self._private_views(repos, thread, now, reader)
+            entry["private_threads"] = private_views(repos, thread, now, reader)
             if on_global:
                 entry["roles"] = read_roles(repos, thread.id)
                 entry["route"] = route_view(thread)
@@ -608,24 +259,7 @@ class DiscussionService:
         now = self._clock()
         with self.store.reader(board_id) as repos:
             parent = readable(repos, reader, discussion_id)
-            return self._private_views(repos, parent, now, reader)
-
-    @staticmethod
-    def _private_views(
-        repos: BoardRepositories, parent: DiscussionThreadsRow, now: str, reader: ActorContext
-    ) -> list[PrivateThreadView]:
-        if is_private(parent) or parent.card_id is not None:
-            return []
-        children = repos.threads.children(parent.id, reader=thread_reader(reader))
-        replies = repos.messages.replies([child.id for child in children]) if children else {}
-        return [
-            private_thread_view(
-                repos,
-                effective(child, now),
-                reply_count=replies.get(child.id, NO_REPLIES).count,
-            )
-            for child in children
-        ]
+            return private_views(repos, parent, now, reader)
 
     def _is_global(self, board_id: str) -> bool:
         """Whether the board is the global one, the home of threads that belong to no project."""
@@ -681,23 +315,14 @@ class DiscussionService:
         ``discussions:read`` and is kept on an archived board too. A private thread the actor may
         not read is ``404``, as a thread that does not exist."""
         actor.require("discussions:read")
-        return self._mark(actor, board_id, discussion_id)
+        return discussion_reading.mark_read(self, actor, board_id, discussion_id)
 
     def handed_over(self, actor: ActorContext, board_id: str, discussion_id: str) -> None:
         """The actor was just handed the thread in an answer (a worker tool that answers the
         whole thread), so what it holds now is read for them. The marker is kept only for an
         actor who may read discussions, and its absence is never a refusal: the answer the
         actor asked for has already been given."""
-        if actor.has_scope("discussions:read"):
-            self._mark(actor, board_id, discussion_id)
-
-    def _mark(self, actor: ActorContext, board_id: str, discussion_id: str) -> ReadMarker:
-        self.board_service.require_row(board_id)
-        now = self._clock()
-        with self.store.writer(board_id) as repos:
-            readable(repos, actor, discussion_id)
-            repos.reads.mark(discussion_id, actor.actor_id, now=now)
-        return {"discussion_id": discussion_id, "actor_id": actor.actor_id, "last_read_at": now}
+        return discussion_reading.handed_over(self, actor, board_id, discussion_id)
 
     # --- commands ------------------------------------------------------------
 
@@ -725,7 +350,7 @@ class DiscussionService:
         """Open a thread with its question as the first message, which may point at a Ticket on
         the board (``ticket``, its id or key; unknown is ``422``). A thread on the global board
         takes every enabled organisation role as a participant and starts their round in the
-        background (``_start_roles``); its answer says where the roles stand (``roles``). A
+        background (``discussion_creation``); its answer says where the roles stand (``roles``). A
         caller that names its own agents and starts its own round (``ask_agents``) passes
         ``start_roles=False``, so the thread keeps the agents it named and no second round is
         started beside its own."""
@@ -789,60 +414,7 @@ class DiscussionService:
     ) -> DiscussionEntry:
         """Edit a discussion thread's title and/or opening question."""
         actor.require("discussions:write")
-        if (
-            payload.title is None
-            and payload.goal is None
-            and "human_goal" not in payload.model_fields_set
-        ):
-            raise ValidationFailure(
-                "Provide at least one field to edit (title or goal)",
-                details={"fields": ["title", "goal"]},
-            )
-        board = self.board_service.ensure_active(board_id)
-        board_name = board.name if isinstance(board, BoardsRow) else ""
-        install_names = installation_names(self) if actor.credential_id is not None else []
-        reach = self.write_reach(actor, board_id)
-        with self.store.writer(board_id) as repos:
-            thread = stored_thread(repos, discussion_id)
-            ensure_may_write(repos, actor, thread, reach)
-            known = [board_name, *install_names, payload.title or thread.title]
-            human_set = "human_goal" in payload.model_fields_set
-            if actor.credential_id is not None:
-                if payload.goal is not None or human_set:
-                    human_goal: str | None = require_for_you(
-                        payload.human_goal, field="for_you", known=known
-                    )
-                    keep_human_goal = False
-                else:
-                    human_goal = None
-                    keep_human_goal = True
-            elif human_set:
-                human_goal = (
-                    (payload.human_goal.strip() or None)
-                    if payload.human_goal is not None
-                    else None
-                )
-                keep_human_goal = False
-            elif payload.goal is not None:
-                human_goal = None
-                keep_human_goal = False
-            else:
-                human_goal = None
-                keep_human_goal = True
-            recorded = update_thread(
-                repos,
-                actor,
-                discussion_id,
-                title=payload.title,
-                goal=payload.goal,
-                human_goal=human_goal,
-                keep_human_goal=keep_human_goal,
-                now=self._clock(),
-                new_id=self._new_id,
-                events=self.events,
-            )
-        publish(self, board_id, *recorded)
-        return self.get(board_id, discussion_id, reader=actor)
+        return discussion_thread_changes.edit(self, actor, board_id, discussion_id, payload)
 
     def delete(
         self,

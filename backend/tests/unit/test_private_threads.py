@@ -34,7 +34,8 @@ from app.services.discussion_private_threads import (
     PARTICIPANT_UNKNOWN,
 )
 from app.services.discussion_route_access import WriteReach
-from app.services.discussions import ROUTE_PRIVATE, DiscussionEntry, DiscussionService
+from app.services.discussion_thread_changes import ROUTE_PRIVATE
+from app.services.discussions import DiscussionEntry, DiscussionService
 from app.services.events import EventService
 from app.services.find import FindService
 from app.services.orchestrator import Orchestrator

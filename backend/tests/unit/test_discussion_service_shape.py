@@ -6,7 +6,9 @@ module too, whoever writes the message (a person, an agent's answer, an agent th
 answer), so a message's fields are set in one place.
 
 ``DiscussionService`` is the facade: its message methods check the actor's scope and hand the work
-to ``discussion_messages`` in one call, so the work on a message is read and changed there.
+to ``discussion_messages`` in one call, so the work on a message is read and changed there; the
+reader's marker is ``discussion_reading``'s and a review, a route and an edit of a thread are
+``discussion_thread_changes``'s, handed over the same way.
 
 Each guard is a function over source text, with fixtures that prove it fails.
 """
@@ -21,7 +23,13 @@ import pytest
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 APP = BACKEND_ROOT / "app"
 FACADE = APP / "services" / "discussions.py"
-MESSAGE_METHODS = ("add_message", "edit_message", "delete_message")
+# The module the facade hands each method's work to -> those methods, each a function of the same
+# name in that module.
+DELEGATED: dict[str, tuple[str, ...]] = {
+    "discussion_messages": ("add_message", "edit_message", "delete_message"),
+    "discussion_reading": ("mark_read", "handed_over"),
+    "discussion_thread_changes": ("review", "set_route", "edit"),
+}
 
 
 def _modules() -> list[Path]:
@@ -123,11 +131,10 @@ def not_delegating(source: str, owner: str, methods: tuple[str, ...], module: st
     return list(methods)
 
 
-def test_the_message_methods_hand_their_work_to_the_messages_module() -> None:
+@pytest.mark.parametrize("module", sorted(DELEGATED))
+def test_the_facade_hands_the_work_to_its_module(module: str) -> None:
     source = FACADE.read_text(encoding="utf-8")
-    assert not_delegating(
-        source, "DiscussionService", MESSAGE_METHODS, "discussion_messages"
-    ) == []
+    assert not_delegating(source, "DiscussionService", DELEGATED[module], module) == []
 
 
 _DELEGATING = (

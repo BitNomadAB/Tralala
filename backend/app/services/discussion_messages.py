@@ -14,7 +14,6 @@ from collections.abc import Mapping, Sequence
 
 from ..core.context import ActorContext
 from ..core.errors import Conflict, ValidationFailure
-from ..db.generated.board import CardsRow
 from ..db.generated.registry import BoardsRow
 from ..schemas.discussions import DiscussionMessageCreate, DiscussionMessageUpdate
 from .discussion_closing import CLOSED
@@ -32,6 +31,7 @@ from .discussion_parts import (
 )
 from .discussion_privacy import effective, ensure_may_write, silent_close
 from .discussion_rows import posted_message_row
+from .discussion_views import DiscussionEntry, ref_ticket
 from .events import MESSAGE_CREATED
 from .mentions import extract_mentions
 
@@ -51,18 +51,6 @@ def requests_agent_reply(content: str, participants: Sequence[Mapping[str, objec
     return bool(extract_mentions(content, names))
 
 
-def ref_ticket(card: CardsRow | None) -> dict[str, object] | None:
-    """The Ticket a message points at, as the message answers it."""
-    if card is None:
-        return None
-    return {
-        "card_id": card.id,
-        "ticket_key": card.ticket_key,
-        "title": card.title,
-        "loop_id": card.loop_id,
-    }
-
-
 def edit_message(
     host: DiscussionHost,
     actor: ActorContext,
@@ -70,7 +58,7 @@ def edit_message(
     discussion_id: str,
     message_id: str,
     payload: DiscussionMessageUpdate,
-) -> dict[str, object]:
+) -> DiscussionEntry:
     """``DiscussionService.edit_message`` once the actor's scope is checked."""
     board = host.board_service.ensure_active(board_id)
     board_name = board.name if isinstance(board, BoardsRow) else ""
@@ -106,7 +94,7 @@ def delete_message(
     board_id: str,
     discussion_id: str,
     message_id: str,
-) -> dict[str, object]:
+) -> DiscussionEntry:
     """``DiscussionService.delete_message`` once the actor's scope is checked."""
     host.board_service.ensure_active(board_id)
     reach = host.write_reach(actor, board_id)
@@ -131,7 +119,7 @@ def add_message(
     board_id: str,
     discussion_id: str,
     payload: DiscussionMessageCreate,
-) -> dict[str, object]:
+) -> DiscussionEntry:
     """``DiscussionService.add_message`` once the actor's scope is checked."""
     board = host.board_service.ensure_active(board_id)
     board_name = board.name if isinstance(board, BoardsRow) else ""
