@@ -27,6 +27,8 @@ export interface Toast {
 
 export interface ToastContextValue {
   push: (toast: ToastInput) => void;
+  /** Dismisses the newest toast that stays (`toastExpires` false); false when none shows. */
+  dismissNewestStaying: () => boolean;
 }
 
 /**
@@ -38,7 +40,8 @@ export const TOAST_DURATION_MS = 5000;
 /**
  * At most this many toasts show at once. An error and a toast with an action stay until they are
  * used or dismissed, and inside a modal dialog the focus trap keeps a keyboard user from their
- * Dismiss, so without a cap they would pile up over the page.
+ * Dismiss (Escape clears them there, `useDismissStayingToast`), so without a cap they would pile up
+ * over the page.
  */
 export const MAX_TOASTS = 3;
 
@@ -79,4 +82,15 @@ export function useToast(): ToastContextValue {
   const context = useContext(ToastContext);
   if (!context) throw new Error("useToast must be used within ToastProvider");
   return context;
+}
+
+const noToasts = () => false;
+
+/**
+ * For a modal dialog's Escape: dismisses the newest toast that stays and says whether there was
+ * one, so the dialog stays open while toasts that cover it are cleared first (WCAG 2.1.1, 2.4.11).
+ * Outside a `ToastProvider` there are no toasts to clear.
+ */
+export function useDismissStayingToast(): () => boolean {
+  return useContext(ToastContext)?.dismissNewestStaying ?? noToasts;
 }
