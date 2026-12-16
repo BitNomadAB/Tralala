@@ -291,6 +291,7 @@ class MentionService:
                         created_at=now,
                         started_at=None,
                         finished_at=None,
+                        model=None,
                     )
                 )
                 if added:
@@ -393,7 +394,15 @@ class MentionService:
                 self._fail(board_id, job_id, str(result.get("error")), duration_ms=duration_ms)
                 return
             answer = str(result.get("text")).strip()
-            self._complete(board_id, job, answer, usage_tokens(result), duration_ms)
+            model = result.get("model")
+            self._complete(
+                board_id,
+                job,
+                answer,
+                usage_tokens(result),
+                duration_ms,
+                model=model if isinstance(model, str) else None,
+            )
 
     def _claim(self, board_id: str, job_id: str) -> CommentMentionJobsRow | None:
         now = self._clock()
@@ -424,12 +433,16 @@ class MentionService:
         answer: str,
         tokens: int,
         duration_ms: int,
+        *,
+        model: str | None,
     ) -> None:
+        """Write the answer as the agent's comment, and keep on the job the model the provider
+        named (else the one asked for), so the answer can be traced to it later."""
         comment_id = self._new_id()
         now = self._clock()
         speaker = agent_actor(job.agent_id, job.agent_name)
         with self.store.writer(board_id) as repos:
-            if not repos.mention_jobs.complete(job.id, tokens=tokens, now=now):
+            if not repos.mention_jobs.complete(job.id, tokens=tokens, model=model, now=now):
                 return
             repos.comments.add(
                 CommentsRow(
@@ -462,6 +475,7 @@ class MentionService:
                     "agent_id": job.agent_id,
                     "agent_name": job.agent_name,
                     "response_comment_id": comment_id,
+                    "model": model,
                     "tokens_used": tokens,
                     "duration_ms": duration_ms,
                 },

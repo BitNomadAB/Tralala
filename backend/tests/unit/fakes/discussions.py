@@ -759,12 +759,12 @@ class FakeMentionJobRepository:
                 status="running", attempts=row.attempts + 1, error=None, started_at=now
             )
 
-    def complete(self, job_id: str, *, tokens: int, now: str) -> bool:
+    def complete(self, job_id: str, *, tokens: int, model: str | None, now: str) -> bool:
         row = self._state.mention_jobs.get(job_id)
         if row is None or row.status != "running" or row.response_comment_id is not None:
             return False
         self._state.mention_jobs[job_id] = row.__replace__(
-            status="completed", tokens_used=tokens, error=None, finished_at=now
+            status="completed", tokens_used=tokens, model=model, error=None, finished_at=now
         )
         return True
 

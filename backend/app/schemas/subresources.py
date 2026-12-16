@@ -93,6 +93,9 @@ class CommentMentionOut(OutModel):
     error_reason: str | None = None
     response_comment_id: str | None = None
     tokens_used: int = 0
+    # The model that answered a completed job; None before that and for a job from before it was
+    # recorded.
+    model: str | None = None
     role_template_id: str | None = None
     role_template_name: str | None = None
     role_source: str | None = None

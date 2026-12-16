@@ -179,6 +179,25 @@ def test_a_mention_queues_one_job_per_agent_and_answers_inline(tmp_path: Path) -
     assert w.calls.systems == ["You are alpha.", "You are beta."]
 
 
+def test_a_completed_mention_records_the_model_that_answered(tmp_path: Path) -> None:
+    """The job names the model the provider answered with, so an answer can be traced to it
+    after the agent's model is changed."""
+    w = world(tmp_path)
+    w.calls.answers = [{**ok("Here."), "model": "qwen3-coder-30b"}]
+    comment(w, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    job = w.state.mention_jobs[job_id]
+    assert (job.status, job.model) == ("completed", "qwen3-coder-30b")
+    assert serialize_job(job)["model"] == "qwen3-coder-30b"
+
+
+def test_a_failed_mention_names_no_model(tmp_path: Path) -> None:
+    w = world(tmp_path)
+    comment(w, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    assert w.state.mention_jobs[job_id].model is None
+
+
 def test_a_comment_without_a_known_agent_or_on_another_ticket_queues_nothing(
     tmp_path: Path,
 ) -> None:

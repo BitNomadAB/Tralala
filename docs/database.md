@@ -77,7 +77,7 @@ and who worked with it.
 | `checklists` | id, card_id → cards, title, position |
 | `checklist_items` | id, checklist_id → checklists, text, completed, position |
 | `comments` | id, card_id → cards, actor_id, content, created_at, updated_at |
-| `comment_mention_jobs` | id, card_id → cards, comment_id → comments, agent_id, agent_name, status (`queued`, `running`, `completed`, `failed`), attempts, error, response_comment_id → comments, role_snapshot_json, tokens_used, requested_by_*, created_at, started_at, finished_at |
+| `comment_mention_jobs` | id, card_id → cards, comment_id → comments, agent_id, agent_name, status (`queued`, `running`, `completed`, `failed`), attempts, error, response_comment_id → comments, role_snapshot_json, tokens_used, requested_by_*, created_at, started_at, finished_at, model (the model that answered a completed job, NULL otherwise) |
 | `card_events` | seq (autoincrement), id, card_id → cards, type, payload_json, actor_*, created_at |
 | `activity_log` | id, actor_id, actor_type, action, entity_type, entity_id, request_id, timestamp, changes_json |
 | `discussion_threads` | id, card_id → cards, title, goal, mode, status, run_state, round_count, tokens_used, elapsed_ms, created_by_*, max_rounds, origin_comment_id, escalation_depth, created_at, updated_at, last_activity_at, closed_at, closed_by_actor_id (status `closed`: who closed it and when), route_json (a global thread's route: boards, repositories and agents as `{id, name}` lists, `{}` for none), route_source (`role`, `opener`, `person`), route_changed_at, visibility (`open`, `private`), parent_discussion_id → discussion_threads (RESTRICT: the question a private thread came out of), closed_by_type (`person`, `key`, `agent`; NULL while open and for a private thread closed by its silence) |
@@ -200,6 +200,11 @@ the message, the payload takes its current `content`, `human_content` and `edite
 rows are not changed: a deleted message keeps its row, text included. From then on
 `services/discussion_editing.py` does the same in the transaction of each edit and delete.
 
+Revision `0041_mention_job_model` adds `comment_mention_jobs.model` (TEXT, NULL): the model that
+answered a completed mention job, as the provider named it (else the one the call asked for), so an
+agent's comment can be traced to its model after the agent's settings change. It stays NULL for a
+job that has not completed and for every job completed before the revision.
+
 ### Schema migrations (Alembic)
 
 Two independent Alembic chains live under `backend/migrations`:
@@ -207,7 +212,7 @@ Two independent Alembic chains live under `backend/migrations`:
 | Chain | Database | Version table | Head (current) |
 | --- | --- | --- | --- |
 | `registry` | `data/registry.sqlite` | `alembic_version` | `0026_credential_changes` |
-| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0035_discussion_message_edits` |
+| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0041_mention_job_model` |
 
 - The baseline revisions (`0001_registry_initial`, `0001_board_initial`) reproduce the schema that
   shipped before Alembic. A database that predates version tracking (no `alembic_version`) is

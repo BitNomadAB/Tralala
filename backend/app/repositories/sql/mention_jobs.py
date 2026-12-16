@@ -23,10 +23,10 @@ _ADD_ONCE = text(
     "INSERT OR IGNORE INTO comment_mention_jobs (id, card_id, comment_id, agent_id, agent_name,"
     " status, attempts, error, response_comment_id, role_snapshot_json, tokens_used,"
     " requested_by_actor_id, requested_by_type, requested_by_name, created_at, started_at,"
-    " finished_at) VALUES (:id, :card_id, :comment_id, :agent_id, :agent_name, :status,"
+    " finished_at, model) VALUES (:id, :card_id, :comment_id, :agent_id, :agent_name, :status,"
     " :attempts, :error, :response_comment_id, :role_snapshot_json, :tokens_used,"
     " :requested_by_actor_id, :requested_by_type, :requested_by_name, :created_at, :started_at,"
-    " :finished_at)"
+    " :finished_at, :model)"
 )
 _QUEUED = text(
     "SELECT id FROM comment_mention_jobs WHERE status = 'queued' ORDER BY created_at, rowid"
@@ -41,7 +41,8 @@ _START = text(
 )
 _COMPLETE = text(
     "UPDATE comment_mention_jobs SET status = 'completed', tokens_used = :tokens, error = NULL,"
-    " finished_at = :now WHERE id = :id AND status = 'running' AND response_comment_id IS NULL"
+    " model = :model, finished_at = :now"
+    " WHERE id = :id AND status = 'running' AND response_comment_id IS NULL"
 )
 _SET_RESPONSE = text(
     "UPDATE comment_mention_jobs SET response_comment_id = :comment_id WHERE id = :id"
@@ -80,8 +81,8 @@ class SqlMentionJobRepository:
     def start(self, job_id: str, *, now: str) -> None:
         self._connection.execute(_START, {"id": job_id, "now": now})
 
-    def complete(self, job_id: str, *, tokens: int, now: str) -> bool:
-        parameters = {"id": job_id, "tokens": tokens, "now": now}
+    def complete(self, job_id: str, *, tokens: int, model: str | None, now: str) -> bool:
+        parameters = {"id": job_id, "tokens": tokens, "model": model, "now": now}
         return self._connection.execute(_COMPLETE, parameters).rowcount == 1
 
     def set_response(self, job_id: str, comment_id: str) -> None:
