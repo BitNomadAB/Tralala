@@ -39,6 +39,7 @@ from ..repositories.cards import CardQuery
 from ..repositories.registry import RegistryUnitOfWork
 from ..schemas.cards import BulkCardCreate, CardCreate, CardMove, CardUpdate
 from . import idempotency
+from .boards import board_status
 from .cards_views import (
     BoardTicketEntry,
     BulkFailure,
@@ -65,6 +66,7 @@ from .lists import BoardChecks
 from .loops import (
     EXECUTION_STAGES,
     ensure_execution_allowed,
+    is_read_only,
     readiness_item,
     refresh_stage,
     require_loop,
@@ -157,8 +159,16 @@ class CardService:
         return readiness_item(self.plans.readiness(repos, loop), card_id)
 
     def _decorate(
-        self, repos: BoardRepositories, board_id: str, loop: LoopsRow, rows: Sequence[CardsRow]
+        self,
+        repos: BoardRepositories,
+        board_id: str,
+        loop: LoopsRow,
+        rows: Sequence[CardsRow],
+        *,
+        board_active: bool = True,
     ) -> list[CardEntry]:
+        """The Tickets as the API returns them. ``board_active`` is whether the board is in use:
+        a write has passed ``ensure_active`` before it gets here, a read says it."""
         ids = [row.id for row in rows]
         labels = repos.cards.labels(ids)
         counts = repos.cards.counts(ids)
@@ -172,6 +182,9 @@ class CardService:
                 if item["card_id"]:
                     readiness[item["card_id"]] = item
         closed = loop_closed(loop)
+        # AGENTS.md rule 11b: a finished Loop's Tickets take no change, yet take a comment while
+        # the board is in use (``ensure_ticket_writable``, ``ensure_ticket_commentable``).
+        read_only = not board_active or is_read_only(loop)
         return [
             card_entry(
                 board_id,
@@ -182,6 +195,8 @@ class CardService:
                 loop_closed=closed,
                 unreported_since=unreported[row.id],
                 returned=returns.get(row.id),
+                read_only=read_only,
+                can_comment=board_active,
             )
             for row in rows
         ]
@@ -229,11 +244,11 @@ class CardService:
         return row.loop_id, card_record(row)
 
     def get(self, board_id: str, loop_id: str, card_id: str) -> CardEntry:
-        self.boards.require_row(board_id)
+        active = board_status(self.boards.require_row(board_id)) == "active"
         with self.store.reader(board_id) as repos:
             loop = require_loop(repos, loop_id)
             row = self._card(repos, loop_id, card_id)
-            return self._decorate(repos, board_id, loop, [row])[0]
+            return self._decorate(repos, board_id, loop, [row], board_active=active)[0]
 
     def list(
         self,
@@ -254,7 +269,7 @@ class CardService:
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[list[CardEntry], int]:
-        self.boards.require_row(board_id)
+        active = board_status(self.boards.require_row(board_id)) == "active"
         due = parse_due_filter(due_before) if due_before else None
         query = CardQuery(
             loop_id=loop_id,
@@ -282,7 +297,7 @@ class CardService:
                 limit=limit,
                 offset=offset,
             )
-            return self._decorate(repos, board_id, loop, rows), total
+            return self._decorate(repos, board_id, loop, rows, board_active=active), total
 
     def list_board_tickets(
         self, board_id: str, *, q: str | None = None, limit: int = 200

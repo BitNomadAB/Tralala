@@ -95,6 +95,8 @@ function card(extra: Partial<Card>): Card {
     needs_person: false,
     unreported_since: null,
     returned: null,
+    read_only: false,
+    can_comment: true,
     ...extra,
   };
 }

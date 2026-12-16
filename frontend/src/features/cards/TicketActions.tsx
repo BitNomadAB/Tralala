@@ -23,6 +23,7 @@ export function TicketActions({
   qa = false,
   pending,
   readOnly,
+  canComment = true,
   completed,
   waiting,
   onWait,
@@ -38,6 +39,8 @@ export function TicketActions({
   qa?: boolean;
   pending: boolean;
   readOnly: boolean;
+  /** The Ticket takes a comment (the server's `can_comment`), read-only or not. */
+  canComment?: boolean | undefined;
   completed: boolean;
   waiting: boolean;
   onWait: () => void;
@@ -93,9 +96,11 @@ export function TicketActions({
           <Clock size={15} aria-hidden="true" /> Mark as waiting
         </ReasonButton>
       )}
-      <Button variant="secondary" size="sm" onClick={onComment}>
-        <MessageSquare size={15} aria-hidden="true" /> Comment
-      </Button>
+      {canComment ? (
+        <Button variant="secondary" size="sm" onClick={onComment}>
+          <MessageSquare size={15} aria-hidden="true" /> Comment
+        </Button>
+      ) : null}
       {readOnly ? null : (
         <Button variant="secondary" size="sm" onClick={onAddFile}>
           <Paperclip size={15} aria-hidden="true" /> Add file

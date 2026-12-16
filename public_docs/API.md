@@ -1408,6 +1408,12 @@ A person owns every Ticket; nothing here names who does it. A Ticket answers:
   The Loop's card list, a card read and every card write answer it, read once for all the Tickets
   of an answer; the board-wide Ticket list and the search answer `null`. The Kanban card shows it as
   *No report*, the Ticket view as "No report since" the date and time.
+- `read_only` and `can_comment`, computed on every read and never stored: `read_only` is true when
+  the Ticket takes no change, because its board is not in use or its Loop is completed, cancelled
+  or archived; `can_comment` is true while its board is in use, whatever its Loop's state, so a
+  read-only Ticket of a finished Loop still takes a comment. The Ticket view takes both from the
+  answer. The Loop's card list, a card read and every card write answer them; the board-wide
+  Ticket list and the search answer `false` and `true`.
 
 | Method | Path | Scope |
 | --- | --- | --- |

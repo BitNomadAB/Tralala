@@ -175,6 +175,7 @@ export function TicketLayout({
             primary={primary}
             pending={actions.pending}
             readOnly={data.readOnly}
+            canComment={data.canComment}
             completed={completed}
             waiting={card.waiting_for !== "nothing"}
             onWait={() => setWaitOpen(true)}
