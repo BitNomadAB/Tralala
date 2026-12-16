@@ -40,6 +40,7 @@ from ..schemas.discussions import (
     DiscussionScope,
     DiscussionUpdate,
 )
+from .agent_tools_args import required_text, text_or_none, whole_number
 from .agent_tools_discussions import (
     OTHERS_WORDS,
     flag,
@@ -48,7 +49,7 @@ from .agent_tools_discussions import (
     thread_view,
     validated,
 )
-from .agent_tools_read import ToolArguments, ToolResult, _require, _text, _whole_number
+from .agent_tools_read import ToolArguments, ToolResult
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
 from .conversation_plain import CONVERSATION_PLAIN_RULE, FOR_AI_DESCRIPTION, FOR_YOU_DESCRIPTION
 from .discussion_titles import TITLE_RULE
@@ -96,7 +97,7 @@ class BoardDiscussing(Protocol):
 
 
 def _choice[Value](args: ToolArguments, key: str, choices: Mapping[str, Value]) -> Value | None:
-    value = _text(args.get(key))
+    value = text_or_none(args.get(key))
     if value is None:
         return None
     chosen = choices.get(value)
@@ -140,10 +141,10 @@ def open_discussion(
     services: BoardDiscussing, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
     actor.require("discussions:write")
-    board_id = _require(args, "board_id")
-    title = _require(args, "title")
-    for_ai = _require(args, "for_ai")
-    for_you = _require(args, "for_you")
+    board_id = required_text(args, "board_id")
+    title = required_text(args, "title")
+    for_ai = required_text(args, "for_ai")
+    for_you = required_text(args, "for_you")
     payload = validated(
         DiscussionCreate,
         {
@@ -156,7 +157,7 @@ def open_discussion(
         {"goal": "for_ai", "human_goal": "for_you"},
     )
     created = services.discussion.create(
-        actor, board_id, payload, ticket=_text(args.get("ticket"))
+        actor, board_id, payload, ticket=text_or_none(args.get("ticket"))
     )
     view = thread_view(created)
     view["next_step"] = OPEN_NEXT_STEP
@@ -165,9 +166,9 @@ def open_discussion(
 
 def ask_globally(services: BoardDiscussing, actor: ActorContext, args: ToolArguments) -> ToolResult:
     actor.require("discussions:write")
-    title = _require(args, "title")
-    for_ai = _require(args, "for_ai")
-    for_you = _require(args, "for_you")
+    title = required_text(args, "title")
+    for_ai = required_text(args, "for_ai")
+    for_you = required_text(args, "for_you")
     payload = validated(
         DiscussionCreate,
         {
@@ -195,12 +196,12 @@ def list_discussions(
     services: BoardDiscussing, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
     actor.require("discussions:read")
-    board_id = _require(args, "board_id")
+    board_id = required_text(args, "board_id")
     scope = _choice(args, "scope", SCOPES)
     state = _choice(args, "state", STATES)
     unread = bool(flag(args, "unread"))
     mine = bool(flag(args, "mine"))
-    limit = _whole_number(args, "limit", default=LIST_DEFAULT, maximum=LIST_LIMIT)
+    limit = whole_number(args, "limit", default=LIST_DEFAULT, maximum=LIST_LIMIT)
     narrowed = unread or mine
     entries = services.discussion.list(
         board_id,
@@ -225,8 +226,8 @@ def close_discussion(
     services: BoardDiscussing, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
     actor.require("discussions:write")
-    board_id = _require(args, "board_id")
-    discussion_id = _require(args, "discussion_id")
+    board_id = required_text(args, "board_id")
+    discussion_id = required_text(args, "discussion_id")
     return thread_view(services.discussion.close(actor, board_id, discussion_id))
 
 
@@ -234,8 +235,8 @@ def reopen_discussion(
     services: BoardDiscussing, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
     actor.require("discussions:write")
-    board_id = _require(args, "board_id")
-    discussion_id = _require(args, "discussion_id")
+    board_id = required_text(args, "board_id")
+    discussion_id = required_text(args, "discussion_id")
     return thread_view(services.discussion.reopen(actor, board_id, discussion_id))
 
 
@@ -243,8 +244,8 @@ def edit_discussion(
     services: BoardDiscussing, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
     actor.require("discussions:write")
-    board_id = _require(args, "board_id")
-    discussion_id = _require(args, "discussion_id")
+    board_id = required_text(args, "board_id")
+    discussion_id = required_text(args, "discussion_id")
     fields: dict[str, object] = {}
     if args.get("title") is not None:
         fields["title"] = args["title"]
@@ -260,8 +261,8 @@ def delete_discussion(
     services: BoardDiscussing, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
     actor.require("discussions:write")
-    board_id = _require(args, "board_id")
-    discussion_id = _require(args, "discussion_id")
+    board_id = required_text(args, "board_id")
+    discussion_id = required_text(args, "discussion_id")
     return services.discussion.delete(actor, board_id, discussion_id)
 
 
@@ -272,8 +273,8 @@ def route_discussion(
     services: BoardDiscussing, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
     actor.require("discussions:write")
-    board_id = _require(args, "board_id")
-    discussion_id = _require(args, "discussion_id")
+    board_id = required_text(args, "board_id")
+    discussion_id = required_text(args, "discussion_id")
     payload = validated(
         DiscussionRouteSet,
         {key: args[key] for key in ROUTE_ARGUMENTS if args.get(key) is not None},

@@ -28,9 +28,10 @@ from pydantic import JsonValue
 from ..core.context import ActorContext
 from ..core.errors import NotFound, ValidationFailure
 from ..schemas.loops import DOCUMENT_KINDS
+from .agent_tools_args import required_text, text_or_none, whole_number
 from .agent_tools_listing import loop_id_of
 from .agent_tools_loops import loop_decision_link, poc_summary
-from .agent_tools_read import ToolArguments, ToolResult, _require, _text, _whole_number
+from .agent_tools_read import ToolArguments, ToolResult
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
@@ -126,7 +127,7 @@ def read_loop(services: LoopReading, actor: ActorContext, args: ToolArguments) -
             "read_loop no longer carries document text; read a document with read_document",
             details={"argument": "document_kinds"},
         )
-    board_id = _require(args, "board_id")
+    board_id = required_text(args, "board_id")
     loop_id = loop_id_of(services, args)
     context = services.loop_document.context(board_id, loop_id)
     documents = services.loop_document.documents(board_id, loop_id)["documents"]
@@ -311,15 +312,15 @@ def read_document(
     services: DocumentReading, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
     actor.require("loops:read")
-    board_id = _require(args, "board_id")
+    board_id = required_text(args, "board_id")
     loop_id = loop_id_of(services, args)
-    kind = _require(args, "kind")
+    kind = required_text(args, "kind")
     if kind not in DOCUMENT_KINDS:
         raise ValidationFailure(
             "kind must be one of " + ", ".join(DOCUMENT_KINDS),
             details={"argument": "kind", "allowed": list(DOCUMENT_KINDS)},
         )
-    view = _text(args.get("view")) or "text"
+    view = text_or_none(args.get("view")) or "text"
     if view not in VIEWS:
         raise ValidationFailure(
             "view must be text or structured", details={"argument": "view", "allowed": list(VIEWS)}
@@ -335,7 +336,7 @@ def read_document(
     if document["current_revision_id"] is None:
         return answer | {"empty": True, "next_step": f"This Loop has no {kind} yet."}
     if view == "text":
-        start = _whole_number(args, "start_line", default=1, maximum=MAX_START_LINE)
+        start = whole_number(args, "start_line", default=1, maximum=MAX_START_LINE)
         return answer | text_page(document["current_content"] or "", start)
     payload = document["current_payload"]
     if kind not in ("analysis_ai", "roadmap_ai") or not _is_object(payload):
@@ -343,7 +344,7 @@ def read_document(
             "Only analysis_ai and roadmap_ai have a structured view; read this one as text",
             details={"argument": "view", "kind": kind},
         )
-    item = _text(args.get("item"))
+    item = text_or_none(args.get("item"))
     if item is not None:
         return answer | structured_item(kind, payload, item)
     outline = analysis_outline(payload) if kind == "analysis_ai" else roadmap_outline(payload)

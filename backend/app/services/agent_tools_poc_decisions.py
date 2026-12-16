@@ -31,9 +31,10 @@ from typing import TYPE_CHECKING, Final, Protocol
 from ..core.context import ActorContext
 from ..core.errors import ValidationFailure
 from ..schemas.poc_decisions import POC_STATUSES, PocDecisionCreate
+from .agent_tools_args import required_text, text_or_none
 from .agent_tools_discussions import validated
 from .agent_tools_listing import loop_id_of
-from .agent_tools_read import ToolArguments, ToolResult, _require, _text
+from .agent_tools_read import ToolArguments, ToolResult
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
 from .poc_decision_rules import (
     POC_DETAILS_MAX_CHARS,
@@ -123,7 +124,7 @@ def refusal_for(refusal: PocDecisionRefusal, names: Mapping[str, str]) -> Valida
 
 
 def _field(args: ToolArguments, key: str) -> str:
-    return _text(args.get(key)) or ""
+    return text_or_none(args.get(key)) or ""
 
 
 def _record(
@@ -135,7 +136,7 @@ def _record(
 ) -> ToolResult:
     """Record ``fields`` (a kind and its texts) in the Loop ``args`` names, and answer what a
     worker needs to go on: the record's id and key and whether it was there already."""
-    board_id = _require(args, "board_id")
+    board_id = required_text(args, "board_id")
     loop_id = loop_id_of(services, args)
     arguments = {field: names.get(field, field) for field in fields}
     payload = validated(PocDecisionCreate, fields, arguments)
@@ -158,7 +159,7 @@ def _record(
 
 
 def _card_id(args: ToolArguments) -> str | None:
-    return _text(args.get("card_id"))
+    return text_or_none(args.get("card_id"))
 
 
 def record_poc_decision(
@@ -256,9 +257,9 @@ def list_poc_decisions(
     services: PocRecording, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
     actor.require("cards:read")
-    board_id = _require(args, "board_id")
+    board_id = required_text(args, "board_id")
     loop_id = loop_id_of(services, args)
-    status = _text(args.get("status"))
+    status = text_or_none(args.get("status"))
     if status is not None and status not in POC_STATUSES:
         raise ValidationFailure(
             "status must be one of " + ", ".join(POC_STATUSES),

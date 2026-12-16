@@ -23,8 +23,9 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 from ..core.context import ActorContext
 from ..schemas.discussions import PrivateDiscussionNamed
+from .agent_tools_args import required_text, text_or_none
 from .agent_tools_discussions import OTHERS_WORDS, thread_view, validated
-from .agent_tools_read import ToolArguments, ToolResult, _require, _text
+from .agent_tools_read import ToolArguments, ToolResult
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
 from .conversation_plain import CONVERSATION_PLAIN_RULE, FOR_AI_DESCRIPTION, FOR_YOU_DESCRIPTION
 from .discussion_titles import TITLE_RULE
@@ -59,14 +60,14 @@ def open_private_thread(
     services: PrivateThreadOpening, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
     actor.require("discussions:write")
-    board_id = _require(args, "board_id")
-    discussion_id = _text(args.get("discussion_id"))
+    board_id = required_text(args, "board_id")
+    discussion_id = text_or_none(args.get("discussion_id"))
     payload = validated(
         PrivateDiscussionNamed,
         {
-            "title": _require(args, "title"),
-            "question": _require(args, "for_ai"),
-            "human_goal": _require(args, "for_you"),
+            "title": required_text(args, "title"),
+            "question": required_text(args, "for_ai"),
+            "human_goal": required_text(args, "for_you"),
             "participants": args.get("participants"),
         },
         {"question": "for_ai", "human_goal": "for_you"},

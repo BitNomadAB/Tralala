@@ -17,7 +17,6 @@ the address of the Info in the Loop's Plan tab.
 from __future__ import annotations
 
 import time
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Protocol
 
 from pydantic import JsonValue
@@ -26,11 +25,10 @@ from ..core.context import ActorContext
 from ..core.errors import ApiError, NotFound, ValidationFailure, VersionConflict
 from ..schemas.cards import CardMove, CardUpdate
 from ..schemas.loops import GenerationRequest, InfoRevisionWrite, LoopCreate
+from .agent_tools_args import required_text, seconds_since, text_or_none
 from .agent_tools_read import (
     ToolArguments,
     ToolResult,
-    _require,
-    _text,
     _ticket_location,
     refused_at,
     tool_decision_link,
@@ -67,15 +65,6 @@ class InfoWriting(Protocol):
 
     @property
     def settings(self) -> Settings: ...
-
-
-def _seconds_since(timestamp: str) -> float:
-    """Age of an ISO 8601 timestamp in seconds; a malformed one counts as ancient."""
-    try:
-        moment = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
-    except ValueError:
-        return float("inf")
-    return (datetime.now(UTC) - moment).total_seconds()
 
 
 def _as_int(value: JsonValue) -> int:
@@ -118,10 +107,10 @@ def _assign_ticket(
     services: Services, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
     actor.require("cards:write")
-    board_id = _require(args, "board_id")
-    card_id = _require(args, "card_id")
+    board_id = required_text(args, "board_id")
+    card_id = required_text(args, "card_id")
     clear = bool(args.get("clear", False))
-    assignee = _text(args.get("assignee_id"))
+    assignee = text_or_none(args.get("assignee_id"))
     if not clear and assignee is None:
         raise ValidationFailure(
             "Pass assignee_id to assign a person, or clear=true to empty the field",
@@ -153,9 +142,9 @@ def _move_ticket(
     services: TicketMoving, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
     actor.require("cards:write")
-    board_id = _require(args, "board_id")
-    card_id = _require(args, "card_id")
-    target = _require(args, "column")
+    board_id = required_text(args, "board_id")
+    card_id = required_text(args, "card_id")
+    target = required_text(args, "column")
     loop_id, _ = services.card.locate(board_id, card_id)
     column = _resolve_list(services, board_id, loop_id, target)
     expected = args.get("version")
@@ -191,12 +180,12 @@ def _create_loop(
     services: Services, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
     actor.require("loops:write")
-    board_id = _require(args, "board_id")
-    name = _require(args, "name")
+    board_id = required_text(args, "board_id")
+    name = required_text(args, "name")
     columns = args.get("columns")
     payload = LoopCreate(
         name=name,
-        goal=_text(args.get("goal")) or "",
+        goal=text_or_none(args.get("goal")) or "",
         column_names=[str(entry) for entry in columns]
         if isinstance(columns, list) and columns
         else None,
@@ -205,7 +194,7 @@ def _create_loop(
         actor,
         board_id,
         payload,
-        idempotency_key=_text(args.get("idempotency_key")),
+        idempotency_key=text_or_none(args.get("idempotency_key")),
     )
     return {
         "loop": {
@@ -224,9 +213,9 @@ def _write_info(
     services: InfoWriting, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
     actor.require("loops:write")
-    board_id = _require(args, "board_id")
-    loop_id = _require(args, "loop_id")
-    content = _require(args, "content")
+    board_id = required_text(args, "board_id")
+    loop_id = required_text(args, "loop_id")
+    content = required_text(args, "content")
     current = services.loop_document.documents(board_id, loop_id)["documents"]["info"]
     if current["current_content"] == content:
         return {
@@ -244,8 +233,8 @@ def _write_info(
             loop_id,
             InfoRevisionWrite(
                 content=content,
-                note=_text(args.get("note")) or "",
-                expected_revision_id=_text(args.get("expected_revision_id")),
+                note=text_or_none(args.get("note")) or "",
+                expected_revision_id=text_or_none(args.get("expected_revision_id")),
             ),
         )
     except ApiError as refusal:
@@ -271,16 +260,16 @@ def _run_analysis(
     services: Services, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
     actor.require("loops:generate")
-    board_id = _require(args, "board_id")
-    loop_id = _require(args, "loop_id")
+    board_id = required_text(args, "board_id")
+    loop_id = required_text(args, "loop_id")
     run, _ = services.loop_generation.start(
         actor,
         board_id,
         loop_id,
         GenerationRequest(
             purpose="analysis",
-            agent_id=_text(args.get("agent_id")),
-            instructions=_text(args.get("instructions")) or "",
+            agent_id=text_or_none(args.get("agent_id")),
+            instructions=text_or_none(args.get("instructions")) or "",
         ),
     )
     run_id = str(run["id"])
@@ -328,16 +317,16 @@ def _run_roadmap(
     services: Services, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
     actor.require("loops:generate")
-    board_id = _require(args, "board_id")
-    loop_id = _require(args, "loop_id")
+    board_id = required_text(args, "board_id")
+    loop_id = required_text(args, "loop_id")
     run, _ = services.loop_generation.start(
         actor,
         board_id,
         loop_id,
         GenerationRequest(
             purpose="roadmap",
-            agent_id=_text(args.get("agent_id")),
-            instructions=_text(args.get("instructions")) or "",
+            agent_id=text_or_none(args.get("agent_id")),
+            instructions=text_or_none(args.get("instructions")) or "",
         ),
     )
     run_id = str(run["id"])
@@ -366,6 +355,11 @@ def _run_roadmap(
             "Tickets. Read it with read_loop."
         ),
     }
+
+
+# The private name agent_tools_discussions still imports; it takes the public one from
+# agent_tools_args in a change of its own.
+_seconds_since = seconds_since
 
 
 __all__ = [

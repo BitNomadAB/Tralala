@@ -44,15 +44,9 @@ from ..core.context import ActorContext
 from ..core.errors import ApiError, ValidationFailure
 from ..schemas.briefs import BRIEF_KINDS, BriefWrite, HumanBrief, HumanBriefWriter, RoadmapBrief
 from ..schemas.loops import AnalysisPayload, CandidateSubmission, PlanPayload
+from .agent_tools_args import required_text, text_or_none
 from .agent_tools_loops import review_step
-from .agent_tools_read import (
-    ToolArguments,
-    ToolResult,
-    _require,
-    _text,
-    refused_at,
-    tool_decision_link,
-)
+from .agent_tools_read import ToolArguments, ToolResult, refused_at, tool_decision_link
 from .agent_tools_schema import (
     AgentTool,
     ArgumentSchema,
@@ -317,10 +311,10 @@ def _instructions(
     be: refused without it or when the instructions changed since it was read."""
     return services.loop_generation.require_instructions(
         actor,
-        _require(args, "board_id"),
-        _require(args, "loop_id"),
+        required_text(args, "board_id"),
+        required_text(args, "loop_id"),
         purpose,
-        _text(args.get("instructions_id")),
+        text_or_none(args.get("instructions_id")),
     )
 
 
@@ -415,8 +409,8 @@ def _review_link(
 def write_analysis(services: PlanWriting, actor: ActorContext, args: ToolArguments) -> ToolResult:
     """The worker's analysis as the Loop's analysis candidate, both views written."""
     actor.require("loops:generate")
-    board_id = _require(args, "board_id")
-    loop_id = _require(args, "loop_id")
+    board_id = required_text(args, "board_id")
+    loop_id = required_text(args, "loop_id")
     analysis = parse_payload(AnalysisPayload, args, "analysis")
     brief = _brief(HumanBrief, args, "analysis")
     instructions_id = _instructions(services, actor, args, "analysis")
@@ -425,7 +419,7 @@ def write_analysis(services: PlanWriting, actor: ActorContext, args: ToolArgumen
             "kind": "analysis",
             "analysis": analysis,
             "analysis_brief": brief,
-            "expected_info_revision_id": _text(args.get("expected_info_revision_id")),
+            "expected_info_revision_id": text_or_none(args.get("expected_info_revision_id")),
             "provenance": _provenance(actor, instructions_id),
         }
     )
@@ -462,8 +456,8 @@ def write_analysis(services: PlanWriting, actor: ActorContext, args: ToolArgumen
 def write_roadmap(services: PlanWriting, actor: ActorContext, args: ToolArguments) -> ToolResult:
     """The worker's RoadMap as the Loop's RoadMap candidate, its plan registered as a draft."""
     actor.require("loops:generate")
-    board_id = _require(args, "board_id")
-    loop_id = _require(args, "loop_id")
+    board_id = required_text(args, "board_id")
+    loop_id = required_text(args, "loop_id")
     plan, id_map = map_plan_ids(parse_payload(PlanPayload, args, "plan"), loop_id)
     brief = _brief(RoadmapBrief, args, "RoadMap")
     instructions_id = _instructions(services, actor, args, "roadmap")
@@ -472,7 +466,9 @@ def write_roadmap(services: PlanWriting, actor: ActorContext, args: ToolArgument
             "kind": "roadmap",
             "plan": plan,
             "roadmap_brief": brief,
-            "expected_analysis_revision_id": _text(args.get("expected_analysis_revision_id")),
+            "expected_analysis_revision_id": text_or_none(
+                args.get("expected_analysis_revision_id")
+            ),
             "provenance": _provenance(actor, instructions_id),
         }
     )
@@ -535,9 +531,9 @@ def write_roadmap(services: PlanWriting, actor: ActorContext, args: ToolArgument
 def write_brief(services: PlanWriting, actor: ActorContext, args: ToolArguments) -> ToolResult:
     """The worker's brief for people as the human view of the current technical revision."""
     actor.require("loops:generate")
-    board_id = _require(args, "board_id")
-    loop_id = _require(args, "loop_id")
-    kind = _require(args, "kind")
+    board_id = required_text(args, "board_id")
+    loop_id = required_text(args, "loop_id")
+    kind = required_text(args, "kind")
     if kind not in BRIEF_KINDS:
         raise ValidationFailure(
             "kind is analysis or roadmap", details={"argument": "kind", "allowed": [*BRIEF_KINDS]}
@@ -552,7 +548,7 @@ def write_brief(services: PlanWriting, actor: ActorContext, args: ToolArguments)
         {
             "kind": kind,
             "brief": brief,
-            "expected_revision_id": _text(args.get("expected_revision_id")),
+            "expected_revision_id": text_or_none(args.get("expected_revision_id")),
         }
     )
     try:
@@ -586,9 +582,9 @@ def read_instructions(
     the answer starts with the repositories a board agent reads and the check a worker makes for
     them first; a brief reads the document, not the code."""
     actor.require("loops:generate")
-    board_id = _require(args, "board_id")
-    loop_id = _require(args, "loop_id")
-    purpose = _require(args, "purpose")
+    board_id = required_text(args, "board_id")
+    loop_id = required_text(args, "loop_id")
+    purpose = required_text(args, "purpose")
     view = services.loop_generation.instructions(actor, board_id, loop_id, purpose)
     answer: ToolResult = {}
     if view["repositories"] is not None:

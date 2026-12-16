@@ -26,6 +26,7 @@ from pydantic import JsonValue, ValidationError
 from ..core.context import ActorContext
 from ..core.errors import ApiError, NotFound, ValidationFailure, VersionConflict
 from ..schemas.cards import WAITING_FOR, WORKPLACES, CardUpdate
+from .agent_tools_args import required_text, text_or_none, whole_number
 from .agent_tools_filters import (
     PRIORITIES,
     TicketFilters,
@@ -38,9 +39,6 @@ from .agent_tools_read import (
     LoopFinding,
     ToolArguments,
     ToolResult,
-    _require,
-    _text,
-    _whole_number,
     find_loop,
     report_first,
     unreported_rows,
@@ -89,7 +87,8 @@ class SummaryWriting(Protocol):
 
 def loop_id_of(services: LoopFinding, args: ToolArguments) -> str:
     """The id of the Loop ``loop_id`` names, by its id or by its key."""
-    return find_loop(services, _require(args, "board_id"), _require(args, "loop_id"))["id"]
+    board_id = required_text(args, "board_id")
+    return find_loop(services, board_id, required_text(args, "loop_id"))["id"]
 
 
 # --- list_tickets --------------------------------------------------------------------------------
@@ -137,7 +136,7 @@ def board_order(cards: list[CardEntry], columns: list[ListEntry]) -> list[CardEn
 
 
 def _loops(services: TicketListing, board_id: str, args: ToolArguments) -> list[LoopEntry]:
-    reference = _text(args.get("loop_id"))
+    reference = text_or_none(args.get("loop_id"))
     if reference is not None:
         return [find_loop(services, board_id, reference)]
     return services.loop.list(board_id, include_completed=bool(args.get("include_completed")))
@@ -183,11 +182,11 @@ def _loop_rows(
 def list_tickets(services: TicketListing, actor: ActorContext, args: ToolArguments) -> ToolResult:
     actor.require("cards:read")
     actor.require("loops:read")
-    board_id = _require(args, "board_id")
+    board_id = required_text(args, "board_id")
     filters = ticket_filters(args)
     brief = choice(args, "fields", FIELDS) == "brief"
-    limit = _whole_number(args, "limit", default=LIST_DEFAULT, maximum=LIST_LIMIT)
-    start = _whole_number(args, "continue_from", default=1, maximum=10**9) - 1
+    limit = whole_number(args, "limit", default=LIST_DEFAULT, maximum=LIST_LIMIT)
+    start = whole_number(args, "continue_from", default=1, maximum=10**9) - 1
     loops = _loops(services, board_id, args)
     matched: list[ToolResult] = []
     column_found = False
@@ -218,7 +217,7 @@ def list_tickets(services: TicketListing, actor: ActorContext, args: ToolArgumen
         "unreported": unreported,
         "next_step": report_first(
             unreported,
-            empty_advice(echo, loop_named=_text(args.get("loop_id")) is not None)
+            empty_advice(echo, loop_named=text_or_none(args.get("loop_id")) is not None)
             if not matched
             else (
                 "Choose a Ticket and read it with read_ticket. Narrow the list with a filter "
@@ -283,7 +282,7 @@ def _entries(args: ToolArguments) -> list[tuple[str, str]]:
         )
     pairs: list[tuple[str, str]] = []
     for index, entry in enumerate(value):
-        card_id = _text(entry.get("card_id")) if isinstance(entry, dict) else None
+        card_id = text_or_none(entry.get("card_id")) if isinstance(entry, dict) else None
         summary = entry.get("summary") if isinstance(entry, dict) else None
         if card_id is None or not isinstance(summary, str):
             raise ValidationFailure(
@@ -326,7 +325,7 @@ def write_ticket_summaries(
     services: SummaryWriting, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
     actor.require("cards:write")
-    board_id = _require(args, "board_id")
+    board_id = required_text(args, "board_id")
     results: list[ToolResult] = []
     for card_id, summary in _entries(args):
         try:

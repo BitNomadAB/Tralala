@@ -33,14 +33,8 @@ from pydantic import ValidationError
 from ..core.context import ActorContext
 from ..core.errors import ApiError, ValidationFailure, VersionConflict
 from ..schemas.cards import WAITING_REASON_CHARS, WAITS, TicketWaitSet
-from .agent_tools_read import (
-    ToolArguments,
-    ToolResult,
-    _require,
-    _text,
-    refused_at,
-    tool_decision_link,
-)
+from .agent_tools_args import required_text, text_or_none
+from .agent_tools_read import ToolArguments, ToolResult, refused_at, tool_decision_link
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
 from .loop_stops import NOT_A_STOP
 
@@ -71,7 +65,7 @@ class WaitSetting(Protocol):
 
 
 def _payload(version: int, args: ToolArguments) -> TicketWaitSet:
-    waiting_for = _require(args, "waiting_for")
+    waiting_for = required_text(args, "waiting_for")
     if waiting_for not in WAITS:
         raise ValidationFailure(
             "waiting_for must be one of " + ", ".join(WAITS),
@@ -80,10 +74,10 @@ def _payload(version: int, args: ToolArguments) -> TicketWaitSet:
     fields: dict[str, object] = {
         "version": version,
         "waiting_for": waiting_for,
-        "reason": _require(args, "reason"),
+        "reason": required_text(args, "reason"),
     }
     # A wait that names no stop is the wait it always was: the field is not even sent.
-    stop = _text(args.get("stop"))
+    stop = text_or_none(args.get("stop"))
     if stop is not None:
         fields["stop"] = stop
     try:
@@ -131,8 +125,8 @@ def not_a_stop_refusal(refusal: ApiError) -> ValidationFailure:
 
 def set_ticket_wait(services: WaitSetting, actor: ActorContext, args: ToolArguments) -> ToolResult:
     actor.require("cards:write")
-    board_id = _require(args, "board_id")
-    card_id = _require(args, "card_id")
+    board_id = required_text(args, "board_id")
+    card_id = required_text(args, "card_id")
     for attempt in range(2):
         loop_id, card = services.card.locate(board_id, card_id)
         payload = _payload(card["version"], args)

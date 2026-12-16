@@ -19,7 +19,8 @@ from ..core.context import ActorContext
 from ..core.errors import ValidationFailure
 from ..schemas.cards import WAITING_FOR, WORKPLACES
 from ..schemas.common import Priority
-from .agent_tools_read import ToolArguments, ToolResult, _text, _whole_number
+from .agent_tools_args import text_or_none, whole_number
+from .agent_tools_read import ToolArguments, ToolResult
 from .ticket_state import TICKET_STATES
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
@@ -40,7 +41,7 @@ def _flag(args: ToolArguments, key: str) -> bool | None:
 
 
 def choice(args: ToolArguments, key: str, choices: tuple[str, ...]) -> str | None:
-    value = _text(args.get(key))
+    value = text_or_none(args.get(key))
     if value is not None and value not in choices:
         raise ValidationFailure(
             f"{key} must be one of {', '.join(choices)}",
@@ -148,21 +149,21 @@ def ticket_filters(args: ToolArguments) -> TicketFilters:
             details={"argument": "ready", "use": "state", "choices": list(TICKET_STATES)},
         )
     return TicketFilters(
-        query=_text(args.get("query")),
+        query=text_or_none(args.get("query")),
         columns=_names(args, "column"),
-        assignee=_text(args.get("assignee")),
+        assignee=text_or_none(args.get("assignee")),
         phase=None
         if args.get("phase") is None
-        else _whole_number(args, "phase", default=1, maximum=999),
+        else whole_number(args, "phase", default=1, maximum=999),
         states=_choices(args, "state", TICKET_STATES),
         workplace=choice(args, "workplace", WORKPLACES),
         waiting_for=choice(args, "waiting_for", WAITING_FOR),
         needs_person=_flag(args, "needs_person"),
         human=_flag(args, "human_action_required"),
         returned=_flag(args, "returned"),
-        label=_text(args.get("label")),
+        label=text_or_none(args.get("label")),
         priority=choice(args, "priority", PRIORITIES),
-        due_before=_text(args.get("due_before")),
+        due_before=text_or_none(args.get("due_before")),
         overdue=_flag(args, "overdue") or False,
         summary=choice(args, "summary", SUMMARY_STATES),
         include_completed=_flag(args, "include_completed") or False,

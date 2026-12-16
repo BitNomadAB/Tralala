@@ -52,8 +52,9 @@ from ..core.errors import ApiError, Conflict, NotFound, ValidationFailure, Versi
 from ..schemas.cards import CardCreate, CardUpdate
 from ..schemas.common import Priority
 from ..schemas.subresources import CommentCreate
-from .agent_tools_read import ToolArguments, ToolResult, _require, _text, tool_decision_link
-from .agent_tools_write import DEDUPE_WINDOW_SECONDS, _seconds_since
+from .agent_tools_args import required_text, seconds_since, text_or_none
+from .agent_tools_read import ToolArguments, ToolResult, tool_decision_link
+from .agent_tools_write import DEDUPE_WINDOW_SECONDS
 from .ticket_face import FACE_FIELDS
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
@@ -165,7 +166,7 @@ def _recent(
         if (
             comment["actor_id"] == actor.actor_id
             and comment["content"] == content
-            and _seconds_since(comment["created_at"]) < DEDUPE_WINDOW_SECONDS
+            and seconds_since(comment["created_at"]) < DEDUPE_WINDOW_SECONDS
         ):
             return comment
     return None
@@ -205,10 +206,10 @@ def comment_ticket(
     services: TicketCommenting, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
     actor.require("comments:write")
-    board_id = _require(args, "board_id")
-    card_id = _require(args, "card_id")
-    for_ai = _require(args, "for_ai")
-    for_you = _require(args, "for_you")
+    board_id = required_text(args, "board_id")
+    card_id = required_text(args, "card_id")
+    for_ai = required_text(args, "for_ai")
+    for_you = required_text(args, "for_you")
     # Resolving the Ticket proves it belongs to this board before anything is written.
     services.card.locate(board_id, card_id)
     existing = _recent(services, actor, board_id, card_id, for_ai)
@@ -274,13 +275,13 @@ def create_ticket(
 ) -> ToolResult:
     actor.require("cards:write")
     actor.require("comments:write")
-    board_id = _require(args, "board_id")
-    loop_id = _require(args, "loop_id")
-    title = _require(args, "title")
-    description = _text(args.get("description")) or ""
-    summary = _text(args.get("summary")) or ""
+    board_id = required_text(args, "board_id")
+    loop_id = required_text(args, "loop_id")
+    title = required_text(args, "title")
+    description = text_or_none(args.get("description")) or ""
+    summary = text_or_none(args.get("summary")) or ""
     priority = _priority(args)
-    origin_id = _text(args.get("follow_up_of"))
+    origin_id = text_or_none(args.get("follow_up_of"))
     origin: CardEntry | None = None
     if origin_id is not None:
         origin_loop, _ = services.card.locate(board_id, origin_id)
@@ -290,9 +291,9 @@ def create_ticket(
     if not columns:
         raise ValidationFailure("The Loop has no column to add a Ticket to")
     work = {
-        "workplace": _text(args.get("workplace")) or "unknown",
-        "waiting_for": _text(args.get("waiting_for")) or "nothing",
-        "waiting_reason": _text(args.get("waiting_reason")) or "",
+        "workplace": text_or_none(args.get("workplace")) or "unknown",
+        "waiting_for": text_or_none(args.get("waiting_for")) or "nothing",
+        "waiting_reason": text_or_none(args.get("waiting_reason")) or "",
     }
     labels = _labels(args)
     face = _face_arguments(args)
@@ -365,10 +366,10 @@ def complete_ticket(
 ) -> ToolResult:
     actor.require("cards:write")
     actor.require("comments:write")
-    board_id = _require(args, "board_id")
-    card_id = _require(args, "card_id")
-    for_ai = _require(args, "for_ai")
-    for_you = _require(args, "for_you")
+    board_id = required_text(args, "board_id")
+    card_id = required_text(args, "card_id")
+    for_ai = required_text(args, "for_ai")
+    for_you = required_text(args, "for_you")
     content = completion_comment(for_ai, _evidence(args))
     loop_id, _ = services.card.locate(board_id, card_id)
     if services.loop.read_only(board_id, loop_id):

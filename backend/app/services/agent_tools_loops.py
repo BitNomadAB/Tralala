@@ -41,12 +41,11 @@ from ..core.context import ActorContext
 from ..core.errors import ValidationFailure
 from ..repositories.poc_decisions import PocDecisionMark
 from ..schemas.loops import DOCUMENT_KINDS, LOOP_STAGES
+from .agent_tools_args import required_text, text_or_none
 from .agent_tools_read import (
     ToolArguments,
     ToolResult,
     UnreportedRow,
-    _require,
-    _text,
     report_first,
     tool_decision_link,
     unreported_rows,
@@ -437,8 +436,8 @@ def loop_summary_answer(
     """Where each Loop of the board stands, one row a Loop, as the tool and the board route
     answer it."""
     actor.require("loops:read")
-    board_id = _require(args, "board_id")
-    stage = _text(args.get("stage"))
+    board_id = required_text(args, "board_id")
+    stage = text_or_none(args.get("stage"))
     if stage is not None and stage not in LOOP_STAGES:
         raise ValidationFailure(
             "stage must be one of " + ", ".join(LOOP_STAGES),
