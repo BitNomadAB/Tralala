@@ -1,15 +1,9 @@
 import type { Discussion, DiscussionRun } from "@/lib/types";
 import { CLOSED_NOTICE, isThreadClosed, REOPENED_NOTICE } from "./closingRules";
 import { stanceRows } from "./discussionData";
-import {
-  countText,
-  failedLine,
-  isTalking,
-  outcomeLine,
-  positionLabel,
-  progressLine,
-} from "./discussionRules";
+import { countText, failedLine, isTalking, positionLabel, progressLine } from "./discussionRules";
 import type { RunView } from "./runEvents";
+import { outcomeLine } from "./runOutcomeRules";
 
 /**
  * What a screen reader is told while a person has a discussion open (WCAG 4.1.3). The view

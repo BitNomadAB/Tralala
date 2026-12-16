@@ -17,7 +17,6 @@ import { DiscussionRouteLine } from "./DiscussionRoute";
 import {
   answersWord,
   isTalking,
-  outcomeLine,
   progressLine,
   stateOf,
   talkRounds,
@@ -29,6 +28,7 @@ import { PrivateThreadLine } from "./PrivateThreadLine";
 import { mayHavePrivateThreads } from "./privateThreadRules";
 import { PrivateThreads } from "./PrivateThreads";
 import { ReviewDiscussionDialog } from "./ReviewDiscussionDialog";
+import { outcomeLine } from "./runOutcomeRules";
 import { TalkItOutDialog } from "./TalkItOutDialog";
 import {
   DELETE_DISCUSSION_QUESTION,
