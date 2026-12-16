@@ -171,7 +171,7 @@ export function useDiscussionView(boardId: string, discussionId: string) {
     /** The stored events are in, so the run's counts are what the server holds. */
     eventsReady: Boolean(shown?.events),
     /** The events could not be read: no count, outcome or name of who stopped is shown. */
-    eventsFailed: shown !== null && shown.events === null,
+    eventsFailed: shown?.events === null,
     runs,
     live,
     invalidate,

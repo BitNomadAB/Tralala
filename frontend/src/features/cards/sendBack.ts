@@ -31,7 +31,7 @@ export function canSendBack(
 ): boolean {
   if (!signedIn || readOnly || card.kind === "qa" || card.archived_at !== null) return false;
   const review = reviewColumn(lists);
-  return review !== null && review.id === card.list_id && !isDoneName(review.name);
+  return review?.id === card.list_id && !isDoneName(review.name);
 }
 
 /** The first column, where a Ticket sent back goes, by name; a plain word while it is not known. */
