@@ -53,6 +53,7 @@ from tests.unit.fakes.board import (
     FakeBoardChecks,
     FakeBoardRepositories,
     FakeBoardUnitOfWork,
+    document_row,
     list_row,
     loop_row,
     qa_cycle_row,
@@ -556,15 +557,42 @@ def test_an_analysis_needs_current_info_or_a_named_info_revision() -> None:
     with pytest.raises(Conflict) as caught:
         analysis(w)
     assert (caught.value.code, caught.value.details) == ("document_stale", {"missing": "info"})
+    w.state.documents.append(document_row("old-info", LOOP, "info", current=False))
     w.service.submit_candidate(
         HUMAN,
         BOARD_ID,
         LOOP,
-        CandidateSubmission(kind="analysis", analysis=ANALYSIS, source_info_revision_id="named"),
+        CandidateSubmission(
+            kind="analysis", analysis=ANALYSIS, source_info_revision_id="old-info"
+        ),
     )
     technical = w.repos.documents.current(LOOP, "analysis_ai")
     assert technical is not None
-    assert technical.source_info_revision_id == "named"
+    assert technical.source_info_revision_id == "old-info"
+
+
+@pytest.mark.parametrize(
+    "named",
+    ["unknown", "other-info", "own-analysis"],
+    ids=["no-such-revision", "another-loops-info", "not-an-info-revision"],
+)
+def test_an_analysis_refuses_a_named_info_revision_the_loop_does_not_hold(named: str) -> None:
+    w = world()
+    w.state.loops["loop-b"] = loop_row("loop-b")
+    w.state.documents.append(document_row("other-info", "loop-b", "info"))
+    w.state.documents.append(document_row("own-analysis", LOOP, "analysis_ai", current=False))
+    with pytest.raises(Conflict) as caught:
+        w.service.submit_candidate(
+            HUMAN,
+            BOARD_ID,
+            LOOP,
+            CandidateSubmission(kind="analysis", analysis=ANALYSIS, source_info_revision_id=named),
+        )
+    assert (caught.value.code, caught.value.details) == (
+        "document_stale",
+        {"missing": "info", "source_info_revision_id": named},
+    )
+    assert w.repos.documents.current(LOOP, "analysis_ai") is None
 
 
 def test_a_roadmap_needs_a_current_approved_analysis() -> None:

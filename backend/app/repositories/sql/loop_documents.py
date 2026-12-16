@@ -31,6 +31,9 @@ _CURRENT = text(
     f"SELECT {_DOCUMENTS} FROM loop_documents"  # noqa: S608 - from LOOP_DOCUMENTS_COLUMNS
     " WHERE loop_id = :id AND kind = :kind AND is_current = 1"
 )
+_HOLDS = text(
+    "SELECT 1 FROM loop_documents WHERE id = :document_id AND loop_id = :id AND kind = :kind"
+)
 _COUNT = text(
     "SELECT COUNT(*) AS total FROM loop_documents WHERE loop_id = :id AND kind = :kind"
 )
@@ -107,6 +110,10 @@ class SqlLoopDocumentRepository:
         parameters = {"id": loop_id, "kind": kind}
         row = self._connection.execute(_CURRENT, parameters).mappings().first()
         return None if row is None else LoopDocumentsRow.from_mapping(row)
+
+    def holds(self, loop_id: str, kind: str, document_id: str) -> bool:
+        parameters = {"id": loop_id, "kind": kind, "document_id": document_id}
+        return self._connection.execute(_HOLDS, parameters).first() is not None
 
     def count(self, loop_id: str, kind: str) -> int:
         row = self._connection.execute(_COUNT, {"id": loop_id, "kind": kind}).mappings().one()

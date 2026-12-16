@@ -20,6 +20,10 @@ class LoopDocumentRepository(Protocol):
         """The kind's current revision."""
         ...
 
+    def holds(self, loop_id: str, kind: str, document_id: str) -> bool:
+        """Whether ``document_id`` is a revision of the kind in this Loop, current or not."""
+        ...
+
     def count(self, loop_id: str, kind: str) -> int: ...
 
     def page(self, loop_id: str, kind: str, *, limit: int, offset: int) -> list[LoopDocumentsRow]:

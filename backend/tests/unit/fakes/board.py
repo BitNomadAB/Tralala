@@ -1038,6 +1038,9 @@ class FakeLoopDocumentRepository:
     def current(self, loop_id: str, kind: str) -> LoopDocumentsRow | None:
         return next((row for row in self._of(loop_id, kind) if row.is_current == 1), None)
 
+    def holds(self, loop_id: str, kind: str, document_id: str) -> bool:
+        return any(row.id == document_id for row in self._of(loop_id, kind))
+
     def count(self, loop_id: str, kind: str) -> int:
         return len(self._of(loop_id, kind))
 
