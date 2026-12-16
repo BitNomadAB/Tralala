@@ -19,6 +19,7 @@ from app.core.errors import Conflict, Forbidden, NotFound
 from app.db.generated.board import AttachmentsRow, CommentsRow, LoopNotesRow
 from app.schemas.loops import HistorySummary, LegacyImportRequest
 from app.schemas.subresources import CommentCreate
+from app.services.comments import CommentService
 from app.services.loop_history import (
     LEGACY_LABEL,
     LoopHistoryService,
@@ -27,7 +28,6 @@ from app.services.loop_history import (
     record_entry,
     summary_entry,
 )
-from app.services.subresources import CommentService
 from tests.unit.fakes.board import (
     BOARD_ID,
     BoardState,

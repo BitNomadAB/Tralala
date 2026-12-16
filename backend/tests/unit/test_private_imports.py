@@ -20,10 +20,6 @@ _HANDLER = (
     "the catalogue maps each tool to its handler, which the worker-catalogue guard reads by this "
     "name; making the handlers public is a change of its own"
 )
-_DISCUSSIONS = (
-    "the discussion tools are being restructured beside this change; they take the public names "
-    "of agent_tools_args after it"
-)
 # Each entry is ``<file>::<module>.<name>``, with its reason; the list only shrinks.
 PRIVATE_IMPORTS: dict[str, str] = {
     "app/services/agent_tools.py::.agent_tools_read._read_board": _HANDLER,
@@ -38,10 +34,6 @@ PRIVATE_IMPORTS: dict[str, str] = {
         "where a Ticket sits, which the read and the move tools both answer with; it is not an "
         "argument helper"
     ),
-    "app/services/agent_tools_discussions.py::.agent_tools_read._require": _DISCUSSIONS,
-    "app/services/agent_tools_discussions.py::.agent_tools_read._text": _DISCUSSIONS,
-    "app/services/agent_tools_discussions.py::.agent_tools_read._whole_number": _DISCUSSIONS,
-    "app/services/agent_tools_discussions.py::.agent_tools_write._seconds_since": _DISCUSSIONS,
 }
 
 

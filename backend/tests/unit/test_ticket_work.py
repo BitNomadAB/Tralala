@@ -35,6 +35,7 @@ from app.services.agent_tools import (
     tool_catalog,
 )
 from app.services.cards import CardEntry, CardService, card_entry
+from app.services.comments import CommentService
 from app.services.lists import ListService
 from app.services.loop_generation_prompts import (
     PURPOSE_PROMPTS,
@@ -46,7 +47,6 @@ from app.services.loop_plans import LoopPlanService
 from app.services.loop_stops import same_stop
 from app.services.loops import LoopService
 from app.services.plan_views import ReadinessItem
-from app.services.subresources import CommentService
 from app.services.ticket_state import loop_closed, needs_person, ticket_state
 from app.services.ticket_work import TicketWorkService
 from tests.unit.decision_questions import (

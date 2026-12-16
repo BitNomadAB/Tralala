@@ -25,7 +25,7 @@ from ..core.context import ActorContext
 from ..core.errors import ApiError, NotFound, ValidationFailure, VersionConflict
 from ..schemas.cards import CardMove, CardUpdate
 from ..schemas.loops import GenerationRequest, InfoRevisionWrite, LoopCreate
-from .agent_tools_args import required_text, seconds_since, text_or_none
+from .agent_tools_args import required_text, text_or_none
 from .agent_tools_read import (
     ToolArguments,
     ToolResult,
@@ -357,11 +357,6 @@ def _run_roadmap(
     }
 
 
-# The private name agent_tools_discussions still imports; it takes the public one from
-# agent_tools_args in a change of its own.
-_seconds_since = seconds_since
-
-
 __all__ = [
     "DEDUPE_WINDOW_SECONDS",
     "InfoWriting",
@@ -372,6 +367,5 @@ __all__ = [
     "_resolve_list",
     "_run_analysis",
     "_run_roadmap",
-    "_seconds_since",
     "_write_info",
 ]

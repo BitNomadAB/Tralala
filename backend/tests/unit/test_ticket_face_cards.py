@@ -21,8 +21,8 @@ from app.core.errors import Forbidden, ValidationFailure, VersionConflict
 from app.schemas.cards import CardCreate, CardUpdate
 from app.services.agent_tools import ToolResult, create_ticket, tool_catalog
 from app.services.cards import CardService
+from app.services.comments import CommentService
 from app.services.lists import ListService
-from app.services.subresources import CommentService
 from app.services.ticket_face import face_from_text
 from tests.unit.faces import FACE
 from tests.unit.fakes.board import (

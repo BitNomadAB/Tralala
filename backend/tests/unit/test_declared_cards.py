@@ -35,14 +35,11 @@ from app.services.cards_views import (
     ReturnedView,
     card_entry,
 )
+from app.services.checklists import ChecklistEntry, ChecklistItemEntry
+from app.services.comments import CommentEntry
+from app.services.labels import LabelEntry
 from app.services.plan_views import Blocker, Confirmation
 from app.services.search import SearchHit, search_hit
-from app.services.subresources import (
-    ChecklistEntry,
-    ChecklistItemEntry,
-    CommentEntry,
-    LabelEntry,
-)
 from app.services.ticket_face import FaceView
 from tests.unit.fakes.board import BOARD_ID, card_row, loop_row
 from tests.unit.fakes.plans import BLOCKER, CONFIRMATION, readiness_item

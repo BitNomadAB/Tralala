@@ -760,13 +760,6 @@ def ticket_plan(readiness: Readiness, card_id: str) -> ToolResult | None:
     }
 
 
-# The private names agent_tools_discussions still imports; it takes the public ones from
-# agent_tools_args in a change of its own.
-_require = required_text
-_text = text_or_none
-_whole_number = whole_number
-
-
 __all__ = [
     "BOARD_LIST_LIMIT",
     "DECISION_LINK_RULE",
@@ -786,10 +779,7 @@ __all__ = [
     "_loop_lists",
     "_read_board",
     "_read_ticket",
-    "_require",
-    "_text",
     "_ticket_location",
-    "_whole_number",
     "allowed_actions",
     "find_loop",
     "list_boards",

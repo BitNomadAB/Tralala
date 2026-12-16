@@ -37,9 +37,9 @@ from app.services.agent_tools import (
 from app.services.agent_tools_read import unreported_besides
 from app.services.agent_tools_tickets import completion_comment
 from app.services.cards import REPORT_REQUIRED_CODE, CardService
+from app.services.comments import CommentService
 from app.services.lists import ListService
 from app.services.loops import LoopService
-from app.services.subresources import CommentService
 from tests.unit.fakes.board import (
     BOARD_ID,
     CREATED,

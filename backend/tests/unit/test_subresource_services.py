@@ -37,6 +37,9 @@ from app.schemas.subresources import (
     LabelUpdate,
 )
 from app.services.boards import BoardService
+from app.services.checklists import ChecklistService
+from app.services.comments import CommentService, MentionQueue
+from app.services.labels import LabelService
 from app.services.lists import BoardChecks
 from app.services.loops import (
     after_completion,
@@ -44,12 +47,6 @@ from app.services.loops import (
     ensure_ticket_writable,
 )
 from app.services.mentions import MentionService
-from app.services.subresources import (
-    ChecklistService,
-    CommentService,
-    LabelService,
-    MentionQueue,
-)
 from tests.unit.fakes.board import (
     BOARD_ID,
     CREATED,
