@@ -42,6 +42,7 @@ if TYPE_CHECKING:  # the composition root imports this module lazily, so keep th
     from .cards import CardService
     from .lists import ListEntry, ListService
     from .loop_documents import LoopDocumentService
+    from .loop_generation_runs import GenerationRunEntry
 
 # A retried call arrives seconds later; a deliberate repeat rarely does. This window is what tells
 # them apart without a shared idempotency store.
@@ -292,7 +293,7 @@ def _run_analysis(
     analysis = documents["documents"]["analysis_ai"]
     # A completed analysis is written for people by a run of its own (loop_generation), listed
     # before this one because it started after it.
-    human: dict[str, object] | None = None
+    human: GenerationRunEntry | None = None
     for entry in services.loop_generation.list_runs(board_id, loop_id, limit=10):
         if entry.get("id") == run_id:
             break

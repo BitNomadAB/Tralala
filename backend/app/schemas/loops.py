@@ -9,11 +9,22 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, Self, get_args
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, JsonValue, field_validator, model_validator
 
 from .briefs import HumanBrief, RoadmapBrief
 from .cards import WaitingFor, WaitingReason, Workplace, wait_needs_reason
-from .common import FaceList, FaceText, Id, LongText, Name, OutModel, Priority, StrictModel, Summary
+from .common import (
+    DeclaredOutModel,
+    FaceList,
+    FaceText,
+    Id,
+    LongText,
+    Name,
+    OutModel,
+    Priority,
+    StrictModel,
+    Summary,
+)
 
 DocumentKind = Literal["info", "analysis_ai", "analysis", "roadmap_ai", "roadmap"]
 DOCUMENT_KINDS: tuple[str, ...] = get_args(DocumentKind)
@@ -522,22 +533,29 @@ class LoopAgentPreferencesOut(OutModel):
     qa_agent_id: str | None = None
 
 
-class GenerationRunOut(OutModel):
+class GenerationRunOut(DeclaredOutModel):
+    """A generation run: the fields ``serialize_run`` gives (``GenerationRunEntry``), no other."""
+
     id: str
     loop_id: str
     purpose: str
     status: str
+    input_hash: str = ""
     error_code: str | None = None
     error_message: str | None = None
     attempts: int = 0
+    agent_id: str | None = None
+    agent_name: str | None = None
+    model: str | None = None
     output: dict[str, object] = Field(default_factory=dict)
     source_revisions: dict[str, object] = Field(default_factory=dict)
+    usage: dict[str, object] = Field(default_factory=dict)
     created_at: str
     started_at: str | None = None
     finished_at: str | None = None
-    model: str | None = None
-    agent_name: str | None = None
-    usage: dict[str, object] = Field(default_factory=dict)
+    # The step the run is on while it works, and its process tree.
+    phase: str | None = None
+    trace: list[JsonValue] = Field(default_factory=list[JsonValue])
 
 
 class LoopContextOut(OutModel):
