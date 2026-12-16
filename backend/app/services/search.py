@@ -25,6 +25,7 @@ from .find import searchable_boards
 from .lists import BoardChecks
 from .loops import require_loop
 from .plan_views import Blocker, PlanViews, ReadinessItem
+from .search_query import fts_query
 from .subresources import LabelEntry, label_entries
 
 
@@ -71,12 +72,6 @@ class GlobalSearch(TypedDict):
     engine: str
     """``fts5`` when every Loop searched was matched by its index, ``like`` when none was,
     ``mixed`` otherwise (see ``search_engine``)."""
-
-
-def fts_query(value: str) -> str:
-    """A safe FTS5 MATCH expression: every token is quoted and prefix-matched."""
-    tokens = [token.replace('"', " ") for token in value.split() if token.strip()]
-    return " AND ".join(f'"{token}"*' for token in tokens)
 
 
 def search_engine(engines: Iterable[str]) -> str:
@@ -261,4 +256,4 @@ class SearchService:
 
 
 # The activity route imports the feed from here.
-__all__ = ["GLOBAL_SEARCH_LIMIT", "SearchService", "activity_feed"]
+__all__ = ["GLOBAL_SEARCH_LIMIT", "SearchService", "activity_feed", "fts_query"]

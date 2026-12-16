@@ -44,6 +44,7 @@ from .loop_history_snapshot import (
     snapshot,
 )
 from .loops_stage import without_plan
+from .search_query import fts_query
 
 MAX_ARTIFACT_BYTES = 2 * 1024 * 1024
 MAX_ARTIFACT_TOTAL = 20 * 1024 * 1024
@@ -101,11 +102,6 @@ class BoardChecks(Protocol):
 
 def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-def fts_query(value: str) -> str:
-    tokens = [token.replace('"', " ") for token in value.split() if token.strip()]
-    return " AND ".join(f'"{token}"*' for token in tokens)
 
 
 def _closed_without_plan(envelope: object) -> bool:
