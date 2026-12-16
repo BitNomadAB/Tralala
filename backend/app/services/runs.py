@@ -36,7 +36,7 @@ from .runs_rounds import (
     run_error,
     time_exhausted,
 )
-from .runs_views import RunEntry, recent_runs, require_run, serialize_run
+from .runs_views import RunEntry, RunSummary, recent_runs, require_run, serialize_run
 
 __all__ = [
     "ACCESS_ENDED",
@@ -49,6 +49,7 @@ __all__ = [
     "RunEntry",
     "RunService",
     "RunSettings",
+    "RunSummary",
     "Standing",
     "ThreadWriteReach",
     "classify",
@@ -311,7 +312,7 @@ class RunService:
         token_budget: int | None = None,
         time_budget_seconds: int | None = None,
         background: bool | None = None,
-    ) -> RunEntry:
+    ) -> RunSummary:
         """Start a run. A single interactive round runs inline; anything longer runs in the back."""
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
@@ -335,7 +336,7 @@ class RunService:
 
     def pause(
         self, actor: ActorContext, board_id: str, discussion_id: str, run_id: str
-    ) -> RunEntry:
+    ) -> RunSummary:
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
         reach = self._write_reach(actor, board_id)
@@ -355,7 +356,7 @@ class RunService:
 
     def resume(
         self, actor: ActorContext, board_id: str, discussion_id: str, run_id: str
-    ) -> RunEntry:
+    ) -> RunSummary:
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
         reach = self._write_reach(actor, board_id)
@@ -379,7 +380,7 @@ class RunService:
 
     def stop(
         self, actor: ActorContext, board_id: str, discussion_id: str, run_id: str
-    ) -> RunEntry:
+    ) -> RunSummary:
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
         reach = self._write_reach(actor, board_id)
@@ -544,7 +545,7 @@ class RunService:
             logger.error("Discussion run %s crashed (%s)", run_id, type(exc).__name__)
             self._fail(board_id, discussion_id, run_id, "worker_crashed")
 
-    def _execute(self, board_id: str, discussion_id: str, run_id: str) -> RunEntry:
+    def _execute(self, board_id: str, discussion_id: str, run_id: str) -> RunSummary:
         """The run's rounds, by the worker that claimed the run (``_claim``). When the rounds
         stop, the worker lets the run go and then reads it once more: a resume that found the
         run still claimed asked for no worker, so a run that is running again by then is taken
@@ -561,7 +562,7 @@ class RunService:
 
     def _run_loop(
         self, board_id: str, discussion_id: str, run_id: str, failures: list[Failure]
-    ) -> RunEntry:
+    ) -> RunSummary:
         """Round after round until the run ends or is paused; the calls that failed on the way
         are added to ``failures``, which the answer carries. Each round is a write in the thread
         on the word of the one who stands behind the run (who started or, after a pause, resumed
@@ -693,7 +694,7 @@ class RunService:
 
     # --- summaries -----------------------------------------------------------
 
-    def _summary(self, board_id: str, discussion_id: str, run_id: str) -> RunEntry:
+    def _summary(self, board_id: str, discussion_id: str, run_id: str) -> RunSummary:
         with self.store.reader(board_id) as repos:
             thread = repos.threads.get(discussion_id)
             run = require_run(repos, discussion_id, run_id)

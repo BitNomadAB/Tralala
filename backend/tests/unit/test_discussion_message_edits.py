@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import TypeIs
 
 from pydantic import JsonValue
@@ -93,7 +93,7 @@ def _payload(event: Mapping[str, object]) -> Mapping[str, object]:
     return payload
 
 
-def _of_type(events: list[dict[str, object]], kind: str) -> list[Mapping[str, object]]:
+def _of_type(events: Sequence[Mapping[str, object]], kind: str) -> list[Mapping[str, object]]:
     return [_payload(event) for event in events if event["type"] == kind]
 
 

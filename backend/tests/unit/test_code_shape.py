@@ -52,7 +52,6 @@ _DECLARED_DISCUSSIONS = (
 ASDICT_EXCEPTIONS: dict[str, str] = {
     "app/services/discussion_views.py::message_entry": _DECLARED_DISCUSSIONS,
     "app/services/runs_views.py::round_entry": _DECLARED_DISCUSSIONS,
-    "app/services/runs_views.py::serialize_run": _DECLARED_DISCUSSIONS,
 }
 
 

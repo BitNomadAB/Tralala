@@ -35,7 +35,7 @@ from app.services.organisation_overview import (
     RepositoryLine,
     organisation_briefing,
 )
-from app.services.runs import RunEntry, RunService
+from app.services.runs import RunService, RunSummary
 from tests.unit.fakes.board import (
     BoardState,
     FakeBoardChecks,
@@ -572,7 +572,7 @@ class RefusingRuns(RunService):
         token_budget: int | None = None,
         time_budget_seconds: int | None = None,
         background: bool | None = None,
-    ) -> RunEntry:
+    ) -> RunSummary:
         del actor, board_id, discussion_id, rounds, autonomous
         del token_budget, time_budget_seconds, background
         raise ServiceUnavailable("Board is being repaired", code="board_schema_outdated")
