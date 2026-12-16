@@ -25,6 +25,7 @@ from .common import (
     StrictModel,
     Summary,
 )
+from .poc_decisions import PocCountsOut
 
 DocumentKind = Literal["info", "analysis_ai", "analysis", "roadmap_ai", "roadmap"]
 DOCUMENT_KINDS: tuple[str, ...] = get_args(DocumentKind)
@@ -531,6 +532,62 @@ class LoopAgentPreferencesOut(OutModel):
     analysis_agent_id: str | None = None
     roadmap_agent_id: str | None = None
     qa_agent_id: str | None = None
+
+
+class LoopTicketCountsOut(DeclaredOutModel):
+    """A Loop's Tickets by state and by column (``agent_tools_loops.LoopTicketCounts``)."""
+
+    ready: int
+    needs_input: int
+    blocked: int
+    not_done: int
+    completed: int
+    total: int
+    needs_person: int
+    awaiting_confirmation: int
+    by_column: dict[str, int]
+
+
+class LoopSummaryOut(DeclaredOutModel):
+    """One Loop as its summary row answers it (``agent_tools_loops.LoopSummaryRow``)."""
+
+    id: str
+    key: str
+    name: str
+    goal: str
+    stage: str
+    execution_policy: str
+    without_plan: bool
+    next: str
+    waiting_on: Literal["person", "agent", "anyone", "nobody"]
+    decision_link: str | None
+    execution_allowed: bool
+    tickets: LoopTicketCountsOut
+    documents: dict[str, str]
+    poc_decisions: PocCountsOut
+
+
+class UnreportedTicketOut(DeclaredOutModel):
+    """A Ticket the calling key took and has not reported on since
+    (``agent_tools_read.UnreportedRow``)."""
+
+    id: str
+    key: str | None
+    title: str
+    loop: str
+    taken_at: str
+
+
+class LoopSummariesOut(DeclaredOutModel):
+    """Where each Loop of a board stands (``agent_tools_loops.LoopSummariesEntry``)."""
+
+    board_id: str
+    workflow_mode: str
+    default_execution_policy: str
+    loops: list[LoopSummaryOut]
+    count: int
+    unreported: list[UnreportedTicketOut]
+    next_step: str
 
 
 class GenerationRunOut(DeclaredOutModel):

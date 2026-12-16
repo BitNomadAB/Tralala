@@ -189,7 +189,18 @@ def _ticket_location(
     return loop_id, services.card.get(board_id, loop_id, card_id)
 
 
-def unreported_rows(entries: Sequence[UnreportedEntry]) -> list[ToolResult]:
+class UnreportedRow(TypedDict):
+    """A Ticket a key took and has not reported on since, as the worker tools and the Loop
+    summaries answer it under ``unreported``."""
+
+    id: str
+    key: str | None
+    title: str
+    loop: str
+    taken_at: str
+
+
+def unreported_rows(entries: Sequence[UnreportedEntry]) -> list[UnreportedRow]:
     """The Tickets a key took and has not reported on since, as the worker tools answer them under
     ``unreported``: id, key, title, the Loop's key and when the key first moved it."""
     return [
@@ -204,13 +215,13 @@ def unreported_rows(entries: Sequence[UnreportedEntry]) -> list[ToolResult]:
     ]
 
 
-def unreported_besides(entries: Sequence[UnreportedEntry], card_id: str) -> list[ToolResult]:
+def unreported_besides(entries: Sequence[UnreportedEntry], card_id: str) -> list[UnreportedRow]:
     """What ``read_ticket`` answers under ``unreported``: the Tickets other than ``card_id`` that
     the key has not reported on, the ones that make its move of this Ticket refused."""
     return unreported_rows([entry for entry in entries if entry["id"] != card_id])
 
 
-def report_first(unreported: Sequence[ToolResult], advice: str) -> str:
+def report_first(unreported: Sequence[object], advice: str) -> str:
     """A ``next_step``: ``advice``, after ``REPORT_FIRST`` while ``unreported`` is not empty."""
     return f"{REPORT_FIRST} {advice}" if unreported else advice
 
@@ -797,6 +808,7 @@ __all__ = [
     "TicketSearching",
     "ToolArguments",
     "ToolResult",
+    "UnreportedRow",
     "_loop_lists",
     "_read_board",
     "_read_ticket",

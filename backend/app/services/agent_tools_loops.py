@@ -35,7 +35,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, Literal, Protocol
+from typing import TYPE_CHECKING, Final, Literal, Protocol, TypedDict
 
 from ..core.context import ActorContext
 from ..core.errors import ValidationFailure
@@ -44,6 +44,7 @@ from ..schemas.loops import DOCUMENT_KINDS, LOOP_STAGES
 from .agent_tools_read import (
     ToolArguments,
     ToolResult,
+    UnreportedRow,
     _require,
     _text,
     report_first,
@@ -103,6 +104,54 @@ class LoopSummarising(Protocol):
 
     @property
     def poc_decisions(self) -> PocDecisionService: ...
+
+
+class LoopTicketCounts(TypedDict):
+    """A Loop's Tickets as its summary row answers them: by state (``TicketCounts``) and, under
+    ``by_column``, each column's name with how many cards it holds."""
+
+    ready: int
+    needs_input: int
+    blocked: int
+    not_done: int
+    completed: int
+    total: int
+    needs_person: int
+    awaiting_confirmation: int
+    by_column: dict[str, int]
+
+
+class LoopSummaryRow(TypedDict):
+    """One Loop as ``loop_summaries`` answers it (``loop_row``): the fields ``LoopSummaryOut``
+    declares, each built here, never a row copied whole."""
+
+    id: str
+    key: str
+    name: str
+    goal: str
+    stage: str
+    execution_policy: str
+    without_plan: bool
+    next: str
+    waiting_on: WaitingOn
+    decision_link: str | None
+    execution_allowed: bool
+    tickets: LoopTicketCounts
+    documents: dict[str, str]
+    poc_decisions: PocCounts
+
+
+class LoopSummariesEntry(TypedDict):
+    """``loop_summaries``' answer, which ``GET /boards/{id}/loop-summaries`` answers too: the
+    fields ``LoopSummariesOut`` declares."""
+
+    board_id: str
+    workflow_mode: str
+    default_execution_policy: str
+    loops: list[LoopSummaryRow]
+    count: int
+    unreported: list[UnreportedRow]
+    next_step: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -336,7 +385,7 @@ def loop_row(
     *,
     public_url: str | None,
     poc_marks: Sequence[PocDecisionMark] = (),
-) -> ToolResult:
+) -> LoopSummaryRow:
     """One Loop as ``loop_summaries`` shows it; ``poc_marks`` are the Loop's POC decisions and
     what is missing from a person, counted against the Loop's progress. Once every Ticket is done
     (``ALL_DONE``, ``ALL_DONE_WITHOUT_PLAN``), ``next`` also says how many of them wait for the
@@ -378,6 +427,15 @@ def loop_row(
 def loop_summaries(
     services: LoopSummarising, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
+    """The tool's handler: ``loop_summary_answer`` as a worker tool answers it."""
+    return dict(loop_summary_answer(services, actor, args))
+
+
+def loop_summary_answer(
+    services: LoopSummarising, actor: ActorContext, args: ToolArguments
+) -> LoopSummariesEntry:
+    """Where each Loop of the board stands, one row a Loop, as the tool and the board route
+    answer it."""
     actor.require("loops:read")
     board_id = _require(args, "board_id")
     stage = _text(args.get("stage"))
@@ -456,12 +514,16 @@ __all__ = [
     "ALL_DONE",
     "ALL_DONE_WITHOUT_PLAN",
     "GOAL_CHARS",
+    "LoopSummariesEntry",
     "LoopSummarising",
+    "LoopSummaryRow",
+    "LoopTicketCounts",
     "TicketCounts",
     "WaitingOn",
     "loop_decision_link",
     "loop_row",
     "loop_summaries",
+    "loop_summary_answer",
     "loop_tools",
     "next_decision",
     "next_step",

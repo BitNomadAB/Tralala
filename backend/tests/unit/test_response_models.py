@@ -9,8 +9,11 @@ the envelope's ``data``) and fails on a model that derives from ``OutModel`` but
 
 ``UNDECLARED`` lists the models that still do, with the reason; the list only shrinks. When a model
 moves to ``DeclaredOutModel`` (or no route answers through it any more) the guard says so, and its
-entry goes. A route that answers an open object (``Envelope[OpenObject]``) declares no model at
-all; that is a separate question and not this guard's.
+entry goes.
+
+A route that answers an open object (``Envelope[OpenObject]``) declares no model at all, so the
+OpenAPI document describes nothing of its answer. ``OPEN_ROUTES`` lists the routes that still do,
+with the reason; it only shrinks, and a new route answers a declared model from its first line.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ from types import ModuleType
 from typing import get_args
 
 from fastapi import APIRouter
+from fastapi.openapi.utils import get_openapi
 from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
@@ -47,7 +51,7 @@ from app.api.v1 import (
     work_instructions,
 )
 from app.schemas.common import DeclaredOutModel, OutModel
-from app.schemas.envelope import Envelope
+from app.schemas.envelope import Envelope, OpenObject
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 API_ROOT = BACKEND_ROOT / "app" / "api"
@@ -143,7 +147,6 @@ UNDECLARED: dict[str, str] = {
     "loops.ScopeResetOut": _LOOPS,
     "loops.UnplannedTicketOut": _LOOPS,
     "poc_decisions.PocActorOut": _POC,
-    "poc_decisions.PocCountsOut": _POC,
     "poc_decisions.PocDecisionBulkAnswerOut": _POC,
     "poc_decisions.PocDecisionListOut": _POC,
     "poc_decisions.PocDecisionOut": _POC,
@@ -167,6 +170,47 @@ UNDECLARED: dict[str, str] = {
     "work_instructions.SavedWorkInstructionOut": _LOOPS,
     "work_instructions.WorkInstructionOut": _LOOPS,
 }
+# The routes that still answer an open object (``Envelope[OpenObject]``): the OpenAPI document
+# describes nothing of what they answer, so the web's types have nothing to be checked against.
+# ``METHOD /path`` with the reason; the list only shrinks.
+_DONE = "what the action did (deleted, revoked, signed out), not yet declared"
+_RUNS = "a discussion run's entry: SE038-UNP-013 types the run entries"
+_THREADS = "a discussion's entry: SE038-UNP-012 types the discussion entries"
+_LOOP_ACTIONS = "a Loop decision's outcome or a page of revisions, not yet declared"
+OPEN_ROUTES: dict[str, str] = {
+    "DELETE /agents/{agent_id}": _DONE,
+    "DELETE /boards/{board_id}": _BOARDS,
+    "DELETE /boards/{board_id}/attachments/{attachment_id}": _DONE,
+    "DELETE /boards/{board_id}/checklist-items/{item_id}": _DONE,
+    "DELETE /boards/{board_id}/checklists/{checklist_id}": _DONE,
+    "DELETE /boards/{board_id}/comments/{comment_id}": _DONE,
+    "DELETE /boards/{board_id}/discussions/{discussion_id}": _THREADS,
+    "DELETE /boards/{board_id}/labels/{label_id}": _DONE,
+    "DELETE /boards/{board_id}/loops/{loop_id}/cards/{card_id}/notes/{note_id}": _DONE,
+    "DELETE /boards/{board_id}/loops/{loop_id}/lists/{list_id}": _DONE,
+    "DELETE /repositories/{repository_id}": _DONE,
+    "DELETE /role-templates/{role_id}": _DONE,
+    "DELETE /templates/{template_id}": _DONE,
+    "GET /boards/{board_id}/actors": _BOARDS,
+    "GET /boards/{board_id}/backups": _BOARDS,
+    "GET /boards/{board_id}/loops/{loop_id}/documents/{kind}/revisions": _LOOP_ACTIONS,
+    "GET /boards/{board_id}/validate": _BOARDS,
+    "POST /auth/logout": _DONE,
+    "POST /auth/password": _DONE,
+    "POST /boards/{board_id}/backups": _BOARDS,
+    "POST /boards/{board_id}/backups/{name}/restore": _BOARDS,
+    "POST /boards/{board_id}/discussions/{discussion_id}/runs": _RUNS,
+    "POST /boards/{board_id}/discussions/{discussion_id}/runs/{run_id}/pause": _RUNS,
+    "POST /boards/{board_id}/discussions/{discussion_id}/runs/{run_id}/resume": _RUNS,
+    "POST /boards/{board_id}/discussions/{discussion_id}/runs/{run_id}/stop": _RUNS,
+    "POST /boards/{board_id}/discussions/{discussion_id}/start": _THREADS,
+    "POST /boards/{board_id}/loops/{loop_id}/cards/{card_id}/confirm": _LOOP_ACTIONS,
+    "POST /boards/{board_id}/loops/{loop_id}/completion": _LOOP_ACTIONS,
+    "POST /boards/{board_id}/loops/{loop_id}/qa/decision": _LOOP_ACTIONS,
+    "POST /boards/{board_id}/migrate": _BOARDS,
+    "POST /credentials/{credential_id}/revoke": _DONE,
+    "POST /users/{user_id}/password": _DONE,
+}
 # The answers SE038 declared: never back on the list.
 DECLARED_IN_SE038 = (
     "loops.GenerationRunOut",
@@ -176,6 +220,11 @@ DECLARED_IN_SE038 = (
     "loops.HistoryDetail",
     "loops.HistoryArtifactOut",
     "subresources.CommentMentionOut",
+    "loops.LoopSummariesOut",
+    "loops.LoopSummaryOut",
+    "loops.LoopTicketCountsOut",
+    "loops.UnreportedTicketOut",
+    "poc_decisions.PocCountsOut",
 )
 
 
@@ -256,6 +305,90 @@ def test_the_answers_declared_in_se038_stay_declared() -> None:
     assert set(DECLARED_IN_SE038) <= answered
     assert not set(DECLARED_IN_SE038) & set(UNDECLARED)
     assert not set(DECLARED_IN_SE038) & set(undeclared_models(_app_routers()))
+
+
+def _opens(annotation: object) -> bool:
+    """Whether ``annotation`` is the open object, or a list, dict, union or ``Annotated`` of one;
+    a model's own fields are the other guard's."""
+    if annotation is OpenObject:
+        return True
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return False
+    return any(_opens(argument) for argument in get_args(annotation))
+
+
+def _answered(model: object) -> object:
+    """What a route answers: its envelope's ``data``, or the whole model without an envelope."""
+    answered: object = model
+    if isinstance(model, type) and issubclass(model, BaseModel):
+        data = model.model_fields.get("data")
+        answered = None if data is None else data.annotation
+    return answered
+
+
+def open_routes(routers: list[APIRouter]) -> list[str]:
+    """``METHOD /path`` of every route that answers an open object: its envelope's ``data``, or
+    its whole answer when it has no envelope."""
+    found: list[str] = []
+    for route in _routes(routers):
+        if _opens(_answered(route.response_model)):
+            found.extend(f"{method} {route.path}" for method in sorted(route.methods or ()))
+    return found
+
+
+def test_no_new_route_answers_an_open_object() -> None:
+    new = sorted(set(open_routes(_app_routers())) - set(OPEN_ROUTES))
+    assert not new, (
+        "These routes answer Envelope[OpenObject], which describes nothing of the answer: give "
+        f"each a DeclaredOutModel of the fields its service answers: {new}"
+    )
+
+
+def test_the_open_routes_list_only_shrinks() -> None:
+    gone = sorted(set(OPEN_ROUTES) - set(open_routes(_app_routers())))
+    assert not gone, f"These routes answer a declared model now: remove them: {gone}"
+
+
+def test_the_loop_summaries_are_described_in_the_openapi_document() -> None:
+    """The route answers a declared model, and the OpenAPI document names its fields, so the
+    web's ``LoopSummaries`` type has something to be checked against."""
+    path = "/boards/{board_id}/loop-summaries"
+    assert f"GET {path}" not in open_routes(_app_routers())
+    document = get_openapi(title="Tralala", version="test", routes=loops.router.routes)
+    schemas = document["components"]["schemas"]
+    assert set(schemas["LoopSummariesOut"]["properties"]) == {
+        "board_id",
+        "workflow_mode",
+        "default_execution_policy",
+        "loops",
+        "count",
+        "unreported",
+        "next_step",
+    }
+    assert "decision_link" in schemas["LoopSummaryOut"]["properties"]
+    assert "by_column" in schemas["LoopTicketCountsOut"]["properties"]
+
+
+def test_the_open_route_guard_flags_an_open_object_and_accepts_a_model() -> None:
+    router = APIRouter()
+
+    @router.get("/open", response_model=Envelope[OpenObject])
+    def open_answer() -> dict[str, object]:
+        return {}
+
+    @router.get("/open-list", response_model=Envelope[list[OpenObject]])
+    def open_list() -> dict[str, object]:
+        return {}
+
+    @router.get("/bare", response_model=OpenObject)
+    def bare_answer() -> dict[str, object]:
+        return {}
+
+    @router.get("/closed", response_model=Envelope[_Closed])
+    def closed_answer() -> dict[str, object]:
+        return {}
+
+    assert open_routes([router]) == ["GET /open", "GET /open-list", "GET /bare"]
 
 
 def test_every_router_module_is_read() -> None:
