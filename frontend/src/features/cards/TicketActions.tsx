@@ -117,10 +117,12 @@ export function TicketActions({
 
 /**
  * The quiet "more" button and the few actions it shows. Escape, a press outside or the focus
- * leaving it (Tab past its last item, Shift+Tab past its button) closes it, as `Menu` closes on
- * Tab, so it never stays drawn over the control the focus moved to. Escape inside it never reaches
- * the dialog around it. Choosing an item gives the focus back to the button before the item runs,
- * so it is not lost with the menu (a dialog the item opens gives it back to the button too).
+ * moving to an element outside it (Tab past its last item, Shift+Tab past its button) closes it, as
+ * `Menu` closes on Tab, so it never stays drawn over the control the focus moved to; a blur that
+ * goes nowhere (a mouse press in Safari, the window losing focus) leaves it open. Escape inside it
+ * never reaches the dialog around it. Choosing an item gives the focus back to the button before
+ * the item runs, so it is not lost with the menu (a dialog the item opens gives it back to the
+ * button too).
  */
 function MoreMenu({ items }: { items: { label: string; onSelect: () => void }[] }) {
   const [open, setOpen] = useState(false);
@@ -151,11 +153,15 @@ function MoreMenu({ items }: { items: { label: string; onSelect: () => void }[] 
     closeToButton();
   }
 
-  /** The focus left the button and the panel: the panel closes. */
+  /**
+   * The focus moved to an element outside the button and the panel: the panel closes. A blur that
+   * goes nowhere (no related target) leaves it open: Safari and Firefox on macOS do not focus a
+   * pressed button, so a press on an item blurs the focused one that way, and closing then would
+   * unmount the item before its click; a press outside is handled by `outside` above.
+   */
   function onBlur(event: FocusEvent<HTMLButtonElement>) {
     const next = event.relatedTarget;
-    if (next instanceof Node && root.current?.contains(next)) return;
-    setOpen(false);
+    if (next instanceof Node && !root.current?.contains(next)) setOpen(false);
   }
 
   return (

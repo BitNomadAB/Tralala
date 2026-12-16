@@ -1,12 +1,12 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TicketActions } from "@/features/cards/TicketActions";
 
 const nothing = () => undefined;
 
 /** A Ticket's actions row, a control before it and one after it, as in the Ticket's view. */
-function renderActions() {
+function renderActions(onAsk: () => void = nothing) {
   render(
     <>
       <button type="button">Title</button>
@@ -20,7 +20,7 @@ function renderActions() {
         onComment={nothing}
         onAddFile={nothing}
         onCopyLink={nothing}
-        onAsk={nothing}
+        onAsk={onAsk}
         onReopen={nothing}
         onArchive={nothing}
       />
@@ -74,5 +74,21 @@ describe("the Ticket's More actions panel", () => {
     await user.tab({ shift: true });
     expect(screen.getByRole("button", { name: "Add file" })).toHaveFocus();
     expect(panel()).toBeNull();
+  });
+
+  it("stays open when the focus goes nowhere, so a press on another item still runs it", async () => {
+    // Safari and Firefox on macOS do not focus a button a mouse presses: pressing an item blurs
+    // the focused one with no related target, and the window losing focus does the same.
+    const onAsk = vi.fn<() => void>();
+    const user = renderActions(onAsk);
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    const first = screen.getByRole("button", { name: "Copy link" });
+    expect(first).toHaveFocus();
+
+    fireEvent.blur(first, { relatedTarget: null });
+    expect(panel()).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Ask the agents" }));
+    expect(onAsk).toHaveBeenCalledTimes(1);
   });
 });
