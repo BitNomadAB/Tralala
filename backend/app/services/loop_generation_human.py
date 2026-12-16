@@ -27,7 +27,14 @@ from ..db.generated.registry import AgentsRow
 from ..schemas.briefs import HumanBrief, RoadmapBrief
 from .loop_documents_human import check_brief
 from .loop_documents_human_limits import BriefRefusal, sign_findings
-from .loop_generation_ask import CompletionCall, RunIds, call_failed, give_up, repair_round
+from .loop_generation_ask import (
+    CompletionCall,
+    RunIds,
+    add_usage,
+    call_failed,
+    give_up,
+    repair_round,
+)
 from .loop_generation_prompts import (
     MAX_OUTPUT_CHARS,
     JsonObject,
@@ -122,6 +129,8 @@ def write_for_people(
     if not outcome["ok"]:
         note(trace, "writing", f"The provider call failed: {outcome['error']}", kind="error")
         return call_failed(outcome)
+    usage: dict[str, int] = {}
+    add_usage(usage, outcome)
     text = outcome["text"]
     repaired = False
     brief: HumanBrief | RoadmapBrief | None = None
@@ -145,6 +154,7 @@ def write_for_people(
         if not outcome["ok"]:
             note(trace, "checking", f"The provider call failed: {outcome['error']}", kind="error")
             return call_failed(outcome)
+        add_usage(usage, outcome)
         text = outcome["text"]
         repaired = True
     if brief is None:  # pragma: no cover - the loop either breaks with a brief or returns
@@ -153,7 +163,7 @@ def write_for_people(
     model = outcome.get("model")
     return Outcome(
         payload={"brief": brief.model_dump(), "repaired": repaired},
-        usage=outcome.get("usage"),
+        usage=usage or None,
         model=model if isinstance(model, str) else None,
     )
 

@@ -791,6 +791,28 @@ def test_invalid_output_is_repaired_by_a_second_call() -> None:
     assert first.response_schema == repair.response_schema == schema
 
 
+def calls_used(prompt: int, completion: int) -> dict[str, JsonValue]:
+    return {
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "total_tokens": prompt + completion,
+    }
+
+
+def test_the_usage_of_a_run_counts_every_repair_call() -> None:
+    w = make(
+        answers=[
+            answer("not json", usage=calls_used(100, 10)),
+            answer('{"not": "the schema"}', usage=calls_used(200, 20)),
+            answer(json.dumps(ANALYSIS), usage=calls_used(300, 30)),
+        ]
+    )
+    start(w)
+    run = w.run()
+    assert (run.status, len(w.provider.calls)) == ("completed", MAX_REPAIRS + 1)
+    assert json.loads(run.usage_json) == calls_used(600, 60)
+
+
 def test_output_still_invalid_after_the_repairs_fails_for_good() -> None:
     w = make(answers=[answer('{"not": "the schema"}')] * (MAX_REPAIRS + 1))
     start(w)
@@ -1667,6 +1689,20 @@ def test_a_brief_that_leaves_a_finding_out_is_sent_back_once_with_its_id() -> No
     assert str(repaired).startswith("The answer broke a rule: finding_ids: no item names F-03")
     assert str(repaired).endswith("asked the model to fix it")
     assert json.loads(w.run().output_json)["repaired"] is True
+
+
+def test_the_usage_of_a_brief_counts_its_repair_call() -> None:
+    w = make(
+        answers=[
+            answer(HALF, usage=calls_used(100, 10)),
+            answer(WRITTEN, usage=calls_used(200, 20)),
+        ]
+    )
+    with_technical_analysis(w)
+    start(w, "analysis_human")
+    run = w.run()
+    assert (run.status, len(w.provider.calls)) == ("completed", 2)
+    assert json.loads(run.usage_json) == calls_used(300, 30)
 
 
 def test_a_brief_whose_text_holds_a_path_fails_after_one_repair_and_the_view_stays() -> None:

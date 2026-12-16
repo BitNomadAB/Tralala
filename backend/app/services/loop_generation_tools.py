@@ -37,6 +37,7 @@ from .loop_generation_ask import (
     MAX_REPAIRS,
     CompletionCall,
     RunIds,
+    add_usage,
     call_failed,
     give_up,
     repair_round,
@@ -336,11 +337,7 @@ class _Reading:
         return Outcome(cancelled=True)
 
     def _count(self, completion: Completion) -> None:
-        usage = completion.get("usage")
-        if isinstance(usage, dict):
-            for key, value in usage.items():
-                if isinstance(value, int) and not isinstance(value, bool):
-                    self.usage[key] = self.usage.get(key, 0) + value
+        add_usage(self.usage, completion)
         model = completion.get("model")
         if isinstance(model, str):
             self.model = model

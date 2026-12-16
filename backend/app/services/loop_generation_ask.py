@@ -204,6 +204,15 @@ def log_face_problems(exc: Exception, ids: RunIds | None, attempt: int) -> int:
     return len(exc.problems)
 
 
+def add_usage(total: dict[str, int], completion: Completion) -> None:
+    """Adds one call's token counts to the run's, so a repair round's call is counted too."""
+    usage = completion.get("usage")
+    if isinstance(usage, dict):
+        for key, value in usage.items():
+            if isinstance(value, int) and not isinstance(value, bool):
+                total[key] = total.get(key, 0) + value
+
+
 def repair_round(
     trace: RunTrace | None, exc: Exception, *, ids: RunIds | None, attempt: int
 ) -> Message:
@@ -267,7 +276,8 @@ def generate(
     if not outcome["ok"]:
         note(trace, "writing", f"The provider call failed: {outcome['error']}", kind="error")
         return call_failed(outcome)
-    usage = outcome.get("usage")
+    usage: dict[str, int] = {}
+    add_usage(usage, outcome)
     model = outcome.get("model")
     model_name = model if isinstance(model, str) else None
     text = outcome["text"]
@@ -276,7 +286,7 @@ def generate(
         try:
             payload = parse_output(purpose, text, labels=context_labels(captured))
             note(trace, "checking", "The answer follows the schema and the rules")
-            return Outcome(payload=payload, usage=usage, model=model_name)
+            return Outcome(payload=payload, usage=usage or None, model=model_name)
         except (ValueError, ValidationError, ValidationFailure) as exc:
             if attempt >= MAX_REPAIRS:
                 return give_up(trace, exc, ids=ids, attempt=attempt + 1)
@@ -291,6 +301,7 @@ def generate(
             if not outcome["ok"]:
                 note(trace, "checking", f"The provider call failed: {outcome['error']}", "error")
                 return call_failed(outcome)
+            add_usage(usage, outcome)
             text = outcome["text"]
     return Outcome(
         error_code="invalid_output",
