@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.services.discussions import requests_agent_reply
+from app.services.discussion_messages import requests_agent_reply
 from app.services.mentions import extract_mentions
 
 MENTION_AGENTS = [

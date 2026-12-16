@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 import json
-import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from typing import TypedDict
 from uuid import uuid4
@@ -32,36 +31,31 @@ from ..schemas.discussions import (
     PrivateDiscussionNamed,
     PrivateParticipantIn,
 )
+from . import discussion_messages
 from .board_work import BoardReach, RouteKey
 from .boards import GLOBAL_BOARD_MISSING
 from .conversation_plain import require_for_you
 from .discussion_answers import read_answer
-from .discussion_closing import CLOSED, close_thread, reopen_thread
+from .discussion_closing import close_thread, reopen_thread
 from .discussion_creation import create_private_thread, create_thread
 from .discussion_editing import (
-    delete_message as soft_delete_message,
-)
-from .discussion_editing import (
     delete_thread as soft_delete_thread,
-)
-from .discussion_editing import (
-    edit_message as update_message,
 )
 from .discussion_editing import (
     edit_thread as update_thread,
 )
 from .discussion_inbox import InboxPage, decided_by, last_reply_by, read_inbox, replies_of
+from .discussion_messages import ref_ticket
 from .discussion_notices import Notices, global_board_id, read_global_notices, read_notices
 from .discussion_parts import (
     BoardChecks,
     RoleSnapshots,
-    human_text,
     installation_names,
     is_global,
     log,
     publish,
     record,
-    resolve_ticket,
+    stored_thread,
 )
 from .discussion_privacy import (
     closed_by_silence,
@@ -72,7 +66,6 @@ from .discussion_privacy import (
     readable,
     signed_in_person,
     silent_before,
-    silent_close,
     thread_reader,
 )
 from .discussion_private_names import resolve_named
@@ -97,17 +90,12 @@ from .discussion_routes import (
     source_of,
 )
 from .discussion_synthesis import latest_answers, positions, read_synthesis
-from .events import HUMAN_REVIEW_COMPLETED, MESSAGE_CREATED, STATUS_CHANGED, EventService
+from .events import HUMAN_REVIEW_COMPLETED, STATUS_CHANGED, EventService
 from .global_roles import read_roles
-from .mentions import extract_mentions
 from .organisation_overview import OrganisationOverview
 from .runs import CLOSED_THREAD_STATUSES, RunEntry, RunService, recent_runs
 
 REVIEW_DECISIONS = {"approve": "approved", "veto": "vetoed", "rework": "rework_requested"}
-# A human message starts one round in these modes; manual threads wait for an explicit run.
-AUTO_RUN_MODES = frozenset({"roundtable", "autonomous"})
-AGENT_TRIGGER = re.compile(r"(?<![\w.-])@agents?\b", re.IGNORECASE)
-
 DiscussionEntry = dict[str, object]
 """A thread as the API answers it: its columns plus counts, the replies anyone but its opener
 wrote (``reply_count``, ``last_reply_by``), its ticket and, in detail, its
@@ -133,38 +121,8 @@ class ReadMarker(TypedDict):
     last_read_at: str
 
 
-def requests_agent_reply(content: str, participants: Sequence[Mapping[str, object]]) -> bool:
-    """`@agents` or a participant's name asks the thread to answer, whatever the mode."""
-    if AGENT_TRIGGER.search(content):
-        return True
-    names = [
-        {"id": str(participant["participant_id"]), "name": str(participant["display_name"])}
-        for participant in participants
-    ]
-    return bool(extract_mentions(content, names))
-
-
 def _new_id() -> str:
     return str(uuid4())
-
-
-def _thread(repos: BoardRepositories, discussion_id: str) -> DiscussionThreadsRow:
-    thread = repos.threads.get(discussion_id)
-    if thread is None:
-        raise NotFound("Discussion not found")
-    return thread
-
-
-def ref_ticket(card: CardsRow | None) -> dict[str, object] | None:
-    """The Ticket a message points at, as the message answers it."""
-    if card is None:
-        return None
-    return {
-        "card_id": card.id,
-        "ticket_key": card.ticket_key,
-        "title": card.title,
-        "loop_id": card.loop_id,
-    }
 
 
 def message_entry(row: DiscussionMessagesRow, ref: CardsRow | None = None) -> dict[str, object]:
@@ -397,7 +355,7 @@ class DiscussionService:
         reach = self.write_reach(actor, board_id)
         now = self._clock()
         with self.store.writer(board_id) as repos:
-            thread = effective(_thread(repos, discussion_id), now)
+            thread = effective(stored_thread(repos, discussion_id), now)
             ensure_may_write(repos, actor, thread, reach)
             if thread.status in CLOSED_THREAD_STATUSES:
                 raise Conflict("Discussion is already closed", details={"status": thread.status})
@@ -477,7 +435,7 @@ class DiscussionService:
         self.board_service.ensure_active(board_id)
         reach = self.write_reach(actor, board_id)
         with self.store.writer(board_id) as repos:
-            ensure_may_write(repos, actor, _thread(repos, discussion_id), reach)
+            ensure_may_write(repos, actor, stored_thread(repos, discussion_id), reach)
             event = reopen_thread(
                 repos,
                 actor,
@@ -521,7 +479,7 @@ class DiscussionService:
         snapshots = joining(reachable_agents(route, overview), present, self.agent.role_snapshot)
         now = self._clock()
         with self.store.writer(board_id) as repos:
-            thread = _thread(repos, discussion_id)
+            thread = stored_thread(repos, discussion_id)
             ensure_may_route(actor, thread)
             source = source_of(actor)
             stored = route_json(route)
@@ -845,7 +803,7 @@ class DiscussionService:
         install_names = installation_names(self) if actor.credential_id is not None else []
         reach = self.write_reach(actor, board_id)
         with self.store.writer(board_id) as repos:
-            thread = _thread(repos, discussion_id)
+            thread = stored_thread(repos, discussion_id)
             ensure_may_write(repos, actor, thread, reach)
             known = [board_name, *install_names, payload.title or thread.title]
             human_set = "human_goal" in payload.model_fields_set
@@ -897,7 +855,7 @@ class DiscussionService:
         self.board_service.ensure_active(board_id)
         reach = self.write_reach(actor, board_id)
         with self.store.writer(board_id) as repos:
-            ensure_may_write(repos, actor, _thread(repos, discussion_id), reach)
+            ensure_may_write(repos, actor, stored_thread(repos, discussion_id), reach)
             recorded = soft_delete_thread(
                 repos,
                 actor,
@@ -920,32 +878,9 @@ class DiscussionService:
     ) -> DiscussionEntry:
         """Edit one live message in a discussion thread."""
         actor.require("discussions:write")
-        board = self.board_service.ensure_active(board_id)
-        board_name = board.name if isinstance(board, BoardsRow) else ""
-        install_names = installation_names(self) if actor.credential_id is not None else []
-        reach = self.write_reach(actor, board_id)
-        with self.store.writer(board_id) as repos:
-            thread = _thread(repos, discussion_id)
-            ensure_may_write(repos, actor, thread, reach)
-            human_content = human_text(
-                actor,
-                payload.human_content,
-                known=[board_name, *install_names, thread.title],
-            )
-            recorded = update_message(
-                repos,
-                actor,
-                discussion_id,
-                message_id,
-                content=payload.content,
-                human_content=human_content,
-                keep_human_content=False,
-                now=self._clock(),
-                new_id=self._new_id,
-                events=self.events,
-            )
-        publish(self, board_id, *recorded)
-        return self.get(board_id, discussion_id, reader=actor)
+        return discussion_messages.edit_message(
+            self, actor, board_id, discussion_id, message_id, payload
+        )
 
     def delete_message(
         self,
@@ -956,21 +891,7 @@ class DiscussionService:
     ) -> DiscussionEntry:
         """Soft-delete one live message in a discussion thread."""
         actor.require("discussions:write")
-        self.board_service.ensure_active(board_id)
-        reach = self.write_reach(actor, board_id)
-        with self.store.writer(board_id) as repos:
-            ensure_may_write(repos, actor, _thread(repos, discussion_id), reach)
-            recorded = soft_delete_message(
-                repos,
-                actor,
-                discussion_id,
-                message_id,
-                now=self._clock(),
-                new_id=self._new_id,
-                events=self.events,
-            )
-        publish(self, board_id, *recorded)
-        return self.get(board_id, discussion_id, reader=actor)
+        return discussion_messages.delete_message(self, actor, board_id, discussion_id, message_id)
 
     def add_message(
         self,
@@ -985,134 +906,4 @@ class DiscussionService:
         ``403 routed_elsewhere`` (``discussion_route_access``), and a private thread the actor may
         not read is ``404``, as a thread that does not exist (``discussion_privacy``)."""
         actor.require("discussions:write")
-        board = self.board_service.ensure_active(board_id)
-        board_name = board.name if isinstance(board, BoardsRow) else ""
-        install_names = installation_names(self) if actor.credential_id is not None else []
-        reach = self.write_reach(actor, board_id)
-        now = self._clock()
-        with self.store.writer(board_id) as repos:
-            thread = _thread(repos, discussion_id)
-            ensure_may_write(repos, actor, thread, reach)
-            # A private thread whose silence ran out is closed from then on: the close is written
-            # now, before the message, so the message is a comment after it and the thread stays
-            # closed although the message makes it active again.
-            silenced = silent_close(thread, now)
-            if silenced is not None:
-                repos.threads.close_silently(discussion_id, closed_at=silenced)
-                thread = effective(thread, now)
-            if payload.parent_message_id and not repos.messages.belongs(
-                payload.parent_message_id, discussion_id
-            ):
-                raise ValidationFailure("Parent message does not belong to this discussion")
-            ref = resolve_ticket(repos, payload.ticket) if payload.ticket else None
-            human_content = human_text(
-                actor,
-                payload.human_content,
-                known=[
-                    board_name,
-                    *install_names,
-                    thread.title,
-                    ref.title if ref is not None else "",
-                ],
-            )
-            closed = thread.status == CLOSED
-            message_id = self._new_id()
-            repos.messages.add(
-                DiscussionMessagesRow(
-                    id=message_id,
-                    discussion_id=discussion_id,
-                    parent_message_id=payload.parent_message_id,
-                    author_actor_id=actor.actor_id,
-                    author_type=actor.actor_type,
-                    author_name=actor.actor_name,
-                    author_role=None,
-                    content=payload.content,
-                    status="posted",
-                    model=None,
-                    created_at=now,
-                    deleted_at=None,
-                    round_number=0,
-                    content_sha256=None,
-                    answer_json="{}",
-                    after_closed=int(closed),
-                    ref_card_id=ref.id if ref is not None else None,
-                    human_content=human_content,
-                    edited_at=None,
-                )
-            )
-            # A closed thread keeps its status: only an open one becomes ``discussing``.
-            repos.threads.note_message(discussion_id, now=now)
-            log(
-                self,
-                repos,
-                actor,
-                "discussion.message_posted",
-                thread,
-                {"discussion_id": discussion_id, "message_id": message_id},
-                now,
-            )
-            participants: list[Mapping[str, object]] = [
-                {"participant_id": row.participant_id, "display_name": row.display_name}
-                for row in repos.participants.for_thread(discussion_id)
-            ]
-            message_event = record(
-                self,
-                repos,
-                discussion_id,
-                MESSAGE_CREATED,
-                {
-                    "message_id": message_id,
-                    "parent_message_id": payload.parent_message_id,
-                    "author_actor_id": actor.actor_id,
-                    "author_type": actor.actor_type,
-                    "author_name": actor.actor_name,
-                    "content": payload.content,
-                    "human_content": human_content,
-                    "after_closed": closed,
-                    "ref_ticket": ref_ticket(ref),
-                },
-                actor,
-            )
-        publish(self, board_id, message_event)
-        auto_run = (
-            "thread_closed"
-            if closed
-            else self._auto_run(
-                actor, board_id, discussion_id, thread.mode, payload.content, participants
-            )
-        )
-        detail = self.get(board_id, discussion_id, reader=actor)
-        detail["auto_run"] = auto_run
-        return detail
-
-    def _auto_run(
-        self,
-        actor: ActorContext,
-        board_id: str,
-        discussion_id: str,
-        mode: str,
-        content: str,
-        participants: Sequence[Mapping[str, object]],
-    ) -> str | None:
-        """Answer a human message automatically when the thread asks for it.
-
-        In roundtable/autonomous threads every human message starts one background round. In a
-        manual thread the message must opt in with `@agents` or a participant's name. One round is
-        the least surprising spend; a thread that is closed or already running keeps the message,
-        and the post itself never fails because no run could be started. Returns what happened so
-        the client can explain a skipped answer.
-        """
-        if not actor.is_user:
-            return None
-        if mode not in AUTO_RUN_MODES and not requests_agent_reply(content, participants):
-            return None
-        try:
-            self.runs.start(
-                actor, board_id, discussion_id, rounds=1, autonomous=False, background=True
-            )
-        except Conflict as exc:
-            details: Mapping[str, object] = exc.details or {}
-            return "already_running" if details.get("run_id") else "thread_closed"
-        except ValidationFailure:
-            return "no_participants"
-        return "started"
+        return discussion_messages.add_message(self, actor, board_id, discussion_id, payload)

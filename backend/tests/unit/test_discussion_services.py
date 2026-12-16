@@ -20,11 +20,11 @@ from app.schemas.discussions import DiscussionCreate, DiscussionMessageCreate, D
 from app.services.agents import AgentService, RoleSnapshot
 from app.services.board_work import BoardWorkService
 from app.services.discussion_ask import AnswerCall
+from app.services.discussion_messages import requests_agent_reply
 from app.services.discussion_route_access import WriteReach
 from app.services.discussions import (
     DiscussionService,
     RoleSnapshots,
-    requests_agent_reply,
 )
 from app.services.events import (
     AGENT_FAILED,

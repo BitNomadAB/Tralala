@@ -1,7 +1,12 @@
 """The discussion service keeps each kind of work in one place.
 
 A thread row is built once, by the builder every way of opening a thread calls, so a change to a
-thread's fields is made once (``discussion_rows.new_thread_row``).
+thread's fields is made once (``discussion_rows.new_thread_row``). A message row is built in that
+module too, whoever writes the message (a person, an agent's answer, an agent that could not
+answer), so a message's fields are set in one place.
+
+``DiscussionService`` is the facade: its message methods check the actor's scope and hand the work
+to ``discussion_messages`` in one call, so the work on a message is read and changed there.
 
 Each guard is a function over source text, with fixtures that prove it fails.
 """
@@ -15,6 +20,8 @@ import pytest
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 APP = BACKEND_ROOT / "app"
+FACADE = APP / "services" / "discussions.py"
+MESSAGE_METHODS = ("add_message", "edit_message", "delete_message")
 
 
 def _modules() -> list[Path]:
@@ -56,3 +63,98 @@ def test_a_thread_row_is_built_once_in_one_module() -> None:
 )
 def test_the_construction_count_reads_calls_only(source: str, expected: int) -> None:
     assert constructions(source, "DiscussionThreadsRow") == expected
+
+
+def test_a_message_row_is_built_in_one_module() -> None:
+    assert set(built_in("DiscussionMessagesRow")) == {"app/services/discussion_rows.py"}
+
+
+def _is_docstring(statement: ast.stmt) -> bool:
+    return (
+        isinstance(statement, ast.Expr)
+        and isinstance(statement.value, ast.Constant)
+        and isinstance(statement.value.value, str)
+    )
+
+
+def _is_scope_check(statement: ast.stmt) -> bool:
+    """``actor.require("<scope>")``, the opening check the worker catalogue reads."""
+    return (
+        isinstance(statement, ast.Expr)
+        and isinstance(statement.value, ast.Call)
+        and isinstance(statement.value.func, ast.Attribute)
+        and statement.value.func.attr == "require"
+    )
+
+
+def delegates(function: ast.FunctionDef, module: str) -> bool:
+    """Whether the body, after its docstring and its opening scope checks, is one ``return
+    <module>.<the method's name>(...)``."""
+    body = list(function.body)
+    if body and _is_docstring(body[0]):
+        body = body[1:]
+    while body and _is_scope_check(body[0]):
+        body = body[1:]
+    if len(body) != 1 or not isinstance(body[0], ast.Return):
+        return False
+    call = body[0].value
+    return (
+        isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Attribute)
+        and isinstance(call.func.value, ast.Name)
+        and call.func.value.id == module
+        and call.func.attr == function.name
+    )
+
+
+def not_delegating(source: str, owner: str, methods: tuple[str, ...], module: str) -> list[str]:
+    """The ``methods`` of the class ``owner`` in ``source`` that do more than hand the work to
+    ``module``, or that the class lacks."""
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.ClassDef) and node.name == owner:
+            found = {
+                item.name: item for item in node.body if isinstance(item, ast.FunctionDef)
+            }
+            return [
+                name
+                for name in methods
+                if name not in found or not delegates(found[name], module)
+            ]
+    return list(methods)
+
+
+def test_the_message_methods_hand_their_work_to_the_messages_module() -> None:
+    source = FACADE.read_text(encoding="utf-8")
+    assert not_delegating(
+        source, "DiscussionService", MESSAGE_METHODS, "discussion_messages"
+    ) == []
+
+
+_DELEGATING = (
+    "class S:\n"
+    "    def add_message(self, actor, payload):\n"
+    "        \"\"\"Post a message.\"\"\"\n"
+    "        actor.require(\"discussions:write\")\n"
+    "        return discussion_messages.add_message(self, actor, payload)\n"
+)
+
+
+def test_the_delegation_guard_accepts_a_single_handing_call() -> None:
+    assert not_delegating(_DELEGATING, "S", ("add_message",), "discussion_messages") == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _DELEGATING.replace("discussion_messages.add_message", "discussion_messages.post"),
+        _DELEGATING.replace("return discussion_messages", "return other"),
+        _DELEGATING.replace(
+            "        return", "        self.board_service.ensure_active(board_id)\n        return"
+        ),
+        _DELEGATING.replace("return discussion_messages.", "discussion_messages."),
+        _DELEGATING.replace("add_message", "edit_message"),
+        "class T:\n" + _DELEGATING.split("\n", 1)[1],
+    ],
+)
+def test_the_delegation_guard_flags_a_method_that_does_the_work(source: str) -> None:
+    assert not_delegating(source, "S", ("add_message",), "discussion_messages") == ["add_message"]

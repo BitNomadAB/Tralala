@@ -1,9 +1,10 @@
-"""The rows a new discussion thread starts with, built in one place.
+"""The rows of a discussion thread and its messages, built in one place.
 
 Every way of opening a thread (on a Ticket, on the board, on the global board, a private one)
 writes its thread row through ``new_thread_row`` and its question through ``opening_message_row``,
-so a change to a thread's fields is made once. The module imports only the generated rows, so the
-round engine may build its rows here too without an import cycle.
+so a change to a thread's fields is made once. Every message is built here too: a person's
+(``posted_message_row``) and an agent's in a round (``agent_message_row``). The module imports
+only the generated rows, so the round engine builds its rows here without an import cycle.
 """
 
 from __future__ import annotations
@@ -71,10 +72,37 @@ def opening_message_row(
     now: str,
 ) -> DiscussionMessagesRow:
     """The thread's question, the first message, posted by its opener."""
+    return posted_message_row(
+        actor,
+        message_id=message_id,
+        discussion_id=discussion_id,
+        parent_message_id=None,
+        content=content,
+        after_closed=False,
+        ref_card_id=ref_card_id,
+        human_content=human_content,
+        now=now,
+    )
+
+
+def posted_message_row(
+    actor: ActorContext,
+    *,
+    message_id: str,
+    discussion_id: str,
+    parent_message_id: str | None,
+    content: str,
+    after_closed: bool,
+    ref_card_id: str | None,
+    human_content: str | None,
+    now: str,
+) -> DiscussionMessagesRow:
+    """A message the actor posts now, outside a round; ``after_closed`` when the thread was
+    closed, so it is a comment after the close."""
     return DiscussionMessagesRow(
         id=message_id,
         discussion_id=discussion_id,
-        parent_message_id=None,
+        parent_message_id=parent_message_id,
         author_actor_id=actor.actor_id,
         author_type=actor.actor_type,
         author_name=actor.actor_name,
@@ -87,8 +115,48 @@ def opening_message_row(
         round_number=0,
         content_sha256=None,
         answer_json="{}",
-        after_closed=0,
+        after_closed=int(after_closed),
         ref_card_id=ref_card_id,
         human_content=human_content,
+        edited_at=None,
+    )
+
+
+def agent_message_row(
+    *,
+    message_id: str,
+    discussion_id: str,
+    participant_id: str,
+    name: str,
+    role: str | None,
+    content: str,
+    status: str,
+    model: str | None,
+    round_number: int,
+    content_sha256: str | None,
+    answer_json: str,
+    now: str,
+) -> DiscussionMessagesRow:
+    """What a participant agent wrote in a round: its answer, or the entry that says it could not
+    answer."""
+    return DiscussionMessagesRow(
+        id=message_id,
+        discussion_id=discussion_id,
+        parent_message_id=None,
+        author_actor_id=participant_id,
+        author_type="agent",
+        author_name=name,
+        author_role=role,
+        content=content,
+        status=status,
+        model=model,
+        created_at=now,
+        deleted_at=None,
+        round_number=round_number,
+        content_sha256=content_sha256,
+        answer_json=answer_json,
+        after_closed=0,
+        ref_card_id=None,
+        human_content=None,
         edited_at=None,
     )

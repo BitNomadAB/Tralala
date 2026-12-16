@@ -1,10 +1,11 @@
 """What the discussion service shares with the parts it hands its work to.
 
 ``DiscussionService`` (``discussions``) is the facade every interface calls; the work behind some
-of its methods lives in sibling modules (``discussion_creation``), which read the service's own
-parts through ``DiscussionHost`` while they run, so a part the service holds is the one they use.
-The helpers here record and publish a thread's events, write its activity and check the text a
-key writes for people, the same way for the facade and for each part.
+of its methods lives in sibling modules (``discussion_creation``, ``discussion_messages``), which
+read the service's own parts through ``DiscussionHost`` while they run, so a part the service
+holds is the one they use. The helpers here record and publish a thread's events, write its
+activity and check the text a key writes for people, the same way for the facade and for each
+part.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Protocol
 
 from ..core.context import ActorContext
-from ..core.errors import ValidationFailure
+from ..core.errors import NotFound, ValidationFailure
 from ..db.generated.board import CardsRow, DiscussionThreadsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.registry import RegistryUnitOfWork
@@ -149,6 +150,14 @@ def human_text(actor: ActorContext, text: str | None, *, known: Sequence[str]) -
     if text is None:
         return None
     return text.strip() or None
+
+
+def stored_thread(repos: BoardRepositories, discussion_id: str) -> DiscussionThreadsRow:
+    """The thread as it is stored; one that does not exist is ``404``."""
+    thread = repos.threads.get(discussion_id)
+    if thread is None:
+        raise NotFound("Discussion not found")
+    return thread
 
 
 def resolve_ticket(repos: BoardRepositories, reference: str) -> CardsRow:
