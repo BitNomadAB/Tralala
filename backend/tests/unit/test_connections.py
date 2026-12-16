@@ -415,6 +415,31 @@ def test_only_the_pinned_client_and_the_fixed_github_host_open_http_clients() ->
     }
 
 
+def reaches_an_endpoint(node: ast.AST) -> bool:
+    """A use of ``endpoint_client`` (called, imported or passed on) or a chat-completion path."""
+    if isinstance(node, ast.Name):
+        return node.id == "endpoint_client"
+    if isinstance(node, ast.Attribute):
+        return node.attr == "endpoint_client"
+    if isinstance(node, ast.alias):
+        return node.name == "endpoint_client"
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return "/chat/completions" in node.value
+    return False
+
+
+def test_only_the_gateway_and_the_probes_use_the_endpoint_client() -> None:
+    app = Path(connections.__file__).resolve().parents[1]
+    users = {
+        source.relative_to(app).as_posix()
+        for source in app.rglob("*.py")
+        if any(map(reaches_an_endpoint, ast.walk(ast.parse(source.read_text(encoding="utf-8")))))
+    }
+    # A model call goes through runtime.call_completion, which seals the key, classes the errors
+    # and reports the usage and the model; connections only probes an endpoint.
+    assert users == {"services/connections.py", "services/runtime.py"}
+
+
 def test_each_name_has_its_own_connection_pool_and_closing_closes_them() -> None:
     upstream = Upstream()
     with client(upstream) as pinned:
