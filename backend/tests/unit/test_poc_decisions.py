@@ -425,11 +425,24 @@ def test_a_record_other_work_builds_on_is_due_once_the_phase_of_its_ticket_is_co
 def test_the_board_marks_feed_the_loop_summary_in_one_read(settings: Settings) -> None:
     world = poc_world(settings)
     world.service.record(KEY, BOARD_ID, LOOP, missing())
-    marks = world.service.board_marks(KEY, BOARD_ID)
+    marks = world.service.board_marks(KEY, BOARD_ID, [LOOP])
     assert list(marks) == [LOOP]
     assert [(mark.kind, mark.status, mark.built_on) for mark in marks[LOOP]] == [
         ("missing", "open", False)
     ]
+
+
+def test_the_board_marks_read_only_the_loops_asked_for(settings: Settings) -> None:
+    # A summary of the open Loops never reads the records of the others, however many there are.
+    world = poc_world(settings)
+    world.service.record(KEY, BOARD_ID, LOOP, missing())
+    world.service.record(KEY, BOARD_ID, OTHER_LOOP, missing())
+    assert list(world.service.board_marks(KEY, BOARD_ID, [OTHER_LOOP])) == [OTHER_LOOP]
+    assert list(world.service.board_marks(KEY, BOARD_ID, [LOOP, OTHER_LOOP])) == [
+        LOOP,
+        OTHER_LOOP,
+    ]
+    assert world.service.board_marks(KEY, BOARD_ID, []) == {}
 
 
 # --- answering -----------------------------------------------------------------------------------

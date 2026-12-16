@@ -389,7 +389,7 @@ def loop_summaries(
     include_completed = args.get("include_completed") is True or stage in _FINISHED
     loops = services.loop.list(board_id, include_completed=include_completed, stage=stage)
     public_url = services.settings.public_url
-    marks = services.poc_decisions.board_marks(actor, board_id)
+    marks = services.poc_decisions.board_marks(actor, board_id, [entry["id"] for entry in loops])
     rows = [
         loop_row(
             entry,

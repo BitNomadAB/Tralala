@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from sqlalchemy import text
+from collections.abc import Collection
+
+from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Connection
 
 from ...core import sql
@@ -19,8 +21,8 @@ _BY_KEY_ANY_CASE = text(f"{_DECISION} WHERE key = :key COLLATE NOCASE")
 _FOR_LOOP = text(f"{_DECISION} WHERE loop_id = :loop_id ORDER BY sequence")
 _MARKS = text(
     "SELECT loop_id, card_id, kind, status, builds_on <> '' AS built_on FROM poc_decisions"
-    " ORDER BY loop_id, sequence"
-)
+    " WHERE loop_id IN :loop_ids ORDER BY loop_id, sequence"
+).bindparams(bindparam("loop_ids", expanding=True))
 _ADD = text(
     "INSERT INTO poc_decisions (id, loop_id, card_id, sequence, key, kind, title, chosen, reason,"
     " alternative, change_path, missing, builds_on, details, status, feedback, feedback_card_id,"
@@ -57,8 +59,10 @@ class SqlPocDecisionRepository:
         result = self._connection.execute(_FOR_LOOP, {"loop_id": loop_id}).mappings()
         return [PocDecisionsRow.from_mapping(row) for row in result]
 
-    def marks(self) -> list[PocDecisionMark]:
-        result = self._connection.execute(_MARKS).mappings()
+    def marks(self, loop_ids: Collection[str]) -> list[PocDecisionMark]:
+        if not loop_ids:
+            return []
+        result = self._connection.execute(_MARKS, {"loop_ids": list(loop_ids)}).mappings()
         return [
             PocDecisionMark(
                 loop_id=values.text(row, "loop_id"),

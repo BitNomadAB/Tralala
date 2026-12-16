@@ -3,6 +3,7 @@ summaries use them."""
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -50,9 +51,9 @@ class PocDecisionRepository(Protocol):
         """The Loop's records by sequence, answered ones included."""
         ...
 
-    def marks(self) -> list[PocDecisionMark]:
-        """Every record on the board, by Loop and sequence, as a Loop summary counts them: one
-        read for every Loop."""
+    def marks(self, loop_ids: Collection[str]) -> list[PocDecisionMark]:
+        """The records of those Loops, by Loop and sequence, as a Loop summary counts them: one
+        read for every Loop shown, and none of a Loop that is not."""
         ...
 
     def add(self, row: PocDecisionsRow) -> None: ...
