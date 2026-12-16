@@ -697,7 +697,28 @@ class QaDecision(StrictModel):
     idempotency_key: Annotated[str, Field(max_length=200)] | None = None
 
 
-class QaCycleOut(OutModel):
+class QaResultOut(DeclaredOutModel):
+    """One QA result of a cycle: the fields ``QaResultEntry`` gives, no other."""
+
+    id: str
+    cycle_id: str
+    scenario_id: str
+    status: str
+    reason: str = ""
+    evidence: str = ""
+    actor_id: str
+    actor_type: str
+    actor_name: str
+    tested_baseline: str = ""
+    instruction_revision: int = 0
+    disposition_approved_by_actor_id: str | None = None
+    disposition_note: str = ""
+    created_at: str
+
+
+class QaCycleOut(DeclaredOutModel):
+    """A QA cycle: the fields ``serialize_cycle`` gives (``QaCycleEntry``), no other."""
+
     id: str
     loop_id: str
     cycle_number: int
@@ -705,13 +726,15 @@ class QaCycleOut(OutModel):
     card_id: str | None = None
     instruction_revision: int = 0
     delivery_baseline: str = ""
+    generation_run_id: str | None = None
     ai_instructions: dict[str, object] = Field(default_factory=dict)
     human_instructions: dict[str, object] = Field(default_factory=dict)
-    results: list[dict[str, object]] = Field(default_factory=list[dict[str, object]])
+    results: list[QaResultOut] = Field(default_factory=list[QaResultOut])
     attestation: dict[str, object] = Field(default_factory=dict)
     created_at: str
     updated_at: str
     decided_at: str | None = None
+    decided_by_actor_id: str | None = None
     decision_note: str = ""
 
 

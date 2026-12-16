@@ -49,6 +49,7 @@ from .loop_links import LoopWorkflowLinks
 from .loop_qa_cycles import (
     QA_PHASE_NAME,
     Entry,
+    QaCycleEntry,
     active_cycle,
     cycle_by_id,
     delivery_baseline,
@@ -471,7 +472,8 @@ class LoopQaService:
         self._request_instructions(actor, board_id, loop_id)
         with self.store.reader(board_id) as repos:
             loop = require_loop(repos, loop_id)
-            result = self._latest_entry(repos, loop_id)
+            # The cycle as the QA route answers it, and what the acceptance adds to it.
+            result: Entry = dict(self._latest_entry(repos, loop_id))
             result["finalized"] = False
             result["stage"] = loop.stage
             result["unplanned_open"] = unplanned_open
@@ -689,7 +691,7 @@ class LoopQaService:
 
     def submit_instructions(
         self, actor: ActorContext, board_id: str, loop_id: str, payload: QaInstructions
-    ) -> Entry:
+    ) -> QaCycleEntry:
         """A human or an external agent may supply the scenario set without a provider."""
         actor.require("loops:generate")
         self.board_service.ensure_active(board_id)
@@ -719,7 +721,7 @@ class LoopQaService:
         board_id: str,
         loop_id: str,
         payload: QaResultSubmission,
-    ) -> Entry:
+    ) -> QaCycleEntry:
         actor.require("loops:write")
         self.board_service.ensure_active(board_id)
         with self.store.writer(board_id) as repos:
@@ -907,18 +909,18 @@ class LoopQaService:
 
     _serialize_cycle = staticmethod(serialize_cycle)
 
-    def _latest_entry(self, repos: BoardRepositories, loop_id: str) -> Entry:
+    def _latest_entry(self, repos: BoardRepositories, loop_id: str) -> QaCycleEntry:
         entry = self.cycle_for(repos, loop_id)
         if entry is None:
             raise NotFound("This Loop has no QA cycle", code="qa_incomplete")
         return entry
 
-    def cycle(self, board_id: str, loop_id: str) -> Entry:
+    def cycle(self, board_id: str, loop_id: str) -> QaCycleEntry:
         with self.store.reader(board_id) as repos:
             require_loop(repos, loop_id)
             return self._latest_entry(repos, loop_id)
 
-    def cycle_for(self, repos: BoardRepositories, loop_id: str) -> Entry | None:
+    def cycle_for(self, repos: BoardRepositories, loop_id: str) -> QaCycleEntry | None:
         cycles = repos.qa.cycles(loop_id)
         return self._serialize_cycle(repos, cycles[-1]) if cycles else None
 

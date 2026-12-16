@@ -10,10 +10,12 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
-from app.db.generated.board import LoopGenerationRunsRow
+from app.db.generated.board import LoopGenerationRunsRow, LoopQaCyclesRow, LoopQaResultsRow
 from app.schemas.common import DeclaredOutModel
-from app.schemas.loops import GenerationRunOut
+from app.schemas.loops import GenerationRunOut, QaCycleOut, QaResultOut
 from app.services.loop_generation_runs import GenerationRunEntry, serialize_run
+from app.services.loop_qa_cycles import QaCycleEntry, QaResultEntry, serialize_cycle
+from tests.unit.fakes.board import BOARD_ID, BoardState, FakeBoardUnitOfWork
 
 SECRET = "an internal column nobody declared"
 
@@ -93,3 +95,123 @@ def test_the_generation_run_model_declares_every_answered_field() -> None:
     assert set(GenerationRunOut.model_fields) == set(GenerationRunEntry.__required_keys__)
     answered = GenerationRunOut.model_validate({**serialize_run(_run()), "internal_note": SECRET})
     assert "internal_note" not in answered.model_dump()
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _WiderCycle(LoopQaCyclesRow):
+    internal_note: str = SECRET
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _WiderResult(LoopQaResultsRow):
+    internal_note: str = SECRET
+
+
+def _cycle() -> _WiderCycle:
+    return _WiderCycle(
+        id="cycle-1",
+        loop_id="loop-1",
+        cycle_number=1,
+        status="decided",
+        card_id="card-1",
+        ai_instructions_json=json.dumps({"markdown": "AI steps"}),
+        human_instructions_json=json.dumps({"markdown": "Human steps"}),
+        instruction_revision=2,
+        delivery_baseline="[]",
+        generation_run_id="run-1",
+        attestation_json=json.dumps({"checked": True}),
+        created_at="2026-12-16T10:00:00Z",
+        updated_at="2026-12-16T10:00:01Z",
+        decided_at="2026-12-16T10:00:02Z",
+        decided_by_actor_id="actor-1",
+        decision_note="Fine",
+    )
+
+
+def _result() -> _WiderResult:
+    return _WiderResult(
+        id="result-1",
+        cycle_id="cycle-1",
+        scenario_id="S1",
+        status="passed",
+        reason="",
+        evidence="It works",
+        actor_id="actor-2",
+        actor_type="agent",
+        actor_name="Tester",
+        tested_baseline="abc",
+        instruction_revision=2,
+        disposition_approved_by_actor_id=None,
+        disposition_note="",
+        created_at="2026-12-16T10:00:01Z",
+    )
+
+
+def _cycle_answer() -> QaCycleEntry:
+    state = BoardState(qa_cycles={"cycle-1": _cycle()}, qa_results=[_result()])
+    with FakeBoardUnitOfWork(state).reader(BOARD_ID) as repos:
+        return serialize_cycle(repos, _cycle())
+
+
+def test_a_qa_cycle_answers_exactly_its_declared_fields() -> None:
+    answer = _cycle_answer()
+
+    assert set(answer) == set(QaCycleEntry.__required_keys__)
+    assert "internal_note" not in answer
+    assert SECRET not in json.dumps(answer)
+
+
+def test_a_qa_result_answers_exactly_its_declared_fields() -> None:
+    [result] = _cycle_answer()["results"]
+
+    assert set(result) == set(QaResultEntry.__required_keys__)
+    assert "internal_note" not in result
+
+
+def test_a_qa_cycle_keeps_every_field_it_answered_before() -> None:
+    answer = _cycle_answer()
+
+    assert set(answer) == {
+        "id",
+        "loop_id",
+        "cycle_number",
+        "status",
+        "card_id",
+        "instruction_revision",
+        "delivery_baseline",
+        "generation_run_id",
+        "created_at",
+        "updated_at",
+        "decided_at",
+        "decided_by_actor_id",
+        "decision_note",
+        "ai_instructions",
+        "human_instructions",
+        "attestation",
+        "results",
+    }
+    assert answer["ai_instructions"] == {"markdown": "AI steps"}
+    assert answer["attestation"] == {"checked": True}
+    assert set(answer["results"][0]) == {
+        "id",
+        "cycle_id",
+        "scenario_id",
+        "status",
+        "reason",
+        "evidence",
+        "actor_id",
+        "actor_type",
+        "actor_name",
+        "tested_baseline",
+        "instruction_revision",
+        "disposition_approved_by_actor_id",
+        "disposition_note",
+        "created_at",
+    }
+
+
+def test_the_qa_models_declare_every_answered_field() -> None:
+    assert issubclass(QaCycleOut, DeclaredOutModel)
+    assert issubclass(QaResultOut, DeclaredOutModel)
+    assert set(QaCycleOut.model_fields) == set(QaCycleEntry.__required_keys__)
+    assert set(QaResultOut.model_fields) == set(QaResultEntry.__required_keys__)
