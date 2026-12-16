@@ -197,6 +197,7 @@ function LoopContent({ boardId, loopId }: { boardId: string; loopId: string }) {
               filters={filters}
               onFiltersChange={setFilters}
               matchCount={cards.matchCount}
+              matchShown={cards.matchShown}
               searchError={cards.searchError}
             />
             <LoopKanban
@@ -205,6 +206,7 @@ function LoopContent({ boardId, loopId }: { boardId: string; loopId: string }) {
               lists={lists}
               listsPending={!answered(listsQuery)}
               cardsByList={cards.cardsByList}
+              totalsByList={cards.totalsByList}
               pendingLists={cards.pendingLists}
               matchingIds={cards.matchingIds}
               filtering={cards.filtering}

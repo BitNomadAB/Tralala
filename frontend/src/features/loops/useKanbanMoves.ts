@@ -9,6 +9,7 @@ import type { BoardList, Card } from "@/lib/types";
 import { menuMoveText } from "./kanbanAnnouncements";
 import { columnIndex, restoreIndex, type CardTarget } from "./kanbanMoves";
 import { LIST_LIMIT } from "./loopUi";
+import type { ColumnPage } from "./useLoopCards";
 
 /** Which of a card's controls takes the focus once the card shows at its new place. */
 export type CardControl = "grip" | "actions";
@@ -195,11 +196,16 @@ export function useKanbanMoves({
     // below is written over that; the card shows at its new place in the same render.
     void queryClient.cancelQueries({ queryKey: sourceKey, exact: true });
     void queryClient.cancelQueries({ queryKey: targetKey, exact: true });
-    queryClient.setQueryData<Card[]>(sourceKey, sourceCards);
-    queryClient.setQueryData<Card[]>(targetKey, () => {
+    // A column's answer is its cards and how many it holds (`useLoopCards`): the card leaves one
+    // count and joins the other, which is the same column's when it only moves within it.
+    queryClient.setQueryData<ColumnPage>(sourceKey, (page) => ({
+      items: sourceCards,
+      total: (page?.total ?? sourceCards.length + 1) - 1,
+    }));
+    queryClient.setQueryData<ColumnPage>(targetKey, (page) => {
       const next = [...targetCards];
       next.splice(target.index, 0, { ...card, list_id: target.listId });
-      return next;
+      return { items: next, total: (page?.total ?? targetCards.length) + 1 };
     });
     if (options.announce) {
       announce(menuMoveText(state, card, target, filtered));

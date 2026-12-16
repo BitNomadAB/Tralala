@@ -109,6 +109,19 @@ export const cardsApi = {
     );
   },
 
+  /** One page of a column's cards and `total`, how many the same filters find. */
+  async listCardPage(
+    boardId: string,
+    loopId: string,
+    params: { list_id: string; limit: number },
+  ): Promise<{ items: Card[]; total: number }> {
+    const query = new URLSearchParams({ list_id: params.list_id, limit: String(params.limit) });
+    const result = await request<Card[]>(
+      `/boards/${boardId}/loops/${loopId}/cards?${query.toString()}`,
+    );
+    return { items: result.data, total: result.meta?.total ?? result.data.length };
+  },
+
   async searchCards(
     boardId: string,
     loopId: string,

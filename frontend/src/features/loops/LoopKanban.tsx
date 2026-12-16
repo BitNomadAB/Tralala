@@ -16,6 +16,7 @@ import { Placeholder, QuietPlaceholder, SkeletonColumns } from "@/components/ui/
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
+import { shownOf } from "@/lib/shownOf";
 import type { BoardList, Card } from "@/lib/types";
 import { dragData } from "./dragData";
 import { KANBAN_INSTRUCTIONS, kanbanAnnouncements } from "./kanbanAnnouncements";
@@ -27,6 +28,7 @@ import { useKanbanMoves } from "./useKanbanMoves";
 
 /** No column waits for its cards. */
 const NONE_PENDING: ReadonlySet<string> = new Set();
+const NO_TOTALS: Readonly<Record<string, number>> = {};
 
 /**
  * The Loop's columns with drag and drop: a card moves between columns optimistically, a column moves
@@ -47,6 +49,7 @@ export function LoopKanban({
   lists,
   listsPending = false,
   cardsByList,
+  totalsByList = NO_TOTALS,
   pendingLists = NONE_PENDING,
   matchingIds,
   filtering = false,
@@ -65,6 +68,8 @@ export function LoopKanban({
   /** The columns have not answered yet. */
   listsPending?: boolean | undefined;
   cardsByList: Record<string, Card[]>;
+  /** How many cards each column holds as the server counts them; more than it sent when cut. */
+  totalsByList?: Readonly<Record<string, number>> | undefined;
   /** The columns whose cards have not answered yet. */
   pendingLists?: ReadonlySet<string> | undefined;
   matchingIds: ReadonlySet<string> | null;
@@ -212,11 +217,15 @@ export function LoopKanban({
               ? allCards.filter((card) => matchingIds.has(card.id))
               : allCards;
             const focusCard = moves.cardFocus?.listId === list.id ? moves.cardFocus : null;
+            // A filter counts what it shows; otherwise the column says how many it holds.
+            const total = totalsByList[list.id] ?? allCards.length;
             return (
               <div key={list.id} className="h-full">
                 <KanbanColumn
                   list={list}
                   cards={cards}
+                  count={matchingIds ? cards.length : total}
+                  cut={matchingIds ? null : shownOf(allCards.length, total, "Tickets")}
                   pending={pendingLists.has(list.id)}
                   emptyText={emptyText}
                   readOnly={readOnly}
