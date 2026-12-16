@@ -191,6 +191,14 @@ SQLite has no cross-file transactions, so:
   generation runs persist `AgentService.role_snapshot(...)`, so later template edits cannot rewrite
   what an agent was told. A generation run's snapshot also names the temperature and output limit
   the agent was set to when the run was queued, `null` for one nobody chose (then none is sent).
+- Every AI output names the words it was given and the build that gave them. A generation run
+  keeps its whole system prompt and names the build (`build`, the stamp `TRALALA_BUILD`) in its
+  snapshot. A discussion answer's `answer_json` and a completed mention job's role snapshot name
+  the version of the instructions the agent was told how to answer in (`instructions_version`) and
+  the build that ran the call. A change to those instructions raises their version
+  (`ROUND_INSTRUCTIONS_VERSION` in `services/discussion_answers.py`,
+  `MENTION_INSTRUCTIONS_VERSION` in `services/mentions_prompt.py`); a unit test holds each text to
+  the digest recorded for its version.
 
 ## Loop workflow
 

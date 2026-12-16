@@ -34,6 +34,7 @@ from typing import Protocol, TypeGuard
 from uuid import uuid4
 from weakref import WeakValueDictionary
 
+from ..core.build import BUILD_UNKNOWN
 from ..core.context import ActorContext
 from ..core.dates import utcnow
 from ..core.errors import Conflict, NotFound
@@ -55,7 +56,7 @@ from .failure_kinds import (
     reader_kind,
     reason_words,
 )
-from .mentions_prompt import mention_messages
+from .mentions_prompt import MENTION_INSTRUCTIONS_VERSION, mention_messages
 from .orchestrator import AgentCall, usage_tokens
 
 logger = logging.getLogger("tralala.mentions")
@@ -203,8 +204,11 @@ class MentionService:
         new_id: Callable[[], str] = _new_id,
         monotonic: Callable[[], float] = time.monotonic,
         background: bool = True,
+        build: str = BUILD_UNKNOWN,
     ) -> None:
         self.settings = settings
+        # The installation's build stamp (``Settings.build``), which every answered job records.
+        self.build = build
         self.board_service = board_service
         self.agents = agents
         self.store = store
@@ -462,12 +466,25 @@ class MentionService:
         model: str | None,
     ) -> None:
         """Write the answer as the agent's comment, and keep on the job the model the provider
-        named (else the one asked for), so the answer can be traced to it later."""
+        named (else the one asked for), so the answer can be traced to it later. The job's role
+        snapshot gains the version of the instruction this process told the agent and its build:
+        a job queued before an upgrade is answered by the build that runs it."""
         comment_id = self._new_id()
         now = self._clock()
         speaker = agent_actor(job.agent_id, job.agent_name)
+        written_with = {
+            **role_snapshot(job),
+            "instructions_version": MENTION_INSTRUCTIONS_VERSION,
+            "build": self.build,
+        }
         with self.store.writer(board_id) as repos:
-            if not repos.mention_jobs.complete(job.id, tokens=tokens, model=model, now=now):
+            if not repos.mention_jobs.complete(
+                job.id,
+                tokens=tokens,
+                model=model,
+                role_snapshot_json=json.dumps(written_with),
+                now=now,
+            ):
                 return
             repos.comments.add(
                 CommentsRow(

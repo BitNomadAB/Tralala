@@ -41,7 +41,7 @@ _START = text(
 )
 _COMPLETE = text(
     "UPDATE comment_mention_jobs SET status = 'completed', tokens_used = :tokens, error = NULL,"
-    " model = :model, finished_at = :now"
+    " model = :model, role_snapshot_json = :role_snapshot_json, finished_at = :now"
     " WHERE id = :id AND status = 'running' AND response_comment_id IS NULL"
 )
 _SET_RESPONSE = text(
@@ -81,8 +81,16 @@ class SqlMentionJobRepository:
     def start(self, job_id: str, *, now: str) -> None:
         self._connection.execute(_START, {"id": job_id, "now": now})
 
-    def complete(self, job_id: str, *, tokens: int, model: str | None, now: str) -> bool:
-        parameters = {"id": job_id, "tokens": tokens, "model": model, "now": now}
+    def complete(
+        self, job_id: str, *, tokens: int, model: str | None, role_snapshot_json: str, now: str
+    ) -> bool:
+        parameters = {
+            "id": job_id,
+            "tokens": tokens,
+            "model": model,
+            "role_snapshot_json": role_snapshot_json,
+            "now": now,
+        }
         return self._connection.execute(_COMPLETE, parameters).rowcount == 1
 
     def set_response(self, job_id: str, comment_id: str) -> None:

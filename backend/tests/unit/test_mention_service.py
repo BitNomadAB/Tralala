@@ -4,6 +4,7 @@ and the prompt carries the ticket's context."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from collections.abc import Mapping, Sequence
@@ -12,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from app.core.build import BUILD_UNKNOWN
 from app.core.context import ActorContext
 from app.core.errors import Conflict, NotFound
 from app.db.generated.board import (
@@ -24,6 +26,7 @@ from app.schemas.common import COMMENT_MAX_CHARS
 from app.services.agents import AgentService, RoleSnapshot
 from app.services.events import AGENT_FAILED, EventService
 from app.services.mentions import MentionAgents, MentionService, serialize_job
+from app.services.mentions_prompt import MENTION_INSTRUCTION, MENTION_INSTRUCTIONS_VERSION
 from tests.unit.fakes.board import (
     BOARD_ID,
     BoardState,
@@ -37,6 +40,11 @@ from tests.unit.fakes.registry import RegistryState, actor_row, agent_row, regis
 from tests.unit.log_lines import events
 
 NOW = "2026-11-03T10:00:00Z"
+STAMP = "2334d0f1a2b3 2026-12-03"
+# The digest of the mention instruction under each version.
+MENTION_INSTRUCTION_DIGESTS = {
+    1: "a8dc4aaf22a9300122885bbb87473df7257d94735e10cdd212ffb909425182e1",
+}
 CARD = "card-1"
 ADA = ActorContext(
     actor_id="actor-1", actor_type="user", actor_name="Ada", scopes=frozenset({"comments:write"})
@@ -121,7 +129,7 @@ class World:
     service: MentionService
 
 
-def world(tmp_path: Path) -> World:
+def world(tmp_path: Path, *, build: str = BUILD_UNKNOWN) -> World:
     state = BoardState()
     state.loops["loop-a"] = loop_row("loop-a")
     state.lists["list-a"] = list_row("list-a", "loop-a", 1, name="Doing")
@@ -144,6 +152,7 @@ def world(tmp_path: Path) -> World:
         new_id=Ids(),
         monotonic=lambda: 0.0,
         background=False,
+        build=build,
     )
     return World(state, registry, calls, agents, service)
 
@@ -190,6 +199,32 @@ def test_a_completed_mention_records_the_model_that_answered(tmp_path: Path) -> 
     job = w.state.mention_jobs[job_id]
     assert (job.status, job.model) == ("completed", "qwen3-coder-30b")
     assert serialize_job(job)["model"] == "qwen3-coder-30b"
+
+
+def test_a_completed_mention_records_its_instructions_version_and_the_build(
+    tmp_path: Path,
+) -> None:
+    """The versions are those of the process that wrote the answer, which may be newer than the
+    one that queued the job: a queued job is resumed after a restart."""
+    w = world(tmp_path, build=STAMP)
+    w.calls.answers = [ok("Here.")]
+    comment(w, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    snapshot = json.loads(w.state.mention_jobs[job_id].role_snapshot_json)
+    assert (snapshot["instructions_version"], snapshot["build"]) == (
+        MENTION_INSTRUCTIONS_VERSION,
+        STAMP,
+    )
+    # The role the job was queued with stays as it was.
+    assert snapshot["system_prompt"] == "You are alpha."
+    assert w.calls.prompts[0].endswith(MENTION_INSTRUCTION)
+
+
+def test_the_mention_instruction_is_the_text_of_its_version() -> None:
+    """Changing the words a mentioned agent is told how to answer in raises the version: record
+    the new text's digest under the new version."""
+    digest = hashlib.sha256(MENTION_INSTRUCTION.encode()).hexdigest()
+    assert MENTION_INSTRUCTION_DIGESTS[MENTION_INSTRUCTIONS_VERSION] == digest
 
 
 def test_a_failed_mention_names_no_model(tmp_path: Path) -> None:

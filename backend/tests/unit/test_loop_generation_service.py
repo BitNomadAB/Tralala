@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import JsonValue
 
+from app.core.build import BUILD_UNKNOWN
 from app.core.context import ActorContext
 from app.core.errors import Conflict, Forbidden, NotFound, ServiceUnavailable, ValidationFailure
 from app.db.generated.board import LoopDocumentsRow, LoopGenerationRunsRow, LoopsRow
@@ -447,6 +448,7 @@ def make(
     board_description: str = "",
     temperature: float | None = None,
     max_output_tokens: int | None = None,
+    build: str = BUILD_UNKNOWN,
 ) -> World:
     state = BoardState()
     state.loops = {
@@ -498,6 +500,7 @@ def make(
         new_id=ids,
         background=False,
         repositories=linked,
+        build=build,
     )
     qa = QaRecorder()
     links.bind(start_generation=service.start, apply_qa_instructions=qa)
@@ -680,6 +683,15 @@ def test_a_queued_run_records_the_temperature_and_output_limit_it_is_sent() -> N
     start(w)
     role = json.loads(w.state.generation_runs["id-1"].role_snapshot_json)
     assert (role["temperature"], role["max_output_tokens"]) == (0.2, 4096)
+
+
+def test_a_queued_run_records_the_build_that_composed_its_prompt() -> None:
+    """The run keeps its whole system prompt; the snapshot also names the build that wrote it, so
+    a change after an upgrade can be tied to the version that ran."""
+    w = make(build="2334d0f1a2b3 2026-12-03")
+    start(w)
+    role = json.loads(w.state.generation_runs["id-1"].role_snapshot_json)
+    assert role["build"] == "2334d0f1a2b3 2026-12-03"
 
 
 def test_a_queued_run_records_sampling_settings_nobody_chose_as_not_set() -> None:

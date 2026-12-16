@@ -39,6 +39,10 @@ from .plain_text import known_words, plain_rules, sentence_count, word_count
 from .runtime import ResponseSchema
 
 VERSION = 1
+# The version of what a round tells a participant about how to answer (``answer_instructions`` and
+# the organisation roles' ``role_answer_instructions``); raise it with every change to those words.
+# Each answer records it beside ``VERSION``, so an answer can be tied to the words it was given.
+ROUND_INSTRUCTIONS_VERSION = 1
 POSITIONS = ("yes", "yes_with_conditions", "no", "unclear")
 # The positions that support going ahead: consensus is every participant on this side.
 GO = frozenset({"yes", "yes_with_conditions"})

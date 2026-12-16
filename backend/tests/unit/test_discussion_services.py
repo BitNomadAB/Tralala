@@ -3,6 +3,7 @@ call replaced by a scripted answer: no model, no network, no database."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
@@ -11,11 +12,17 @@ from typing import TypeIs
 
 import pytest
 
+from app.core.build import BUILD_UNKNOWN
 from app.core.context import ActorContext
 from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailure
 from app.db.generated.board import DiscussionParticipantsRow, DiscussionRunsRow
 from app.schemas.discussions import DiscussionCreate, DiscussionMessageCreate, DiscussionRunStart
 from app.services.agents import AgentService, RoleSnapshot
+from app.services.discussion_answers import (
+    ROUND_INSTRUCTIONS_VERSION,
+    answer_instructions,
+    read_answer,
+)
 from app.services.discussion_ask import AnswerCall
 from app.services.discussions import (
     DiscussionService,
@@ -25,6 +32,7 @@ from app.services.discussions import (
 from app.services.events import AGENT_FAILED, EventService
 from app.services.global_roles import failure_error, roles_view
 from app.services.orchestrator import Orchestrator, RoundOutcome, usage_tokens
+from app.services.role_answers import role_answer_instructions
 from app.services.runs import RunService, classify, serialize_run
 from app.services.runtime import Completion, CredentialUnusable, ResponseSchema, timeout_error
 from app.services.runtime_tools import Message
@@ -42,6 +50,11 @@ from tests.unit.fakes.registry import RegistryState, agent_row, board_row, regis
 from tests.unit.log_lines import events
 
 NOW = "2026-11-03T10:00:00Z"
+STAMP = "2334d0f1a2b3 2026-12-03"
+# The digest of the round's instructions (both answer forms) under each version.
+ROUND_INSTRUCTION_DIGESTS = {
+    1: "1f7597005dbc0f78630caef8b828f9db71f031522480837058f57372b3e17a27",
+}
 THREAD = "thread-1"
 CARD = "card-1"
 ADA = ActorContext(
@@ -256,6 +269,7 @@ def world(
     mode: str = "manual",
     agents: ScriptedAgents | None = None,
     monotonic: Callable[[], float] = lambda: 0.0,
+    build: str = BUILD_UNKNOWN,
 ) -> World:
     state = BoardState()
     state.loops["loop-a"] = loop_row("loop-a")
@@ -281,6 +295,7 @@ def world(
         clock=lambda: NOW,
         new_id=ids,
         monotonic=monotonic,
+        build=build,
     )
     checks = FakeBoardChecks()
     runs = RunService(Settings(), checks, engine, store, clock=lambda: NOW, new_id=ids)
@@ -320,6 +335,25 @@ def test_a_round_stores_each_answer_and_vote_and_counts_its_tokens() -> None:
     assert w.state.runs["run-1"].tokens_used == 11
     assert outcome["unanimous"] is True
     assert outcome["card_id"] == CARD
+
+
+def test_an_answer_records_its_instructions_version_and_the_build() -> None:
+    w = world("alpha", build=STAMP)
+    w.agents.scripts = {"alpha": [answer("Yes.")]}
+    round_of(w)
+    (message,) = w.state.discussion_messages
+    stored = json.loads(message.answer_json)
+    assert (stored["instructions_version"], stored["build"]) == (ROUND_INSTRUCTIONS_VERSION, STAMP)
+    # The answer itself reads as before.
+    assert read_answer(message.answer_json) is not None
+
+
+def test_the_round_instructions_are_the_text_of_their_version() -> None:
+    """Changing the words a participant is told how to answer in raises the version, so an answer
+    can be tied to the words it was given: record the new text's digest under the new version."""
+    text = answer_instructions() + "\n" + role_answer_instructions()
+    digest = hashlib.sha256(text.encode()).hexdigest()
+    assert ROUND_INSTRUCTION_DIGESTS[ROUND_INSTRUCTIONS_VERSION] == digest
 
 
 def test_an_answer_repeated_word_for_word_is_not_stored_again() -> None:

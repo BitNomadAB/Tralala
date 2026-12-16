@@ -23,6 +23,14 @@ TEXT_ATTACHMENT_TYPES = {"application/json", "application/xml", "application/x-y
 ATTACHMENT_EXCERPTS = 3
 ATTACHMENT_EXCERPT_BYTES = 200_000
 ATTACHMENT_EXCERPT_CHARS = 2_000
+MENTION_INSTRUCTION = (
+    "You were mentioned in this ticket. Answer the comment in the ticket thread as your "
+    "role: be concise, concrete and actionable. Do not repeat the ticket back. Never "
+    "mention other agents."
+)
+# The version of the words above; raise it with every change to them. A completed job records it,
+# so an answer can be tied to the words it was given.
+MENTION_INSTRUCTIONS_VERSION = 1
 
 
 class Speaker(TypedDict):
@@ -118,11 +126,7 @@ def mention_messages(
     if transcript:
         sections.append(f"Recent comments:\n{transcript}")
     sections.append(f"Comment that mentioned you:\n{comment.content[:CONTEXT_CHARS]}")
-    sections.append(
-        "You were mentioned in this ticket. Answer the comment in the ticket thread as your "
-        "role: be concise, concrete and actionable. Do not repeat the ticket back. Never "
-        "mention other agents."
-    )
+    sections.append(MENTION_INSTRUCTION)
     return [{"role": "user", "content": "\n\n".join(sections)}]
 
 

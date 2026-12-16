@@ -34,6 +34,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Protocol, TypedDict
 from uuid import uuid4
 
+from ..core.build import BUILD_UNKNOWN
 from ..core.dates import utcnow
 from ..core.errors import NotFound
 from ..db.generated.board import (
@@ -49,7 +50,13 @@ from ..repositories.registry import RegistryUnitOfWork
 from . import runtime
 from .agents import RoleSnapshot
 from .board_reference import material_block, thread_material
-from .discussion_answers import GO, answer_instructions, answer_line, read_answer
+from .discussion_answers import (
+    GO,
+    ROUND_INSTRUCTIONS_VERSION,
+    answer_instructions,
+    answer_line,
+    read_answer,
+)
 from .discussion_ask import (
     COULD_NOT_ANSWER,
     STANDARD,
@@ -318,8 +325,11 @@ class Orchestrator:
         monotonic: Callable[[], float] = time.monotonic,
         overview: Callable[[], OrganisationOverview] | None = None,
         role_snapshot: Callable[[str], RoleSnapshot] | None = None,
+        build: str = BUILD_UNKNOWN,
     ) -> None:
         self.settings = settings
+        # The installation's build stamp (``Settings.build``), which every answer records.
+        self.build = build
         # What a thread on the global board is told in place of one board: the installation's
         # boards, Loops, repositories, agents and who worked where (``organisation_overview``).
         self.overview = overview
@@ -552,6 +562,9 @@ class Orchestrator:
         model = asked["model"]
         routing = self._routing(step, asked["claim"], tally)
         stored: dict[str, object] = dict(structured)
+        # The words the participant was told to answer in, and the build that told it.
+        stored["instructions_version"] = ROUND_INSTRUCTIONS_VERSION
+        stored["build"] = self.build
         if routing is not None:
             stored["routing"] = routing
         tally.in_round.append(

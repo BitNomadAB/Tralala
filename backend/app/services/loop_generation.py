@@ -25,6 +25,7 @@ from datetime import UTC, datetime
 from typing import Protocol
 from uuid import uuid4
 
+from ..core.build import BUILD_UNKNOWN
 from ..core.context import ActorContext
 from ..core.dates import iso_utc
 from ..core.errors import ApiError, Conflict, NotFound, ServiceUnavailable, ValidationFailure
@@ -171,8 +172,11 @@ class LoopGenerationService:
         new_id: Callable[[], str] = _new_id,
         background: bool = True,
         repositories: LinkedRepositories | None = None,
+        build: str = BUILD_UNKNOWN,
     ) -> None:
         self.settings = settings
+        # The installation's build stamp (``Settings.build``), which every run's snapshot records.
+        self.build = build
         self.board_service = board_service
         self.store = store
         self.registry = registry
@@ -551,6 +555,8 @@ class LoopGenerationService:
                         # provider's own default applies, which the run cannot know.
                         "temperature": agent.temperature,
                         "max_output_tokens": agent.max_output_tokens or None,
+                        # The build that composed the system prompt above.
+                        "build": self.build,
                     }
                 ),
                 usage_json="{}",

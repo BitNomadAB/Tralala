@@ -107,7 +107,7 @@ at start and then every hour:
 | --- | --- | --- |
 | `TRALALA_LOG_KEEP_DAYS` | `90` | Days a row is kept, until an administrator sets another number on the log page (1 to 3650); that number then applies |
 | `TRALALA_LOG_MAX_ROWS` | `1000000` | The most rows kept; the oldest go first. `0` switches this ceiling off |
-| `TRALALA_BUILD` | `unknown` | The build stamp, `<commit> <YYYY-MM-DD>`, set when the image is built ([Installation](Installation.md#the-build-stamp)); the log page and every exported file name it |
+| `TRALALA_BUILD` | `unknown` | The build stamp, `<commit> <YYYY-MM-DD>`, set when the image is built ([Installation](Installation.md#the-build-stamp)); the log page, every exported file and every AI output name it |
 
 A small installation writes about ten thousand rows a day, so the ceiling is roughly three months of
 them. The rows live in `registry.sqlite`, so a pre-migration snapshot of the registry holds the rows
