@@ -26,7 +26,6 @@ from ..core.errors import (
     Forbidden,
     NotFound,
     ValidationFailure,
-    VersionConflict,
 )
 from ..db.generated.board import LoopApprovalsRow, LoopQaCyclesRow, LoopQaResultsRow, LoopsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
@@ -67,6 +66,7 @@ from .loop_qa_instructions import (
 from .loop_qa_render import render_qa_ai, render_qa_human, render_qa_task
 from .loops import (
     QA_OPEN_STATUSES,
+    check_version,
     ensure_execution_allowed,
     ensure_writable,
     refresh_stage,
@@ -85,14 +85,6 @@ def _now() -> datetime:
 
 def _new_id() -> str:
     return str(uuid4())
-
-
-def _check_version(loop: LoopsRow, expected: int) -> None:
-    if loop.version != expected:
-        raise VersionConflict(
-            "Loop was modified by another actor",
-            details={"expected_version": expected, "current_version": loop.version},
-        )
 
 
 def check_unfinished_seen(
@@ -305,7 +297,7 @@ class LoopQaService:
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             ensure_writable(loop)
-            _check_version(loop, payload.version)
+            check_version(loop, payload.version)
             ensure_execution_allowed(loop)
             if actor.credential_id is not None:
                 granted = actor.editor_decision
@@ -808,7 +800,7 @@ class LoopQaService:
                     )
                 return self.history.existing(board_id, loop_id)
             ensure_writable(loop)
-            _check_version(loop, payload.version)
+            check_version(loop, payload.version)
             if cycle is None:
                 raise NotFound("QA cycle not found", code="qa_incomplete")
             if cycle.status == "accepted":

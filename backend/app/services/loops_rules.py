@@ -9,7 +9,7 @@ importing them from there.
 
 from __future__ import annotations
 
-from ..core.errors import Conflict, NotFound
+from ..core.errors import Conflict, NotFound, VersionConflict
 from ..db.generated.board import LoopsRow
 from ..repositories.board import BoardRepositories
 from .loops_stage import (
@@ -30,6 +30,15 @@ def require_loop(repos: BoardRepositories, loop_id: str) -> LoopsRow:
     if loop is None:
         raise NotFound("Loop not found", code="loop_not_found")
     return loop
+
+
+def check_version(loop: LoopsRow, expected: int) -> None:
+    """A Loop mutation names the version it read; another one is ``409 version_conflict``."""
+    if loop.version != expected:
+        raise VersionConflict(
+            "Loop was modified by another actor",
+            details={"expected_version": expected, "current_version": loop.version},
+        )
 
 
 def ensure_writable(loop: LoopsRow) -> None:

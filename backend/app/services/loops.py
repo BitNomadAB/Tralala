@@ -50,6 +50,7 @@ from .lists import BoardChecks
 from .loop_identifiers import format_loop_key, loop_prefix
 from .loops_rules import (
     after_completion,
+    check_version,
     ensure_execution_allowed,
     ensure_ticket_commentable,
     ensure_ticket_writable,
@@ -419,7 +420,7 @@ class LoopService:
         with self.store.writer(board_id) as repos:
             existing = require_loop(repos, loop_id)
             ensure_writable(existing)
-            _check_version(existing, payload.version)
+            check_version(existing, payload.version)
             changes: LoopChanges = {}
             logged: dict[str, object] = {}
             if payload.name is not None and payload.name != existing.name:
@@ -464,7 +465,7 @@ class LoopService:
         with self.store.writer(board_id) as repos:
             existing = require_loop(repos, loop_id)
             ensure_writable(existing)
-            _check_version(existing, payload.version)
+            check_version(existing, payload.version)
             repos.loops.cancel(loop_id, now=self._now())
             self._log(repos, actor, "loop.cancelled", "loop", loop_id, {"reason": payload.reason})
             return self.serialize(repos, board_id, require_loop(repos, loop_id))
@@ -744,14 +745,6 @@ class LoopService:
         )
 
 
-def _check_version(loop: LoopsRow, expected: int) -> None:
-    if loop.version != expected:
-        raise VersionConflict(
-            "Loop was modified by another actor",
-            details={"expected_version": expected, "current_version": loop.version},
-        )
-
-
 __all__ = [
     "ANALYSIS_KINDS",
     "DOCUMENT_KINDS",
@@ -777,6 +770,7 @@ __all__ = [
     "analysis_approved",
     "analysis_ready_for_autopilot",
     "board_loop_facts",
+    "check_version",
     "compute_stage",
     "document_entry",
     "document_slots",
