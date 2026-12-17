@@ -23,9 +23,13 @@ from app.services.loop_acceptance_rules import (
     FINALIZING,
     check_key_channel,
 )
+from tests.unit import test_loop_qa_service as qa
+from tests.unit.fakes.board import BOARD_ID
 
 SERVICE = Path(__file__).resolve().parents[2] / "app" / "services" / "loop_qa.py"
 MAX_BODY_LINES = 70
+# What says which channel an actor came through; the method leaves reading it to the rule.
+CHANNEL_READS = frozenset({"editor_decision", "credential_id", "through_fasttrack_key"})
 
 PERSON = ActorContext(actor_id="actor-1", actor_type="user", actor_name="Ada")
 FORM = PERSON.__replace__(
@@ -193,8 +197,27 @@ def _problems(source: str) -> list[str]:
     ]
     if len(asked) != 1:
         problems.append(f"asks check_key_channel {len(asked)} times, not once")
+    placed = [
+        block.body[:index]
+        for block in function.body
+        if isinstance(block, ast.With)
+        for index, statement in enumerate(block.body)
+        if isinstance(statement, ast.Expr) and any(statement.value is call for call in asked)
+    ]
+    if asked and not placed:
+        problems.append("asks check_key_channel under a condition, not as a step of its write")
     if any(
-        isinstance(node, ast.Attribute) and node.attr in {"editor_decision", "credential_id"}
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "self"
+        for before in placed
+        for statement in before
+        for node in ast.walk(statement)
+    ):
+        problems.append("runs a step of its own before it asks check_key_channel")
+    if any(
+        isinstance(node, ast.Attribute) and node.attr in CHANNEL_READS
         for node in ast.walk(function)
     ):
         problems.append("reads the key's channel itself")
@@ -222,10 +245,92 @@ class LoopQaService:
 TWICE = """
 class LoopQaService:
     def accept_implementation(self, actor, board_id, loop_id, payload):
-        check_key_channel(actor, payload, workflow_mode="strict", plan_less=False)
-        check_key_channel(actor, payload, workflow_mode="strict", plan_less=True)
-        return {}
+        with self.store.writer(board_id) as repos:
+            check_key_channel(actor, payload, workflow_mode="strict", plan_less=False)
+            check_key_channel(actor, payload, workflow_mode="strict", plan_less=True)
+            return {}
 """
+
+
+CONDITIONAL = """
+class LoopQaService:
+    def accept_implementation(self, actor, board_id, loop_id, payload):
+        with self.store.writer(board_id) as repos:
+            if payload.accepted:
+                check_key_channel(actor, payload, workflow_mode="strict", plan_less=False)
+            return {}
+"""
+LATE = """
+class LoopQaService:
+    def accept_implementation(self, actor, board_id, loop_id, payload):
+        with self.store.writer(board_id) as repos:
+            settled = self._settle_with_plan(repos, loop_id, actor, payload)
+            check_key_channel(actor, payload, workflow_mode="strict", plan_less=False)
+            return settled
+"""
+ASKING_ITSELF = """
+class LoopQaService:
+    def accept_implementation(self, actor, board_id, loop_id, payload):
+        with self.store.writer(board_id) as repos:
+            check_key_channel(actor, payload, workflow_mode="strict", plan_less=False)
+            if actor.through_fasttrack_key:
+                return {}
+            return self._hand_to_qa(repos, loop_id)
+"""
+
+
+def test_the_guard_names_a_rule_asked_under_a_condition_or_after_a_step() -> None:
+    assert _problems(CONDITIONAL) == [
+        "asks check_key_channel under a condition, not as a step of its write"
+    ]
+    assert _problems(LATE) == ["runs a step of its own before it asks check_key_channel"]
+    assert _problems(ASKING_ITSELF) == ["reads the key's channel itself"]
+
+
+FASTTRACK_ADA = qa.ADA.__replace__(
+    credential_id="key-1",
+    editor_decision=EditorDecision(
+        credential_id="key-1", key_name="Laptop", channel="fasttrack_key"
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    "fields", [{}, {"qa_status": "tested_with_issues"}], ids=["plain", "with-issues"]
+)
+def test_the_service_refuses_a_fasttrack_key_that_hands_a_loop_to_its_qa(
+    tmp_path: Path, fields: dict[str, str]
+) -> None:
+    """On a Fasttrack board only the rule stands in the way here: the board gate lets the key
+    through, and nothing is finalized on the way to QA. Nothing is written."""
+    service, state, _ = qa.make(tmp_path, workflow_mode="fasttrack")
+    payload = ImplementationAcceptance.model_validate({"version": 1, **fields})
+
+    with pytest.raises(Forbidden) as error:
+        service.accept_implementation(FASTTRACK_ADA, BOARD_ID, qa.LOOP, payload)
+
+    assert error.value.code == "human_action_required"
+    assert error.value.details == {"action": ACCEPTING, "actor_type": "user"}
+    assert state.approvals == []
+    assert state.qa_cycles == {}
+    assert state.loops[qa.LOOP].stage == "in_progress"
+
+
+def test_the_service_gives_the_rule_the_boards_own_mode_and_the_loops_own_plan(
+    tmp_path: Path,
+) -> None:
+    """The same key and acceptance, a Loop without a plan: on a Fasttrack board the close goes
+    through, on a strict board the board gate refuses it before the rule is asked."""
+    payload = ImplementationAcceptance(version=1)
+    service, state, _, _ = qa.make_without_plan(tmp_path, workflow_mode="fasttrack")
+
+    service.accept_implementation(FASTTRACK_ADA, BOARD_ID, qa.LOOP, payload)
+
+    assert state.loops[qa.LOOP].completed_at is not None
+    strict, strict_state, _, _ = qa.make_without_plan(tmp_path, workflow_mode="strict")
+    with pytest.raises(Forbidden):
+        strict.accept_implementation(FASTTRACK_ADA, BOARD_ID, qa.LOOP, payload)
+    assert strict_state.loops[qa.LOOP].completed_at is None
 
 
 def test_the_guard_names_a_gate_written_into_the_method() -> None:
@@ -237,8 +342,10 @@ def test_the_guard_names_a_gate_written_into_the_method() -> None:
 
 
 def test_the_guard_names_a_method_that_grew_long() -> None:
-    padding = "".join(f"        step_{number} = {number}\n" for number in range(MAX_BODY_LINES))
-    long = TWICE.replace("        return {}\n", padding + "        return {}\n").replace(
-        "        check_key_channel(actor, payload, workflow_mode=\"strict\", plan_less=True)\n", ""
-    )
-    assert _problems(long) == [f"body is {MAX_BODY_LINES + 2} lines, more than {MAX_BODY_LINES}"]
+    indent = " " * 12
+    padding = "".join(f"{indent}step_{number} = {number}\n" for number in range(MAX_BODY_LINES))
+    second = f'{indent}check_key_channel(actor, payload, workflow_mode="strict", plan_less=True)\n'
+    assert second in TWICE
+    long = TWICE.replace(f"{indent}return {{}}\n", f"{padding}{indent}return {{}}\n")
+    long = long.replace(second, "")
+    assert _problems(long) == [f"body is {MAX_BODY_LINES + 3} lines, more than {MAX_BODY_LINES}"]
