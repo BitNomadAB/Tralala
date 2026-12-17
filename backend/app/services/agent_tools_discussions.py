@@ -36,7 +36,7 @@ from .agent_tools_read import ToolArguments, ToolResult
 from .agent_tools_write import DEDUPE_WINDOW_SECONDS
 from .discussion_closing import CLOSED
 from .discussion_privacy import PRIVATE
-from .runs import CLOSED_THREAD_STATUSES
+from .runs_start import CLOSED_THREAD_STATUSES
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
     from .agents import AgentService

@@ -4,52 +4,57 @@ A run is the unit a human steers: it carries the requested rounds, the token and
 pause/stop flags and the round history. The engine executes exactly one round at a time; this
 service decides whether another round follows, so pause and stop take effect between steps.
 
-A run's JSON lives in ``runs_views`` and the round and finish writes in ``runs_rounds``; this module
-keeps the service, its executor and locks, and re-exports what callers import from it.
+A run's JSON lives in ``runs_views``, the start's write in ``runs_start``, a pause, resume and stop
+in ``runs_steering``, who may write in a run's thread in ``runs_access`` and the round and finish
+writes in ``runs_rounds``; this module keeps the service, its executor and locks, and re-exports
+what callers import from it.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 from typing import ClassVar, Protocol
 
 from ..core.context import ActorContext
 from ..core.dates import Clock, iso_utc, utc_moment
-from ..core.errors import Conflict, Forbidden, NotFound, ValidationFailure
+from ..core.errors import Conflict, NotFound
 from ..core.identifiers import new_uuid
 from ..core.logging import carry_request_id
-from ..db.generated.board import DiscussionRunsRow, DiscussionThreadsRow
-from ..repositories.board import BoardRepositories, BoardUnitOfWork
+from ..db.generated.board import DiscussionRunsRow
+from ..repositories.board import BoardUnitOfWork
 from .board_work import BoardReach
-from .discussion_privacy import NOT_FOUND, effective, ensure_may_write, readable
-from .events import RUN_FINISHED, RUN_STARTED, STATUS_CHANGED, Event, EventService
+from .discussion_privacy import readable
+from .events import Event, EventService
 from .orchestrator import Failure, RoundOutcome
+from .runs_access import thread_write_ended
 from .runs_rounds import (
+    FailedRun,
     FinishedRound,
     classify,
+    fail_run,
     finish_run,
-    log_run_activity,
-    record_event,
     record_round,
     run_error,
     time_exhausted,
 )
+from .runs_start import RunRequest, RunSettings, StartedRun, write_start
+from .runs_steering import RunAction, pause_run, resume_run, stop_run
 from .runs_views import (
     ACTIVE_RUN_STATUSES,
     RunEntry,
     RunSummary,
     recent_runs,
     require_run,
+    run_summary,
     serialize_run,
 )
 
 __all__ = [
     "ACCESS_ENDED",
     "ACTIVE_RUN_STATUSES",
-    "CLOSED_THREAD_STATUSES",
     "WORKER_THREADS",
     "WRITE_SCOPE",
     "BoardChecks",
@@ -68,8 +73,6 @@ __all__ = [
 
 logger = logging.getLogger("tralala.runs")
 
-# A thread in one of these starts no run and takes no review; ``closed`` is its opener's word.
-CLOSED_THREAD_STATUSES = frozenset({"approved", "vetoed", "cancelled", "closed"})
 WORKER_THREADS = 4
 # The stop reason of a run that ended before a round because the one who set it going may no
 # longer write in its thread; the run is ``stopped``.
@@ -80,17 +83,6 @@ class BoardChecks(Protocol):
     def require_row(self, board_id: str) -> object: ...
 
     def ensure_active(self, board_id: str) -> object: ...
-
-
-class RunSettings(Protocol):
-    @property
-    def discussion_max_rounds(self) -> int: ...
-
-    @property
-    def discussion_token_budget(self) -> int: ...
-
-    @property
-    def discussion_time_budget_seconds(self) -> int: ...
 
 
 class RoundEngine(Protocol):
@@ -166,26 +158,6 @@ class RunService:
         self._behind: dict[str, ActorContext] = {}
         self._behind_guard = Lock()
 
-    def _admit(
-        self,
-        repos: BoardRepositories,
-        actor: ActorContext,
-        discussion_id: str,
-        reach: BoardReach | None,
-    ) -> DiscussionThreadsRow:
-        """The thread, when the actor may write in it as it stands in ``repos``: a thread that
-        does not exist and a private one the actor may not read are the same ``404``, and a key
-        outside a routed global thread's route is ``403 routed_elsewhere``. Every run action calls
-        it first inside the transaction that writes, so the thread, its route and its participants
-        are the ones the write is made against and no change of them falls between the check and
-        the write. ``reach`` was read from the registry just before, as for every other write in
-        a thread."""
-        thread = repos.threads.get(discussion_id)
-        if thread is None:
-            raise NotFound(NOT_FOUND)
-        ensure_may_write(repos, actor, thread, reach)
-        return thread
-
     def _stand_behind(self, run_id: str, actor: ActorContext) -> None:
         with self._behind_guard:
             self._behind[run_id] = actor
@@ -217,14 +189,7 @@ class RunService:
             return "board"
         reach = self._write_reach(actor, board_id)
         with self.store.reader(board_id) as repos:
-            thread = repos.threads.get(discussion_id)
-            if thread is None:
-                raise NotFound(NOT_FOUND)
-            try:
-                ensure_may_write(repos, actor, thread, reach)
-            except (NotFound, Forbidden):
-                return "thread"
-        return None
+            return thread_write_ended(repos, actor, discussion_id, reach)
 
     def shutdown(self) -> None:
         with self._lock:
@@ -273,33 +238,12 @@ class RunService:
             raise NotFound("Discussion run not found")
         return run
 
-    def _record(
-        self,
-        repos: BoardRepositories,
-        discussion_id: str,
-        type: str,
-        payload: Mapping[str, object],
-        actor: ActorContext | None = None,
-    ) -> Event | None:
-        return record_event(self.events, repos, discussion_id, type, payload, actor)
-
     def _publish(self, board_id: str, *events: Event | None) -> None:
         if self.events is None:
             return
         for event in events:
             if event is not None:
                 self.events.publish(board_id, event)
-
-    def _log(
-        self,
-        repos: BoardRepositories,
-        actor: ActorContext,
-        action: str,
-        discussion_id: str,
-        changes: Mapping[str, object],
-        now: str,
-    ) -> None:
-        log_run_activity(repos, actor, action, discussion_id, changes, now, new_id=self._new_id)
 
     def start(
         self,
@@ -350,17 +294,9 @@ class RunService:
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
         reach = self._write_reach(actor, board_id)
+        action = RunAction(actor, discussion_id, run_id, reach)
         with self.store.writer(board_id) as repos:
-            self._admit(repos, actor, discussion_id, reach)
-            run = require_run(repos, discussion_id, run_id)
-            if run.status != "running":
-                raise Conflict("Only a running run can be paused", details={"status": run.status})
-            now = iso_utc(self._clock())
-            repos.runs.pause(run_id, "paused_by_user")
-            repos.threads.set_run_state(discussion_id, "paused", now=now)
-            paused_event = self._record(
-                repos, discussion_id, STATUS_CHANGED, {"run_state": "paused", "run_id": run_id}
-            )
+            paused_event = pause_run(repos, action, clock=self._clock, events=self.events)
         self._publish(board_id, paused_event)
         return {**self._summary(board_id, discussion_id, run_id), "pending": True}
 
@@ -370,17 +306,9 @@ class RunService:
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
         reach = self._write_reach(actor, board_id)
+        action = RunAction(actor, discussion_id, run_id, reach)
         with self.store.writer(board_id) as repos:
-            self._admit(repos, actor, discussion_id, reach)
-            run = require_run(repos, discussion_id, run_id)
-            if run.status != "paused":
-                raise Conflict("Only a paused run can be resumed", details={"status": run.status})
-            now = iso_utc(self._clock())
-            repos.runs.resume(run_id)
-            repos.threads.set_run_state(discussion_id, "running", now=now)
-            resumed_event = self._record(
-                repos, discussion_id, STATUS_CHANGED, {"run_state": "running", "run_id": run_id}
-            )
+            resumed_event = resume_run(repos, action, clock=self._clock, events=self.events)
             # Before the commit, so a worker that reads the run as running again already checks
             # its next round against the one who resumed it.
             self._stand_behind(run_id, actor)
@@ -394,26 +322,10 @@ class RunService:
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
         reach = self._write_reach(actor, board_id)
+        action = RunAction(actor, discussion_id, run_id, reach)
         with self.store.writer(board_id) as repos:
-            self._admit(repos, actor, discussion_id, reach)
-            run = require_run(repos, discussion_id, run_id)
-            if run.status not in ACTIVE_RUN_STATUSES:
-                raise Conflict("Run is already finished", details={"status": run.status})
-            now = iso_utc(self._clock())
-            repos.runs.stop(run_id, now=now)
-            repos.threads.set_run_state(discussion_id, "stopped", now=now)
-            stopped_event = self._record(
-                repos,
-                discussion_id,
-                RUN_FINISHED,
-                {"run_id": run_id, "run_status": "stopped", "stop_reason": "human_stop"},
-                actor,
-            )
-            status_event = self._record(
-                repos, discussion_id, STATUS_CHANGED, {"run_state": "stopped", "run_id": run_id}
-            )
-            self._log(
-                repos, actor, "discussion.run_stopped", discussion_id, {"run_id": run_id}, now
+            stopped_event, status_event = stop_run(
+                repos, action, clock=self._clock, events=self.events, new_id=self._new_id
             )
         self._forget(run_id)
         self._publish(board_id, stopped_event, status_event)
@@ -435,85 +347,11 @@ class RunService:
     ) -> bool:
         """Write the run ``run_id`` as running; whether its rounds are answered in the back."""
         now = iso_utc(self._clock())
+        request = RunRequest(rounds, autonomous, token_budget, time_budget_seconds, background)
+        started = StartedRun(actor, discussion_id, reach, run_id, request, self.settings)
         with self.store.writer(board_id) as repos:
-            stored = self._admit(repos, actor, discussion_id, reach)
-            # A private thread whose silence ran out is closed and starts no round.
-            thread = effective(stored, now)
-            if thread.status in CLOSED_THREAD_STATUSES:
-                raise Conflict("Discussion is closed", details={"status": thread.status})
-            if not repos.participants.count(discussion_id):
-                raise ValidationFailure("Discussion has no AI participants")
-            active = repos.runs.active(discussion_id)
-            if active is not None:
-                raise Conflict(
-                    "A run is already active",
-                    details={"run_id": active.id, "status": active.status},
-                )
-            requested = (
-                rounds if rounds is not None else (thread.max_rounds if autonomous else 1)
-            )
-            limit = max(1, int(self.settings.discussion_max_rounds))
-            requested = max(1, min(requested, limit))
-            # A round cap bounds how many calls a question makes; the budgets bound how big each
-            # call may be, which is what actually protects the bill. A configured value of 0 turns
-            # the default off, while an explicit 0 from a caller still means "exhaust immediately".
-            if token_budget is None and int(self.settings.discussion_token_budget) > 0:
-                token_budget = int(self.settings.discussion_token_budget)
-            if (
-                time_budget_seconds is None
-                and int(self.settings.discussion_time_budget_seconds) > 0
-            ):
-                time_budget_seconds = int(self.settings.discussion_time_budget_seconds)
-            deferred = bool(autonomous or requested > 1) if background is None else background
-            repos.runs.add(
-                DiscussionRunsRow(
-                    id=run_id,
-                    discussion_id=discussion_id,
-                    status="running",
-                    autonomy=int(bool(autonomous)),
-                    rounds_requested=requested,
-                    rounds_completed=0,
-                    token_budget=token_budget,
-                    tokens_used=0,
-                    time_budget_seconds=time_budget_seconds,
-                    elapsed_ms=0,
-                    stop_reason=None,
-                    error=None,
-                    started_by_actor_id=actor.actor_id,
-                    started_by_type=actor.actor_type,
-                    started_by_name=actor.actor_name,
-                    created_at=now,
-                    started_at=now,
-                    finished_at=None,
-                )
-            )
-            repos.threads.set_run_state(discussion_id, "running", now=now)
-            started_event = self._record(
-                repos,
-                discussion_id,
-                RUN_STARTED,
-                {
-                    "run_id": run_id,
-                    "rounds_requested": requested,
-                    "autonomous": bool(autonomous),
-                    "token_budget": token_budget,
-                    "time_budget_seconds": time_budget_seconds,
-                },
-                actor,
-            )
-            self._log(
-                repos,
-                actor,
-                "discussion.run_started",
-                discussion_id,
-                {
-                    "run_id": run_id,
-                    "rounds": requested,
-                    "autonomous": bool(autonomous),
-                    "token_budget": token_budget,
-                    "time_budget_seconds": time_budget_seconds,
-                },
-                now,
+            deferred, started_event = write_start(
+                repos, started, now=now, events=self.events, new_id=self._new_id
             )
         self._publish(board_id, started_event)
         return deferred
@@ -726,55 +564,12 @@ class RunService:
         """Fail a run that has rounds ahead of it. One that is over already (a person stopped
         it) is left as it is and nothing is told of it: the thread's state may be a newer run's."""
         now = iso_utc(self._clock())
-        failed_event: Event | None = None
         with self.store.writer(board_id) as repos:
-            run = repos.runs.get(run_id)
-            if run is not None and run.status in ACTIVE_RUN_STATUSES:
-                repos.runs.fail(run_id, error=error[:2000], now=now)
-                repos.threads.set_run_state(discussion_id, "idle", now=now)
-                failed_event = self._record(
-                    repos,
-                    discussion_id,
-                    RUN_FINISHED,
-                    {
-                        "run_id": run_id,
-                        "run_status": "failed",
-                        "stop_reason": "error",
-                        "error": error,
-                    },
-                )
+            failed_event = fail_run(
+                repos, FailedRun(discussion_id, run_id, error), now=now, events=self.events
+            )
         self._publish(board_id, failed_event)
 
     def _summary(self, board_id: str, discussion_id: str, run_id: str) -> RunSummary:
         with self.store.reader(board_id) as repos:
-            thread = repos.threads.get(discussion_id)
-            run = require_run(repos, discussion_id, run_id)
-            last_round = repos.rounds.last_for_run(run_id)
-            latest: dict[str, dict[str, object]] = {}
-            for vote in repos.votes.newest_first(discussion_id):
-                latest.setdefault(
-                    vote.participant_id,
-                    {"participant_id": vote.participant_id, "position": vote.position},
-                )
-            summary = serialize_run(repos, run)
-        return {
-            "discussion_id": discussion_id,
-            "run_id": run_id,
-            "thread_status": thread.status if thread else None,
-            "status": thread.status if thread else None,
-            "run_state": thread.run_state if thread else "idle",
-            "run_status": run.status,
-            "rounds_requested": run.rounds_requested,
-            "rounds_completed": run.rounds_completed,
-            "round_number": run.rounds_completed,
-            "tokens_used": run.tokens_used,
-            "elapsed_ms": run.elapsed_ms,
-            "stop_reason": run.stop_reason,
-            "answers": last_round.answers if last_round else 0,
-            "round_status": last_round.status if last_round else None,
-            "votes": list(latest.values()),
-            "failures": [],
-            "pending": run.status == "running",
-            "run": summary,
-        }
-
+            return run_summary(repos, discussion_id, run_id)

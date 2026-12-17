@@ -59,7 +59,6 @@ OVERSIZED: frozenset[str] = frozenset(
         "app/services/private_log.py",
         "app/services/repo_snapshot.py",
         "app/services/repositories.py",
-        "app/services/runs.py",
         "tools/dbgen/rules.py",
     }
 )
@@ -84,7 +83,6 @@ LONG_FUNCTIONS: frozenset[str] = frozenset(
         "app/services/loop_qa_cycles.py::ensure_qa_cycle",
         "app/services/loops.py::LoopService.confirm_all_ready_human_tickets",
         "app/services/orchestrator.py::Orchestrator._keep",
-        "app/services/runs_rounds.py::record_round",
     }
 )
 _NOT_CODE = frozenset(

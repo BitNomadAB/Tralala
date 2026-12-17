@@ -1,4 +1,5 @@
-"""A discussion run as the API answers it, and the lookup every run command starts from."""
+"""A discussion run as the API answers it, where it stands after a command, and the lookup every
+run command starts from."""
 
 from __future__ import annotations
 
@@ -115,3 +116,37 @@ def require_run(repos: BoardRepositories, discussion_id: str, run_id: str) -> Di
     if run is None or run.discussion_id != discussion_id:
         raise NotFound("Discussion run not found")
     return run
+
+
+def run_summary(repos: BoardRepositories, discussion_id: str, run_id: str) -> RunSummary:
+    """Where the run stands after a command on it, as the thread and the run stand in ``repos``."""
+    thread = repos.threads.get(discussion_id)
+    run = require_run(repos, discussion_id, run_id)
+    last_round = repos.rounds.last_for_run(run_id)
+    latest: dict[str, dict[str, object]] = {}
+    for vote in repos.votes.newest_first(discussion_id):
+        latest.setdefault(
+            vote.participant_id,
+            {"participant_id": vote.participant_id, "position": vote.position},
+        )
+    summary = serialize_run(repos, run)
+    return {
+        "discussion_id": discussion_id,
+        "run_id": run_id,
+        "thread_status": thread.status if thread else None,
+        "status": thread.status if thread else None,
+        "run_state": thread.run_state if thread else "idle",
+        "run_status": run.status,
+        "rounds_requested": run.rounds_requested,
+        "rounds_completed": run.rounds_completed,
+        "round_number": run.rounds_completed,
+        "tokens_used": run.tokens_used,
+        "elapsed_ms": run.elapsed_ms,
+        "stop_reason": run.stop_reason,
+        "answers": last_round.answers if last_round else 0,
+        "round_status": last_round.status if last_round else None,
+        "votes": list(latest.values()),
+        "failures": [],
+        "pending": run.status == "running",
+        "run": summary,
+    }
