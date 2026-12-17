@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Protocol, TypedDict
 
 from pydantic import JsonValue
@@ -28,7 +29,7 @@ from ..db.generated.board import (
 )
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.board_files import AttachmentFiles
-from ..repositories.loop_history import ArtifactSummary, HistoryQuery
+from ..repositories.loop_history import ArtifactSummary, HistoryQuery, ImportedHistory
 from ..repositories.search import FullTextIndex
 from ..schemas.loop_history import LegacyImportRequest
 from .activity import activity_entry
@@ -161,6 +162,108 @@ def detail_entry(record: LoopHistoryRow, artifacts: list[ArtifactSummary]) -> Hi
 def _finalized(record: LoopHistoryRow) -> HistoryEntry:
     """The record as finalizing answers it, which the QA decision extends with what it adds."""
     return dict(record_entry(record))
+
+
+@dataclass(frozen=True, slots=True)
+class _LegacyImport:
+    """A legacy import about to be stored: where, under which id and when, its canonical
+    envelope, the text its search reads and the warnings it carries."""
+
+    board_id: str
+    history_id: str
+    now: str
+    blob: str
+    search_text: str
+    warnings: list[str]
+
+
+def _legacy_warnings(payload: LegacyImportRequest) -> list[str]:
+    warnings: list[str] = []
+    if not payload.documents:
+        warnings.append("No document content was supplied")
+    if payload.reported_qa_status:
+        warnings.append(
+            "Reported QA status is source information, not a verified Tralala QA result"
+        )
+    return warnings
+
+
+def _legacy_envelope(
+    actor: ActorContext,
+    board_id: str,
+    payload: LegacyImportRequest,
+    now: str,
+    warnings: list[str],
+) -> Envelope:
+    return {
+        "history_schema_version": HISTORY_SCHEMA_VERSION,
+        "source_kind": "imported_legacy",
+        "conformance": "legacy_unvalidated",
+        "board_id": board_id,
+        "loop": {
+            "id": None,
+            "key": None,
+            "name": payload.loop_name,
+            "stage": "imported",
+            "completed_at": None,
+        },
+        "imported_at": now,
+        "imported_by": actor.actor_id,
+        "source_project": payload.source_project,
+        "source_reference": payload.source_reference,
+        "source_format": payload.source_format,
+        "source_version": payload.source_version,
+        "reported_metadata": payload.reported_metadata,
+        "reported_qa_status": payload.reported_qa_status,
+        "documents": [
+            {"kind": kind, "content": content, "revision_number": None}
+            for kind, content in payload.documents.items()
+        ],
+        "raw_text": payload.raw_text,
+        "validation_warnings": warnings,
+    }
+
+
+def _legacy_search_text(payload: LegacyImportRequest) -> str:
+    return "\n".join([payload.loop_name, payload.raw_text, *payload.documents.values()])[
+        :MAX_SEARCH_TEXT
+    ]
+
+
+def _imported_history(
+    actor: ActorContext, payload: LegacyImportRequest, imported: _LegacyImport
+) -> ImportedHistory:
+    return {
+        "id": imported.history_id,
+        "history_schema_version": HISTORY_SCHEMA_VERSION,
+        "board_id": imported.board_id,
+        "loop_name": payload.loop_name,
+        "qa_status": "unknown",
+        "envelope_json": imported.blob,
+        "search_text": imported.search_text,
+        "content_hash": _digest(imported.blob),
+        "now": imported.now,
+        "imported_by_actor_id": actor.actor_id,
+        "source_project": payload.source_project,
+        "source_reference": payload.source_reference,
+        "source_format": payload.source_format,
+        "source_version": payload.source_version,
+        "validation_warnings_json": json.dumps(imported.warnings),
+    }
+
+
+def _import_replay(
+    actor: ActorContext, idempotency_key: str, imported: _LegacyImport
+) -> IdempotencyRecordsRow:
+    """What a repeated import under the same key is answered from."""
+    return IdempotencyRecordsRow(
+        actor_id=actor.actor_id,
+        idempotency_key=idempotency_key,
+        request_hash=_digest(imported.blob),
+        response_json=json.dumps({"id": imported.history_id}),
+        created_at=imported.now,
+        expires_at=imported.now,
+    )
 
 
 class LoopHistoryService:
@@ -389,85 +492,25 @@ class LoopHistoryService:
         actor.require("boards:write")
         actor.require_human("Importing legacy material")
         self.board_service.ensure_active(board_id)
-        if payload.idempotency_key:
-            with self.store.reader(board_id) as repos:
-                earlier = repos.idempotency.get(actor.actor_id, payload.idempotency_key)
-            if earlier is not None:
-                response: object = json.loads(earlier.response_json)
-                record_id = response.get("id") if is_object(response) else None
-                if isinstance(record_id, str) and record_id:
-                    return self.detail(board_id, record_id), True
+        earlier = self._earlier_import(actor, board_id, payload.idempotency_key)
+        if earlier is not None:
+            return self.detail(board_id, earlier), True
         now = iso_utc(self._clock())
         history_id = self._new_id()
-        warnings: list[str] = []
-        if not payload.documents:
-            warnings.append("No document content was supplied")
-        if payload.reported_qa_status:
-            warnings.append(
-                "Reported QA status is source information, not a verified Tralala QA result"
-            )
-        envelope: Envelope = {
-            "history_schema_version": HISTORY_SCHEMA_VERSION,
-            "source_kind": "imported_legacy",
-            "conformance": "legacy_unvalidated",
-            "board_id": board_id,
-            "loop": {
-                "id": None,
-                "key": None,
-                "name": payload.loop_name,
-                "stage": "imported",
-                "completed_at": None,
-            },
-            "imported_at": now,
-            "imported_by": actor.actor_id,
-            "source_project": payload.source_project,
-            "source_reference": payload.source_reference,
-            "source_format": payload.source_format,
-            "source_version": payload.source_version,
-            "reported_metadata": payload.reported_metadata,
-            "reported_qa_status": payload.reported_qa_status,
-            "documents": [
-                {"kind": kind, "content": content, "revision_number": None}
-                for kind, content in payload.documents.items()
-            ],
-            "raw_text": payload.raw_text,
-            "validation_warnings": warnings,
-        }
-        blob = canonical(envelope)
-        search_text = "\n".join(
-            [payload.loop_name, payload.raw_text, *payload.documents.values()]
-        )[:MAX_SEARCH_TEXT]
+        warnings = _legacy_warnings(payload)
+        blob = canonical(_legacy_envelope(actor, board_id, payload, now, warnings))
+        imported = _LegacyImport(
+            board_id=board_id,
+            history_id=history_id,
+            now=now,
+            blob=blob,
+            search_text=_legacy_search_text(payload),
+            warnings=warnings,
+        )
         with self.store.writer(board_id) as repos:
-            repos.history.add_imported(
-                {
-                    "id": history_id,
-                    "history_schema_version": HISTORY_SCHEMA_VERSION,
-                    "board_id": board_id,
-                    "loop_name": payload.loop_name,
-                    "qa_status": "unknown",
-                    "envelope_json": blob,
-                    "search_text": search_text,
-                    "content_hash": _digest(blob),
-                    "now": now,
-                    "imported_by_actor_id": actor.actor_id,
-                    "source_project": payload.source_project,
-                    "source_reference": payload.source_reference,
-                    "source_format": payload.source_format,
-                    "source_version": payload.source_version,
-                    "validation_warnings_json": json.dumps(warnings),
-                }
-            )
+            repos.history.add_imported(_imported_history(actor, payload, imported))
             if payload.idempotency_key:
-                repos.idempotency.put(
-                    IdempotencyRecordsRow(
-                        actor_id=actor.actor_id,
-                        idempotency_key=payload.idempotency_key,
-                        request_hash=_digest(blob),
-                        response_json=json.dumps({"id": history_id}),
-                        created_at=now,
-                        expires_at=now,
-                    )
-                )
+                repos.idempotency.put(_import_replay(actor, payload.idempotency_key, imported))
             repos.activity.add(
                 activity_entry(
                     actor,
@@ -480,6 +523,20 @@ class LoopHistoryService:
                 )
             )
         return self.detail(board_id, history_id), False
+
+    def _earlier_import(
+        self, actor: ActorContext, board_id: str, idempotency_key: str | None
+    ) -> str | None:
+        """The record an earlier import under the same key stored, if there is one."""
+        if not idempotency_key:
+            return None
+        with self.store.reader(board_id) as repos:
+            earlier = repos.idempotency.get(actor.actor_id, idempotency_key)
+        if earlier is None:
+            return None
+        response: object = json.loads(earlier.response_json)
+        record_id = response.get("id") if is_object(response) else None
+        return record_id if isinstance(record_id, str) and record_id else None
 
 
 __all__ = [
