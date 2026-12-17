@@ -108,8 +108,6 @@ function LoopContent({ boardId, loopId }: { boardId: string; loopId: string }) {
     boardId,
     loopId,
     loopName: loopQuery.data?.name ?? "",
-    lists,
-    cardsByList: cards.cardsByList,
     onOpenCard: dialog.openCard,
   });
 

@@ -4,6 +4,7 @@ import type {
   Loop,
   LoopNote,
   LoopNotePage,
+  LoopOverview,
   LoopSummaries,
   WaitingLoops,
 } from "../types";
@@ -47,6 +48,11 @@ export const loopsApi = {
 
   async getLoop(boardId: string, loopId: string): Promise<Loop> {
     return json(await request<Loop>(`/boards/${boardId}/loops/${loopId}`));
+  },
+
+  /** One Loop as the worker tool `read_loop` gives it: one request, the server's own shape. */
+  async getLoopOverview(boardId: string, loopId: string): Promise<LoopOverview> {
+    return json(await request<LoopOverview>(`/boards/${boardId}/loops/${loopId}/overview`));
   },
 
   async updateLoop(

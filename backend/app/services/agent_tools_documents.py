@@ -14,6 +14,10 @@ far work goes in the repository, ``loop_work_instruction``) and the counts of it
 and what is missing from a person, as ``loop_summaries`` counts them
 (``agent_tools_loops.poc_summary``).
 
+The overview itself is ``loop_overview``, typed as ``LoopOverview``: the tool's handler answers it
+and so does ``GET /boards/{id}/loops/{loop_id}/overview``, which the browser's overview tool reads,
+so a person's session and a worker read one shape.
+
 The handlers are public and typed on the attributes of the composition root they use, so a unit
 test runs them with the real services on the typed fakes. Their catalogue entries are built here
 too (``document_tools``) and placed by ``agent_tools.tool_catalog``.
@@ -21,7 +25,7 @@ too (``document_tools``) and placed by ``agent_tools.tool_catalog``.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final, Protocol, TypeIs
+from typing import TYPE_CHECKING, Final, Protocol, TypedDict, TypeIs
 
 from pydantic import JsonValue
 
@@ -33,6 +37,7 @@ from .agent_tools_listing import loop_id_of
 from .agent_tools_loops import loop_decision_link, poc_summary
 from .agent_tools_read import INFORMATION_RULE, ToolArguments, ToolResult
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
+from .poc_decision_rules import PocCounts
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
     from ..core.config import Settings
@@ -41,8 +46,9 @@ if TYPE_CHECKING:  # the composition root imports this module lazily, so keep th
     from .loop_documents_views import DocumentView
     from .loop_notes import LoopNoteService
     from .loop_stops import LoopStopService
-    from .loop_work_instruction import LoopWorkInstructionService
+    from .loop_work_instruction import LoopWorkInstructionService, WorkInstruction
     from .loops import LoopService
+    from .plan_views import BlockedReason, UnplannedTicket
     from .poc_decisions import PocDecisionService
 
 PAGE_CHARS: Final = 60_000
@@ -104,7 +110,103 @@ class DocumentReading(Protocol):
 # --- read_loop -----------------------------------------------------------------------------------
 
 
-def document_summary(document: DocumentView) -> ToolResult:
+class OverviewBoard(TypedDict):
+    """The board's governance, as the overview names it."""
+
+    id: str
+    workflow_mode: str
+    default_execution_policy: str
+
+
+class OverviewLoop(TypedDict):
+    """What the Loop is and where it stands; ``version`` is what a decision about the Loop
+    itself binds to."""
+
+    id: str
+    key: str
+    name: str
+    goal: str
+    stage: str
+    execution_policy: str
+    version: int
+
+
+class DocumentSummary(TypedDict):
+    """A document as the overview shows it (``document_summary``): its state and size."""
+
+    state: str
+    revision_id: str | None
+    revision_number: int | None
+    approved_revision_number: int | None
+    characters: int
+    lines: int
+    provenance: dict[str, JsonValue]
+    stale_reasons: list[str]
+
+
+class OverviewPhase(TypedDict):
+    """A Phase of the plan with how many of its Tickets there are and how many are completed."""
+
+    id: str
+    number: int
+    name: str
+    state: str
+    tickets: int
+    completed: int
+
+
+class OverviewColumn(TypedDict):
+    """A column of the Loop's Kanban with how many Tickets it holds."""
+
+    id: str
+    name: str
+    tickets: int
+
+
+class OverviewNote(TypedDict):
+    """One of the newest notes, its content cut to ``NOTE_PREVIEW_CHARS``."""
+
+    id: str
+    loop_id: str
+    author_actor_id: str
+    author_actor_type: str
+    author_name: str
+    content: str
+    human_content: str | None
+    created_at: str
+    truncated: bool
+
+
+class OverviewStops(TypedDict):
+    """The Loop's stop list; ``is_default`` while no person has written one."""
+
+    lines: list[str]
+    is_default: bool
+
+
+class LoopOverview(TypedDict):
+    """``read_loop``'s answer, which ``GET /boards/{id}/loops/{loop_id}/overview`` answers too:
+    the fields ``LoopOverviewOut`` declares."""
+
+    board: OverviewBoard
+    loop: OverviewLoop
+    execution_allowed: bool
+    blocked_reason: BlockedReason | None
+    decision_link: str | None
+    documents: dict[str, DocumentSummary]
+    phases: list[OverviewPhase]
+    columns: list[OverviewColumn]
+    ticket_count: int
+    unplanned_tickets: list[UnplannedTicket]
+    notes: list[OverviewNote]
+    note_count: int
+    stops: OverviewStops
+    work_instruction: WorkInstruction
+    poc_decisions: PocCounts
+    next_step: str
+
+
+def document_summary(document: DocumentView) -> DocumentSummary:
     """A document as the overview shows it: its state and size, never its text."""
     content = document["current_content"] or ""
     provenance = document["current_provenance"]
@@ -121,6 +223,7 @@ def document_summary(document: DocumentView) -> ToolResult:
 
 
 def read_loop(services: LoopReading, actor: ActorContext, args: ToolArguments) -> ToolResult:
+    """The tool's handler: ``loop_overview`` of the Loop its id or its key names."""
     actor.require("loops:read")
     if "document_kinds" in args:
         raise ValidationFailure(
@@ -129,6 +232,15 @@ def read_loop(services: LoopReading, actor: ActorContext, args: ToolArguments) -
         )
     board_id = required_text(args, "board_id")
     loop_id = loop_id_of(services, args)
+    return dict(loop_overview(services, actor, board_id, loop_id))
+
+
+def loop_overview(
+    services: LoopReading, actor: ActorContext, board_id: str, loop_id: str
+) -> LoopOverview:
+    """One Loop as an overview, as the tool and the Loop's overview route answer it: never a
+    line of its documents and never one Ticket. A Loop the board does not hold is ``NotFound``."""
+    actor.require("loops:read")
     context = services.loop_document.context(board_id, loop_id)
     documents = services.loop_document.documents(board_id, loop_id)["documents"]
     readiness = services.loop.readiness(board_id, loop_id)
@@ -409,10 +521,19 @@ def document_tools(board_id: ArgumentSchema, loop_id: ArgumentSchema) -> list[Ag
 __all__ = [
     "PAGE_CHARS",
     "DocumentReading",
+    "DocumentSummary",
+    "LoopOverview",
     "LoopReading",
+    "OverviewBoard",
+    "OverviewColumn",
+    "OverviewLoop",
+    "OverviewNote",
+    "OverviewPhase",
+    "OverviewStops",
     "analysis_outline",
     "document_summary",
     "document_tools",
+    "loop_overview",
     "read_document",
     "read_loop",
     "roadmap_outline",

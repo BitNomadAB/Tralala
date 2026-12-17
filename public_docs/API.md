@@ -425,6 +425,7 @@ document slots; there is no Board-level Kanban.
 | GET | `/boards/{board_id}/loops/{loop_id}/agents` | The agent this Loop prefers per purpose |
 | PUT | `/boards/{board_id}/loops/{loop_id}/agents` | Sets that preference (`boards:write`; omitted field keeps its value, `null` clears). Send only the purposes you change: one sent unchanged overwrites what somebody else chose for it meanwhile |
 | GET | `/boards/{board_id}/loops/{loop_id}/readiness` | Machine-readable blockers and human gates |
+| GET | `/boards/{board_id}/loops/{loop_id}/overview` | `loops:read`. The Loop's overview as `read_loop` gives it, field for field, from the same service function: `board`, `loop`, `execution_allowed`, `blocked_reason`, `decision_link`, each document's state and size (never its text), the Phases and columns with their Ticket counts, `ticket_count`, `unplanned_tickets`, the newest five notes cut to 500 characters with `note_count`, `stops`, `work_instruction`, `poc_decisions` and `next_step`. The Loop by its id only; one the board does not hold is `404`. The browser's `get_loop_overview` tool reads it |
 | GET/POST | `/boards/{board_id}/loops/{loop_id}/notes` | The Loop's notes, oldest first (`limit` 1..200, `before` a note id); add one (`loops:write`, at most 20 000 characters, the same note from the same actor within five minutes answers the first) |
 | GET | `/boards/{board_id}/loops/{loop_id}/context` | Bounded, versioned context plus output schemas |
 | POST | `/boards/{board_id}/loops/{loop_id}/generation-runs` | Starts an analysis, RoadMap or QA run (`202`), or `analysis_human` / `roadmap_human`: the brief for people from the current `analysis_ai` or `roadmap_ai` (`409 approval_exists` while that scope is approved); `Idempotency-Key` supported |
@@ -1679,7 +1680,9 @@ scope it needs and a handler that calls the same services as the routes above. `
 MCP tools in revisions 2026-07-28 and 2025-06-18 (`tools/list` and `tools/call` in both; see
 [The MCP endpoint](#the-mcp-endpoint)), and `/llms/tools.md`, which `/llms.txt` links, describes
 every tool in text. The browser WebMCP adapter
-is a separate surface for a person's own session and is not generated from this catalogue yet. A
+is a separate surface for a person's own session and is not generated from this catalogue yet;
+its `get_loop_overview` reads `GET /boards/{board_id}/loops/{loop_id}/overview` and so answers
+what `read_loop` answers. A
 tool is listed only when the calling token holds its scope, and `tools/call` re-checks it before
 the handler runs.
 

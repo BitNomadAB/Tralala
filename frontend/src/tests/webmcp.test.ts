@@ -64,7 +64,6 @@ describe("webmcp tool definitions", () => {
         boardId: "b",
         loopId: "l",
         loopName: "Loop",
-        columns: [],
         onOpenCard: () => undefined,
       }).map((tool) => tool.name),
       card: cardTools({
@@ -97,7 +96,6 @@ describe("webmcp tool definitions", () => {
         boardId: "b",
         loopId: "l",
         loopName: "Loop",
-        columns: [],
         onOpenCard: () => undefined,
       }).find((tool) => tool.name === "create_card")?.requiredScope,
     ).toBe("cards:write");
