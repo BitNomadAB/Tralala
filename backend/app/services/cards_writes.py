@@ -249,6 +249,46 @@ def _summary_changes(
     logged["summary"] = {"changed": True, "source": wanted[1]}
 
 
+def _require_live_column(repos: BoardRepositories, loop: LoopsRow, list_id: str) -> None:
+    """A new Ticket goes into a live column of its own Loop: one of another Loop is ``409
+    loop_mismatch``, a missing or archived one ``422``."""
+    active = {row.id for row in repos.lists.for_loop(loop.id, include_archived=False)}
+    if list_id not in active:
+        other = repos.lists.get(list_id)
+        if other is not None and other.loop_id != loop.id:
+            raise Conflict(
+                "The column belongs to another Loop",
+                code="loop_mismatch",
+                details={"list_id": list_id},
+            )
+        raise ValidationFailure(
+            "List does not exist or is archived", details={"list_id": list_id}
+        )
+
+
+def _next_manual_key(repos: BoardRepositories, loop: LoopsRow) -> str:
+    # Work added by hand is keyed so a person can refer to it: outside the plan in a Loop that
+    # executes one, the Loop's own work in a Loop without one. The number follows the highest of
+    # the Loop's manual cards, archived ones included (none is ever deleted), so it is never used
+    # again; a card added before such work got keys keeps none.
+    sequence = next_unplanned_sequence(
+        loop.key, [row.ticket_key for row in repos.cards.manual(loop.id)]
+    )
+    return format_unplanned_key(loop.key, sequence)
+
+
+def _created_changes(loop: LoopsRow, payload: CardCreate, face: str) -> dict[str, object]:
+    """What the activity entry of a new Ticket records."""
+    return {
+        "title": payload.title,
+        "list_id": payload.list_id,
+        "loop_id": loop.id,
+        **({} if payload.workplace == "unknown" else {"workplace": payload.workplace}),
+        **({} if payload.waiting_for == "nothing" else {"waiting_for": payload.waiting_for}),
+        **({"face": True} if face else {}),
+    }
+
+
 def insert_card(
     repos: BoardRepositories,
     actor: ActorContext,
@@ -263,28 +303,10 @@ def insert_card(
     or, with ``known_labels_only``, refused with the names the board has."""
     list_id = payload.list_id
     labels = known_label_ids(repos, payload.labels) if known_labels_only else None
-    active = {row.id for row in repos.lists.for_loop(loop.id, include_archived=False)}
-    if list_id not in active:
-        other = repos.lists.get(list_id)
-        if other is not None and other.loop_id != loop.id:
-            raise Conflict(
-                "The column belongs to another Loop",
-                code="loop_mismatch",
-                details={"list_id": list_id},
-            )
-        raise ValidationFailure(
-            "List does not exist or is archived", details={"list_id": list_id}
-        )
+    _require_live_column(repos, loop, list_id)
     card_id = new_id()
     timestamp = iso_utc(now())
-    # Work added by hand is keyed so a person can refer to it: outside the plan in a Loop that
-    # executes one, the Loop's own work in a Loop without one. The number follows the highest of
-    # the Loop's manual cards, archived ones included (none is ever deleted), so it is never used
-    # again; a card added before such work got keys keeps none.
-    sequence = next_unplanned_sequence(
-        loop.key, [row.ticket_key for row in repos.cards.manual(loop.id)]
-    )
-    key = format_unplanned_key(loop.key, sequence)
+    key = _next_manual_key(repos, loop)
     face = ""
     if payload.face_given():
         face = checked_face(key, payload.summary, _given_face(payload, make_face()))
@@ -343,14 +365,7 @@ def insert_card(
         actor,
         "card.created",
         card_id,
-        {
-            "title": payload.title,
-            "list_id": list_id,
-            "loop_id": loop.id,
-            **({} if payload.workplace == "unknown" else {"workplace": payload.workplace}),
-            **({} if payload.waiting_for == "nothing" else {"waiting_for": payload.waiting_for}),
-            **({"face": True} if face else {}),
-        },
+        _created_changes(loop, payload, face),
         new_id=new_id,
         now=now,
     )
