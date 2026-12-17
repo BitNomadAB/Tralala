@@ -179,30 +179,8 @@ def _include_routers(app: FastAPI) -> None:
     app.include_router(mcp_routes.router)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
-    settings = settings or get_settings()
-    configure_logging(settings)
-    app = FastAPI(
-        title="Tralala API",
-        version="1.0.0",
-        description=(
-            "REST interface for the Tralala application. Every operation exposed to "
-            "the React UI and to WebMCP is available here. Responses use a stable envelope: "
-            "`{success, data, request_id, meta}`; errors use `{success:false, error, request_id}`."
-        ),
-        openapi_url=None,
-        docs_url=None,
-        redoc_url=None,
-    )
-    app.state.settings = settings
-    app.state.services = Services(settings)
-    app.state.rate_limiter = RateLimiter(settings.rate_limit_per_minute)
-    app.state.login_throttle = LoginThrottle()
-    if not settings.cookie_secure:
-        # Session cookies go over plain HTTP: enable TRALALA_COOKIE_SECURE wherever the app is
-        # reachable over a network.
-        logger.warning("cookie_secure_off")
-
+def _register_documentation_routes(app: FastAPI, settings: Settings) -> None:
+    """The OpenAPI schema and Swagger UI, when the settings serve them."""
     if settings.enable_docs:
         # Served locally so the schema and Swagger UI can require a session instead of being
         # publicly enumerable. Bearer-only agents can fetch /openapi.json with their token.
@@ -220,16 +198,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 openapi_url="/openapi.json", title=f"{app.title} - API documentation"
             )
 
-    if settings.allowed_origins:
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=settings.allowed_origins,
-            allow_credentials=True,
-            allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-            allow_headers=["Content-Type", "Authorization", "Idempotency-Key", "X-CSRF-Token"],
-            expose_headers=["X-Request-ID"],
-        )
 
+def _add_observability_middleware(app: FastAPI, settings: Settings) -> None:
+    """Every request's id, body limit, answer headers and request log line."""
     @app.middleware("http")
     async def observability(request: Request, call_next: RequestResponseEndpoint) -> Response:
         incoming = request.headers.get("x-request-id", "")
@@ -268,8 +239,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             return response
 
-    _register_error_handlers(app)
 
+def _register_system_routes(app: FastAPI) -> None:
+    """The health check and the installation's meta data."""
     @app.get("/api/v1/health", response_model=dict, tags=["system"])
     def health() -> dict[str, object]:
         return {"success": True, "data": {"status": "ok"}}
@@ -292,8 +264,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ),
         }
 
-    _include_routers(app)
 
+def _set_lifespan(app: FastAPI, settings: Settings) -> None:
+    """What runs when the application starts and when it stops."""
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         # anyio keeps one default limiter per event loop, so it is sized here, inside the loop.
@@ -321,5 +294,47 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.router.lifespan_context = lifespan
 
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    configure_logging(settings)
+    app = FastAPI(
+        title="Tralala API",
+        version="1.0.0",
+        description=(
+            "REST interface for the Tralala application. Every operation exposed to "
+            "the React UI and to WebMCP is available here. Responses use a stable envelope: "
+            "`{success, data, request_id, meta}`; errors use `{success:false, error, request_id}`."
+        ),
+        openapi_url=None,
+        docs_url=None,
+        redoc_url=None,
+    )
+    app.state.settings = settings
+    app.state.services = Services(settings)
+    app.state.rate_limiter = RateLimiter(settings.rate_limit_per_minute)
+    app.state.login_throttle = LoginThrottle()
+    if not settings.cookie_secure:
+        # Session cookies go over plain HTTP: enable TRALALA_COOKIE_SECURE wherever the app is
+        # reachable over a network.
+        logger.warning("cookie_secure_off")
+
+    _register_documentation_routes(app, settings)
+
+    if settings.allowed_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.allowed_origins,
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+            allow_headers=["Content-Type", "Authorization", "Idempotency-Key", "X-CSRF-Token"],
+            expose_headers=["X-Request-ID"],
+        )
+
+    _add_observability_middleware(app, settings)
+    _register_error_handlers(app)
+    _register_system_routes(app)
+    _include_routers(app)
+    _set_lifespan(app, settings)
     return app
 

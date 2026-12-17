@@ -44,10 +44,6 @@ EXEMPT: dict[str, str] = {
 }
 # ``<module>::<qualified name>`` -> why the function is not held to ``MAX_FUNCTION_LINES``.
 EXEMPT_FUNCTIONS: dict[str, str] = {
-    "app/main.py::create_app": (
-        "the application's composition root: its settings, documentation routes, middleware, "
-        "system routes and lifespan, one block each, in the order they are registered"
-    ),
     "app/services/__init__.py::Services.__init__": (
         "the services' composition root: one line per service, in the order they are built; the "
         "worker-surface guard reads from it what each service is handed"
