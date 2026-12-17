@@ -33,8 +33,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Protocol
 
-from pydantic import JsonValue
-
 from ..core.context import ActorContext
 from ..core.errors import ValidationFailure
 from ..schemas.cards import TicketWaitClear
@@ -44,6 +42,14 @@ from ..schemas.loop_qa import ImplementationAcceptance
 from ..schemas.poc_decisions import PocDecisionAnswerCreate
 from .agent_tools_args import required_text, text_or_none
 from .agent_tools_discussions import validated
+from .agent_tools_fasttrack_args import (
+    boolean,
+    shown_ids,
+    shown_revisions,
+    shown_tickets,
+    shown_version,
+    string_list,
+)
 from .agent_tools_listing import loop_id_of
 from .agent_tools_read import ToolArguments, ToolResult
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
@@ -136,92 +142,6 @@ class FasttrackDeciding(Protocol):
     def ticket_work(self) -> TicketWorkService: ...
 
 
-def _bool(value: JsonValue, *, name: str, default: bool = False) -> bool:
-    if value is None:
-        return default
-    if isinstance(value, bool):
-        return value
-    raise ValidationFailure(f"{name} must be a boolean", details={"argument": name})
-
-
-def _string_list(value: JsonValue, *, name: str) -> list[str] | None:
-    if value is None:
-        return None
-    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
-        raise ValidationFailure(
-            f"{name} must be a list of strings", details={"argument": name}
-        )
-    return [item for item in value if isinstance(item, str)]
-
-
-def _shown_revisions(value: JsonValue) -> dict[str, str]:
-    """``revisions``: the revision of each document the person was shown, by its kind. The review
-    refuses a kind that is left out and a revision that is no longer the current one, so the
-    approval is of the text the person read and never of one written after they said yes."""
-    if not isinstance(value, dict) or not value:
-        raise ValidationFailure(
-            "revisions is required: the revision id of every document the person was shown, by "
-            "its kind, as read_loop gives them under documents",
-            details={"argument": "revisions"},
-        )
-    revisions: dict[str, str] = {}
-    for kind, revision_id in value.items():
-        if not isinstance(revision_id, str) or not revision_id:
-            raise ValidationFailure(
-                "revisions maps a document kind to its revision id",
-                details={"argument": "revisions", "kind": kind},
-            )
-        revisions[kind] = revision_id
-    return revisions
-
-
-def _shown_version(args: ToolArguments, *, of: str) -> int:
-    """``version``: the version of the Ticket or the Loop the person was shown. The server checks
-    it (``409 version_conflict``), so a change made after the person looked refuses the call."""
-    value = args.get("version")
-    if isinstance(value, float) and value.is_integer():
-        value = int(value)
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-        raise ValidationFailure(
-            f"version is required: the version of the {of} the person was shown",
-            details={"argument": "version"},
-        )
-    return value
-
-
-def _shown_ids(args: ToolArguments, name: str, *, what: str) -> list[str]:
-    """A required list of the ids the person was shown: the decision applies to these only."""
-    ids = _string_list(args.get(name), name=name)
-    if ids is None:
-        raise ValidationFailure(
-            f"{name} is required: the ids of the {what} the person was shown",
-            details={"argument": name},
-        )
-    return ids
-
-
-def _shown_tickets(value: JsonValue) -> dict[str, int]:
-    """``card_versions``: each Ticket the person was shown, by its id, with the version shown.
-    Only these are confirmed, and one whose version is another now refuses the call."""
-    if not isinstance(value, dict) or not value:
-        raise ValidationFailure(
-            "card_versions is required: the version of each Ticket the person was shown, by "
-            "its id, as list_tickets and read_ticket give them",
-            details={"argument": "card_versions"},
-        )
-    shown: dict[str, int] = {}
-    for card_id, version in value.items():
-        if isinstance(version, float) and version.is_integer():
-            version = int(version)
-        if isinstance(version, bool) or not isinstance(version, int) or version < 1:
-            raise ValidationFailure(
-                f"card_versions.{card_id} must be the Ticket's version, a whole number from 1",
-                details={"argument": "card_versions"},
-            )
-        shown[card_id] = version
-    return shown
-
-
 @dataclass(frozen=True, slots=True)
 class _Decision:
     """Which decision is taken, on which Loop, and the person it is taken as."""
@@ -240,113 +160,159 @@ def _run_action(
     The server cannot see the conversation the person decided in, so every action carries what
     the person was shown (revisions, a version, the ids, the stop) and the service refuses the
     call when that is no longer what holds. Nothing the decision binds to is read here."""
-    person, board_id, loop_id = decision.person, decision.board_id, decision.loop_id
-    action = decision.action
     note = text_or_none(args.get("note")) or ""
-    if action in ("approve_analysis", "approve_roadmap"):
-        scope = "analysis" if action == "approve_analysis" else "roadmap"
-        revisions = _shown_revisions(args.get("revisions"))
-        # The Loop's version is a concurrency token here, not what the approval binds to: writing
-        # a document does not change it. The revisions are the binding.
-        docs_view = services.loop_document.documents(board_id, loop_id)
-        payload = validated(
-            ApprovalRequest,
-            {
-                "decision": "approved",
-                "version": docs_view["loop_version"],
-                "revisions": revisions,
-                "feedback": note,
-            },
-            _ARGUMENTS,
-        )
-        return services.loop_document.review(person, board_id, loop_id, scope, payload)
-    if action == "confirm_ticket":
-        card_id = required_text(args, "card_id")
-        return services.loop.confirm_human_ticket(
-            person,
-            board_id,
-            loop_id,
-            card_id,
-            validated(
-                HumanConfirmation,
-                {"version": _shown_version(args, of="Ticket"), "note": note},
-                _ARGUMENTS,
-            ),
-        )
-    if action == "confirm_all_tickets":
-        shown = _shown_tickets(args.get("card_versions"))
-        bulk = validated(
-            BulkHumanConfirmation,
-            {"note": note, "card_ids": list(shown), "versions": shown},
-            _ARGUMENTS,
-        )
-        return services.loop.confirm_all_ready_human_tickets(person, board_id, loop_id, bulk)
-    if action == "clear_wait":
-        card_id = required_text(args, "card_id")
-        return services.ticket_work.clear_wait(
-            person,
-            board_id,
-            loop_id,
-            card_id,
-            validated(
-                TicketWaitClear,
-                {
-                    "version": _shown_version(args, of="Ticket"),
-                    "stop": text_or_none(args.get("stop")),
-                },
-                _ARGUMENTS,
-            ),
-        )
-    if action == "approve_poc_decisions":
-        decision_id = text_or_none(args.get("decision_id"))
-        if decision_id is not None:
-            return services.poc_decisions.answer(
-                person, board_id, loop_id, decision_id, PocDecisionAnswerCreate(answer="ok")
-            )
-        include_missing = _bool(args.get("include_missing"), name="include_missing")
-        return services.poc_decisions.answer_all_open(
-            person,
-            board_id,
-            loop_id,
-            include_missing=include_missing,
-            only=_shown_ids(args, "decision_ids", what="POC decisions"),
-        )
-    if action == "close_loop":
-        accept_open_poc = _bool(
-            args.get("accept_open_poc_decisions"), name="accept_open_poc_decisions"
-        )
-        accept_unfinished = _bool(args.get("accept_unfinished"), name="accept_unfinished")
-        unfinished_ids = (
-            _string_list(args.get("unfinished_ids"), name="unfinished_ids")
-            if accept_unfinished
-            else None
-        )
-        if accept_unfinished and unfinished_ids is None:
+    match decision.action:
+        case "approve_analysis" | "approve_roadmap":
+            return _approve_scope(services, decision, args, note)
+        case "confirm_ticket":
+            return _confirm_ticket(services, decision, args, note)
+        case "confirm_all_tickets":
+            return _confirm_all_tickets(services, decision, args, note)
+        case "clear_wait":
+            return _clear_wait(services, decision, args)
+        case "approve_poc_decisions":
+            return _approve_poc_decisions(services, decision, args)
+        case "close_loop":
+            return _close_loop(services, decision, args, note)
+        case action:
             raise ValidationFailure(
-                "accept_unfinished requires unfinished_ids naming the open Tickets seen",
-                details={"argument": "unfinished_ids"},
+                f"Unknown action: {action}",
+                details={"argument": "action", "allowed": list(FASTTRACK_DECIDE_ACTIONS)},
             )
-        acceptance = validated(
-            ImplementationAcceptance,
+
+
+def _approve_scope(
+    services: FasttrackDeciding, decision: _Decision, args: ToolArguments, note: str
+) -> Mapping[str, object]:
+    """Approving the analysis or the RoadMap, bound to the revisions the person was shown."""
+    person, board_id, loop_id = decision.person, decision.board_id, decision.loop_id
+    scope = "analysis" if decision.action == "approve_analysis" else "roadmap"
+    revisions = shown_revisions(args.get("revisions"))
+    # The Loop's version is a concurrency token here, not what the approval binds to: writing
+    # a document does not change it. The revisions are the binding.
+    docs_view = services.loop_document.documents(board_id, loop_id)
+    payload = validated(
+        ApprovalRequest,
+        {
+            "decision": "approved",
+            "version": docs_view["loop_version"],
+            "revisions": revisions,
+            "feedback": note,
+        },
+        _ARGUMENTS,
+    )
+    return services.loop_document.review(person, board_id, loop_id, scope, payload)
+
+
+def _confirm_ticket(
+    services: FasttrackDeciding, decision: _Decision, args: ToolArguments, note: str
+) -> Mapping[str, object]:
+    """Confirming a person's Ticket at the version the person was shown."""
+    card_id = required_text(args, "card_id")
+    return services.loop.confirm_human_ticket(
+        decision.person,
+        decision.board_id,
+        decision.loop_id,
+        card_id,
+        validated(
+            HumanConfirmation,
+            {"version": shown_version(args, of="Ticket"), "note": note},
+            _ARGUMENTS,
+        ),
+    )
+
+
+def _confirm_all_tickets(
+    services: FasttrackDeciding, decision: _Decision, args: ToolArguments, note: str
+) -> Mapping[str, object]:
+    """Confirming the ready person's Tickets the person was shown, each at its version."""
+    shown = shown_tickets(args.get("card_versions"))
+    bulk = validated(
+        BulkHumanConfirmation,
+        {"note": note, "card_ids": list(shown), "versions": shown},
+        _ARGUMENTS,
+    )
+    return services.loop.confirm_all_ready_human_tickets(
+        decision.person, decision.board_id, decision.loop_id, bulk
+    )
+
+
+def _clear_wait(
+    services: FasttrackDeciding, decision: _Decision, args: ToolArguments
+) -> Mapping[str, object]:
+    """Clearing a Ticket's wait at the version shown, naming the stop-list line it lets pass."""
+    card_id = required_text(args, "card_id")
+    return services.ticket_work.clear_wait(
+        decision.person,
+        decision.board_id,
+        decision.loop_id,
+        card_id,
+        validated(
+            TicketWaitClear,
             {
-                "version": _shown_version(args, of="Loop"),
-                "qa_status": "fasttrack_verified",
-                "note": note,
-                "accept_open_poc_decisions": accept_open_poc,
-                "poc_decision_ids": (
-                    _shown_ids(args, "decision_ids", what="POC decisions")
-                    if accept_open_poc
-                    else None
-                ),
-                "accept_unfinished": accept_unfinished,
-                "unfinished_ids": unfinished_ids,
+                "version": shown_version(args, of="Ticket"),
+                "stop": text_or_none(args.get("stop")),
             },
             _ARGUMENTS,
+        ),
+    )
+
+
+def _approve_poc_decisions(
+    services: FasttrackDeciding, decision: _Decision, args: ToolArguments
+) -> Mapping[str, object]:
+    """An OK for one POC decision, or for the open ones the person was shown."""
+    person, board_id, loop_id = decision.person, decision.board_id, decision.loop_id
+    decision_id = text_or_none(args.get("decision_id"))
+    if decision_id is not None:
+        return services.poc_decisions.answer(
+            person, board_id, loop_id, decision_id, PocDecisionAnswerCreate(answer="ok")
         )
-        return services.loop_qa.accept_implementation(person, board_id, loop_id, acceptance)
-    raise ValidationFailure(
-        f"Unknown action: {action}",
-        details={"argument": "action", "allowed": list(FASTTRACK_DECIDE_ACTIONS)},
+    include_missing = boolean(args.get("include_missing"), name="include_missing")
+    return services.poc_decisions.answer_all_open(
+        person,
+        board_id,
+        loop_id,
+        include_missing=include_missing,
+        only=shown_ids(args, "decision_ids", what="POC decisions"),
+    )
+
+
+def _close_loop(
+    services: FasttrackDeciding, decision: _Decision, args: ToolArguments, note: str
+) -> Mapping[str, object]:
+    """Closing the Loop at the version shown, leaving and marking OK what the person named."""
+    accept_open_poc = boolean(
+        args.get("accept_open_poc_decisions"), name="accept_open_poc_decisions"
+    )
+    accept_unfinished = boolean(args.get("accept_unfinished"), name="accept_unfinished")
+    unfinished_ids = (
+        string_list(args.get("unfinished_ids"), name="unfinished_ids")
+        if accept_unfinished
+        else None
+    )
+    if accept_unfinished and unfinished_ids is None:
+        raise ValidationFailure(
+            "accept_unfinished requires unfinished_ids naming the open Tickets seen",
+            details={"argument": "unfinished_ids"},
+        )
+    acceptance = validated(
+        ImplementationAcceptance,
+        {
+            "version": shown_version(args, of="Loop"),
+            "qa_status": "fasttrack_verified",
+            "note": note,
+            "accept_open_poc_decisions": accept_open_poc,
+            "poc_decision_ids": (
+                shown_ids(args, "decision_ids", what="POC decisions") if accept_open_poc else None
+            ),
+            "accept_unfinished": accept_unfinished,
+            "unfinished_ids": unfinished_ids,
+        },
+        _ARGUMENTS,
+    )
+    return services.loop_qa.accept_implementation(
+        decision.person, decision.board_id, decision.loop_id, acceptance
     )
 
 

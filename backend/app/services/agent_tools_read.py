@@ -49,7 +49,7 @@ if TYPE_CHECKING:  # the composition root imports this module lazily, so keep th
     from .lists import ListEntry, ListService
     from .loops import LoopEntry, LoopService
     from .plan_views import Readiness
-    from .poc_decisions import PocDecisionList
+    from .poc_decisions_entries import PocDecisionList
     from .search import SearchHit, SearchService
 
 # A tool's answer: an object built from the services' entries, sent back as JSON.

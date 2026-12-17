@@ -53,7 +53,6 @@ OVERSIZED: frozenset[str] = frozenset(
         "app/services/loops.py",
         "app/services/mentions.py",
         "app/services/orchestrator.py",
-        "app/services/poc_decisions.py",
         "app/services/private_log.py",
         "app/services/repo_snapshot.py",
         "app/services/repositories.py",
@@ -67,7 +66,6 @@ LONG_FUNCTIONS: frozenset[str] = frozenset(
     {
         "app/main.py::create_app",
         "app/services/__init__.py::Services.__init__",
-        "app/services/agent_tools_fasttrack.py::_run_action",
         "app/services/agent_tools_read.py::_read_ticket",
         "app/services/agent_tools_tickets.py::create_ticket",
         "app/services/cards_writes.py::insert_card",

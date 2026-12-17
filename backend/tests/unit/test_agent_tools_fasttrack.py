@@ -543,6 +543,7 @@ def another_human_ticket(world: FasttrackWorld, card_id: str) -> None:
         ("approve_poc_decisions", {}, "decision_ids"),
         ("close_loop", {}, "version"),
         ("close_loop", {"version": 1, "accept_open_poc_decisions": True}, "decision_ids"),
+        ("close_loop", {"version": 1, "accept_unfinished": True}, "unfinished_ids"),
     ],
 )
 def test_a_decision_without_what_the_person_was_shown_is_refused_and_changes_nothing(

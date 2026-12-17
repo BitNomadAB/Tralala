@@ -46,7 +46,8 @@ from .poc_decision_rules import (
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
     from .loops import LoopService
-    from .poc_decisions import PocDecisionEntry, PocDecisionService
+    from .poc_decisions import PocDecisionService
+    from .poc_decisions_entries import PocDecisionEntry
 
 OBSTACLE_RULE: Final = (
     "What stands in your way is one of three kinds, and only the last stops you. A choice that "

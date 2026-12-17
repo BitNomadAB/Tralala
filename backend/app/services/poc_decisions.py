@@ -25,15 +25,16 @@ or a Fasttrack key in chat) stores how the key carried it and the key's name on 
 answers them as ``taken_through``, so an OK through a key never reads as one given in Tralala.
 
 Every write adds an activity entry on the Loop. The rules (limits, order, due, counts, the
-feedback Ticket's text) are pure, in ``poc_decision_rules``; this service reaches the board only
-through the board unit of work, and the clock and the id source are arguments, so every rule runs
-in a unit test on the fakes.
+feedback Ticket's text) are pure, in ``poc_decision_rules``; a record as the API answers it lives
+in ``poc_decisions_entries``, and the open records a decision names and how a key carried an
+answer in ``poc_decisions_answering``. This service reaches the board only through the board unit
+of work, and the clock and the id source are arguments, so every rule runs in a unit test on the
+fakes.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
-from typing import TypedDict
 
 from ..core.context import ActorContext
 from ..core.dates import Clock, iso_utc, utc_moment
@@ -55,12 +56,10 @@ from .plan_views import PlanViews, unplanned_tickets
 from .poc_decision_rules import (
     POC_DECISION_ANSWERED,
     LoopProgress,
-    PocCounts,
     check_record,
     duplicate_of,
     feedback_description,
     feedback_title,
-    is_due,
     loop_progress,
     mark_of,
     next_sequence,
@@ -68,171 +67,14 @@ from .poc_decision_rules import (
     poc_key,
     review_order,
 )
-
-
-class PocActor(TypedDict):
-    name: str
-    type: str
-
-
-class PocTicketRef(TypedDict):
-    id: str
-    key: str | None
-
-
-class PocTakenThrough(TypedDict):
-    """The key a person's answer came through: its name at the time and how it carried the
-    answer (``editor_form`` or ``fasttrack_key``)."""
-
-    key_name: str
-    channel: str
-
-
-class PocDecisionEntry(TypedDict):
-    """A record as the API answers it."""
-
-    id: str
-    key: str
-    loop_id: str
-    card_id: str | None
-    ticket_key: str | None
-    ticket_title: str | None
-    phase_number: int | None
-    phase_complete: bool | None
-    kind: str
-    title: str
-    chosen: str
-    reason: str
-    alternative: str
-    change_path: str
-    missing: str
-    builds_on: str
-    built_on: bool
-    details: str
-    status: str
-    feedback: str
-    feedback_ticket: PocTicketRef | None
-    due: bool
-    created_at: str
-    created_by: PocActor
-    answered_at: str | None
-    answered_by_name: str | None
-    taken_through: PocTakenThrough | None
-
-
-class PocDecisionRecorded(PocDecisionEntry):
-    """A record as ``record`` answers it: ``deduplicated`` when the same open one existed."""
-
-    deduplicated: bool
-
-
-class PocDecisionList(TypedDict):
-    """A Loop's records in review order, and the counts over all of them."""
-
-    items: list[PocDecisionEntry]
-    counts: PocCounts
-
-
-class PocDecisionBulkResult(TypedDict):
-    """The result of marking every open record in a Loop as OK."""
-
-    answered_count: int
-    answered_keys: list[str]
-    left_open_keys: list[str]
-    counts: PocCounts
-
-
-POC_DECISIONS_CHANGED = "poc_decisions_changed"
-
-
-def named_open(
-    open_rows: Sequence[PocDecisionsRow], named: Sequence[str], *, exactly: bool = False
-) -> tuple[list[PocDecisionsRow], list[str]]:
-    """The open records a decision names (``named``, record ids), in their order, and the keys of
-    the open ones it leaves. A named id that is not among the open ones, or with ``exactly`` an
-    open one that is not named, is ``409 poc_decisions_changed`` with the open records: the
-    person decided on a list that is no longer the list."""
-    wanted = set(named)
-    open_ids = {row.id for row in open_rows}
-    if wanted - open_ids or (exactly and open_ids - wanted):
-        raise Conflict(
-            "The open POC decisions have changed since you saw them",
-            code=POC_DECISIONS_CHANGED,
-            details={
-                "not_open": sorted(wanted - open_ids),
-                "open": [{"id": row.id, "key": row.key, "title": row.title} for row in open_rows],
-            },
-        )
-    return (
-        [row for row in open_rows if row.id in wanted],
-        [row.key for row in open_rows if row.id not in wanted],
-    )
-
-
-def decision_entry(
-    row: PocDecisionsRow, cards: Mapping[str, CardsRow], progress: LoopProgress
-) -> PocDecisionEntry:
-    """The record with its Ticket (key, title, Phase) and its feedback Ticket as ``cards`` holds
-    them, and whether it is due by ``progress``."""
-    card = cards.get(row.card_id) if row.card_id is not None else None
-    phase = progress.phases.get(row.card_id) if row.card_id is not None else None
-    feedback = cards.get(row.feedback_card_id) if row.feedback_card_id is not None else None
-    feedback_ticket: PocTicketRef | None = None
-    if row.feedback_card_id is not None:
-        key = feedback.ticket_key if feedback is not None else None
-        feedback_ticket = {"id": row.feedback_card_id, "key": key}
-    mark = mark_of(row)
-    return {
-        "id": row.id,
-        "key": row.key,
-        "loop_id": row.loop_id,
-        "card_id": row.card_id,
-        "ticket_key": card.ticket_key if card is not None else None,
-        "ticket_title": card.title if card is not None else None,
-        "phase_number": phase.number if phase is not None else None,
-        "phase_complete": phase.complete if phase is not None else None,
-        "kind": row.kind,
-        "title": row.title,
-        "chosen": row.chosen,
-        "reason": row.reason,
-        "alternative": row.alternative,
-        "change_path": row.change_path,
-        "missing": row.missing,
-        "builds_on": row.builds_on,
-        "built_on": mark.built_on,
-        "details": row.details,
-        "status": row.status,
-        "feedback": row.feedback,
-        "feedback_ticket": feedback_ticket,
-        "due": is_due(mark, progress),
-        "created_at": row.created_at,
-        "created_by": {"name": row.created_by_name, "type": row.created_by_type},
-        "answered_at": row.answered_at,
-        "answered_by_name": row.answered_by_name,
-        "taken_through": taken_through_of(row),
-    }
-
-
-def taken_through_of(row: PocDecisionsRow) -> PocTakenThrough | None:
-    """The key the row's answer came through, or ``None`` for one a signed-in person gave in
-    Tralala, an open record and an answer stored before revision 0034."""
-    if row.answered_through_channel is None or row.answered_through_key_name is None:
-        return None
-    return {"key_name": row.answered_through_key_name, "channel": row.answered_through_channel}
-
-
-def through_channel(actor: ActorContext) -> str | None:
-    """How a key carried ``actor``'s answer (``editor_form`` or ``fasttrack_key``), or ``None``
-    for a signed-in person in Tralala."""
-    granted = actor.editor_decision
-    return None if granted is None else granted.channel
-
-
-def through_key_name(actor: ActorContext) -> str | None:
-    """The name of the key ``actor``'s answer came through, or ``None`` for a signed-in person in
-    Tralala."""
-    granted = actor.editor_decision
-    return None if granted is None else granted.key_name or "(unnamed)"
+from .poc_decisions_answering import named_open, through_channel, through_key_name
+from .poc_decisions_entries import (
+    PocDecisionBulkResult,
+    PocDecisionEntry,
+    PocDecisionList,
+    PocDecisionRecorded,
+    decision_entry,
+)
 
 
 def _texts(payload: PocDecisionCreate) -> dict[str, str]:
@@ -574,17 +416,4 @@ class PocDecisionService:
         )
 
 
-__all__ = [
-    "PocActor",
-    "PocDecisionBulkResult",
-    "PocDecisionEntry",
-    "PocDecisionList",
-    "PocDecisionRecorded",
-    "PocDecisionService",
-    "PocTakenThrough",
-    "PocTicketRef",
-    "decision_entry",
-    "taken_through_of",
-    "through_channel",
-    "through_key_name",
-]
+__all__ = ["PocDecisionService"]
