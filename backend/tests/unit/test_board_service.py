@@ -49,6 +49,7 @@ from app.services.boards import (
     Counts,
     project_boards,
 )
+from app.services.boards_deletion import remove_board_files
 from app.services.lists import BoardChecks
 from app.services.repo_mirror import MirrorService
 from app.services.repositories import RepositoryService
@@ -956,6 +957,24 @@ def test_deleting_by_an_id_spelled_otherwise_removes_the_row_with_the_files(boar
     assert not boards.databases.path(SOURCE).parent.exists()
     assert not backups.exists()
     assert boards.databases.locked_boards == [SOURCE]
+
+
+def test_a_boards_files_removed_by_an_id_spelled_otherwise_are_named_by_the_stored_id(
+    boards: Boards,
+) -> None:
+    backups = boards.settings.backups_dir / SOURCE
+    backups.mkdir(parents=True)
+    remove_board_files(boards.databases, boards.settings, SPELLED_OTHERWISE)
+    assert not backups.exists()
+    assert boards.databases.locked_boards == [SOURCE]
+    boards.databases.busy.add(SOURCE)
+    with pytest.raises(Conflict) as raised:
+        remove_board_files(boards.databases, boards.settings, SPELLED_OTHERWISE)
+    assert raised.value.details is not None
+    assert (raised.value.details["leftover"], raised.value.details["backups_leftover"]) == (
+        f"boards/{SOURCE}",
+        f"backups/{SOURCE}",
+    )
 
 
 def test_archiving_restoring_and_duplicating_by_an_id_spelled_otherwise_use_the_stored_id(

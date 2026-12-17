@@ -94,6 +94,16 @@ def test_the_global_board_and_an_unknown_board_are_never_recorded() -> None:
     assert state.board_work == {}
 
 
+def test_a_board_id_spelled_otherwise_is_recorded_under_the_stored_id() -> None:
+    state, clock = registry(), Clock()
+    docs = "4a1b2c3d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+    state.boards[docs] = board_row(docs, name="Docs")
+    work = service(state, clock)
+    assert work.record("key-claude", docs.upper()) is True
+    assert work.record("key-claude", docs) is False
+    assert set(state.board_work) == {("key-claude", docs)}
+
+
 def test_a_failed_write_raises_and_gives_its_minute_back() -> None:
     state, clock = registry(), Clock()
     work = service(state, clock)

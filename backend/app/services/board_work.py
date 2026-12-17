@@ -21,6 +21,8 @@ from threading import Lock
 from typing import Final, TypedDict
 
 from ..core.dates import Clock, iso_utc, utc_moment
+from ..core.errors import NotFound
+from ..core.identifiers import canonical_board_id
 from ..db.generated.registry import BoardWorkRow
 from ..repositories.registry import RegistryUnitOfWork
 
@@ -104,6 +106,10 @@ class BoardWorkService:
         """The key's actor worked with the board now; whether a row was written. Nothing is
         written within a minute of the pair's last write, for the global board or for a board
         the registry does not know. A failure to write raises, and the next call tries again."""
+        try:
+            board_id = canonical_board_id(board_id)
+        except NotFound:
+            return False
         key = (actor_id, board_id)
         now = self._clock()
         if not self._claim(key, now):

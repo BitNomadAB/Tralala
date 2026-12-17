@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from ..core.config import Settings
 from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import BoardUnreadable, NotFound, ServiceUnavailable
+from ..core.identifiers import canonical_board_id
 from ..db.generated.registry import BoardStatsRow
 from ..repositories.board import BoardUnitOfWork
 from ..repositories.registry import RegistryUnitOfWork
@@ -90,6 +91,7 @@ class BoardStatsCache:
 
     def invalidate(self, board_id: str) -> None:
         try:
+            board_id = canonical_board_id(board_id)
             with self.store.writer() as repos:
                 repos.board_stats.forget(board_id)
         except Exception:  # noqa: BLE001 - a cache that cannot be dropped must not fail the write

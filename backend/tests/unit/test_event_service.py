@@ -9,6 +9,7 @@ from app.core.context import ActorContext
 from app.core.errors import NotFound
 from app.services.boards import BoardService
 from app.services.events import (
+    AGENT_STARTED,
     MESSAGE_CREATED,
     SUBSCRIBER_QUEUE_SIZE,
     BoardRowCheck,
@@ -187,6 +188,22 @@ def test_publish_reaches_only_the_subscribers_of_that_thread() -> None:
     assert listening.get_nowait() == event
     assert other.empty()
     assert ticket.empty()
+
+
+def test_publish_reaches_subscribers_whatever_spelling_of_the_board_id_either_used() -> None:
+    service, _, store, _ = make()
+    thread = service.subscribe(BOARD_ID.upper(), THREAD)
+    ticket = service.subscribe_card(BOARD_ID, CARD)
+    with store.writer(BOARD_ID) as repos:
+        message = service.record(repos, discussion_id=THREAD, type=MESSAGE_CREATED)
+        mention = service.record_card(repos, card_id=CARD, type=AGENT_STARTED)
+    service.publish(BOARD_ID, message)
+    service.publish(BOARD_ID.upper(), mention)
+    assert (thread.get_nowait(), ticket.get_nowait()) == (message, mention)
+    assert service.subscriber_count(BOARD_ID, THREAD) == 1
+    service.unsubscribe(BOARD_ID, THREAD, thread)
+    service.unsubscribe_card(BOARD_ID.upper(), CARD, ticket)
+    assert service.subscriber_count(BOARD_ID.upper(), THREAD) == 0
 
 
 def numbered(seq: int) -> Event:
