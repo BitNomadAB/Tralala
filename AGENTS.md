@@ -156,7 +156,9 @@ message broker.
     three-way switch, each call naming what the person was shown), with
     the `notices` every answer carries while a discussion waits for the key
     (`services/discussion_notices.py`); the handlers live in `services/agent_tools_*.py`.
-    `tests/unit/test_worker_catalogue.py` holds every entry to this: a handler it can read, a
+    `tests/unit/test_worker_catalogue.py`, with the guard files beside it
+    (`tests/unit/test_worker_catalogue_*.py`) and the reader they share
+    (`tests/unit/worker_surface/`), holds every entry to this: a handler it can read, a
     section in `/llms/tools.md` and an entry in the MCP tool list, declared scopes that the opening
     `actor.require` checks of the handler (or of what it hands the actor to) cover and do not
     exceed, no rule-11a decision outside the two named exceptions (`EDITOR_DECISIONS`: only
