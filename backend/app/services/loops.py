@@ -339,7 +339,9 @@ class LoopService:
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             ensure_writable(loop)
-            card = confirmable_ticket(repos, loop_id, card_id, payload.version)
+            card = confirmable_ticket(
+                repos, loop_id=loop_id, card_id=card_id, version=payload.version
+            )
             ensure_execution_allowed(loop)
             ensure_not_waiting(card)
             check_available(self.plans.readiness(repos, loop), card_id)
@@ -364,7 +366,7 @@ class LoopService:
                 repos, actor, card_id, "confirmation", through, new_id=self._new_id, now=now
             )
             refresh_stage(repos, loop_id, now=self._now())
-        return self.tickets.get(board_id, loop_id, card_id)
+        return self.tickets.get(board_id, loop_id=loop_id, card_id=card_id)
 
     def confirm_all_ready_human_tickets(
         self,

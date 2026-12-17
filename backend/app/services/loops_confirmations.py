@@ -31,7 +31,7 @@ def named_ticket(card: CardsRow) -> dict[str, object]:
 
 
 def confirmable_ticket(
-    repos: BoardRepositories, loop_id: str, card_id: str, version: int
+    repos: BoardRepositories, *, loop_id: str, card_id: str, version: int
 ) -> CardsRow:
     """The Loop's Ticket ``card_id`` as the person saw it (``version``), one only a person does."""
     card = repos.cards.get(card_id)

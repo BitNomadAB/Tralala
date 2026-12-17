@@ -128,12 +128,18 @@ def test_a_reset_refuses_the_owners_context_of_a_key(scope: str) -> None:
 
 def test_the_owner_clears_a_wait_through_the_key_but_never_replaces_one(settings: Settings) -> None:
     w = work.world(settings)
-    w.ticket_work.set_wait(work.WORKER, BOARD_ID, work.LOOP, "t", work.wait("third_party", "X"))
+    w.ticket_work.set_wait(
+        work.WORKER, BOARD_ID, loop_id=work.LOOP, card_id="t", payload=work.wait("third_party", "X")
+    )
     owner = through_key(work.PERSON)
     with pytest.raises(Forbidden) as error:
-        w.ticket_work.set_wait(owner, BOARD_ID, work.LOOP, "t", work.wait(version=2))
+        w.ticket_work.set_wait(
+            owner, BOARD_ID, loop_id=work.LOOP, card_id="t", payload=work.wait(version=2)
+        )
     refused(error)
-    cleared = w.ticket_work.clear_wait(owner, BOARD_ID, work.LOOP, "t", TicketWaitClear(version=2))
+    cleared = w.ticket_work.clear_wait(
+        owner, BOARD_ID, loop_id=work.LOOP, card_id="t", payload=TicketWaitClear(version=2)
+    )
     assert cleared["waiting_for"] == "nothing"
     (row,) = [row for row in w.state.activity if row.action == "card.wait_cleared"]
     assert (row.actor_id, row.actor_type) == ("person-1", "user")

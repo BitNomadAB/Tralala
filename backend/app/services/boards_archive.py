@@ -138,7 +138,11 @@ def export_archive(
 
 
 def copy_attachments(
-    board_files: BoardFiles, settings: Settings, source_board_id: str, target_board_id: str
+    board_files: BoardFiles,
+    settings: Settings,
+    *,
+    source_board_id: str,
+    target_board_id: str,
 ) -> int:
     """A duplicated board keeps its uploaded files, or every attachment row points nowhere."""
     files = attachment_files(board_files, source_board_id)

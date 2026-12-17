@@ -161,7 +161,7 @@ def test_a_ticket_answers_every_field_it_answered_before_and_nothing_undeclared(
 
 def test_a_ticket_read_with_its_checklists_and_comments_answers_them(settings: Settings) -> None:
     w = world(settings)
-    entry: CardEntry = w.card.get(BOARD_ID, LOOP, "t")
+    entry: CardEntry = w.card.get(BOARD_ID, loop_id=LOOP, card_id="t")
     entry["checklists"] = []
     entry["comments"] = []
     assert _passes(CardOut, entry) == entry

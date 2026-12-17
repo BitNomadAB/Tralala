@@ -229,7 +229,7 @@ def _ticket_situation(
 ) -> AskSituation:
     """A decision taken on a Ticket: its wait while it waits, its confirmation while it is a
     person's task."""
-    card = services.card.get(request.board_id, entry["id"], card_id)
+    card = services.card.get(request.board_id, loop_id=entry["id"], card_id=card_id)
     ticket_key = card["ticket_key"]
     label = f"Ticket {ticket_key}" if ticket_key else "The Ticket"
     why = _ticket_why(request.decision, card, label)

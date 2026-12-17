@@ -161,7 +161,7 @@ def test_restoring_a_marked_column_beside_another_drops_its_own_mark() -> None:
     state.lists["review"] = state.lists["review"].__replace__(archived_at=CREATED)
     state.lists["check"] = state.lists["check"].__replace__(is_review=1)
     service = ListService(FakeBoardChecks(), FakeBoardUnitOfWork(state), clock=clock_at(STAMP))
-    restored = service.restore(HUMAN, BOARD_ID, LOOP, "review")
+    restored = service.restore(HUMAN, BOARD_ID, loop_id=LOOP, list_id="review")
     assert restored["archived_at"] is None
     assert state.lists["review"].is_review == 0
     assert state.lists["check"].is_review == 1
@@ -173,7 +173,7 @@ def test_restoring_the_only_marked_column_keeps_its_mark() -> None:
     state = review_state()
     state.lists["review"] = state.lists["review"].__replace__(archived_at=CREATED)
     service = ListService(FakeBoardChecks(), FakeBoardUnitOfWork(state), clock=clock_at(STAMP))
-    service.restore(HUMAN, BOARD_ID, LOOP, "review")
+    service.restore(HUMAN, BOARD_ID, loop_id=LOOP, list_id="review")
     review = FakeBoardRepositories(state).lists.review_column(LOOP)
     assert review is not None and review.id == "review"
 

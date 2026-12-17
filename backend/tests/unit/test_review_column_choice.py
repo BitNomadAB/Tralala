@@ -97,13 +97,17 @@ def board(**loop: str) -> Board:
 
 
 def mark(world: Board, list_id: str, value: bool, actor: ActorContext = PERSON) -> object:
-    return world.service.update(actor, BOARD_ID, LOOP, list_id, ListUpdate(is_review=value))
+    return world.service.update(
+        actor, BOARD_ID, loop_id=LOOP, list_id=list_id, payload=ListUpdate(is_review=value)
+    )
 
 
 def test_marking_a_column_clears_the_previous_review_column_in_the_same_transaction() -> None:
     world = board()
 
-    entry = world.service.update(PERSON, BOARD_ID, LOOP, "doing", ListUpdate(is_review=True))
+    entry = world.service.update(
+        PERSON, BOARD_ID, loop_id=LOOP, list_id="doing", payload=ListUpdate(is_review=True)
+    )
 
     assert entry["is_review"] is True
     assert world.marked() == ["doing"]
@@ -127,7 +131,9 @@ def test_a_loop_without_a_review_column_gets_one() -> None:
 def test_clearing_the_mark_leaves_the_loop_without_a_review_column() -> None:
     world = board()
 
-    entry = world.service.update(PERSON, BOARD_ID, LOOP, "review", ListUpdate(is_review=False))
+    entry = world.service.update(
+        PERSON, BOARD_ID, loop_id=LOOP, list_id="review", payload=ListUpdate(is_review=False)
+    )
 
     assert entry["is_review"] is False
     assert world.marked() == []
@@ -196,7 +202,9 @@ def test_a_done_column_is_judged_by_its_name_trimmed_and_in_any_case() -> None:
 def test_renaming_the_review_column_to_done_drops_its_mark() -> None:
     world = board()
 
-    entry = world.service.update(PERSON, BOARD_ID, LOOP, "review", ListUpdate(name="Done"))
+    entry = world.service.update(
+        PERSON, BOARD_ID, loop_id=LOOP, list_id="review", payload=ListUpdate(name="Done")
+    )
 
     assert (entry["name"], entry["is_review"]) == ("Done", False)
     assert world.marked() == []
@@ -209,7 +217,9 @@ def test_renaming_to_done_and_keeping_the_mark_is_refused_whole() -> None:
 
     with pytest.raises(Conflict) as refused:
         world.service.update(
-            PERSON, BOARD_ID, LOOP, "review", ListUpdate(name="Done", is_review=True)
+            PERSON, BOARD_ID, loop_id=LOOP, list_id="review", payload=ListUpdate(
+                name="Done", is_review=True
+            )
         )
 
     assert refused.value.code == REVIEW_COLUMN_INVALID
@@ -222,7 +232,9 @@ def test_a_rename_and_a_mark_in_one_request() -> None:
     world = board()
 
     entry = world.service.update(
-        PERSON, BOARD_ID, LOOP, "doing", ListUpdate(name="Check", is_review=True)
+        PERSON, BOARD_ID, loop_id=LOOP, list_id="doing", payload=ListUpdate(
+            name="Check", is_review=True
+        )
     )
 
     assert (entry["name"], entry["is_review"]) == ("Check", True)

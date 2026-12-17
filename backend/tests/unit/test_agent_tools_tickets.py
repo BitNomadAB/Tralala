@@ -562,7 +562,7 @@ def test_allowed_actions_offer_complete_ticket_only_for_a_ready_open_ticket_of_a
     world = ticket_world(settings)
 
     def offered(card_id: str, *, execution_allowed: bool = True) -> bool:
-        card = world.card.get(BOARD_ID, LOOP, card_id)
+        card = world.card.get(BOARD_ID, loop_id=LOOP, card_id=card_id)
         return "complete_ticket" in allowed_actions(card, execution_allowed=execution_allowed)
 
     assert offered("t") and offered("m")
@@ -571,24 +571,24 @@ def test_allowed_actions_offer_complete_ticket_only_for_a_ready_open_ticket_of_a
     assert not offered(HUMAN_TASK)
     world.views.items = [readiness_item("t", ready=False, blockers=(BLOCKER,))]
     assert not offered("t")
-    card = world.card.get(BOARD_ID, LOOP, "t")
+    card = world.card.get(BOARD_ID, loop_id=LOOP, card_id="t")
     assert "move_ticket" not in allowed_actions(card, execution_allowed=True)
     # Held up only by a person's confirmation, it may be worked and completed.
     world.views.items = [
         readiness_item("t", ready=False, blockers=(BLOCKER,), confirmations=(CONFIRMATION,))
     ]
     assert offered("t")
-    card = world.card.get(BOARD_ID, LOOP, "t")
+    card = world.card.get(BOARD_ID, loop_id=LOOP, card_id="t")
     assert "move_ticket" in allowed_actions(card, execution_allowed=True)
     world.state.cards["m"] = world.state.cards["m"].__replace__(completed_at=CREATED)
     assert not offered("m")
-    card = world.card.get(BOARD_ID, LOOP, "m")
+    card = world.card.get(BOARD_ID, loop_id=LOOP, card_id="m")
     assert "comment_ticket" in allowed_actions(card, execution_allowed=True)
     world.state.cards["m"] = world.state.cards["m"].__replace__(
         completed_at=None, archived_at=CREATED
     )
     assert not offered("m")
-    archived = world.card.get(BOARD_ID, LOOP, "m")
+    archived = world.card.get(BOARD_ID, loop_id=LOOP, card_id="m")
     assert allowed_actions(archived, execution_allowed=True) == ["comment_ticket"]
 
 
@@ -596,7 +596,7 @@ def test_allowed_actions_leave_out_move_ticket_while_the_key_owes_a_report_on_an
     settings: Settings,
 ) -> None:
     world = ticket_world(settings)
-    ticket = world.card.get(BOARD_ID, LOOP, "t")
+    ticket = world.card.get(BOARD_ID, loop_id=LOOP, card_id="t")
     offered = allowed_actions(ticket, execution_allowed=True)
     assert "move_ticket" in offered
     assert allowed_actions(ticket, execution_allowed=True, others_unreported=False) == offered
@@ -604,7 +604,7 @@ def test_allowed_actions_leave_out_move_ticket_while_the_key_owes_a_report_on_an
         action for action in offered if action != "move_ticket"
     ]
     # A person's task offers no move either way.
-    human = world.card.get(BOARD_ID, LOOP, HUMAN_TASK)
+    human = world.card.get(BOARD_ID, loop_id=LOOP, card_id=HUMAN_TASK)
     assert allowed_actions(
         human, execution_allowed=True, others_unreported=True
     ) == allowed_actions(human, execution_allowed=True)
@@ -631,10 +631,10 @@ def test_read_ticket_offers_only_comment_ticket_in_a_loop_that_is_read_only(
 ) -> None:
     world = ticket_world(settings)
     assert not world.loop.read_only(BOARD_ID, LOOP)
-    open_ticket = world.card.get(BOARD_ID, LOOP, "t")
+    open_ticket = world.card.get(BOARD_ID, loop_id=LOOP, card_id="t")
     assert "complete_ticket" in allowed_actions(open_ticket, execution_allowed=True)
     world.state.cards["t"] = world.state.cards["t"].__replace__(completed_at=CREATED)
-    done_ticket = world.card.get(BOARD_ID, LOOP, "t")
+    done_ticket = world.card.get(BOARD_ID, loop_id=LOOP, card_id="t")
     loop = world.state.loops[LOOP]
     for ended in (
         loop.__replace__(stage="completed", completed_at=CREATED),

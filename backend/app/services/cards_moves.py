@@ -20,7 +20,7 @@ def owes_reports(actor: ActorContext) -> bool:
     return not actor.is_user and actor.credential_id is not None
 
 
-def move_target(repos: BoardRepositories, list_id: str, loop_id: str) -> ListsRow:
+def move_target(repos: BoardRepositories, *, list_id: str, loop_id: str) -> ListsRow:
     """The column a Ticket of ``loop_id`` moves to: a live column of the same Loop."""
     target = repos.lists.get(list_id)
     if target is None or target.archived_at is not None:

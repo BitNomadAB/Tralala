@@ -41,7 +41,11 @@ def project_item(
         waiting_reason=ticket["waiting_reason"],
         face=face_to_text(
             make_face(
-                ticket["why"], ticket["if_skipped"], ticket["pros"], ticket["cons"], ticket["steps"]
+                why=ticket["why"],
+                if_skipped=ticket["if_skipped"],
+                pros=ticket["pros"],
+                cons=ticket["cons"],
+                steps=ticket["steps"],
             )
         ),
     )

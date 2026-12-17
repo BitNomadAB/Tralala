@@ -135,7 +135,7 @@ def _loop_rows(
 ) -> list[ToolResult] | None:
     """One Loop's rows the filters keep, in board order; ``None`` when the call named columns and
     this Loop has none of them."""
-    columns = services.list.list(board_id, loop["id"])
+    columns = services.list.list(board_id, loop_id=loop["id"])
     chosen = chosen_columns(columns, filters.columns)
     names = {entry["id"]: entry["name"] for entry in columns}
     if filters.columns and not chosen:
@@ -149,7 +149,9 @@ def _loop_rows(
         assignee=assignee_filter(filters.assignee, actor_id=actor.actor_id),
         completed=None if filters.include_completed else False,
     )
-    cards, _ = services.card.list(board_id, loop["id"], wanted, limit=LOOP_CARD_LIMIT, offset=0)
+    cards, _ = services.card.list(
+        board_id, loop_id=loop["id"], filters=wanted, limit=LOOP_CARD_LIMIT, offset=0
+    )
     kept = [
         card for card in cards if filters.keeps(card) and (not chosen or card["list_id"] in chosen)
     ]
@@ -176,7 +178,9 @@ def list_tickets(services: TicketListing, actor: ActorContext, args: ToolArgumen
         matched += rows or []
     if filters.columns and loops and not column_found:
         names = {
-            entry["name"] for loop in loops for entry in services.list.list(board_id, loop["id"])
+            entry["name"] for loop in loops for entry in services.list.list(
+                board_id, loop_id=loop["id"]
+            )
         }
         raise ValidationFailure(
             "No Loop listed has a column of that name",
@@ -276,7 +280,7 @@ def _write_one(
     """Write one summary as a versioned edit, reading the version itself and retrying once when
     someone else changed the Ticket in between."""
     for attempt in range(2):
-        loop_id, card = services.card.locate(board_id, card_id)
+        loop_id, card = services.card.locate(board_id, card_id=card_id)
         try:
             payload = CardUpdate(version=card["version"], summary=summary)
         except ValidationError as error:
@@ -284,7 +288,9 @@ def _write_one(
                 "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors())
             ) from None
         try:
-            written = services.card.update(actor, board_id, loop_id, card_id, payload)
+            written = services.card.update(
+                actor, board_id, loop_id=loop_id, card_id=card_id, payload=payload
+            )
         except VersionConflict:
             if attempt:
                 raise

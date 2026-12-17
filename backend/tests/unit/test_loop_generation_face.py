@@ -112,7 +112,15 @@ def test_the_face_rule_reads_as_the_ticket_gives_it() -> None:
 
 def test_the_good_step_keeps_the_template_and_the_bad_one_breaks_it() -> None:
     def rules(step: str) -> list[tuple[str, str]]:
-        found = face_findings("T", "Answer the open questions.", "W.", "S.", [], [], [step])
+        found = face_findings(
+            ticket_id="T",
+            summary="Answer the open questions.",
+            why="W.",
+            if_skipped="S.",
+            pros=[],
+            cons=[],
+            steps=[step],
+        )
         return [(problem.field, problem.rule) for problem in found]
 
     assert rules(FACE_STEP_GOOD) == []
@@ -148,7 +156,13 @@ def test_a_plan_stored_with_the_summary_before_the_objective_still_parses() -> N
 
 def face_text(step: str) -> str:
     return face_to_text(
-        make_face("It is needed.", "Work waits.", ["Faster"], [], [step, "Then save it"])
+        make_face(
+            why="It is needed.",
+            if_skipped="Work waits.",
+            pros=["Faster"],
+            cons=[],
+            steps=[step, "Then save it"],
+        )
     )
 
 

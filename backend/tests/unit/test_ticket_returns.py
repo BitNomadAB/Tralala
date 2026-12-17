@@ -130,7 +130,9 @@ def send_back(w: World, actor: ActorContext = HUMAN, **overrides: object) -> Non
     version = overrides.get("version", w.card(card_id).version if card_id in w.state.cards else 1)
     reason = str(overrides.get("reason", REASON))
     assert isinstance(version, int)
-    w.service.return_ticket(actor, BOARD_ID, loop_id, card_id, version=version, reason=reason)
+    w.service.return_ticket(
+        actor, BOARD_ID, loop_id=loop_id, card_id=card_id, version=version, reason=reason
+    )
 
 
 # --- who and where -------------------------------------------------------------------------------
@@ -271,7 +273,7 @@ def test_a_completed_ticket_in_review_is_reopened_moved_commented_and_recorded(
     w.state.plans = {"p": plan_row("p", LOOP)}
     version = w.card("c").version
     entry = w.service.return_ticket(
-        HUMAN, BOARD_ID, LOOP, "c", version=version, reason=f"  {REASON}  "
+        HUMAN, BOARD_ID, loop_id=LOOP, card_id="c", version=version, reason=f"  {REASON}  "
     )
     card = w.card("c")
     assert (card.completed_at, card.human_confirmed_at, card.human_confirmed_by_actor_id) == (
@@ -360,7 +362,9 @@ def test_completing_the_ticket_again_resolves_its_open_return(settings: Settings
     send_back(w)
     assert w.state.returns[0].resolved_at is None
     w.cards.update(
-        HUMAN, BOARD_ID, LOOP, "c", CardUpdate(version=w.card("c").version, completed=True)
+        HUMAN, BOARD_ID, loop_id=LOOP, card_id="c", payload=CardUpdate(
+            version=w.card("c").version, completed=True
+        )
     )
     assert w.state.returns[0].resolved_at == STAMP
     assert FakeBoardRepositories(w.state).returns.open_for("c") is None

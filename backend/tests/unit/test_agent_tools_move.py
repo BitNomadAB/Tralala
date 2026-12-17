@@ -59,6 +59,7 @@ class CountingCards(CardService):
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         card_id: str,
         payload: CardMove,
@@ -67,7 +68,7 @@ class CountingCards(CardService):
         race, self.race = self.race, None
         if race is not None:
             race()
-        return super().move(actor, board_id, loop_id, card_id, payload)
+        return super().move(actor, board_id, loop_id=loop_id, card_id=card_id, payload=payload)
 
 
 @dataclass(frozen=True, slots=True)

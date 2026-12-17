@@ -244,9 +244,9 @@ def _clear_wait(
     return services.ticket_work.clear_wait(
         decision.person,
         decision.board_id,
-        decision.loop_id,
-        card_id,
-        validated(
+        loop_id=decision.loop_id,
+        card_id=card_id,
+        payload=validated(
             TicketWaitClear,
             {
                 "version": shown_version(args, of="Ticket"),

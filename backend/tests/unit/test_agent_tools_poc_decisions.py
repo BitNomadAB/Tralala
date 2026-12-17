@@ -406,7 +406,9 @@ def test_a_wait_names_its_stop_by_its_text_or_its_number(settings: Settings) -> 
     assert answer["next_step"] == f"{OLD_NEXT_STEP} Work on other Tickets meanwhile."
     assert world.state.cards[CARD].waiting_stop == "Deleting data"
     # read_ticket shows the stop with the wait; a wait without one has no such key.
-    shown = ticket_wait(world.card.get(BOARD_ID, LOOP, CARD), loop_read_only=False, public_url=None)
+    shown = ticket_wait(
+        world.card.get(BOARD_ID, loop_id=LOOP, card_id=CARD), loop_read_only=False, public_url=None
+    )
     assert shown is not None and shown["stop"] == "Deleting data"
     other = poc_tool_world(settings)
     by_number = set_ticket_wait(other, KEY, wait(stop="1"))
@@ -427,7 +429,9 @@ def test_a_wait_without_a_stop_answers_as_it_always_did(settings: Settings) -> N
     }
     assert answer["next_step"] == OLD_NEXT_STEP
     assert world.state.cards[CARD].waiting_stop is None
-    shown = ticket_wait(world.card.get(BOARD_ID, LOOP, CARD), loop_read_only=False, public_url=None)
+    shown = ticket_wait(
+        world.card.get(BOARD_ID, loop_id=LOOP, card_id=CARD), loop_read_only=False, public_url=None
+    )
     assert shown is not None and "stop" not in shown
     # An empty stop is no stop.
     fresh = poc_tool_world(settings)

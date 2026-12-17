@@ -211,7 +211,7 @@ def comment_ticket(
     for_ai = required_text(args, "for_ai")
     for_you = required_text(args, "for_you")
     # Resolving the Ticket proves it belongs to this board before anything is written.
-    services.card.locate(board_id, card_id)
+    services.card.locate(board_id, card_id=card_id)
     existing = _recent(services, actor, board_id, card_id, for_ai)
     if existing is not None:
         return {
@@ -277,14 +277,14 @@ def _follow_up_origin(
     call names none."""
     if origin_id is None:
         return None
-    origin_loop, _ = services.card.locate(board_id, origin_id)
-    return services.card.get(board_id, origin_loop, origin_id)
+    origin_loop, _ = services.card.locate(board_id, card_id=origin_id)
+    return services.card.get(board_id, loop_id=origin_loop, card_id=origin_id)
 
 
 def _loop_columns(services: TicketCreating, board_id: str, loop_id: str) -> list[ListEntry]:
     """The Loop's columns; a new Ticket goes into the first one, and a Loop without any is
     refused."""
-    columns = services.list.list(board_id, loop_id)
+    columns = services.list.list(board_id, loop_id=loop_id)
     if not columns:
         raise ValidationFailure("The Loop has no column to add a Ticket to")
     return columns
@@ -377,14 +377,14 @@ def create_ticket(
     created, replayed = services.card.create(
         actor,
         board_id,
-        loop_id,
-        payload,
+        loop_id=loop_id,
+        payload=payload,
         idempotency_key=_retry_key(
             loop_id, title, description, priority, origin_id or "", work, labels, face
         ),
         known_labels_only=True,
     )
-    card = services.card.get(board_id, loop_id, str(created["id"]))
+    card = services.card.get(board_id, loop_id=loop_id, card_id=str(created["id"]))
     answer = _created_answer(card, columns[0]["name"])
     if origin is not None:
         note = f"Follow-up: {card['ticket_key'] or card['title']} - {card['title']}"
@@ -411,7 +411,7 @@ def complete_ticket(
     for_ai = required_text(args, "for_ai")
     for_you = required_text(args, "for_you")
     content = completion_comment(for_ai, _evidence(args))
-    loop_id, _ = services.card.locate(board_id, card_id)
+    loop_id, _ = services.card.locate(board_id, card_id=card_id)
     if services.loop.read_only(board_id, loop_id):
         # Such a Loop takes a comment but no completion, so the summary is not kept either.
         raise Conflict(
@@ -427,14 +427,16 @@ def complete_ticket(
         )
 
     for attempt in range(2):
-        card = services.card.get(board_id, loop_id, card_id)
+        card = services.card.get(board_id, loop_id=loop_id, card_id=card_id)
         if card["completed_at"]:
             # Done already: the summary is still worth keeping, once.
             mark = {"deduplicated": True} if earlier else {"already_completed": True}
             return _answer(services, board_id, card, comment()) | mark
         complete = CardUpdate(version=card["version"], completed=True)
         try:
-            done = services.card.update(actor, board_id, loop_id, card_id, complete)
+            done = services.card.update(
+                actor, board_id, loop_id=loop_id, card_id=card_id, payload=complete
+            )
         except VersionConflict:
             if attempt:
                 raise

@@ -83,7 +83,7 @@ def _resolve_list(
     services: TicketMoving, board_id: str, loop_id: str, wanted: str
 ) -> ListEntry:
     """Accept a list id or its name, because a model knows columns by name, not by uuid."""
-    available = services.list.list(board_id, loop_id)
+    available = services.list.list(board_id, loop_id=loop_id)
     for entry in available:
         if entry["id"] == wanted:
             return entry
@@ -116,7 +116,9 @@ def _assign_ticket(
         if clear
         else CardUpdate(version=card["version"], assignee_actor_id=assignee)
     )
-    updated = services.card.update(actor, board_id, loop_id, card_id, payload)
+    updated = services.card.update(
+        actor, board_id, loop_id=loop_id, card_id=card_id, payload=payload
+    )
     return {
         "id": updated["id"],
         "assignee": (
@@ -139,21 +141,21 @@ def _move_ticket(
     board_id = required_text(args, "board_id")
     card_id = required_text(args, "card_id")
     target = required_text(args, "column")
-    loop_id, _ = services.card.locate(board_id, card_id)
+    loop_id, _ = services.card.locate(board_id, card_id=card_id)
     column = _resolve_list(services, board_id, loop_id, target)
     expected = args.get("version")
     position = _as_int(args.get("position") or 0)
     attempts = 1 if expected else 2
     for attempt in range(attempts):
-        card = services.card.get(board_id, loop_id, card_id)
+        card = services.card.get(board_id, loop_id=loop_id, card_id=card_id)
         version = _as_int(expected) if expected else card["version"]
         try:
             moved = services.card.move(
                 actor,
                 board_id,
-                loop_id,
-                card_id,
-                CardMove(version=version, list_id=column["id"], position=position),
+                loop_id=loop_id,
+                card_id=card_id,
+                payload=CardMove(version=version, list_id=column["id"], position=position),
             )
         except VersionConflict:
             if attempt + 1 >= attempts:

@@ -146,13 +146,13 @@ class CardService:
     ) -> None:
         log_card(repos, actor, action, card_id, changes, new_id=self._new_id, now=self._clock)
 
-    def require_membership(self, board_id: str, loop_id: str, card_id: str) -> None:
+    def require_membership(self, board_id: str, *, loop_id: str, card_id: str) -> None:
         """Cheap ownership check for routes that address a Ticket through its Loop."""
         self.boards.require_row(board_id)
         with self.store.reader(board_id) as repos:
-            ticket_in_loop(repos, loop_id, card_id)
+            ticket_in_loop(repos, loop_id=loop_id, card_id=card_id)
 
-    def locate(self, board_id: str, card_id: str) -> tuple[str, CardRecord]:
+    def locate(self, board_id: str, *, card_id: str) -> tuple[str, CardRecord]:
         """Which Loop owns a Ticket.
 
         Board-level callers (the worker tools) are handed a Ticket id and nothing else, so the
@@ -166,15 +166,15 @@ class CardService:
                 raise NotFound("Ticket not found")
         return row.loop_id, card_record(row)
 
-    def get(self, board_id: str, loop_id: str, card_id: str) -> CardEntry:
+    def get(self, board_id: str, *, loop_id: str, card_id: str) -> CardEntry:
         active = board_status(self.boards.require_row(board_id)) == "active"
         with self.store.reader(board_id) as repos:
             loop = require_loop(repos, loop_id)
-            row = ticket_in_loop(repos, loop_id, card_id)
+            row = ticket_in_loop(repos, loop_id=loop_id, card_id=card_id)
             return self._decorate(repos, board_id, loop, [row], board_active=active)[0]
 
     def list(
-        self, board_id: str, loop_id: str, filters: CardFilters, *, limit: int, offset: int
+        self, board_id: str, *, loop_id: str, filters: CardFilters, limit: int, offset: int
     ) -> tuple[list[CardEntry], int]:
         active = board_status(self.boards.require_row(board_id)) == "active"
         due = parse_due_filter(filters.due_before) if filters.due_before else None
@@ -253,9 +253,9 @@ class CardService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         payload: CardCreate,
-        *,
         idempotency_key: str | None = None,
         known_labels_only: bool = False,
     ) -> tuple[CardEntry | idempotency.JsonObject, bool]:
@@ -302,9 +302,9 @@ class CardService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         payload: BulkCardCreate,
-        *,
         idempotency_key: str | None = None,
     ) -> tuple[BulkResult | idempotency.JsonObject, bool]:
         """Each card in its own savepoint: one that fails is reported and leaves the others."""
@@ -369,6 +369,7 @@ class CardService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         card_id: str,
         payload: CardUpdate,
@@ -378,7 +379,7 @@ class CardService:
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             require_writable(loop)
-            existing = ticket_in_loop(repos, loop_id, card_id)
+            existing = ticket_in_loop(repos, loop_id=loop_id, card_id=card_id)
             check_version(existing, payload.version)
             guard_plan_scope(existing, payload)
             self._guard_completion(repos, loop, existing, payload, actor)
@@ -392,7 +393,7 @@ class CardService:
                 new_id=self._new_id,
                 now=self._clock,
             )
-            row = ticket_in_loop(repos, loop_id, card_id)
+            row = ticket_in_loop(repos, loop_id=loop_id, card_id=card_id)
             return self._decorate(repos, board_id, loop, [row])[0]
 
     def _guard_completion(
@@ -437,6 +438,7 @@ class CardService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         card_id: str,
         payload: CardMove,
@@ -446,9 +448,9 @@ class CardService:
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             require_writable(loop)
-            existing = ticket_in_loop(repos, loop_id, card_id)
+            existing = ticket_in_loop(repos, loop_id=loop_id, card_id=card_id)
             check_version(existing, payload.version)
-            target = move_target(repos, payload.list_id, loop_id)
+            target = move_target(repos, list_id=payload.list_id, loop_id=loop_id)
             require_reports(repos, actor, card_id, target)
             position = card_position(repos, payload.list_id, payload.position, exclude=card_id)
             repos.cards.move(card_id, payload.list_id, position, now=self._now())
@@ -463,18 +465,18 @@ class CardService:
                     "position": payload.position,
                 },
             )
-            row = ticket_in_loop(repos, loop_id, card_id)
+            row = ticket_in_loop(repos, loop_id=loop_id, card_id=card_id)
             return self._decorate(repos, board_id, loop, [row])[0]
 
     def archive(
-        self, actor: ActorContext, board_id: str, loop_id: str, card_id: str
+        self, actor: ActorContext, board_id: str, *, loop_id: str, card_id: str
     ) -> CardEntry:
         actor.require("cards:write")
         self.boards.ensure_active(board_id)
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             require_writable(loop)
-            existing = ticket_in_loop(repos, loop_id, card_id)
+            existing = ticket_in_loop(repos, loop_id=loop_id, card_id=card_id)
             if existing.archived_at is None:
                 repos.cards.archive(card_id, now=self._now())
                 self._log(
@@ -488,11 +490,11 @@ class CardService:
                     },
                 )
                 self._refresh_without_plan(repos, loop)
-            row = ticket_in_loop(repos, loop_id, card_id)
+            row = ticket_in_loop(repos, loop_id=loop_id, card_id=card_id)
             return self._decorate(repos, board_id, loop, [row])[0]
 
     def restore(
-        self, actor: ActorContext, board_id: str, loop_id: str, card_id: str
+        self, actor: ActorContext, board_id: str, *, loop_id: str, card_id: str
     ) -> CardEntry:
         actor.require("cards:write")
         self.boards.ensure_active(board_id)
@@ -500,11 +502,11 @@ class CardService:
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             require_writable(loop)
-            existing = ticket_in_loop(repos, loop_id, card_id)
+            existing = ticket_in_loop(repos, loop_id=loop_id, card_id=card_id)
             if existing.archived_at is not None:
                 position = card_position(repos, existing.list_id, None)
                 repos.cards.restore(card_id, position, now=now)
                 self._log(repos, actor, "card.restored", card_id)
                 self._refresh_without_plan(repos, loop)
-            row = ticket_in_loop(repos, loop_id, card_id)
+            row = ticket_in_loop(repos, loop_id=loop_id, card_id=card_id)
             return self._decorate(repos, board_id, loop, [row])[0]

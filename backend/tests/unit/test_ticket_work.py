@@ -275,7 +275,7 @@ def test_a_token_sets_a_wait_with_its_reason_and_the_ticket_needs_input(
     settings: Settings,
 ) -> None:
     w = world(settings)
-    entry = w.ticket_work.set_wait(WORKER, BOARD_ID, LOOP, "t", wait())
+    entry = w.ticket_work.set_wait(WORKER, BOARD_ID, loop_id=LOOP, card_id="t", payload=wait())
     assert (entry["waiting_for"], entry["waiting_reason"], entry["version"]) == (
         "decision",
         "Which provider?",
@@ -286,10 +286,14 @@ def test_a_token_sets_a_wait_with_its_reason_and_the_ticket_needs_input(
     logged = [row.action for row in w.state.activity]
     assert logged[-1] == "card.wait_set"
     # The same wait again changes nothing and keeps the version.
-    again = w.ticket_work.set_wait(WORKER, BOARD_ID, LOOP, "t", wait(version=2))
+    again = w.ticket_work.set_wait(
+        WORKER, BOARD_ID, loop_id=LOOP, card_id="t", payload=wait(version=2)
+    )
     assert again["version"] == 2
     # A third party blocks it; it does not need input.
-    third = w.ticket_work.set_wait(WORKER, BOARD_ID, LOOP, "m", wait("third_party", "The key"))
+    third = w.ticket_work.set_wait(
+        WORKER, BOARD_ID, loop_id=LOOP, card_id="m", payload=wait("third_party", "The key")
+    )
     assert (third["state"], third["needs_person"]) == ("blocked", False)
 
 
@@ -299,27 +303,41 @@ def test_the_right_to_decide_in_the_editor_does_not_let_a_key_clear_a_wait(
     """The right alone opens nothing, even with the installation's setting on."""
     w = world(settings.model_copy(update={"editor_decisions": True}))
     key = WORKER.__replace__(scopes=WORKER.scopes | {DECIDE_SCOPE}, credential_id="key-1")
-    w.ticket_work.set_wait(key, BOARD_ID, LOOP, "t", wait("third_party", "The supplier"))
+    w.ticket_work.set_wait(
+        key, BOARD_ID, loop_id=LOOP, card_id="t", payload=wait("third_party", "The supplier")
+    )
     with pytest.raises(Forbidden) as caught:
-        w.ticket_work.clear_wait(key, BOARD_ID, LOOP, "t", TicketWaitClear(version=2))
+        w.ticket_work.clear_wait(
+            key, BOARD_ID, loop_id=LOOP, card_id="t", payload=TicketWaitClear(version=2)
+        )
     assert caught.value.code == "human_action_required"
     assert w.state.cards["t"].waiting_for == "third_party"
 
 
 def test_clearing_or_replacing_a_wait_is_a_persons_act(settings: Settings) -> None:
     w = world(settings)
-    w.ticket_work.set_wait(WORKER, BOARD_ID, LOOP, "t", wait("third_party", "The supplier"))
+    w.ticket_work.set_wait(
+        WORKER, BOARD_ID, loop_id=LOOP, card_id="t", payload=wait("third_party", "The supplier")
+    )
     for refused in (
-        lambda: w.ticket_work.clear_wait(WORKER, BOARD_ID, LOOP, "t", TicketWaitClear(version=2)),
-        lambda: w.ticket_work.set_wait(WORKER, BOARD_ID, LOOP, "t", wait(version=2)),
+        lambda: w.ticket_work.clear_wait(
+            WORKER, BOARD_ID, loop_id=LOOP, card_id="t", payload=TicketWaitClear(version=2)
+        ),
+        lambda: w.ticket_work.set_wait(
+            WORKER, BOARD_ID, loop_id=LOOP, card_id="t", payload=wait(version=2)
+        ),
     ):
         with pytest.raises(Forbidden) as caught:
             refused()
         assert caught.value.code == "human_action_required"
     assert w.state.cards["t"].waiting_for == "third_party"
-    replaced = w.ticket_work.set_wait(PERSON, BOARD_ID, LOOP, "t", wait(version=2))
+    replaced = w.ticket_work.set_wait(
+        PERSON, BOARD_ID, loop_id=LOOP, card_id="t", payload=wait(version=2)
+    )
     assert (replaced["waiting_for"], replaced["waiting_set_by"]) == ("decision", "person-1")
-    cleared = w.ticket_work.clear_wait(PERSON, BOARD_ID, LOOP, "t", TicketWaitClear(version=3))
+    cleared = w.ticket_work.clear_wait(
+        PERSON, BOARD_ID, loop_id=LOOP, card_id="t", payload=TicketWaitClear(version=3)
+    )
     assert (cleared["waiting_for"], cleared["waiting_reason"], cleared["waiting_set_by"]) == (
         "nothing",
         "",
@@ -345,7 +363,9 @@ def test_a_person_clears_a_wait_for_a_stop_and_the_row_says_which_stop_was_passe
     w = world(settings)
     stop_waiting(w)
     # A signed-in person need not name the stop; the record names it for them.
-    cleared = w.ticket_work.clear_wait(PERSON, BOARD_ID, LOOP, "t", TicketWaitClear(version=1))
+    cleared = w.ticket_work.clear_wait(
+        PERSON, BOARD_ID, loop_id=LOOP, card_id="t", payload=TicketWaitClear(version=1)
+    )
     assert (cleared["waiting_for"], w.state.cards["t"].waiting_stop) == ("nothing", None)
     assert changes(w.state.activity[-1]) == {
         "stop": STOP,
@@ -360,7 +380,9 @@ def test_the_editor_form_clears_a_wait_for_a_stop_as_before(settings: Settings) 
         credential_id="key-1",
         editor_decision=EditorDecision(credential_id="key-1", key_name="Laptop"),
     )
-    w.ticket_work.clear_wait(form, BOARD_ID, LOOP, "t", TicketWaitClear(version=1))
+    w.ticket_work.clear_wait(
+        form, BOARD_ID, loop_id=LOOP, card_id="t", payload=TicketWaitClear(version=1)
+    )
     assert w.state.cards["t"].waiting_for == "nothing"
     assert changes(w.state.activity[-1])["stop"] == STOP
 
@@ -376,13 +398,17 @@ def test_a_fasttrack_key_names_the_stop_it_passes(settings: Settings) -> None:
         ),
     )
     with pytest.raises(Conflict) as caught:
-        w.ticket_work.clear_wait(key, BOARD_ID, LOOP, "t", TicketWaitClear(version=1))
+        w.ticket_work.clear_wait(
+            key, BOARD_ID, loop_id=LOOP, card_id="t", payload=TicketWaitClear(version=1)
+        )
     assert (caught.value.code, caught.value.details) == (
         "stop_not_named",
         {"stop": STOP, "ticket_id": "t", "ticket_key": "K-1"},
     )
     assert (w.state.cards["t"].waiting_stop, w.state.activity) == (STOP, [])
-    w.ticket_work.clear_wait(key, BOARD_ID, LOOP, "t", TicketWaitClear(version=1, stop=STOP))
+    w.ticket_work.clear_wait(
+        key, BOARD_ID, loop_id=LOOP, card_id="t", payload=TicketWaitClear(version=1, stop=STOP)
+    )
     assert changes(w.state.activity[-1])["stop"] == STOP
 
 
@@ -398,7 +424,9 @@ def test_a_fasttrack_key_clears_a_wait_without_a_stop_without_naming_one(
             credential_id="key-ft", key_name="Desktop", channel="fasttrack_key"
         ),
     )
-    w.ticket_work.clear_wait(key, BOARD_ID, LOOP, "t", TicketWaitClear(version=2))
+    w.ticket_work.clear_wait(
+        key, BOARD_ID, loop_id=LOOP, card_id="t", payload=TicketWaitClear(version=2)
+    )
     assert w.state.cards["t"].waiting_for == "nothing"
     assert "stop" not in changes(w.state.activity[-1])
 
@@ -425,7 +453,9 @@ def test_the_stop_a_wait_names_is_matched_by_its_text_only(
 def test_the_workplace_describes_the_work_so_a_token_may_change_it(settings: Settings) -> None:
     w = world(settings)
     entry = w.ticket_work.set_workplace(
-        WORKER, BOARD_ID, LOOP, "t", TicketWorkplaceUpdate(version=1, workplace="codebase")
+        WORKER, BOARD_ID, loop_id=LOOP, card_id="t", payload=TicketWorkplaceUpdate(
+            version=1, workplace="codebase"
+        )
     )
     assert (entry["workplace"], entry["version"]) == ("codebase", 2)
     with pytest.raises(ValidationError):
@@ -437,21 +467,23 @@ def test_every_write_is_version_checked_and_refused_where_it_cannot_apply(
 ) -> None:
     w = world(settings)
     with pytest.raises(VersionConflict):
-        w.ticket_work.set_wait(WORKER, BOARD_ID, LOOP, "t", wait(version=9))
+        w.ticket_work.set_wait(WORKER, BOARD_ID, loop_id=LOOP, card_id="t", payload=wait(version=9))
     w.state.cards["m"] = w.state.cards["m"].__replace__(completed_at=STAMP)
     with pytest.raises(Conflict) as completed:
-        w.ticket_work.set_wait(WORKER, BOARD_ID, LOOP, "m", wait())
+        w.ticket_work.set_wait(WORKER, BOARD_ID, loop_id=LOOP, card_id="m", payload=wait())
     assert completed.value.code == "ticket_completed"
     with pytest.raises(Forbidden):
-        w.ticket_work.set_wait(READER, BOARD_ID, LOOP, "t", wait())
+        w.ticket_work.set_wait(READER, BOARD_ID, loop_id=LOOP, card_id="t", payload=wait())
     w.state.loops["loop-b"] = loop_row("loop-b", stage="ready")
     with pytest.raises(Conflict) as mismatch:
-        w.ticket_work.set_wait(WORKER, BOARD_ID, "loop-b", "t", wait())
+        w.ticket_work.set_wait(WORKER, BOARD_ID, loop_id="loop-b", card_id="t", payload=wait())
     assert mismatch.value.code == "loop_mismatch"
     w.state.loops[LOOP] = w.state.loops[LOOP].__replace__(stage="completed", completed_at=STAMP)
     with pytest.raises(Conflict) as read_only:
         w.ticket_work.set_workplace(
-            WORKER, BOARD_ID, LOOP, "t", TicketWorkplaceUpdate(version=1, workplace="outside")
+            WORKER, BOARD_ID, loop_id=LOOP, card_id="t", payload=TicketWorkplaceUpdate(
+                version=1, workplace="outside"
+            )
         )
     assert read_only.value.code == "loop_read_only"
     for malformed in (
@@ -495,7 +527,9 @@ def test_a_ticket_with_an_open_wait_is_not_completed_until_a_person_clears_it(
             PERSON, BOARD_ID, LOOP, "h", HumanConfirmation(version=1, note="Done")
         )
     assert confirmation.value.code == "ticket_waiting"
-    w.ticket_work.clear_wait(PERSON, BOARD_ID, LOOP, "t", TicketWaitClear(version=1))
+    w.ticket_work.clear_wait(
+        PERSON, BOARD_ID, loop_id=LOOP, card_id="t", payload=TicketWaitClear(version=1)
+    )
     done = complete_ticket(
         w, WORKER, {"board_id": BOARD_ID, "card_id": "t", "for_ai": "Done.", "for_you": "Done."}
     )
@@ -731,13 +765,17 @@ def test_create_ticket_says_where_the_work_is_done_what_it_waits_for_and_its_are
 
 def test_a_worker_is_offered_set_ticket_wait_until_a_wait_is_set(settings: Settings) -> None:
     w = world(settings)
-    ready = allowed_actions(w.card.get(BOARD_ID, LOOP, "t"), execution_allowed=True)
+    ready = allowed_actions(w.card.get(BOARD_ID, loop_id=LOOP, card_id="t"), execution_allowed=True)
     assert ready[-2:] == ["set_ticket_wait", "complete_ticket"]
-    w.ticket_work.set_wait(WORKER, BOARD_ID, LOOP, "t", wait())
+    w.ticket_work.set_wait(WORKER, BOARD_ID, loop_id=LOOP, card_id="t", payload=wait())
     # Waiting for an answer: neither another wait nor a completion.
-    waiting = allowed_actions(w.card.get(BOARD_ID, LOOP, "t"), execution_allowed=True)
+    waiting = allowed_actions(
+        w.card.get(BOARD_ID, loop_id=LOOP, card_id="t"), execution_allowed=True
+    )
     assert waiting == ready[:-2]
-    person = allowed_actions(w.card.get(BOARD_ID, LOOP, "h"), execution_allowed=True)
+    person = allowed_actions(
+        w.card.get(BOARD_ID, loop_id=LOOP, card_id="h"), execution_allowed=True
+    )
     assert person[0] == "comment_ticket"
     assert person[-1] == "set_ticket_wait"
     assert "complete_ticket" not in person
@@ -768,7 +806,7 @@ LAPSED = "2026-11-07T08:29:59Z"
 
 def waiting(w: World) -> None:
     """Ticket ``t`` waits for a decision a key set."""
-    w.ticket_work.set_wait(WORKER, BOARD_ID, LOOP, "t", wait())
+    w.ticket_work.set_wait(WORKER, BOARD_ID, loop_id=LOOP, card_id="t", payload=wait())
 
 
 def test_a_cleared_wait_that_answers_a_question_names_the_key_and_comments_once(
@@ -777,7 +815,9 @@ def test_a_cleared_wait_that_answers_a_question_names_the_key_and_comments_once(
     w = world(settings)
     waiting(w)
     w.state.activity.append(question_row("q-1", "wait", ("card", "t"), at=EARLIER))
-    w.ticket_work.clear_wait(PERSON, BOARD_ID, LOOP, "t", TicketWaitClear(version=2))
+    w.ticket_work.clear_wait(
+        PERSON, BOARD_ID, loop_id=LOOP, card_id="t", payload=TicketWaitClear(version=2)
+    )
     row = w.state.activity[-1]
     assert (row.action, row.actor_id) == ("card.wait_cleared", "person-1")
     assert changes(row)["asked_through"] == through(LAPTOP)
@@ -790,8 +830,10 @@ def test_a_cleared_wait_that_answers_a_question_names_the_key_and_comments_once(
     assert "@" not in comment.content
     assert w.state.mention_jobs == {}
     # The question is answered: the next wait, cleared, is a decision nobody asked for.
-    w.ticket_work.set_wait(WORKER, BOARD_ID, LOOP, "t", wait(version=3))
-    w.ticket_work.clear_wait(PERSON, BOARD_ID, LOOP, "t", TicketWaitClear(version=4))
+    w.ticket_work.set_wait(WORKER, BOARD_ID, loop_id=LOOP, card_id="t", payload=wait(version=3))
+    w.ticket_work.clear_wait(
+        PERSON, BOARD_ID, loop_id=LOOP, card_id="t", payload=TicketWaitClear(version=4)
+    )
     assert "asked_through" not in changes(w.state.activity[-1])
     assert len(w.state.comments) == 1
 
@@ -799,7 +841,9 @@ def test_a_cleared_wait_that_answers_a_question_names_the_key_and_comments_once(
 def test_a_cleared_wait_nobody_asked_about_is_recorded_as_before(settings: Settings) -> None:
     w = world(settings)
     waiting(w)
-    w.ticket_work.clear_wait(PERSON, BOARD_ID, LOOP, "t", TicketWaitClear(version=2))
+    w.ticket_work.clear_wait(
+        PERSON, BOARD_ID, loop_id=LOOP, card_id="t", payload=TicketWaitClear(version=2)
+    )
     assert changes(w.state.activity[-1]) == {
         "before": {"workplace": "unknown", "waiting_for": "decision"}
     }
@@ -816,7 +860,9 @@ def test_every_key_with_an_open_question_is_named_in_the_one_comment(settings: S
         question_row("q-3", "wait", ("card", "m"), at=EARLIER),
         question_row("q-4", "confirmation", ("card", "t"), at=EARLIER),
     ]
-    w.ticket_work.clear_wait(PERSON, BOARD_ID, LOOP, "t", TicketWaitClear(version=2))
+    w.ticket_work.clear_wait(
+        PERSON, BOARD_ID, loop_id=LOOP, card_id="t", payload=TicketWaitClear(version=2)
+    )
     assert changes(w.state.activity[-1])["asked_through"] == through(LAPTOP, DESKTOP)
     (comment,) = w.state.comments.values()
     assert comment.content.endswith("through the keys Laptop and Desktop.")
@@ -830,6 +876,8 @@ def test_a_lapsed_or_declined_question_is_answered_by_nothing(settings: Settings
         question_row("q-2", "wait", ("card", "t"), key=DESKTOP, at=EARLIER),
         closed_row("c-2", "wait", ("card", "t"), key=DESKTOP, at=EARLIER),
     ]
-    w.ticket_work.clear_wait(PERSON, BOARD_ID, LOOP, "t", TicketWaitClear(version=2))
+    w.ticket_work.clear_wait(
+        PERSON, BOARD_ID, loop_id=LOOP, card_id="t", payload=TicketWaitClear(version=2)
+    )
     assert "asked_through" not in changes(w.state.activity[-1])
     assert w.state.comments == {}

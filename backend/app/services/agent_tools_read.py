@@ -130,14 +130,14 @@ def find_loop(services: LoopFinding, board_id: str, reference: str) -> LoopEntry
 
 
 def _loop_lists(services: Services, board_id: str, loop_id: str) -> list[ListEntry]:
-    return services.list.list(board_id, loop_id)
+    return services.list.list(board_id, loop_id=loop_id)
 
 
 def _ticket_location(
     services: Services, board_id: str, card_id: str
 ) -> tuple[str, CardEntry]:
-    loop_id, _ = services.card.locate(board_id, card_id)
-    return loop_id, services.card.get(board_id, loop_id, card_id)
+    loop_id, _ = services.card.locate(board_id, card_id=card_id)
+    return loop_id, services.card.get(board_id, loop_id=loop_id, card_id=card_id)
 
 
 def list_boards(services: BoardListing, actor: ActorContext, args: ToolArguments) -> ToolResult:
@@ -270,10 +270,12 @@ def _search_by_id(
         if place not in columns:
             columns[place] = {
                 entry["id"]: entry["name"]
-                for entry in services.list.list(*place, include_archived=True)
+                for entry in services.list.list(
+                    hit["board_id"], loop_id=hit["loop_id"], include_archived=True
+                )
             }
         try:
-            _, record = services.card.locate(hit["board_id"], hit["card_id"])
+            _, record = services.card.locate(hit["board_id"], card_id=hit["card_id"])
         except NotFound:
             continue  # deleted since it was found
         tickets.append(
@@ -362,7 +364,7 @@ def search_tickets(
             columns[place] = {
                 entry["id"]: entry["name"]
                 for entry in services.list.list(
-                    hit["board_id"], hit["loop_id"], include_archived=True
+                    hit["board_id"], loop_id=hit["loop_id"], include_archived=True
                 )
             }
         tickets.append(_found_ticket(hit, columns[place]))
@@ -487,7 +489,7 @@ def _ticket_records(
             for comment in services.comment.list(board_id, card_id)
         ],
         "person_notes": person_notes(
-            services.card_note.list(actor, board_id, loop_id, card_id)
+            services.card_note.list(actor, board_id, loop_id=loop_id, card_id=card_id)
         ),
         **ticket_attachments(services.attachment.for_ticket(board_id, card_id)),
     }

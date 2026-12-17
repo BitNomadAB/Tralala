@@ -271,7 +271,7 @@ def loop_summary_answer(
         loop_row(
             entry,
             services.loop.readiness(board_id, entry["id"]),
-            services.list.list(board_id, entry["id"]),
+            services.list.list(board_id, loop_id=entry["id"]),
             public_url=public_url,
             workflow_mode=workflow_mode,
             board_active=board_active,

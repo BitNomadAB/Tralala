@@ -67,6 +67,7 @@ class TicketWorkService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         card_id: str,
         payload: TicketWorkplaceUpdate,
@@ -90,6 +91,7 @@ class TicketWorkService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         card_id: str,
         payload: TicketWaitSet,
@@ -127,6 +129,7 @@ class TicketWorkService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         card_id: str,
         payload: TicketWaitClear,
@@ -199,7 +202,7 @@ class TicketWorkService:
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             require_writable(loop)
-            card = ticket_in_loop(repos, loop_id, card_id)
+            card = ticket_in_loop(repos, loop_id=loop_id, card_id=card_id)
             check_version(card, version)
             if card.completed_at is not None:
                 raise Conflict(
@@ -225,7 +228,7 @@ class TicketWorkService:
                     add_answer_comment(
                         repos, actor, card.id, answers, through, new_id=self._new_id, now=now
                     )
-        return self.tickets.get(board_id, loop_id, card_id)
+        return self.tickets.get(board_id, loop_id=loop_id, card_id=card_id)
 
     def _apply(
         self,

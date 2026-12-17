@@ -132,9 +132,9 @@ class TicketReturnService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         card_id: str,
-        *,
         version: int,
         reason: str,
     ) -> CardEntry:
@@ -147,7 +147,7 @@ class TicketReturnService:
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             require_writable(loop)
-            card = ticket_in_loop(repos, loop_id, card_id)
+            card = ticket_in_loop(repos, loop_id=loop_id, card_id=card_id)
             check_version(card, version)
             require_delivery_card(card)
             review = review_column_of(repos, card)
@@ -212,7 +212,7 @@ class TicketReturnService:
                 new_id=self._new_id,
                 now=self._clock,
             )
-        return self.tickets.get(board_id, loop_id, card_id)
+        return self.tickets.get(board_id, loop_id=loop_id, card_id=card_id)
 
 
 __all__ = [

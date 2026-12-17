@@ -172,7 +172,7 @@ class PocDecisionService:
             loop = require_loop(repos, loop_id)
             ensure_writable(loop)
             if payload.card_id is not None:
-                ticket_in_loop(repos, loop_id, payload.card_id)
+                ticket_in_loop(repos, loop_id=loop_id, card_id=payload.card_id)
             rows = repos.poc_decisions.for_loop(loop_id)
             same = duplicate_of(
                 rows, kind=payload.kind, title=payload.title, chosen=payload.chosen

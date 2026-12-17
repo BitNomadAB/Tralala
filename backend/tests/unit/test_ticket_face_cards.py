@@ -98,7 +98,7 @@ def ticket_id(answer: ToolResult) -> str:
 def patch(w: World, actor: ActorContext, card_id: str, **fields: JsonValue) -> None:
     version = w.state.cards[card_id].version
     update = CardUpdate.model_validate({"version": version, **fields})
-    w.card.update(actor, BOARD_ID, LOOP, card_id, update)
+    w.card.update(actor, BOARD_ID, loop_id=LOOP, card_id=card_id, payload=update)
 
 
 # --- creating ------------------------------------------------------------------------------------
@@ -107,22 +107,24 @@ def patch(w: World, actor: ActorContext, card_id: str, **fields: JsonValue) -> N
 def test_a_ticket_created_without_a_face_has_none_and_reads_null(settings: Settings) -> None:
     w = world(settings)
     created, _ = w.card.create(
-        PERSON, BOARD_ID, LOOP, CardCreate(list_id="todo", title="Rename the export")
+        PERSON, BOARD_ID, loop_id=LOOP, payload=CardCreate(
+            list_id="todo", title="Rename the export"
+        )
     )
     card = w.state.cards[str(created["id"])]
     assert card.face == ""
     assert created["face"] is None
     # A Ticket written before the face existed reads null too.
-    assert w.card.get(BOARD_ID, LOOP, "t")["face"] is None
+    assert w.card.get(BOARD_ID, loop_id=LOOP, card_id="t")["face"] is None
 
 
 def test_a_person_creates_a_ticket_with_a_face_and_reads_it_back(settings: Settings) -> None:
     w = world(settings)
     payload = CardCreate.model_validate({"list_id": "todo", "title": "Sign in", **FACE})
-    created, _ = w.card.create(PERSON, BOARD_ID, LOOP, payload)
+    created, _ = w.card.create(PERSON, BOARD_ID, loop_id=LOOP, payload=payload)
     card = w.state.cards[str(created["id"])]
     assert json.loads(card.face) == face_only(FACE)
-    assert w.card.get(BOARD_ID, LOOP, card.id)["face"] == {
+    assert w.card.get(BOARD_ID, loop_id=LOOP, card_id=card.id)["face"] == {
         "summary": FACE["summary"],
         **face_only(FACE),
     }
@@ -138,7 +140,7 @@ def test_a_face_given_in_part_is_checked_whole_and_refused_with_nothing_written(
         {"list_id": "todo", "title": "Sign in", "steps": ["Show a sign-in form"]}
     )
     with pytest.raises(ValidationFailure) as refused:
-        w.card.create(PERSON, BOARD_ID, LOOP, payload)
+        w.card.create(PERSON, BOARD_ID, loop_id=LOOP, payload=payload)
     assert refused.value.code == "face_invalid"
     details = refused.value.details
     assert details is not None
@@ -205,7 +207,9 @@ def test_a_person_changes_the_face_version_checked_and_audited(settings: Setting
     assert face is not None
     assert (face["why"], face["steps"]) == (FACE["why"], ["Show one sign-in form"])
     with pytest.raises(VersionConflict):
-        w.card.update(PERSON, BOARD_ID, LOOP, "t", CardUpdate(version=1, why="Older."))
+        w.card.update(
+            PERSON, BOARD_ID, loop_id=LOOP, card_id="t", payload=CardUpdate(version=1, why="Older.")
+        )
 
 
 def test_a_persons_face_that_breaks_the_template_is_refused_with_nothing_written(
@@ -229,7 +233,7 @@ def test_a_person_removes_the_face_by_emptying_every_field(settings: Settings) -
     empty: dict[str, JsonValue] = {"why": "", "if_skipped": "", "pros": [], "cons": [], "steps": []}
     patch(w, PERSON, "t", **empty)
     assert w.state.cards["t"].face == ""
-    assert w.card.get(BOARD_ID, LOOP, "t")["face"] is None
+    assert w.card.get(BOARD_ID, loop_id=LOOP, card_id="t")["face"] is None
 
 
 def test_a_tokens_edit_of_the_face_is_a_human_decision(settings: Settings) -> None:

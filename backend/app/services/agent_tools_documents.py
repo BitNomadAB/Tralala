@@ -147,7 +147,7 @@ def loop_overview(
     documents = services.loop_document.documents(board_id, loop_id)["documents"]
     readiness = services.loop.readiness(board_id, loop_id)
     notes = services.loop_notes.list(actor, board_id, loop_id, limit=OVERVIEW_NOTES)
-    columns = services.list.list(board_id, loop_id)
+    columns = services.list.list(board_id, loop_id=loop_id)
     # The Loop as loop_summaries reads it, so both answer the same decision.
     entry = services.loop.get(board_id, loop_id)
     stops = services.loop_stops.read(actor, board_id, loop_id)

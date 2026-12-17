@@ -380,7 +380,9 @@ def _take_in_form(
         services.loop_document.review(person, board_id, loop_id, decision, review)
     elif decision == "wait" and card_id is not None:
         clear = TicketWaitClear(version=situation.version)
-        services.ticket_work.clear_wait(person, board_id, loop_id, card_id, clear)
+        services.ticket_work.clear_wait(
+            person, board_id, loop_id=loop_id, card_id=card_id, payload=clear
+        )
     elif decision == "confirmation" and card_id is not None:
         confirm = HumanConfirmation(version=situation.version, note=feedback)
         services.loop.confirm_human_ticket(person, board_id, loop_id, card_id, confirm)
