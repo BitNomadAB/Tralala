@@ -28,8 +28,10 @@ from app.db.generated.board import (
     LabelsRow,
     LoopsRow,
 )
+from app.repositories.cards import AssignedTo
 from app.schemas.cards import BulkCardCreate, CardCreate, CardMove, CardUpdate
-from app.services.cards import NEW_LABEL_COLOR, CardEntry, CardService, card_sort
+from app.services.cards import NEW_LABEL_COLOR, CardEntry, CardService
+from app.services.cards_filters import CardFilters
 from tests.unit.fakes.board import (
     BOARD_ID,
     CREATED,
@@ -226,7 +228,7 @@ def test_a_planned_loop_decorates_each_card_from_its_planned_ticket(settings: Se
     put(w, card_row("m", "todo", LOOP).__replace__(required_actor="human", completed_at=STAMP))
     w.views.items = [readiness_item("t", ready=False, blockers=(BLOCKER,), phase_number=2)]
     w.views.items.append(readiness_item(None))
-    manual, planned = w.service.list(BOARD_ID, LOOP)[0]
+    manual, planned = w.service.list(BOARD_ID, LOOP, CardFilters(), limit=50, offset=0)[0]
     assert (planned["ready"], planned["blockers"], planned["phase_number"]) == (False, [BLOCKER], 2)
     assert planned["human_action_required"] is False
     assert planned["acceptance_criteria"] == ["it works"]
@@ -253,7 +255,7 @@ def test_a_ticket_read_says_whether_it_takes_changes_and_comments(
     put(w, card_row("c", "todo", LOOP))
     entry = w.service.get(BOARD_ID, LOOP, "c")
     assert (entry["read_only"], entry["can_comment"]) == (read_only, True)
-    (listed,), _ = w.service.list(BOARD_ID, LOOP)
+    (listed,), _ = w.service.list(BOARD_ID, LOOP, CardFilters(), limit=50, offset=0)
     assert (listed["read_only"], listed["can_comment"]) == (read_only, True)
     w.checks.archived = frozenset({BOARD_ID})
     entry = w.service.get(BOARD_ID, LOOP, "c")
@@ -317,27 +319,8 @@ def _cards(w: World) -> None:
     w.state.card_labels = [CardLabelsRow(card_id="a", label_id="bug")]
 
 
-def _ids(w: World, **filters: str | bool) -> list[str]:
-    def text(name: str) -> str | None:
-        value = filters.get(name)
-        return value if isinstance(value, str) else None
-
-    completed = filters.get("completed")
-    entries, total = w.service.list(
-        BOARD_ID,
-        LOOP,
-        list_id=text("list_id"),
-        q=text("q"),
-        label=text("label"),
-        priority=text("priority"),
-        due_before=text("due_before"),
-        overdue=filters.get("overdue") is True,
-        completed=completed if isinstance(completed, bool) else None,
-        assignee=text("assignee"),
-        include_archived=filters.get("include_archived") is True,
-        sort=text("sort") or "position",
-        order=text("order") or "asc",
-    )
+def _ids(w: World, filters: CardFilters) -> list[str]:
+    entries, total = w.service.list(BOARD_ID, LOOP, filters, limit=50, offset=0)
     assert total == len(entries)
     return [entry["id"] for entry in entries]
 
@@ -345,48 +328,43 @@ def _ids(w: World, **filters: str | bool) -> list[str]:
 def test_the_list_filters_by_each_field_of_the_query(settings: Settings) -> None:
     w = world(settings)
     _cards(w)
-    assert _ids(w) == ["a", "c", "b"]
-    assert _ids(w, include_archived=True) == ["a", "c", "d", "b"]
-    assert _ids(w, list_id="doing") == ["c"]
-    assert _ids(w, q="docs") == ["a", "b"]
-    assert _ids(w, q="100%") == ["b"]
-    assert _ids(w, q="_") == ["a", "c", "b"]
-    assert _ids(w, label="Bug") == ["a"]
-    assert _ids(w, label="bug") == ["a"]
-    assert _ids(w, priority="high") == ["a"]
-    assert _ids(w, due_before="2026-10-15") == ["b"]
-    assert _ids(w, overdue=True) == ["b"]
-    assert _ids(w, completed=True) == ["c"]
-    assert _ids(w, completed=False) == ["a", "b"]
-    assert _ids(w, assignee="person") == ["b"]
-    assert _ids(w, assignee="unassigned") == ["a", "c"]
+    assert _ids(w, CardFilters()) == ["a", "c", "b"]
+    assert _ids(w, CardFilters(include_archived=True)) == ["a", "c", "d", "b"]
+    assert _ids(w, CardFilters(list_id="doing")) == ["c"]
+    assert _ids(w, CardFilters(contains="docs")) == ["a", "b"]
+    assert _ids(w, CardFilters(contains="100%")) == ["b"]
+    assert _ids(w, CardFilters(contains="_")) == ["a", "c", "b"]
+    assert _ids(w, CardFilters(label="Bug")) == ["a"]
+    assert _ids(w, CardFilters(label="bug")) == ["a"]
+    assert _ids(w, CardFilters(priority="high")) == ["a"]
+    assert _ids(w, CardFilters(due_before="2026-10-15")) == ["b"]
+    assert _ids(w, CardFilters(overdue=True)) == ["b"]
+    assert _ids(w, CardFilters(completed=True)) == ["c"]
+    assert _ids(w, CardFilters(completed=False)) == ["a", "b"]
+    assert _ids(w, CardFilters(assignee=AssignedTo("person"))) == ["b"]
+    assert _ids(w, CardFilters(assignee="unassigned")) == ["a", "c"]
 
 
 def test_the_list_sorts_by_an_allowed_column_and_pages_after_counting(settings: Settings) -> None:
     w = world(settings)
     _cards(w)
-    assert _ids(w, sort="title") == ["b", "c", "a"]
-    assert _ids(w, sort="title", order="DESC") == ["a", "c", "b"]
-    assert _ids(w, sort="due_at") == ["a", "b", "c"]
-    assert _ids(w, sort="due_at", order="desc") == ["c", "b", "a"]
-    assert _ids(w, sort="bogus") == ["a", "c", "b"]
-    page, total = w.service.list(BOARD_ID, LOOP, limit=1, offset=1)
+    assert _ids(w, CardFilters(sort="title")) == ["b", "c", "a"]
+    assert _ids(w, CardFilters(sort="title", descending=True)) == ["a", "c", "b"]
+    assert _ids(w, CardFilters(sort="due_at")) == ["a", "b", "c"]
+    assert _ids(w, CardFilters(sort="due_at", descending=True)) == ["c", "b", "a"]
+    page, total = w.service.list(BOARD_ID, LOOP, CardFilters(), limit=1, offset=1)
     assert ([entry["id"] for entry in page], total) == (["c"], 3)
-    assert [card_sort(name) for name in ("title", "position", "x")] == [
-        "title",
-        "position",
-        "position",
-    ]
 
 
 def test_a_due_filter_must_be_a_date_and_a_blank_one_matches_nothing(settings: Settings) -> None:
     w = world(settings)
     _cards(w)
     with pytest.raises(ValidationFailure):
-        w.service.list(BOARD_ID, LOOP, due_before="soon")
-    assert w.service.list(BOARD_ID, LOOP, due_before="  ") == ([], 0)
+        _ids(w, CardFilters(due_before="soon"))
+    blank = CardFilters(due_before="  ")
+    assert w.service.list(BOARD_ID, LOOP, blank, limit=50, offset=0) == ([], 0)
     with pytest.raises(NotFound):
-        w.service.list(BOARD_ID, "missing", due_before="  ")
+        w.service.list(BOARD_ID, "missing", blank, limit=50, offset=0)
 
 
 def test_the_board_list_shows_open_loops_cards_with_the_loop_that_owns_them(
@@ -1256,7 +1234,7 @@ def test_get_and_list_answer_when_a_key_took_a_ticket_with_one_read_per_listing(
     w = taken(settings)
     asked = record_unreported_reads(monkeypatch)
     assert w.service.get(BOARD_ID, LOOP, "a")["unreported_since"] == STAMP
-    entries, _ = w.service.list(BOARD_ID, LOOP)
+    entries, _ = w.service.list(BOARD_ID, LOOP, CardFilters(), limit=50, offset=0)
     assert {entry["id"]: entry["unreported_since"] for entry in entries} == {
         "a": STAMP,
         "b": None,

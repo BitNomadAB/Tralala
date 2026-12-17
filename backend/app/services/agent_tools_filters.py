@@ -11,15 +11,15 @@ ready and a person's task).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, get_args
+from typing import TYPE_CHECKING, Final
 
 from pydantic import JsonValue
 
-from ..core.context import ActorContext
 from ..core.errors import ValidationFailure
 from ..schemas.cards import WAITING_FOR, WORKPLACES
 from ..schemas.common import Priority
 from .agent_tools_args import ToolArguments, ToolResult, text_or_none, whole_number
+from .cards_filters import PRIORITIES
 from .ticket_state import TICKET_STATES
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
@@ -27,7 +27,6 @@ if TYPE_CHECKING:  # the composition root imports this module lazily, so keep th
     from .lists import ListEntry
 
 SUMMARY_STATES: Final = ("missing", "stale")
-PRIORITIES: Final[tuple[str, ...]] = get_args(Priority)
 
 
 def _flag(args: ToolArguments, key: str) -> bool | None:
@@ -39,14 +38,17 @@ def _flag(args: ToolArguments, key: str) -> bool | None:
     return value
 
 
-def choice(args: ToolArguments, key: str, choices: tuple[str, ...]) -> str | None:
+def choice[T: str](args: ToolArguments, key: str, choices: tuple[T, ...]) -> T | None:
     value = text_or_none(args.get(key))
-    if value is not None and value not in choices:
-        raise ValidationFailure(
-            f"{key} must be one of {', '.join(choices)}",
-            details={"argument": key, "choices": list(choices)},
-        )
-    return value
+    if value is None:
+        return None
+    for option in choices:
+        if option == value:
+            return option
+    raise ValidationFailure(
+        f"{key} must be one of {', '.join(choices)}",
+        details={"argument": key, "choices": list(choices)},
+    )
 
 
 def _names(args: ToolArguments, key: str) -> tuple[str, ...]:
@@ -96,7 +98,7 @@ class TicketFilters:
     human: bool | None = None
     returned: bool | None = None
     label: str | None = None
-    priority: str | None = None
+    priority: Priority | None = None
     due_before: str | None = None
     overdue: bool = False
     summary: str | None = None
@@ -169,16 +171,6 @@ def ticket_filters(args: ToolArguments) -> TicketFilters:
     )
 
 
-def assignee_filter(assignee: str | None, actor: ActorContext) -> str | None:
-    """``me`` is the key's own actor and ``none`` a Ticket nobody has; anything else is an id."""
-    if assignee is None:
-        return None
-    word = assignee.casefold()
-    if word == "me":
-        return actor.actor_id
-    return "unassigned" if word == "none" else assignee
-
-
 def chosen_columns(columns: list[ListEntry], names: tuple[str, ...]) -> set[str]:
     """The ids of a Loop's columns named by their name (in any case) or by their id."""
     wanted = {name.casefold() for name in names}
@@ -190,10 +182,8 @@ def chosen_columns(columns: list[ListEntry], names: tuple[str, ...]) -> set[str]
 
 
 __all__ = [
-    "PRIORITIES",
     "SUMMARY_STATES",
     "TicketFilters",
-    "assignee_filter",
     "choice",
     "chosen_columns",
     "ticket_filters",

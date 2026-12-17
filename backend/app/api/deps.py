@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Annotated, TypedDict
 
-from fastapi import Header, Query, Request
+from fastapi import Depends, Header, Query, Request
 
 from ..core.context import ActorContext
 from ..core.errors import NO_CREDENTIAL_MESSAGE, Forbidden, Unauthorized, ValidationFailure
@@ -48,6 +48,12 @@ def get_context(request: Request) -> RequestContext:
     request.state.actor_id = actor.actor_id
     request.app.state.rate_limiter.check(actor.actor_id)
     return RequestContext(services=services, actor=actor)
+
+
+def request_actor(ctx: Annotated[RequestContext, Depends(get_context)]) -> ActorContext:
+    """The authenticated actor, for a dependency that needs no service; FastAPI resolves
+    ``get_context`` once per request, so the route's own context is the same one."""
+    return ctx.actor
 
 
 def idempotency_key(

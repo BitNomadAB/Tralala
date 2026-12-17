@@ -7,6 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 
+from ...core.context import ActorContext
 from ...schemas.cards import (
     BoardTicketOut,
     BulkCardCreate,
@@ -29,7 +30,23 @@ from ...schemas.subresources import (
     CommentMentionOut,
     CommentOut,
 )
-from ..deps import Pagination, RequestContext, get_context, idempotency_key, ok, pagination
+from ...services.cards_filters import (
+    PRIORITIES,
+    SORTS,
+    CardFilters,
+    assignee_filter,
+    card_sort,
+    priority_filter,
+)
+from ..deps import (
+    Pagination,
+    RequestContext,
+    get_context,
+    idempotency_key,
+    ok,
+    pagination,
+    request_actor,
+)
 from .streaming import STREAM_HEADERS, event_stream
 
 router = APIRouter(tags=["cards"])
@@ -51,6 +68,43 @@ def list_board_tickets(
     return ok(request, items)
 
 
+def card_filters(
+    actor: Annotated[ActorContext, Depends(request_actor)],
+    list_id: Annotated[str | None, Query()] = None,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    label: Annotated[str | None, Query()] = None,
+    priority: Annotated[str | None, Query(description=f"One of {', '.join(PRIORITIES)}")] = None,
+    due_before: Annotated[str | None, Query()] = None,
+    overdue: Annotated[bool, Query()] = False,
+    completed: Annotated[bool | None, Query()] = None,
+    assignee: Annotated[
+        str | None,
+        Query(
+            max_length=64,
+            description="me (the caller), none or unassigned (nobody), in any letter case; "
+            "anything else is an actor id",
+        ),
+    ] = None,
+    include_archived: Annotated[bool, Query()] = False,
+    sort: Annotated[str, Query(description=f"One of {', '.join(SORTS)}")] = "position",
+    order: Annotated[str, Query(pattern="^(asc|desc)$")] = "asc",
+) -> CardFilters:
+    """The list's filters as the query gives them (422 for an unknown priority or sort)."""
+    return CardFilters(
+        list_id=list_id,
+        contains=q,
+        label=label,
+        priority=priority_filter(priority),
+        due_before=due_before,
+        overdue=overdue,
+        completed=completed,
+        assignee=assignee_filter(assignee, actor_id=actor.actor_id),
+        include_archived=include_archived,
+        sort=card_sort(sort),
+        descending=order == "desc",
+    )
+
+
 @router.get(PREFIX, response_model=Envelope[list[CardOut]])
 def list_cards(
     board_id: str,
@@ -58,35 +112,11 @@ def list_cards(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
     page: Annotated[Pagination, Depends(pagination)],
-    list_id: Annotated[str | None, Query()] = None,
-    q: Annotated[str | None, Query(max_length=200)] = None,
-    label: Annotated[str | None, Query()] = None,
-    priority: Annotated[str | None, Query()] = None,
-    due_before: Annotated[str | None, Query()] = None,
-    overdue: Annotated[bool, Query()] = False,
-    completed: Annotated[bool | None, Query()] = None,
-    assignee: Annotated[str | None, Query(max_length=64)] = None,
-    include_archived: Annotated[bool, Query()] = False,
-    sort: Annotated[str, Query()] = "position",
-    order: Annotated[str, Query(pattern="^(asc|desc)$")] = "asc",
+    filters: Annotated[CardFilters, Depends(card_filters)],
 ) -> dict[str, object]:
     ctx.actor.require("cards:read")
     items, total = ctx.services.card.list(
-        board_id,
-        loop_id,
-        list_id=list_id,
-        q=q,
-        label=label,
-        priority=priority,
-        due_before=due_before,
-        overdue=overdue,
-        completed=completed,
-        assignee=ctx.actor.actor_id if assignee == "me" else assignee,
-        include_archived=include_archived,
-        sort=sort,
-        order=order,
-        limit=page.limit,
-        offset=page.offset,
+        board_id, loop_id, filters, limit=page.limit, offset=page.offset
     )
     return ok(
         request,

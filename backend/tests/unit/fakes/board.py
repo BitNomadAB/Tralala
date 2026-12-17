@@ -64,6 +64,8 @@ from app.repositories.board_metadata import BoardMetadataRepository, LoopDefault
 from app.repositories.board_reference import BoardReferenceRepository
 from app.repositories.card_notes import CardNoteRepository
 from app.repositories.cards import (
+    AssignedTo,
+    AssigneeFilter,
     BoardTicket,
     CardChanges,
     CardCounts,
@@ -1552,6 +1554,16 @@ class FakeLoopQaRepository:
         ]
 
 
+def _assigned_as_asked(card: CardsRow, assignee: AssigneeFilter | None) -> bool:
+    match assignee:
+        case "unassigned":
+            return card.assignee_actor_id is None
+        case AssignedTo(actor_id=actor_id):
+            return card.assignee_actor_id == actor_id
+        case None:
+            return True
+
+
 def _sort_value(card: CardsRow, sort: CardSort) -> tuple[int, int | str]:
     """SQLite's order of a column: NULL first, then numbers or text (BINARY, code point order)."""
     match sort:
@@ -1682,10 +1694,7 @@ class FakeCardRepository:
                 and card.completed_at is None
             ),
             query.completed is None or (card.completed_at is not None) == query.completed,
-            not query.unassigned or card.assignee_actor_id is None,
-            query.unassigned
-            or not query.assignee
-            or card.assignee_actor_id == query.assignee,
+            _assigned_as_asked(card, query.assignee),
         )
         return all(checks)
 

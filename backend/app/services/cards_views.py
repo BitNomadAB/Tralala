@@ -12,7 +12,7 @@ from typing import NotRequired, TypedDict
 from pydantic import JsonValue
 
 from ..db.generated.board import CardsRow, LabelsRow, TicketReturnsRow
-from ..repositories.cards import CardCounts, CardSort, UnreportedTicket
+from ..repositories.cards import CardCounts, UnreportedTicket
 from .checklists import ChecklistEntry
 from .comments import CommentEntry
 from .labels import LabelEntry, label_entries
@@ -265,11 +265,3 @@ def unreported_entry(ticket: UnreportedTicket) -> UnreportedEntry:
         "taken_at": ticket.taken_at,
     }
 
-
-def card_sort(sort: str) -> CardSort:
-    """A sort column the list knows; anything else sorts by position."""
-    match sort:
-        case "created_at" | "updated_at" | "due_at" | "title":
-            return sort
-        case _:
-            return "position"

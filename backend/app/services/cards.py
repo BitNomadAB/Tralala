@@ -41,6 +41,7 @@ from ..schemas.cards import BulkCardCreate, CardCreate, CardMove, CardUpdate
 from . import idempotency
 from .boards_status import board_status
 from .cards_bulk import check_bulk_size, failure_recorded
+from .cards_filters import CardFilters
 from .cards_moves import (
     REPORT_MEANS,
     REPORT_REQUIRED_CODE,
@@ -59,7 +60,6 @@ from .cards_views import (
     UnreportedEntry,
     card_entry,
     card_record,
-    card_sort,
     unreported_entry,
 )
 from .cards_writes import (
@@ -91,7 +91,6 @@ __all__ = [
     "UnreportedEntry",
     "card_entry",
     "card_record",
-    "card_sort",
 ]
 
 
@@ -176,49 +175,32 @@ class CardService:
             return self._decorate(repos, board_id, loop, [row], board_active=active)[0]
 
     def list(
-        self,
-        board_id: str,
-        loop_id: str,
-        *,
-        list_id: str | None = None,
-        q: str | None = None,
-        label: str | None = None,
-        priority: str | None = None,
-        due_before: str | None = None,
-        overdue: bool = False,
-        completed: bool | None = None,
-        assignee: str | None = None,
-        include_archived: bool = False,
-        sort: str = "position",
-        order: str = "asc",
-        limit: int = 50,
-        offset: int = 0,
+        self, board_id: str, loop_id: str, filters: CardFilters, *, limit: int, offset: int
     ) -> tuple[list[CardEntry], int]:
         active = board_status(self.boards.require_row(board_id)) == "active"
-        due = parse_due_filter(due_before) if due_before else None
+        due = parse_due_filter(filters.due_before) if filters.due_before else None
         query = CardQuery(
             loop_id=loop_id,
-            include_archived=include_archived,
-            list_id=list_id or None,
-            contains=q or None,
-            label=label or None,
-            priority=priority or None,
+            include_archived=filters.include_archived,
+            list_id=filters.list_id or None,
+            contains=filters.contains or None,
+            label=filters.label or None,
+            priority=filters.priority,
             due_before=due,
-            overdue_at=self._now() if overdue else None,
-            completed=completed,
-            unassigned=assignee == "unassigned",
-            assignee=assignee or None,
+            overdue_at=self._now() if filters.overdue else None,
+            completed=filters.completed,
+            assignee=filters.assignee,
         )
         with self.store.reader(board_id) as repos:
             loop = require_loop(repos, loop_id)
-            if due_before and due is None:
+            if filters.due_before and due is None:
                 # A blank due filter compares with NULL, which matches no card (it always did).
                 return [], 0
             total = repos.cards.count(query)
             rows = repos.cards.page(
                 query,
-                sort=card_sort(sort),
-                descending=order.lower() == "desc",
+                sort=filters.sort,
+                descending=filters.descending,
                 limit=limit,
                 offset=offset,
             )

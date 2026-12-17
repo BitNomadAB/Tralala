@@ -47,6 +47,11 @@ Read this one before upgrading an installation that a coding agent connects to:
   `error_reason`, with the plain sentence the Ticket shows. The provider's own words go to the
   installation's log. Jobs, entries and events stored earlier, a discussion's `agent_failed`
   events included, are answered with the class as well.
+- **A Loop's Ticket list reads its filters as `list_tickets` does.** `GET .../cards` takes
+  `assignee` `me` in any letter case as the caller and `none` or `unassigned` in any letter case as
+  nobody, as `list_tickets` now does too; anything else is still an id. An unknown `priority` or
+  `sort` answers `422 validation_failed` naming the allowed values, where it used to find nothing
+  or fall back to the board order.
 - **The people a key may assign no longer carry a role.** `read_board` and `GET
   /boards/{id}/actors` answer each person with an id, a name and a type; the role, which named the
   installation's administrators to every key that reads a board, is gone. Assigning works as
