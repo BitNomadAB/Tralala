@@ -3,8 +3,9 @@
  * Client build guard for anti-reverse-engineering checks.
  *
  * Fails the build when the shipped browser bundle contains source maps or text that belongs to
- * the server only. Runs after `vite build` and has no dependencies, so it also works inside the
- * container image build, where only this package is present.
+ * the server only, or when the built head lacks the SVG tab icon. Runs after `vite build` and has
+ * no dependencies, so it also works inside the container image build, where only this package is
+ * present.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
@@ -56,6 +57,18 @@ for (const file of files.filter((entry) => /\.(js|mjs|css|html)$/.test(entry))) 
   }
 }
 
+// The tab icon's vector version, so it stays sharp at any pixel density; the ICO and PNG versions
+// beside it are the fallbacks.
+const SVG_ICON =
+  /<link\b(?=[^>]*\brel="icon")(?=[^>]*\btype="image\/svg\+xml")[^>]*\bhref="\/([^"]+)"/;
+const builtHead = readFileSync(path.join(distDir, "index.html"), "utf8");
+const svgIcon = SVG_ICON.exec(builtHead)?.[1];
+if (svgIcon === undefined) {
+  problems.push('no <link rel="icon" type="image/svg+xml"> in index.html');
+} else if (!statSync(path.join(distDir, svgIcon), { throwIfNoEntry: false })?.isFile()) {
+  problems.push(`the SVG icon index.html names is not in the build: ${svgIcon}`);
+}
+
 if (problems.length > 0) {
   console.error("[client-build-guard] FAIL");
   for (const problem of problems) console.error(`  - ${problem}`);
@@ -63,5 +76,5 @@ if (problems.length > 0) {
 }
 
 console.log(
-  `[client-build-guard] ok (${files.length} files scanned, no source maps or server-only strings)`,
+  `[client-build-guard] ok (${files.length} files scanned, no source maps or server-only strings, SVG icon present)`,
 );
