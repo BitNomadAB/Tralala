@@ -120,6 +120,13 @@ class DiscussionEntry(ThreadEntry, total=False):
     auto_run: str | None
 
 
+class DiscussionPage(TypedDict):
+    """One page of a board's threads and how many the same filters find for the same reader."""
+
+    items: list[DiscussionEntry]
+    total: int
+
+
 class DiscussionDetail(TypedDict):
     """What a thread's detail adds to its entry (``detail``)."""
 

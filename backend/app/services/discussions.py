@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TypedDict
 from uuid import uuid4
 
 from ..core.context import ActorContext
@@ -9,7 +8,7 @@ from ..core.dates import utcnow
 from ..core.errors import NotFound
 from ..db.generated.board import DiscussionThreadsRow
 from ..repositories.board import BoardUnitOfWork
-from ..repositories.discussions import NO_REPLIES, ThreadState
+from ..repositories.discussions import ThreadState
 from ..repositories.registry import RegistryUnitOfWork
 from ..schemas.discussions import (
     DiscussionCreate,
@@ -37,26 +36,17 @@ from .discussion_privacy import (
     is_private,
     readable,
     signed_in_person,
-    silent_before,
-    thread_reader,
 )
 from .discussion_private_names import resolve_named
 from .discussion_private_threads import PrivateThreadView
 from .discussion_reading import ReadMarker, unread_for
 from .discussion_route_access import WriteReach, routed_boards
 from .discussion_routes import route_view
-from .discussion_views import DiscussionEntry, private_views, round_synthesis, serialize
+from .discussion_views import DiscussionEntry, DiscussionPage, private_views, serialize
 from .events import EventService
 from .global_roles import read_roles
 from .organisation_overview import OrganisationOverview
 from .runs import RunService
-
-
-class DiscussionPage(TypedDict):
-    """One page of a board's threads and how many the same filters find for the same reader."""
-
-    items: list[DiscussionEntry]
-    total: int
 
 
 def _new_id() -> str:
@@ -191,7 +181,8 @@ class DiscussionService:
         reader: ActorContext,
     ) -> list[DiscussionEntry]:
         """The threads of ``list_page`` without their count."""
-        return self._list(
+        return discussion_reading.list_threads(
+            self,
             board_id,
             status=status,
             card_id=card_id,
@@ -216,7 +207,8 @@ class DiscussionService:
         """At most ``limit`` threads as ``list`` reads them, and ``total``: how many the same
         filters find for the same reader, counted in the same reader by the same condition, so a
         private thread the reader may not read is neither listed nor counted."""
-        return self._list(
+        return discussion_reading.list_threads(
+            self,
             board_id,
             status=status,
             card_id=card_id,
@@ -226,71 +218,6 @@ class DiscussionService:
             reader=reader,
             counted=True,
         )
-
-    def _list(
-        self,
-        board_id: str,
-        *,
-        status: str | None,
-        card_id: str | None,
-        limit: int,
-        scope: DiscussionScope | None,
-        state: ThreadState | None,
-        reader: ActorContext,
-        counted: bool,
-    ) -> DiscussionPage:
-        """The board's threads by most recent activity, optionally in one status or on one
-        Ticket (its Discussions tab); ``scope`` keeps those on the board itself (``board``) or
-        those on a Ticket (``ticket``), ``state`` the open or the closed ones. Each row says
-        whether it holds something new for ``reader`` (``unread``) and whether the reader opened
-        it (``opened_by_me``). Only the threads the reader may read are listed: a private one
-        only for a signed-in person and its participants (``discussion_privacy``). Reading never
-        moves a marker."""
-        self.board_service.require_row(board_id)
-        on_global = self._is_global(board_id)
-        now = self._clock()
-        board_level = None if scope is None else scope == "board"
-        with self.store.reader(board_id) as repos:
-            threads = repos.threads.newest(
-                status=status or None,
-                card_id=card_id or None,
-                limit=limit,
-                board_level=board_level,
-                state=state,
-                reader=thread_reader(reader),
-                silent_before=silent_before(now),
-            )
-            total = len(threads)
-            if counted:
-                total = repos.threads.count_newest(
-                    status=status or None,
-                    card_id=card_id or None,
-                    board_level=board_level,
-                    state=state,
-                    reader=thread_reader(reader),
-                    silent_before=silent_before(now),
-                )
-            unread = unread_for(repos, reader, threads)
-            ids = [thread.id for thread in threads]
-            replies = repos.messages.replies(ids) if threads else {}
-            # Each thread's newest round, read once for the page: the verdict and the sides a
-            # Ticket's Discussions tab shows without reading every thread's detail.
-            rounds = repos.rounds.newest_for_threads(ids) if threads else {}
-            entries: list[DiscussionEntry] = []
-            for thread in threads:
-                entry = serialize(
-                    repos,
-                    effective(thread, now),
-                    reader=reader,
-                    unread=thread.id in unread,
-                    replies=replies.get(thread.id, NO_REPLIES),
-                )
-                entry["synthesis"] = round_synthesis(rounds.get(thread.id))
-                if on_global:
-                    entry["roles"] = read_roles(repos, thread.id)
-                    entry["route"] = route_view(thread)
-                entries.append(entry)
-            return {"items": entries, "total": total}
 
     def get(self, board_id: str, discussion_id: str, *, reader: ActorContext) -> DiscussionEntry:
         """One thread with its detail, ``unread`` and ``opened_by_me`` as ``list`` reads them; a
