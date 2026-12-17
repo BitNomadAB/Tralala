@@ -31,8 +31,11 @@ from ..schemas.loop_history import LegacyImportRequest
 from .activity import activity_entry
 from .attachments import attachment_path
 from .decision_requests import with_asked_through
+from .idempotency import require_same_request
 from .loop_history_legacy import (
     LegacyImport,
+    compared_on_replay,
+    import_fingerprint,
     import_replay,
     imported_history,
     legacy_envelope,
@@ -389,7 +392,8 @@ class LoopHistoryService:
         actor.require("boards:write")
         actor.require_human("Importing legacy material")
         self.board_service.ensure_active(board_id)
-        earlier = self._earlier_import(actor, board_id, payload.idempotency_key)
+        fingerprint = import_fingerprint(board_id, payload)
+        earlier = self._earlier_import(actor, board_id, payload.idempotency_key, fingerprint)
         if earlier is not None:
             return self.detail(board_id, earlier), True
         now = iso_utc(self._clock())
@@ -407,7 +411,9 @@ class LoopHistoryService:
         with self.store.writer(board_id) as repos:
             repos.history.add_imported(imported_history(actor, payload, imported))
             if payload.idempotency_key:
-                repos.idempotency.put(import_replay(actor, payload.idempotency_key, imported))
+                repos.idempotency.put(
+                    import_replay(actor, payload.idempotency_key, fingerprint, imported)
+                )
             repos.activity.add(
                 activity_entry(
                     actor,
@@ -422,18 +428,23 @@ class LoopHistoryService:
         return self.detail(board_id, history_id), False
 
     def _earlier_import(
-        self, actor: ActorContext, board_id: str, idempotency_key: str | None
+        self, actor: ActorContext, board_id: str, idempotency_key: str | None, fingerprint: str
     ) -> str | None:
-        """The record an earlier import under the same key stored, if there is one."""
+        """The record an earlier import under the same key stored, if there is one; the same key
+        sent with another request is refused (``409 idempotency_key_reused``)."""
         if not idempotency_key:
             return None
         with self.store.reader(board_id) as repos:
             earlier = repos.idempotency.get(actor.actor_id, idempotency_key)
-        if earlier is None:
-            return None
-        response: object = json.loads(earlier.response_json)
-        record_id = response.get("id") if is_object(response) else None
-        return record_id if isinstance(record_id, str) and record_id else None
+            if earlier is None:
+                return None
+            response: object = json.loads(earlier.response_json)
+            found = response.get("id") if is_object(response) else None
+            record_id = found if isinstance(found, str) and found else None
+            record = repos.history.get(record_id) if record_id else None
+        if compared_on_replay(earlier, record):
+            require_same_request(earlier.request_hash, fingerprint)
+        return record_id
 
 
 __all__ = [

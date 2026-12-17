@@ -1,5 +1,5 @@
 """A legacy import as it is stored: its envelope, warnings and search text, the history row it
-becomes and the record a repeated import under the same key is answered from."""
+becomes, and the fingerprint and record a repeated import under the same key is answered from."""
 
 from __future__ import annotations
 
@@ -7,9 +7,10 @@ import json
 from dataclasses import dataclass
 
 from ..core.context import ActorContext
-from ..db.generated.board import IdempotencyRecordsRow
+from ..db.generated.board import IdempotencyRecordsRow, LoopHistoryRow
 from ..repositories.loop_history import ImportedHistory
 from ..schemas.loop_history import LegacyImportRequest
+from .idempotency import request_fingerprint
 from .loop_history_snapshot import HISTORY_SCHEMA_VERSION, MAX_SEARCH_TEXT, Envelope, digest
 
 
@@ -101,14 +102,29 @@ def imported_history(
     }
 
 
+def import_fingerprint(board_id: str, payload: LegacyImportRequest) -> str:
+    """The fingerprint of what the person sent, the same on every call: no moment, no id."""
+    return request_fingerprint(
+        {"op": "loop.legacy_import", "board_id": board_id, "payload": payload.model_dump()}
+    )
+
+
+def compared_on_replay(earlier: IdempotencyRecordsRow, record: LoopHistoryRow | None) -> bool:
+    """Whether a repeated import under this key is compared with the first. A record stored
+    before imports were compared holds its record's ``content_hash``, a hash of the envelope with
+    the moment of the import, which no later request can be compared with: it keeps answering
+    its record."""
+    return record is None or earlier.request_hash != record.content_hash
+
+
 def import_replay(
-    actor: ActorContext, idempotency_key: str, imported: LegacyImport
+    actor: ActorContext, idempotency_key: str, fingerprint: str, imported: LegacyImport
 ) -> IdempotencyRecordsRow:
     """What a repeated import under the same key is answered from."""
     return IdempotencyRecordsRow(
         actor_id=actor.actor_id,
         idempotency_key=idempotency_key,
-        request_hash=digest(imported.blob),
+        request_hash=fingerprint,
         response_json=json.dumps({"id": imported.history_id}),
         created_at=imported.now,
         expires_at=imported.now,
