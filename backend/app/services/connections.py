@@ -1,50 +1,37 @@
-"""Endpoint validation, the pinned client for agent endpoints, and connection probes.
+"""The client for agent endpoints and the connection probes that use it.
 
 Self-hosted deployments legitimately point at ``http://localhost:8080`` (llama.cpp, vLLM), so
 private targets are allowed when explicitly enabled. Cloud metadata and link-local targets are
 always rejected, redirects are never followed, and URLs carrying credentials are refused.
 
 The address rule follows the OWASP SSRF prevention cheat sheet: a literal address and every address
-a host name resolves to are classified by one function (``address_refusal``), and a single refused
-address refuses the endpoint. The rule is applied when an endpoint is saved (``validate_endpoint``)
-and again when a connection is made (``PinnedTransport``), which connects to the address it checked
-and to nothing else, so a name that answers differently later (DNS rebinding) reaches nothing the
-rule refuses.
+a host name resolves to are classified by one function (``address_refusal``, in
+``connections_addresses``), and a single refused address refuses the endpoint. The rule is applied
+when an endpoint is saved (``validate_endpoint``, in ``connections_validation`` and imported here)
+and again when a connection is made (``PinnedTransport``, in ``connections_pinned``), which connects
+to the address it checked and to nothing else, so a name that answers differently later (DNS
+rebinding) reaches nothing the rule refuses. Every call to an agent endpoint goes through
+``endpoint_client``.
 """
 
 from __future__ import annotations
 
-import ipaddress
-import logging
-import socket
 import ssl
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from functools import partial
-from typing import Literal, TypedDict
+from typing import TypedDict
 from urllib.parse import urlsplit
 
 import httpcore
 import httpx
 from pydantic import JsonValue
 
-from ..core.errors import ValidationFailure
+from .connections_addresses import Resolver, literal_address, resolve_host
+from .connections_pinned import ForbiddenAddressError, PinnedTransport
+from .connections_validation import validate_endpoint as validate_endpoint
 from .endpoint_deadline import Deadline, DeadlineTransport
 from .runtime_tools import ToolDefinition, answer_message, read_tool_calls, tool_definitions
-
-logger = logging.getLogger("tralala.connections")
-
-# Every address a host name resolves to, in preference order; raises ``OSError`` when it does not.
-type Resolver = Callable[[str], Sequence[str]]
-type Refusal = Literal["forbidden", "private"]
-type Address = ipaddress.IPv4Address | ipaddress.IPv6Address
-
-ALLOWED_SCHEMES = frozenset({"http", "https"})
-# Cloud metadata services by name; METADATA_ADDRESSES catches every spelling of their addresses.
-BLOCKED_HOSTNAMES = frozenset({"metadata.google.internal", "metadata.goog", "instance-data"})
-METADATA_ADDRESSES = frozenset(
-    {ipaddress.ip_address("169.254.169.254"), ipaddress.ip_address("fd00:ec2::254")}
-)
 
 
 class EndpointProbe(TypedDict):
@@ -74,23 +61,6 @@ class CompletionProbe(TypedDict):
     supports_tools: bool
 
 
-class ForbiddenAddressError(httpx.ConnectError):
-    """A connection was about to be made to an address the endpoint rule refuses."""
-
-
-def resolve_host(host: str) -> list[str]:
-    """The system resolver's addresses for ``host``, in its order and without repeats."""
-    infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-    return list(dict.fromkeys(str(info[4][0]) for info in infos))
-
-
-def _literal_address(host: str) -> Address | None:
-    try:
-        return ipaddress.ip_address(host)
-    except ValueError:
-        return None
-
-
 # What a connection test adds when it could not connect for a reason the operator can fix: the
 # address is the backend container itself, or https was used against an endpoint without TLS.
 CONTAINER_HINT = (
@@ -108,7 +78,7 @@ PLAIN_HTTP_HINT = (
 def _is_loopback(host: str) -> bool:
     if host == "localhost" or host.endswith(".localhost"):
         return True
-    address = _literal_address(host)
+    address = literal_address(host)
     return address is not None and address.is_loopback
 
 
@@ -135,170 +105,6 @@ def unreachable(message: str, url: str, exc: Exception) -> str:
     if _is_loopback(parts.hostname or ""):
         return f"{named}. {CONTAINER_HINT}"
     return named
-
-
-def address_refusal(value: str, *, allow_private: bool) -> Refusal | None:
-    """Why a connection to the address ``value`` is refused, or ``None`` when it may be made.
-
-    ``forbidden`` is never reachable: cloud metadata, link-local, multicast, unspecified and
-    reserved addresses, and text that is not an address. ``private`` is reachable only when private
-    endpoints are allowed: loopback (``127.0.0.0/8`` and ``::1`` alike), the private ranges and
-    every other address that is not globally routable. An IPv4-mapped IPv6 address is judged as the
-    IPv4 address it carries.
-    """
-    address = _literal_address(value)
-    if address is None:
-        return "forbidden"
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-        address = address.ipv4_mapped
-    if address.is_loopback:
-        # Ahead of the reserved check: Python files ``::1`` under the reserved ``::/8``.
-        return None if allow_private else "private"
-    if (
-        address in METADATA_ADDRESSES
-        or address.is_link_local
-        or address.is_multicast
-        or address.is_unspecified
-        or address.is_reserved
-    ):
-        return "forbidden"
-    if address.is_global or allow_private:
-        return None
-    return "private"
-
-
-def _refused(refusal: Refusal, host: str, *, literal: bool) -> ValidationFailure:
-    if refusal == "private":
-        return ValidationFailure("Private network endpoints are disabled", details={"host": host})
-    what = "address" if literal else "host"
-    return ValidationFailure(f"Endpoint {what} is not allowed", details={"host": host})
-
-
-def validate_endpoint(url: str, *, allow_private: bool, resolve: Resolver = resolve_host) -> str:
-    """The endpoint URL without its trailing slash, or a ``ValidationFailure`` naming the host.
-
-    A host name is resolved and every address it resolves to is held to ``address_refusal``. A name
-    that does not resolve yet is accepted: the endpoint may be saved before its server is up, and
-    ``PinnedTransport`` checks the connection itself when it is made.
-    """
-    candidate = (url or "").strip()
-    if not candidate:
-        raise ValidationFailure("Endpoint URL is required")
-    parts = urlsplit(candidate)
-    if parts.scheme not in ALLOWED_SCHEMES:
-        raise ValidationFailure(
-            "Endpoint must use http or https",
-            details={"allowed": sorted(ALLOWED_SCHEMES)},
-        )
-    if parts.username or parts.password:
-        raise ValidationFailure("Endpoint must not embed credentials")
-    hostname = (parts.hostname or "").lower()
-    if not hostname:
-        raise ValidationFailure("Endpoint must include a host")
-    if hostname.rstrip(".") in BLOCKED_HOSTNAMES:
-        raise ValidationFailure("Endpoint host is not allowed", details={"host": hostname})
-    if _literal_address(hostname) is not None:
-        refusal = address_refusal(hostname, allow_private=allow_private)
-        if refusal is not None:
-            raise _refused(refusal, hostname, literal=True)
-        return candidate.rstrip("/")
-    try:
-        addresses: Sequence[str] = resolve(hostname)
-    except OSError:
-        addresses = ()
-    refusals = {address_refusal(address, allow_private=allow_private) for address in addresses}
-    if "forbidden" in refusals:
-        raise _refused("forbidden", hostname, literal=False)
-    if "private" in refusals:
-        raise _refused("private", hostname, literal=False)
-    return candidate.rstrip("/")
-
-
-class PinnedTransport(httpx.BaseTransport):
-    """Resolve once, check every address, then send the request to a checked address only.
-
-    A check made when the endpoint was saved, or a moment before connecting, leaves a window in
-    which DNS can answer differently (DNS rebinding). Here the request's own host is resolved, every
-    address is held to ``address_refusal`` (one refused address refuses the request) and the
-    request is sent to a checked address itself, so the socket cannot reach anything else. The Host
-    header keeps the name, and for https the ``sni_hostname`` request extension makes TLS send and
-    verify the name, exactly as if the name had been connected to. Each host name gets its own
-    connection pool, so a TLS connection opened for one name is never reused for another name that
-    shares its address. Checked addresses are tried in resolver order, as
-    ``socket.create_connection`` does. The check reads the host httpx itself connects to, so a URL
-    that two parsers read differently cannot slip past it.
-    """
-
-    def __init__(
-        self,
-        *,
-        allow_private: bool,
-        resolve: Resolver = resolve_host,
-        connect: Callable[[], httpx.BaseTransport] = httpx.HTTPTransport,
-    ) -> None:
-        self._allow_private = allow_private
-        self._resolve = resolve
-        self._connect = connect
-        self._pools: dict[str, httpx.BaseTransport] = {}
-
-    def handle_request(self, request: httpx.Request) -> httpx.Response:
-        host = request.url.raw_host.decode("ascii").lower()
-        *fallbacks, last = self._checked_addresses(host, request)
-        pool = self._pools.get(host)
-        if pool is None:
-            pool = self._pools[host] = self._connect()
-        for address in fallbacks:
-            try:
-                return pool.handle_request(_pinned(request, host, address))
-            except (httpx.ConnectError, httpx.ConnectTimeout):
-                continue
-        return pool.handle_request(_pinned(request, host, last))
-
-    def close(self) -> None:
-        for pool in self._pools.values():
-            pool.close()
-        self._pools.clear()
-
-    def _checked_addresses(self, host: str, request: httpx.Request) -> list[str]:
-        if host.rstrip(".") in BLOCKED_HOSTNAMES:
-            raise _forbidden(host, [], request)
-        if _literal_address(host) is not None:
-            addresses = [host]
-        else:
-            try:
-                addresses = list(dict.fromkeys(self._resolve(host)))
-            except OSError as exc:
-                raise httpx.ConnectError(f"{host} does not resolve", request=request) from exc
-            if not addresses:
-                raise httpx.ConnectError(f"{host} does not resolve", request=request)
-        refused = [
-            address
-            for address in addresses
-            if address_refusal(address, allow_private=self._allow_private) is not None
-        ]
-        if refused:
-            raise _forbidden(host, refused, request)
-        return addresses
-
-
-def _forbidden(host: str, addresses: list[str], request: httpx.Request) -> ForbiddenAddressError:
-    # A saved endpoint passed the same rule, so this is usually a name that changed its answer.
-    logger.warning("endpoint_address_refused", extra={"host": host, "addresses": addresses})
-    return ForbiddenAddressError(f"{host} is not an allowed endpoint address", request=request)
-
-
-def _pinned(request: httpx.Request, host: str, address: str) -> httpx.Request:
-    """``request`` sent to ``address``, still naming ``host`` in Host and, for https, in TLS."""
-    extensions = dict(request.extensions)
-    if request.url.scheme == "https" and _literal_address(host) is None:
-        extensions["sni_hostname"] = host
-    return httpx.Request(
-        request.method,
-        request.url.copy_with(host=address),
-        headers=request.headers,
-        stream=request.stream,
-        extensions=extensions,
-    )
 
 
 def endpoint_client(

@@ -82,15 +82,7 @@ def probe_connection(
             "An endpoint is required to test a connection",
             details={"field": "base_url"},
         )
-    api_key = payload.api_key
-    if payload.no_api_key:
-        # Explicit: this endpoint is called without a credential, stored one or not.
-        api_key = None
-    elif api_key is None and row is not None and row.api_key_ciphertext:
-        try:
-            api_key = open_secret(settings, row.api_key_ciphertext)
-        except CredentialError:
-            api_key = None
+    api_key = _api_key(settings, payload, row)
     # A connection test stays quick whatever the agent's timeout: a generation may wait minutes
     # for a slow model, the test waits at most PROBE_TIMEOUT_SECONDS per call.
     fallback_timeout = row.timeout_seconds if row else DEFAULT_TIMEOUT_SECONDS
@@ -127,15 +119,7 @@ def probe_connection(
             reason=type(exc).__name__,
         )
         raise
-    result: ProbeOutcome = {
-        "ok": found["ok"],
-        "status": found["status"],
-        "message": found["message"],
-        "latency_ms": found["latency_ms"],
-        "models": found["models"],
-        "supports_json_schema": False,
-        "supports_tools": False,
-    }
+    result = _outcome(found)
 
     completion: CompletionProbe | None = None
     if result["ok"] and connection_type == "openai_compatible" and selected_model:
@@ -177,6 +161,33 @@ def probe_connection(
         reason=None if result["ok"] else result["message"][:200],
     )
     return result
+
+
+def _api_key(settings: Settings, payload: AgentTestRequest, row: AgentsRow | None) -> str | None:
+    """The key the test sends: the form's, none when the form says so, else the stored one."""
+    api_key = payload.api_key
+    if payload.no_api_key:
+        # Explicit: this endpoint is called without a credential, stored one or not.
+        api_key = None
+    elif api_key is None and row is not None and row.api_key_ciphertext:
+        try:
+            api_key = open_secret(settings, row.api_key_ciphertext)
+        except CredentialError:
+            api_key = None
+    return api_key
+
+
+def _outcome(found: EndpointProbe) -> ProbeOutcome:
+    """The endpoint probe as the test's outcome, before any model call."""
+    return {
+        "ok": found["ok"],
+        "status": found["status"],
+        "message": found["message"],
+        "latency_ms": found["latency_ms"],
+        "models": found["models"],
+        "supports_json_schema": False,
+        "supports_tools": False,
+    }
 
 
 def _log_probe(event: str, **fields: object) -> None:

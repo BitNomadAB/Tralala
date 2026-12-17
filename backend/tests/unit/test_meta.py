@@ -7,7 +7,7 @@ import pytest
 
 from app.core.context import ROLE_ADMIN, ROLE_MEMBER, ActorContext
 from app.services.attachments import ALLOWED_TYPES, attachment_rules
-from app.services.auth_tokens import GrantVocabulary
+from app.services.auth_tokens_scopes import GrantVocabulary
 from app.services.meta import meta_data
 
 ADMIN = ActorContext(actor_id="user-ada", actor_type="user", actor_name="Ada", role=ROLE_ADMIN)

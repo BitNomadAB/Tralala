@@ -1,9 +1,11 @@
-"""API tokens: authenticating one, and issuing, rotating, listing and revoking them.
+"""API tokens: issuing, rotating, listing and revoking them, and changing what they may do.
 
 A token is returned once and stored only as its hash; its scopes are a JSON list on the row. An
 administrator may issue any grantable scope; a member issues personal agent access within
 ``MEMBER_TOKEN_SCOPES``, capped and time-boxed. ``AuthService`` (``services.auth``) delegates here
 with its registry unit of work, settings, clock and id source, and re-exports the types.
+Authenticating a key is ``auth_tokens_access``, the decision actors ``auth_tokens_decisions`` and
+the scope vocabulary ``auth_tokens_scopes``.
 
 The right to decide in the editor (``DECIDE_SCOPE``) is a scope like the others with three rules of
 its own: it is given only while the installation's ``editor_decisions`` setting is on, only by the
@@ -15,23 +17,14 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from datetime import datetime
-from typing import Literal, Protocol, TypedDict, TypeIs, get_args
+from typing import TypedDict, get_args
 
 from ..core.config import Settings
-from ..core.context import (
-    DECIDE_SCOPE,
-    MEMBER_TOKEN_SCOPES,
-    SCOPES,
-    ActorContext,
-    EditorDecision,
-    scopes_for_role,
-)
+from ..core.context import DECIDE_SCOPE, MEMBER_TOKEN_SCOPES, ActorContext
 from ..core.errors import (
     Conflict,
     Forbidden,
     NotFound,
-    Unauthorized,
     ValidationFailure,
     VersionConflict,
 )
@@ -40,17 +33,13 @@ from ..db.generated.registry import ActorsRow, ApiCredentialsRow, CredentialChan
 from ..repositories.accounts import IssuedToken, User
 from ..repositories.registry import RegistryRepositories, RegistryUnitOfWork
 from ..schemas.auth import CredentialCreate, CredentialScopeUpdate, Scope
+from .auth_tokens_access import Stamp
+from .auth_tokens_scopes import stored_scopes, token_scopes
 
 _DAY = 24 * 60 * 60
 
 EDITOR_DECISIONS_SETTING = "TRALALA_EDITOR_DECISIONS"
 """The environment variable of ``Settings.editor_decisions``, as a refusal names it."""
-
-
-class Stamp(Protocol):
-    """Now, or ``seconds`` from now, as the registry stores time (``AuthService._stamp``)."""
-
-    def __call__(self, seconds: int = 0) -> str: ...
 
 
 class CredentialEntry(TypedDict):
@@ -71,51 +60,6 @@ class CredentialEntry(TypedDict):
     revoked_at: str | None
 
 
-class KeyIdentity(TypedDict):
-    """The key a request authenticated with, as its own holder may see it: never the token, never
-    its hash, and nothing about any other key."""
-
-    id: str
-    name: str
-    issued_by: str | None
-    created_at: str
-    expires_at: str | None
-    days_left: int | None
-    expires_soon: bool
-    last_used_at: str | None
-
-
-EXPIRES_SOON_DAYS = 7
-"""A key with fewer whole days left than this is reported as expiring soon."""
-
-
-def current_key(
-    store: RegistryUnitOfWork, actor: ActorContext, *, now: datetime
-) -> KeyIdentity | None:
-    """The key ``actor`` authenticated with; None for a session cookie or a key that is gone."""
-    if actor.credential_id is None:
-        return None
-    with store.reader() as repos:
-        found = repos.credentials.get(actor.credential_id)
-    if found is None:
-        return None
-    credential = found.credential
-    days_left: int | None = None
-    if credential.expires_at:
-        remaining = datetime.fromisoformat(credential.expires_at) - now
-        days_left = max(0, remaining.days)
-    return {
-        "id": credential.id,
-        "name": credential.name,
-        "issued_by": found.owner_name,
-        "created_at": credential.created_at,
-        "expires_at": credential.expires_at,
-        "days_left": days_left,
-        "expires_soon": days_left is not None and days_left < EXPIRES_SOON_DAYS,
-        "last_used_at": credential.last_used_at,
-    }
-
-
 class CredentialIssued(TypedDict):
     """A new API token: the one time ``token`` is returned; only its hash is stored."""
 
@@ -132,183 +76,6 @@ class CredentialIssued(TypedDict):
     actor_name: str
     owner_name: str
     token: str
-
-
-class MemberTokenLimits(TypedDict):
-    """What a person's own key is held to: live keys at once, default and longest life in days."""
-
-    live: int
-    default_days: int
-    max_days: int
-
-
-class GrantVocabulary(TypedDict):
-    """What ``/meta`` publishes about keys: every scope, the ones a key may hold, the ones a person
-    may give their own key, the limits on those, and whether this installation lets a person give
-    a key the right to decide in the editor."""
-
-    scopes: list[str]
-    token_scopes: list[str]
-    member_token_scopes: list[str]
-    member_token_limits: MemberTokenLimits
-    editor_decisions: bool
-
-
-def grant_vocabulary(settings: Settings) -> GrantVocabulary:
-    """The scope lists as ``/meta`` publishes them. The token schema is the only authority for what
-    a token may hold, so the Settings page reads the grantable subset from here."""
-    return {
-        "scopes": list(SCOPES),
-        "token_scopes": [str(scope) for scope in get_args(Scope)],
-        "member_token_scopes": list(MEMBER_TOKEN_SCOPES),
-        "member_token_limits": {
-            "live": int(settings.member_token_limit),
-            "default_days": int(settings.member_token_default_days),
-            "max_days": int(settings.member_token_max_days),
-        },
-        "editor_decisions": bool(settings.editor_decisions),
-    }
-
-
-class EditorDecisions(TypedDict):
-    """Whether deciding in the editor could apply to this request: the installation's setting, and
-    whether the key the request came through holds the right."""
-
-    installation_allows: bool
-    key_has_right: bool
-    scope: str
-
-
-def editor_decisions(settings: Settings, actor: ActorContext) -> EditorDecisions:
-    """The two switches as ``whoami`` reports them; a session cookie has no key and so no right."""
-    return {
-        "installation_allows": bool(settings.editor_decisions),
-        "key_has_right": actor.credential_id is not None and actor.has_scope(DECIDE_SCOPE),
-        "scope": DECIDE_SCOPE,
-    }
-
-
-EditorDecisionRefusal = Literal[
-    "editor_decisions_off", "board_not_fasttrack", "no_right", "owner_disabled"
-]
-
-
-def editor_decision_actor(
-    store: RegistryUnitOfWork, settings: Settings, key: ActorContext
-) -> ActorContext:
-    """The context a person's answer in the editor is decided in: the owner of the key that
-    carried it, as a person with their role's scopes, ``credential_id`` set to that key and
-    ``editor_decision`` naming it. Nothing is taken from the call's content.
-
-    Everything is checked again on this call: the installation's setting, the right on the key as
-    the registry holds it now, the key not revoked and its owner's account enabled. Any of them
-    missing refuses with ``403 human_action_required``, the refusal every key gets for a person's
-    decision, with ``reason`` saying which."""
-    reason = _editor_decision_refusal(store, settings, key)
-    if isinstance(reason, str):
-        raise Forbidden(
-            "Deciding in the editor is not open to this key now; the person decides in Tralala",
-            code="human_action_required",
-            details={"action": "Deciding in the editor", "reason": reason},
-        )
-    owner, key_name = reason
-    return ActorContext(
-        actor_id=owner.actor.id,
-        actor_type="user",
-        actor_name=owner.actor.name,
-        scopes=scopes_for_role(owner.credentials.role),
-        request_id=key.request_id,
-        role=owner.credentials.role,
-        credential_id=key.credential_id,
-        editor_decision=EditorDecision(
-            credential_id=key.credential_id or "", key_name=key_name, channel="editor_form"
-        ),
-    )
-
-
-def fasttrack_decision_actor(
-    store: RegistryUnitOfWork, settings: Settings, key: ActorContext, *, workflow_mode: str
-) -> ActorContext:
-    """The owner's context for a chat-driven Fasttrack decision, checked against all three gates
-    on every call: (1) ``Settings.editor_decisions`` is True, (2) ``workflow_mode == 'fasttrack'``,
-    and (3) the key holds ``DECIDE_SCOPE``, is not revoked, and its owner's account is enabled.
-    Any missing gate refuses with ``403 human_action_required`` and a specific ``reason``."""
-    if not settings.editor_decisions:
-        raise Forbidden(
-            "Fasttrack decisions are switched off in this installation; the person decides in "
-            "Tralala",
-            code="human_action_required",
-            details={"action": "Fasttrack decision", "reason": "editor_decisions_off"},
-        )
-    if workflow_mode != "fasttrack":
-        raise Forbidden(
-            "Fasttrack decisions are only allowed on Fasttrack boards; the person decides in "
-            "Tralala",
-            code="human_action_required",
-            details={"action": "Fasttrack decision", "reason": "board_not_fasttrack"},
-        )
-    reason = _editor_decision_refusal(store, settings, key)
-    if isinstance(reason, str):
-        raise Forbidden(
-            "Fasttrack decisions are not open to this key now; the person decides in Tralala",
-            code="human_action_required",
-            details={"action": "Fasttrack decision", "reason": reason},
-        )
-    owner, key_name = reason
-    return ActorContext(
-        actor_id=owner.actor.id,
-        actor_type="user",
-        actor_name=owner.actor.name,
-        scopes=scopes_for_role(owner.credentials.role),
-        request_id=key.request_id,
-        role=owner.credentials.role,
-        credential_id=key.credential_id,
-        editor_decision=EditorDecision(
-            credential_id=key.credential_id or "", key_name=key_name, channel="fasttrack_key"
-        ),
-    )
-
-
-def _editor_decision_refusal(
-    store: RegistryUnitOfWork, settings: Settings, key: ActorContext
-) -> EditorDecisionRefusal | tuple[User, str]:
-    """Why a decision in the editor is refused to ``key`` now, or its owner and the key's name."""
-    if not settings.editor_decisions:
-        return "editor_decisions_off"
-    if key.credential_id is None or not key.has_scope(DECIDE_SCOPE):
-        return "no_right"
-    with store.reader() as repos:
-        found = repos.credentials.get(key.credential_id)
-        if found is None or found.credential.revoked_at is not None:
-            return "no_right"
-        if DECIDE_SCOPE not in stored_scopes(found.credential.scopes):
-            return "no_right"
-        owner_id = found.credential.owner_actor_id
-        owner = None if owner_id is None else repos.users.get(owner_id)
-    if owner is None or owner.actor.disabled_at is not None:
-        return "owner_disabled"
-    return owner, found.credential.name
-
-
-def token_scopes() -> frozenset[str]:
-    """Scopes an API token may hold; administration scopes stay with user accounts."""
-    blocked = {"credentials:admin", "users:admin"}
-    return frozenset(scope for scope in SCOPES if scope not in blocked)
-
-
-def _is_list(value: object) -> TypeIs[list[object]]:
-    return isinstance(value, list)
-
-
-def stored_scopes(raw: str) -> list[str]:
-    """The scopes a token row holds: the names in its JSON list; anything else holds none."""
-    try:
-        parsed: object = json.loads(raw)
-    except ValueError:
-        return []
-    if not _is_list(parsed):
-        return []
-    return [scope for scope in parsed if isinstance(scope, str)]
 
 
 def _credential_entry(token: IssuedToken, editable: list[str]) -> CredentialEntry:
@@ -328,65 +95,6 @@ def _credential_entry(token: IssuedToken, editable: list[str]) -> CredentialEntr
         "last_used_at": credential.last_used_at,
         "revoked_at": credential.revoked_at,
     }
-
-
-def actor_from_token(store: RegistryUnitOfWork, token: str, *, stamp: Stamp) -> ActorContext:
-    with store.reader() as repos:
-        found = repos.credentials.by_token_hash(hash_token(token))
-    if found is None:
-        raise Unauthorized("Invalid API token", code="invalid_token")
-    credential = found.credential
-    if credential.revoked_at is not None or found.actor.disabled_at is not None:
-        raise Unauthorized("API token revoked", code="token_revoked")
-    now = stamp()
-    if credential.expires_at and credential.expires_at < now:
-        raise Unauthorized("API token expired", code="token_expired")
-    scopes = frozenset(stored_scopes(credential.scopes))
-    with store.writer() as repos:
-        repos.credentials.touch(credential.id, now=now)
-    return ActorContext(
-        actor_id=credential.actor_id,
-        actor_type=found.actor.type,
-        actor_name=found.actor.name,
-        scopes=scopes,
-        credential_id=credential.id,
-    )
-
-
-def still_stands(
-    store: RegistryUnitOfWork, actor: ActorContext, scope: str, *, stamp: Stamp
-) -> bool:
-    """Whether what let ``actor`` in still stands in the registry and gives ``scope``.
-
-    Asked of work that goes on after the request that started it (the later rounds of a discussion
-    run), where the context made when that request was let in says nothing of today. Only the
-    registry as it is now is read, never what the context holds.
-
-    A key stands while it is there, neither revoked nor expired, its agent account is not
-    disabled and ``scope`` is on it. Disabling a person revokes the keys they issued, so such a
-    key no longer stands either. A person stands while the account is there and enabled and the
-    role gives ``scope``. The person's session is not asked: one that ended (signed out, ran
-    out, revoked by a changed or reset password) withdraws nothing the person started, so only
-    disabling the account ends what a person's session began. An actor that is neither is let in
-    by nothing in the registry, so it does not stand.
-    """
-    with store.reader() as repos:
-        if actor.credential_id is not None:
-            found = repos.credentials.get(actor.credential_id)
-            if found is None:
-                return False
-            credential = found.credential
-            if credential.revoked_at is not None or found.actor.disabled_at is not None:
-                return False
-            if credential.expires_at and credential.expires_at < stamp():
-                return False
-            return scope in stored_scopes(credential.scopes)
-        if not actor.is_user:
-            return False
-        person = repos.users.get(actor.actor_id)
-    if person is None or person.actor.disabled_at is not None:
-        return False
-    return scope in scopes_for_role(person.credentials.role)
 
 
 def _credential_expiry(settings: Settings, stamp: Stamp, expires_in_days: int | None) -> str | None:

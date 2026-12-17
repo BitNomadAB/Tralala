@@ -27,7 +27,7 @@ from app.schemas.auth import Scope
 from app.services.agent_tools import tool_catalog
 from app.services.agent_tools_fasttrack import FASTTRACK_DECIDE
 from app.services.auth import _token_scopes
-from app.services.auth_tokens import grant_vocabulary
+from app.services.auth_tokens_scopes import grant_vocabulary
 
 ADMINISTRATION = {"users:admin", "credentials:admin"}
 GRANTABLE = set(get_args(Scope))

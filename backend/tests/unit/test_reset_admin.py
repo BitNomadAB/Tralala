@@ -17,7 +17,7 @@ import pytest
 from app import reset_admin
 from app.core.config import Settings
 from app.core.errors import Forbidden, NotFound
-from app.services.auth import AdminRecovered
+from app.services.auth_passwords import AdminRecovered
 
 APP_ROOT = Path(reset_admin.__file__).resolve().parent
 PASSWORD = "generated-for-the-test-1"
