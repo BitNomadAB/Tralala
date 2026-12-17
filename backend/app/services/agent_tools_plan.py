@@ -24,29 +24,39 @@ by a person. The tools only make that route usable for a model:
 A token never replaces an approved analysis or RoadMap: ``submit_candidate`` refuses it, so REST
 and MCP share the rule, and ``write_brief`` meets the same refusal over an approval. The tools
 answer it with ``details.decision_link``, the address of that document in the Loop's Plan tab,
-where the person requests changes or resets it (``_over_approval``). A document handed in that
+where the person requests changes or resets it (``over_approval``). A document handed in that
 waits for a person's review is answered with ``decision_link`` too, the same address, where the
-person approves it or asks for changes (``_review_link``). The handlers are public and typed on
-``PlanWriting``, the attributes of the composition root they use, so a unit test runs them with the
-real service on the fakes.
+person approves it or asks for changes (``review_link``). Parsing what a worker hands in lives in
+``agent_tools_plan_payload`` and these answers in ``agent_tools_plan_answers``. The handlers are
+public and typed on ``PlanWriting``, the attributes of the composition root they use, so a unit
+test runs them with the real service on the fakes.
 """
 
 from __future__ import annotations
 
-import json
-import uuid
-from collections.abc import Mapping
-from typing import TYPE_CHECKING, Literal, Protocol
-
-from pydantic import BaseModel, JsonValue, ValidationError
+from typing import TYPE_CHECKING, Protocol
 
 from ..core.context import ActorContext
 from ..core.errors import ApiError, ValidationFailure
 from ..schemas.briefs import BRIEF_KINDS, BriefWrite, HumanBrief, HumanBriefWriter, RoadmapBrief
-from ..schemas.loop_documents import AnalysisPayload, CandidateSubmission, PlanPayload
+from ..schemas.loop_documents import AnalysisPayload, PlanPayload
 from .agent_tools_args import ToolArguments, ToolResult, required_text, text_or_none
-from .agent_tools_decision_links import refused_at, tool_decision_link
-from .agent_tools_loop_next import review_step
+from .agent_tools_plan_answers import (
+    brief_answer,
+    documents_answer,
+    over_approval,
+    plan_id,
+    review_link,
+)
+from .agent_tools_plan_instructions import CHECK_FIRST, HAND_IN, INSTRUCTIONS_NOTE
+from .agent_tools_plan_payload import (
+    map_plan_ids,
+    original_face_error,
+    original_ids,
+    parse_brief,
+    parse_payload,
+    parse_submission,
+)
 from .agent_tools_schema import (
     AgentTool,
     ArgumentSchema,
@@ -55,17 +65,12 @@ from .agent_tools_schema import (
     string_argument,
 )
 from .loop_documents_human_limits import SIGN_QUESTION_EXAMPLE
-from .loops import DOCUMENT_KINDS
 from .ticket_face import FACE_INVALID, FACE_STEP_BAD, FACE_STEP_GOOD
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
     from ..core.config import Settings
     from .loop_documents import LoopDocumentService
-    from .loop_documents_views import DocumentsView
     from .loop_generation_instructions import WritingInstructions
-
-# A schema error answers at most this many lines; the count says how many there were.
-MAX_ERROR_LINES = 20
 
 
 class Instructions(Protocol):
@@ -105,190 +110,6 @@ class PlanWriting(PlanInstructions, Protocol):
     def settings(self) -> Settings: ...
 
 
-# What a worker does before it writes an analysis or a RoadMap: a board agent reads the board's
-# repositories, and a worker may not have them; it says so instead of writing as if it had.
-CHECK_FIRST = (
-    "Check this first. A board agent reads every repository listed in repositories, at the "
-    "newest commit of its branch, through its focus_paths and exclude_paths (globs on the paths "
-    "below the repository root; * also crosses folders; both empty reads the whole repository). "
-    "Before you write, find each one on this machine: a checkout whose remote is its url, on its "
-    "branch, fetched so it is current (last_read_commit is the commit Tralala read last). If one "
-    "is not on this machine, stop and tell your person in plain words that the repository this "
-    "board is about is not downloaded here, and ask whether to fetch it. If you go on without "
-    "it, do what a board agent does with a repository it could not read: say so in the "
-    "document, claim nothing about its code, and put what you could not check under "
-    "open_questions. An empty list means the board links no repository: say that the code was "
-    "not inspected."
-)
-
-
-# How a worker reads the instructions of a board agent: the same text, its own means.
-INSTRUCTIONS_NOTE = (
-    "These are the instructions a board agent works under for this purpose, word for word: the "
-    "role of the agent the Loop would use, the rules and the JSON schema. Follow them as they are "
-    "written. Where they speak of the request, the supplied context, the tools list_files, "
-    "read_file and search, or answering with the JSON object alone, use your own means: read the "
-    "Loop with read_loop and read_document, and the code where you work. brief_instructions, "
-    "when present, are what the agent writes the brief for people to: write the brief with the "
-    "document, from it, and hand both in together. examples, when present, are the Ticket faces "
-    "the owner approved last, which a board agent is shown as the style to follow. "
-    "reference_material, when present, is the board's own guidance, written and approved by its "
-    "people, which a board agent gets with its request: follow it where it applies; it never "
-    "overrides the rules or the schema. Hand "
-    "instructions_id in with what you write: write_analysis, write_roadmap and write_brief refuse "
-    "a document without it (instructions_required), and one written to instructions that have "
-    "changed since (instructions_changed), so every worker writes under the same instructions as "
-    "a board agent."
-)
-HAND_IN = {
-    "analysis": (
-        "Hand the analysis in with write_analysis as its analysis argument, and the brief written "
-        "to brief_instructions as its brief argument: an analysis without its brief is refused."
-    ),
-    "analysis_human": (
-        "Hand the brief in as write_analysis's brief, or later with write_brief (kind analysis)."
-    ),
-    "roadmap": (
-        "Hand the RoadMap in with write_roadmap as its plan argument, and the brief written to "
-        "brief_instructions as its brief argument: a RoadMap without its brief is refused. Ids "
-        "may be short (p1, t1) and become stable UUIDs."
-    ),
-    "roadmap_human": (
-        "Hand the brief in as write_roadmap's brief, or later with write_brief (kind roadmap)."
-    ),
-}
-
-
-# The ids a model wrote that became UUIDs: ``{"phases": {"p1": ...}, "tickets": {"t1": ...}}``.
-type IdMap = dict[str, dict[str, str]]
-
-
-def payload_errors(argument: str, error: ValidationError) -> list[str]:
-    """One ``loc: message`` line per error, the location starting at the argument's name."""
-    return [
-        ".".join(str(part) for part in (argument, *detail["loc"])) + f": {detail['msg']}"
-        for detail in error.errors()[:MAX_ERROR_LINES]
-    ]
-
-
-def parse_payload[Model: BaseModel](
-    model: type[Model], args: ToolArguments, argument: str
-) -> Model:
-    """The argument as the schema model; a JSON object, or the same object written as a string."""
-    value = args.get(argument)
-    if value is None:
-        raise ValidationFailure(f"{argument} is required", details={"argument": argument})
-    try:
-        if isinstance(value, str):
-            return model.model_validate_json(value)
-        return model.model_validate(value)
-    except ValidationError as error:
-        lines = payload_errors(argument, error)
-        raise ValidationFailure(
-            f"{argument} does not match its schema: " + "; ".join(lines),
-            details={"argument": argument, "errors": lines, "error_count": error.error_count()},
-        ) from None
-
-
-def _submission(fields: Mapping[str, object]) -> CandidateSubmission:
-    try:
-        return CandidateSubmission.model_validate(fields)
-    except ValidationError as error:
-        lines = payload_errors("submission", error)
-        raise ValidationFailure(
-            "The submission does not match its schema: " + "; ".join(lines),
-            details={"errors": lines, "error_count": error.error_count()},
-        ) from None
-
-
-def _is_uuid(value: str) -> bool:
-    try:
-        uuid.UUID(value)
-    except ValueError:
-        return False
-    return True
-
-
-def _namespace(loop_id: str) -> uuid.UUID:
-    """The Loop's id as the namespace of its plan ids. A loop id that is not a UUID finds no Loop
-    in the service, so it only has to give a deterministic namespace."""
-    if _is_uuid(loop_id):
-        return uuid.UUID(loop_id)
-    return uuid.uuid5(uuid.NAMESPACE_URL, f"tralala-loop:{loop_id}")
-
-
-def map_plan_ids(plan: PlanPayload, loop_id: str) -> tuple[PlanPayload, IdMap]:
-    """The plan with every Phase and Ticket id that is not a UUID replaced by ``uuid5(loop,
-    "phase:<id>")`` or ``uuid5(loop, "ticket:<id>")``, references included; a UUID is kept."""
-    namespace = _namespace(loop_id)
-    id_map: IdMap = {"phases": {}, "tickets": {}}
-
-    def mapped(value: str, kind: str) -> str:
-        if _is_uuid(value):
-            return value
-        new = str(uuid.uuid5(namespace, f"{kind}:{value}"))
-        id_map["phases" if kind == "phase" else "tickets"][value] = new
-        return new
-
-    phases = [
-        phase.model_copy(
-            update={
-                "id": mapped(phase.id, "phase"),
-                "prerequisite_phase_ids": [
-                    mapped(value, "phase") for value in phase.prerequisite_phase_ids
-                ],
-                "prerequisite_ticket_ids": [
-                    mapped(value, "ticket") for value in phase.prerequisite_ticket_ids
-                ],
-                "tickets": [
-                    ticket.model_copy(
-                        update={
-                            "id": mapped(ticket.id, "ticket"),
-                            "prerequisite_phase_ids": [
-                                mapped(value, "phase") for value in ticket.prerequisite_phase_ids
-                            ],
-                            "prerequisite_ticket_ids": [
-                                mapped(value, "ticket")
-                                for value in ticket.prerequisite_ticket_ids
-                            ],
-                        }
-                    )
-                    for ticket in phase.tickets
-                ],
-            }
-        )
-        for phase in plan.phases
-    ]
-    return plan.model_copy(update={"phases": phases}), id_map
-
-
-def _original_ids(details: Mapping[str, object], id_map: IdMap) -> dict[str, object]:
-    """An error's details with each generated UUID replaced by the id the model wrote."""
-    written = {new: old for ids in id_map.values() for old, new in ids.items()}
-    return {
-        key: written.get(value, value) if isinstance(value, str) else value
-        for key, value in details.items()
-    }
-
-
-def _written_ids(text: str, id_map: IdMap, *, in_json: bool = False) -> str:
-    """``text`` with each generated UUID replaced by the id the model wrote (escaped as a JSON
-    string's content, ``in_json``)."""
-    for ids in id_map.values():
-        for old, new in ids.items():
-            text = text.replace(new, json.dumps(old)[1:-1] if in_json else old)
-    return text
-
-
-def _original_face_error(error: ValidationFailure, id_map: IdMap) -> ValidationFailure:
-    """A refused face with every generated UUID in its messages named by the id the model wrote."""
-    written: JsonValue = json.loads(
-        _written_ids(json.dumps(dict(error.details or {}), default=str), id_map, in_json=True)
-    )
-    details = dict(written) if isinstance(written, dict) else {}
-    return ValidationFailure(_written_ids(error.message, id_map), code=error.code, details=details)
-
-
 def _provenance(actor: ActorContext, instructions_id: str) -> dict[str, object]:
     """Who handed the document in, and the instructions it was written to, as a run keeps the
     system prompt it worked under."""
@@ -318,100 +139,15 @@ def _instructions(
     )
 
 
-def _documents(view: DocumentsView, kinds: tuple[str, ...]) -> ToolResult:
-    documents = view["documents"]
-    return {
-        "loop_version": view["loop_version"],
-        "documents": {
-            kind: {
-                "state": documents[kind]["state"],
-                "revision_id": documents[kind]["current_revision_id"],
-                "revision_number": documents[kind]["current_revision_number"],
-            }
-            for kind in kinds
-        },
-        "stale_reasons": {
-            kind: documents[kind]["stale_reasons"]
-            for kind in DOCUMENT_KINDS
-            if documents[kind]["stale_reasons"]
-        },
-    }
-
-
-def _plan_id(view: DocumentsView) -> str | None:
-    payload: JsonValue = view["documents"]["roadmap_ai"]["current_payload"]
-    if isinstance(payload, dict):
-        plan_id = payload.get("plan_id")
-        if isinstance(plan_id, str):
-            return plan_id
-    return None
-
-
-def _brief[Model: BaseModel](model: type[Model], args: ToolArguments, document: str) -> Model:
-    """The brief for people that comes with a worker's document. It is required, so nobody has to
-    ask for it, and the human view of a document handed in from outside never comes from a board
-    agent instead."""
-    if args.get("brief") is None:
-        raise ValidationFailure(
-            f"brief is required: write the {document}'s brief for people with it "
-            "(read_instructions answers its instructions as brief_instructions)",
-            details={"argument": "brief"},
-        )
-    return parse_payload(model, args, "brief")
-
-
-def _brief_answer(view: DocumentsView, kind: str) -> ToolResult:
-    """Whether the human view is a brief, and who wrote it."""
-    provenance = view["documents"][kind]["current_provenance"]
-    return {"written": provenance.get("written") is True, "through": provenance.get("through")}
-
-
-def _over_approval(
-    refusal: ApiError, kind: str, *, board_id: str, loop_id: str, public_url: str | None
-) -> ApiError:
-    """A token's analysis, RoadMap or brief over one a person approved (``403
-    human_action_required``), with ``decision_link``: that document in the Loop's Plan tab, where
-    the person requests changes or resets it. The service refuses only after it found the Loop's
-    row by ``loop_id``, so the id is the row's own and no key reaches the address."""
-    link = tool_decision_link(
-        "analysis" if kind == "analysis" else "roadmap",
-        board_id=board_id,
-        loop_id=loop_id,
-        public_url=public_url,
-    )
-    return refused_at(refusal, link, "The person does that in the Loop's Plan tab")
-
-
-def _review_link(
-    view: DocumentsView,
-    scope: Literal["analysis", "roadmap"],
-    *,
-    board_id: str,
-    loop_id: str,
-    public_url: str | None,
-) -> str | None:
-    """``decision_link`` of a hand-in: the document of ``scope`` (``analysis`` or ``roadmap``) in
-    the Loop's Plan tab while it waits for a person's review, as ``loop_summaries`` reads its
-    states (``review_step``); None when it waits for another hand-in. The service stored it after
-    it found the Loop's row by ``loop_id``, so the id is the row's own and no key reaches the
-    address."""
-    documents = view["documents"]
-    name = "analysis" if scope == "analysis" else "RoadMap"
-    states = [documents[f"{scope}_ai"]["state"], documents[scope]["state"]]
-    if review_step(name, states)[1] != "person":
-        return None
-    return tool_decision_link(scope, board_id=board_id, loop_id=loop_id, public_url=public_url)
-
-
 def write_analysis(services: PlanWriting, actor: ActorContext, args: ToolArguments) -> ToolResult:
     """The worker's analysis as the Loop's analysis candidate, both views written."""
     actor.require("loops:generate")
     board_id = required_text(args, "board_id")
     loop_id = required_text(args, "loop_id")
     analysis = parse_payload(AnalysisPayload, args, "analysis")
-    brief = _brief(HumanBrief, args, "analysis")
+    brief = parse_brief(HumanBrief, args, "analysis")
     instructions_id = _instructions(services, actor, args, "analysis")
-    submission = _submission(
+    submission = parse_submission(
         {
             "kind": "analysis",
             "analysis": analysis,
@@ -425,7 +161,7 @@ def write_analysis(services: PlanWriting, actor: ActorContext, args: ToolArgumen
     except ApiError as refusal:
         if refusal.code != "human_action_required":
             raise
-        raise _over_approval(
+        raise over_approval(
             refusal,
             "analysis",
             board_id=board_id,
@@ -433,14 +169,14 @@ def write_analysis(services: PlanWriting, actor: ActorContext, args: ToolArgumen
             public_url=services.settings.public_url,
         ) from None
     return {
-        **_documents(view, ("info", "analysis_ai", "analysis")),
-        "brief": _brief_answer(view, "analysis"),
+        **documents_answer(view, ("info", "analysis_ai", "analysis")),
+        "brief": brief_answer(view, "analysis"),
         "next_step": (
             "Check read_loop. On Fasttrack with autopilot, a current complete analysis is "
             "enough for write_roadmap. Otherwise ask your person to approve the analysis "
             "in the Analysis tab or through an enabled decision tool before write_roadmap."
         ),
-        "decision_link": _review_link(
+        "decision_link": review_link(
             view,
             "analysis",
             board_id=board_id,
@@ -456,9 +192,9 @@ def write_roadmap(services: PlanWriting, actor: ActorContext, args: ToolArgument
     board_id = required_text(args, "board_id")
     loop_id = required_text(args, "loop_id")
     plan, id_map = map_plan_ids(parse_payload(PlanPayload, args, "plan"), loop_id)
-    brief = _brief(RoadmapBrief, args, "RoadMap")
+    brief = parse_brief(RoadmapBrief, args, "RoadMap")
     instructions_id = _instructions(services, actor, args, "roadmap")
-    submission = _submission(
+    submission = parse_submission(
         {
             "kind": "roadmap",
             "plan": plan,
@@ -473,16 +209,16 @@ def write_roadmap(services: PlanWriting, actor: ActorContext, args: ToolArgument
         view = services.loop_document.submit_candidate(actor, board_id, loop_id, submission)
     except ValidationFailure as error:
         if error.code == FACE_INVALID:
-            raise _original_face_error(error, id_map) from None
+            raise original_face_error(error, id_map) from None
         if error.code != "invalid_dependency_graph" or error.details is None:
             raise
         raise ValidationFailure(
-            error.message, code=error.code, details=_original_ids(error.details, id_map)
+            error.message, code=error.code, details=original_ids(error.details, id_map)
         ) from None
     except ApiError as refusal:
         if refusal.code != "human_action_required":
             raise
-        raise _over_approval(
+        raise over_approval(
             refusal,
             "roadmap",
             board_id=board_id,
@@ -491,14 +227,14 @@ def write_roadmap(services: PlanWriting, actor: ActorContext, args: ToolArgument
         ) from None
     auto_published = view["documents"]["roadmap"]["state"] == "approved"
     result: ToolResult = {
-        **_documents(view, ("roadmap_ai", "roadmap")),
+        **documents_answer(view, ("roadmap_ai", "roadmap")),
         "plan": {
-            "plan_id": _plan_id(view),
+            "plan_id": plan_id(view),
             "phases": len(plan.phases),
             "tickets": sum(len(phase.tickets) for phase in plan.phases),
         },
         "id_map": id_map,
-        "brief": _brief_answer(view, "roadmap"),
+        "brief": brief_answer(view, "roadmap"),
         "next_step": (
             "The RoadMap was auto-published on this Fasttrack board. List the Tickets with "
             "list_tickets and start working."
@@ -511,7 +247,7 @@ def write_roadmap(services: PlanWriting, actor: ActorContext, args: ToolArgument
         "decision_link": (
             None
             if auto_published
-            else _review_link(
+            else review_link(
                 view,
                 "roadmap",
                 board_id=board_id,
@@ -553,7 +289,7 @@ def write_brief(services: PlanWriting, actor: ActorContext, args: ToolArguments)
     except ApiError as refusal:
         if refusal.code != "human_action_required":
             raise
-        raise _over_approval(
+        raise over_approval(
             refusal,
             kind,
             board_id=board_id,
@@ -562,8 +298,8 @@ def write_brief(services: PlanWriting, actor: ActorContext, args: ToolArguments)
         ) from None
     scope = "analysis" if kind == "analysis" else "RoadMap"
     return {
-        **_documents(view, (f"{kind}_ai", kind)),
-        "brief": _brief_answer(view, kind),
+        **documents_answer(view, (f"{kind}_ai", kind)),
+        "brief": brief_answer(view, kind),
         "next_step": (
             f"A person reads the brief in the Loop's {scope} tab (For people) and decides; "
             "writing a brief approves nothing."
@@ -766,17 +502,9 @@ def plan_tools(
 
 
 __all__ = [
-    "CHECK_FIRST",
-    "HAND_IN",
-    "INSTRUCTIONS_NOTE",
-    "MAX_ERROR_LINES",
-    "IdMap",
     "Instructions",
     "PlanInstructions",
     "PlanWriting",
-    "map_plan_ids",
-    "parse_payload",
-    "payload_errors",
     "plan_tools",
     "read_instructions",
     "write_analysis",

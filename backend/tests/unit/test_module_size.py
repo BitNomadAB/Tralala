@@ -50,7 +50,6 @@ CATALOGUE_BUILDER = re.compile(r"^tool_catalog$|_tools$")
 OVERSIZED: frozenset[str] = frozenset(
     {
         "app/services/agent_tools_decisions.py",
-        "app/services/agent_tools_plan.py",
     }
 )
 # ``<module>::<qualified name>`` of the functions over ``MAX_FUNCTION_LINES`` when the limit came;
