@@ -37,62 +37,83 @@ and of the service methods it calls, and holds each entry to five rules:
    to ``ask_person``. The second named exception, ``FASTTRACK_DECISIONS``, lets only
    ``fasttrack_decide`` reach the seven methods of the daily Fasttrack decisions, each opening with
    one of the two checks and gated on the board (``require_decision_board``, or
-   ``require_person_or_fasttrack_decision`` given the board's ``workflow_mode``). For this rule
-   the guard follows the service methods down through the service object (``walk_through``):
-   ``self.<method>``, ``self.<attribute>.<method>`` and deeper, through a local name given a
-   service (``plans = self.plans``) or a property, called or only named (a bound method passed on
-   as a value), and a method called on its class (``Service.method(self.held, ...)``); the
-   methods a class inherits from a class of a service module included; into a function or method
-   that is handed the object or a service it holds (``close(self, ...)``,
-   ``store(plans=self.plans)``), where the parameter that received it stands for it; and into
-   every method of a class of a service module that a body builds with a service (a context such
-   as ``RunContext``). A function beside a class that opens with ``require_human`` is reported
-   like a method.
+   ``require_person_or_fasttrack_decision`` given the board's ``workflow_mode``). A method is
+   matched by the method that defines it, so a class that inherits a decision takes it all the
+   same. For this rule the guard follows a handler into every function it hands ``services`` or
+   the actor to (a catalogue helper or a function of a service module, each the one its own
+   module defines or imports, ``services`` under any local name given it), and the service methods
+   down through the service object (``walk_through``): ``self.<method>``,
+   ``self.<attribute>.<method>`` and deeper, through a local name given a service
+   (``plans = self.plans``) or a property, called or only named (a bound method passed on as a
+   value), a method called on its class or on ``type(x)`` and ``x.__class__``, and the method a
+   builtin such as ``len`` runs; the methods a class inherits from a class of a service module
+   included; into a function or method that is handed the object or a service it holds
+   (``close(self, ...)``, ``store(plans=self.plans)``), where the parameter that received it
+   stands for it; and into every method of a class of a service module that a body builds with a
+   service (a context such as ``RunContext``). A function beside a class that opens with
+   ``require_human`` is reported like a method.
 
-   What an attribute holds is read from what the code hands it (``bind_members``), followed until
-   nothing changes: the composition root's ``__init__`` and every call in the service modules
-   that builds an object (its ``__init__``'s parameters, positional, by keyword or by default,
-   each ``super().__init__`` it hands on to, or a dataclass's fields), every call of a method
-   that stores a parameter (``bind(...)``), every store into another object's attribute
-   (``self.a.b = self.c``) and what a property returns. So an attribute declared as a
+   The classes read are the services (the classes the composition root builds and the service
+   classes they declare members of), every class of a service module built with a service, every
+   class up whose line stands one read, and every class whose methods build a class or run a
+   module-level function of a service module. A class is named by its name, or as
+   ``name@module`` where two service modules define a class of that name. What an attribute holds
+   is read from what the code hands it (``bind_members``), followed until nothing changes: the
+   composition root's ``__init__`` and every call in the service modules, at module level
+   included, that builds an object (its ``__init__``'s parameters, positional, by keyword or by
+   default, each ``super().__init__`` it hands on to, or a dataclass's fields), every call of a
+   method that stores a parameter (``bind(...)``), every store into another object's attribute
+   (``self.a.b = self.c``) and what a property returns; a protocol's declared attributes, and a
+   base that no call builds holds what its subclasses hold. So an attribute declared as a
    ``Protocol`` or without an annotation stands for the classes it is handed
    (``RunService.engine`` is the ``Orchestrator``), and one handed a bound method
    (``standing=self.auth.still_stands``, ``bind(start_generation=...)``) reaches that method
    wherever it is called or named. A module-level function's parameters hold what the calls in
-   the service modules hand it, unless it is also taken as a value. An annotation names its
-   class as ``T``, ``T | None``, ``Optional[T]``, ``Union[...]`` or a quoted name. Every
-   attribute of a class read that may hold a service (its annotation names a protocol, a class
-   whose objects hold a service, a callable, ``object`` or ``Any``, or it has none) holds what
-   the guard can name, and so does every service the composition root hands to an object or a
-   call it does not read; ``UNNAMED`` lists what it cannot name, each with its reason, and an
-   entry the guard names now, or that is gone, fails.
+   the service modules hand it, unless it is also taken as a value (anywhere, a module-level table
+   or a decorator included). An annotation names its class as ``T``, ``T | None``,
+   ``Optional[T]``, ``Union[...]`` or a quoted name. Every attribute of a class read that may hold
+   a service holds what the guard can name: one whose annotation names a protocol, a class whose
+   objects hold a service, a callable, or ``object`` or ``Any`` as a whole, one without an
+   annotation, and, whatever its annotation, one a service or a method bound to one went into
+   where the guard lost it (``partial(x.method)``). So does every service the composition root
+   hands to an object or a call it does not read. ``UNNAMED`` lists what the guard cannot name,
+   each as "where <- what is stored there" with its reason, so another value at a listed place
+   is reported; an entry the guard names now, or that is gone, fails.
 
-   Four things are a problem, never a silent end of the walk: a call that is handed the service
-   object itself (or a local name given it) and that the guard cannot read, a call to a replaced
-   base method (``super().<method>``), a reach into a service by a name computed at run time
-   (``getattr``, ``setattr``, ``hasattr``, ``vars``, ``__dict__``, and the same on ``services``
-   in a handler), and a handler or helper that takes ``services.<attribute>`` other than to call
-   a method on it. A rule-11a method reached below an exception by design is named in
+   Five things are a problem, never a silent end of the walk. A hand-over counts as followed
+   only when the guard reads every thing the callee may be. Where it does not, the body's own
+   service object handed over (also inside a container written in place, ``f([self])``, or
+   unpacked) is named as handed to a call the guard cannot read, and any other service object, or
+   thing a service object went into, is named by place, callee and argument (``HANDED_OFF``
+   lists the ones the services have, each with its reason, and only shrinks), as is a call of a
+   thing a service object went into (an item of a list of services). A call to a replaced base
+   method (``super().<method>``) is a problem, and so is a reach into a service by a name
+   computed at run time (``getattr``, ``setattr``, ``hasattr``, ``vars``, ``__dict__``, on the
+   service or on its class). In a handler or a function it hands ``services`` to, ``services``
+   taken other than to reach into it, given another local name or handed to a function the
+   guard reads is a problem, and so is ``services.<attribute>`` taken other than to call a
+   method on it. A rule-11a method reached below an exception by design is named in
    ``REACHED_BY_DESIGN`` with its reason and holds only while it opens with its Fasttrack branch:
    today only finalizing a Loop, which a close through a Fasttrack key reaches.
 
    What the walk does not read, so a decision behind it is not found by this rule: what
-   ``UNNAMED`` lists; code outside the service modules (storage, the repositories, the API layer),
-   so an object built or a function called only there is not one the walk knows; a service other
-   than the body's own object handed to a call the guard cannot read (``LogStore`` hands its
-   handler to ``logging``); a service put in a container inside a body and taken out again (a
-   list of services iterated), whose element the guard cannot name; a function defined inside a
-   body, which is read with that body and not where it is called later; and an object of a class
-   whose objects hold no service (a row, a form), which is followed only to the methods named on
-   it. Classes are known by name alone, the first module that names one, and a class with several
-   bases is read base by base in the order written, not in Python's own order; no service class
-   has two service bases today. ``refuses_a_token`` and ``_enforces_fasttrack_board_gate`` look
-   for their check in the method and the methods of its class it calls, anywhere in them, not in
-   the functions beside it. And a decision is known by the method that takes it: one written
-   straight through a repository inside another method (the POC decisions an acceptance marks OK,
-   the approval an execution policy gives) is that method's own, and is held by naming that
-   method. The names listed per decision in ``HUMAN_DECISIONS`` still hold a tool that calls one
-   directly.
+   ``UNNAMED`` and ``HANDED_OFF`` list; code outside the service modules (storage, the
+   repositories, the API layer), so an object built or a function called only there is not one
+   the walk knows, and a call from there is not one of a function's callers; a function defined
+   inside a body, which is read with that body and not where it is called later, and a bound
+   method handed to a call the guard cannot read, which is read where it is named and not with
+   what that call hands it; a class taken as a value (a factory) and built where the guard cannot
+   see its name; and a value the guard reads by its annotation only where no call hands it one,
+   so an object of a subclass is not told from its base there. An operator on values that hold
+   no service the guard knows gives a value that holds none, and a call outside the services
+   handed no service returns none. A class with several bases is read base by base in the order
+   written, not in Python's own order; no service class has two service bases today.
+   ``refuses_a_token`` and ``_enforces_fasttrack_board_gate`` look for their check in the method
+   and the methods of its class it calls, anywhere in them, not in the functions beside it. And
+   a decision is known by the method that takes it: one written straight through a repository
+   inside another method (the POC decisions an acceptance marks OK, the approval an execution
+   policy gives) is that method's own, and is held by naming that method. The names listed per
+   decision in ``HUMAN_DECISIONS`` still hold a tool that calls one directly.
 5. **Tested.** A unit test other than this guard names the tool (its name as a string literal) or
    its handler (imported from, or read as an attribute of, the catalogue module). ``UNTESTED_TOOLS``
    lists the exceptions with their reason; an exception that is no longer needed fails.
@@ -328,13 +349,41 @@ REACHED_BY_DESIGN: Mapping[str, Mapping[str, str]] = MappingProxyType(
 # with its reason. The list only shrinks: an entry the guard names now, or that is gone, fails.
 UNNAMED: Mapping[str, str] = MappingProxyType(
     {
-        "RunTrace._write": (
+        "RunTrace._write <- loop_generation_execute:write": (
             "execute_run hands the trace a function it defines inside itself; the walk reads that "
             "function with execute_run, which builds the trace, not where the trace calls it"
         ),
-        "Services:self.boards.on_write": (
+        "Services:self.boards.on_write <- BoardStatsCache.invalidate": (
             "the composition root hands BoardStatsCache.invalidate to the board database "
             "manager, which runs it after each write; the walk does not read storage"
+        ),
+        "BackupScheduler._thread <- backup_scheduler:Thread(target=self._loop, "
+        "name='tralala-backup', daemon=True)": (
+            "the backup thread runs BackupScheduler._loop, which the walk reads where start "
+            "names it"
+        ),
+        "LogStore._thread <- log_store:Thread(target=self._loop, name='tralala-log', "
+        "daemon=True)": (
+            "the log writer thread runs LogStore._loop, which the walk reads where start names it"
+        ),
+        "Deadline._monotonic <- runtime:monotonic": (
+            "the clock a provider call's deadline counts on, a function its caller hands it "
+            "(time.monotonic unless a test gives its own); the walk cannot name which"
+        ),
+    }
+)
+
+# A held service object, or a thing a service went into, handed to a call the guard cannot read,
+# as "<body>: <callee>(<argument>)", each with its reason. The list only shrinks: an entry the
+# walk no longer finds fails.
+HANDED_OFF: Mapping[str, str] = MappingProxyType(
+    {
+        "LogStore.attach: root.addHandler(self.handler)": (
+            "the logging framework calls LogHandler.emit with each record; emit only puts the "
+            "record on the log store's queue"
+        ),
+        "LogStore.detach: logging.getLogger(ROOT_LOGGER).removeHandler(self.handler)": (
+            "the logging framework lets go of the handler; it calls nothing of it"
         ),
     }
 )
@@ -389,10 +438,23 @@ class Held:
     classes: frozenset[str] = frozenset[str]()
     methods: frozenset[str] = frozenset[str]()
     named: bool = True
+    # a service object went into it where the guard lost it (a call it cannot read, a
+    # container, a closure): whatever it is, it may hand that service on
+    lost: bool = False
+    # where the part the guard cannot name comes from, as "module:expression"
+    origins: frozenset[str] = frozenset[str]()
+    # a method bound to a service went into it where the guard lost it (`partial(x.method)`): it
+    # may run that method wherever it is called, which the walk reads where the method is named
+    wrapped: bool = False
 
     def __or__(self, other: Held) -> Held:
         return Held(
-            self.classes | other.classes, self.methods | other.methods, self.named and other.named
+            self.classes | other.classes,
+            self.methods | other.methods,
+            self.named and other.named,
+            self.lost or other.lost,
+            self.origins | other.origins,
+            self.wrapped or other.wrapped,
         )
 
     def __bool__(self) -> bool:
@@ -401,6 +463,8 @@ class Held:
 
 NOTHING = Held()  # a value that holds no service
 UNKNOWN = Held(named=False)  # a value the guard cannot name
+LOST = Held(named=False, lost=True)  # a value a service object went into, lost to the guard
+WRAPPED = Held(named=False, wrapped=True)  # a value a bound service method went into
 BUILTIN_NAMES = frozenset(dir(builtins))
 # Names in an annotation that may stand for a service without naming its class.
 OPEN_TYPES = frozenset({"Callable", "object", "Any"})
@@ -430,9 +494,16 @@ class Library:
         self._taken: dict[tuple[str, Function], frozenset[str]] = {}
         self._top_taken: dict[str, frozenset[str]] = {}
         self._calls: dict[Function, list[ast.Call]] = {}
-        self._classes: dict[tuple[str, str], tuple[str, ast.ClassDef] | None] = {}
+        self._classes: dict[tuple[str, str], ClassRef | None] = {}
         # class -> the module that defines it, for every class ``class_of`` found
         self.defined: dict[str, str] = {}
+        # the names two or more modules of the services give a class of their own
+        self.collisions: frozenset[str] = frozenset()
+
+    def ident(self, module: str, name: str) -> str:
+        """How the guard names the class ``name`` that ``module`` defines: by its name, or as
+        ``name@module`` where another module of the services defines a class of that name."""
+        return f"{name}@{module}" if name in self.collisions else name
 
     # What follows only reads syntax, so the library keeps it for the build it serves.
 
@@ -527,14 +598,15 @@ class Library:
             self._top[module] = {} if tree is None else _top_level(tree.body)
         return self._top[module]
 
-    def class_of(self, module: str, name: str) -> tuple[str, ast.ClassDef] | None:
+    def class_of(self, module: str, name: str) -> ClassRef | None:
         """The class of a service module ``name`` means in ``module``, with the module that defines
-        it: one of its own, or one it imports from a sibling, however often imported on."""
+        it and the guard's name for it (``ident``): one of its own, or one it imports from a
+        sibling, however often imported on."""
         if (module, name) not in self._classes:
             self._classes[(module, name)] = self._class_of(module, name)
         return self._classes[(module, name)]
 
-    def _class_of(self, module: str, name: str) -> tuple[str, ast.ClassDef] | None:
+    def _class_of(self, module: str, name: str) -> ClassRef | None:
         seen: set[tuple[str, str]] = set()
         while (module, name) not in seen:
             seen.add((module, name))
@@ -543,8 +615,9 @@ class Library:
                 return None
             for node in tree.body:
                 if isinstance(node, ast.ClassDef) and node.name == name:
-                    self.defined.setdefault(name, module)
-                    return module, node
+                    ident = self.ident(module, name)
+                    self.defined.setdefault(ident, module)
+                    return module, node, ident
             names = self.names(module)
             origin = None if names is None else names.names.get(name)
             if origin is None:
@@ -573,6 +646,10 @@ class Library:
                 value = UNKNOWN if any(True for _ in classes) else NOTHING
             self._values[(module, name)] = value
         return self._values[(module, name)]
+
+
+# A class of a service module: the module that defines it, its syntax, the guard's name for it.
+type ClassRef = tuple[str, ast.ClassDef, str]
 
 
 def _module_names(tree: ast.Module) -> ModuleNames:
@@ -651,6 +728,9 @@ class Code:
     # "module:function" -> the arguments of each call the service modules make of a module-level
     # function; None when the function is also taken as a value, so its annotations stand
     entries: Mapping[str, Sequence[Arguments] | None]
+    # "Class.method" -> "Class.method" of the class whose body defines it (a base's, inherited)
+    defined: Mapping[str, str]
+    catalogue: tuple[str, ...]  # the catalogue's modules, the entry module first
 
 
 @dataclass(frozen=True, slots=True)
@@ -664,6 +744,7 @@ class Reach:
     beside: tuple[Body, ...] = ()  # the functions beside a class the walk read for a service
     unread: tuple[str, ...] = ()  # where a service is handed to a call the guard cannot read
     dynamic: tuple[str, ...] = ()  # where a service is reached by a name computed at run time
+    handed_off: tuple[str, ...] = ()  # where a held service goes to a call the guard cannot read
 
 
 def handler_name(tool: AgentTool) -> str:
@@ -822,7 +903,7 @@ def _lineage(library: Library, module: str, class_name: str) -> list[Line]:
     defines each, its syntax and the classes that module names. A base that is not a class of a
     service module (``Protocol``, a class of another package) is left out."""
     found: list[Line] = []
-    pending = [(module, class_name)]
+    pending = [(module, class_name.split("@", 1)[0])]
     seen: set[tuple[str, str]] = set()
     while pending:
         current = pending.pop(0)
@@ -902,18 +983,23 @@ ROOT_CLASS = "Services"
 SETTLING_ROUNDS = 40
 
 
-def _with_root(read_module: Callable[[str], str], root: str) -> Callable[[str], str]:
+def _with_sources(
+    read_module: Callable[[str], str], sources: Mapping[str, str]
+) -> Callable[[str], str]:
+    """The service modules, with the composition root and the catalogue's files read from the
+    sources the guard was given."""
+
     def read(module: str) -> str:
-        return root if module == ROOT_MODULE else read_module(module)
+        return sources[module] if module in sources else read_module(module)
 
     return read
 
 
-def _module_closure(library: Library) -> list[str]:
-    """The composition root and every service module it reaches through relative imports: the
-    modules whose code the guard may read."""
+def _module_closure(library: Library, starts: Iterable[str]) -> list[str]:
+    """The composition root, the catalogue's files and every service module they reach through
+    relative imports: the modules whose code the guard may read."""
     found: set[str] = set()
-    pending = [ROOT_MODULE]
+    pending = list(starts)
     while pending:
         module = pending.pop()
         names = library.names(module)
@@ -925,26 +1011,66 @@ def _module_closure(library: Library) -> list[str]:
     return sorted(found)
 
 
-def build_code(catalogue: Sequence[str], root: str, read_module: Callable[[str], str]) -> Code:
-    """The catalogue's functions, the composition root, and every service class it builds or one
-    of those holds, followed until no new class turns up. A class has the methods it defines and
-    the ones it inherits (``lineage``), the nearest definition of each, and holds what any
-    ``__init__`` up that line stores. What each member holds is then read from the calls that
-    build the objects (``bind_members``) and the classes it names are read in turn, until
-    neither changes."""
+def _catalogue_sources(catalogue: Sequence[str] | Mapping[str, str]) -> dict[str, str]:
+    """The catalogue's files by module name; files given without one are named in order."""
+    if isinstance(catalogue, Mapping):
+        return dict(catalogue)
+    return {f"<catalogue{index}>": source for index, source in enumerate(catalogue)}
+
+
+def _top_classes(library: Library, module: str) -> list[ast.ClassDef]:
+    tree = library.tree(module)
+    return [] if tree is None else [node for node in tree.body if isinstance(node, ast.ClassDef)]
+
+
+def _collisions(library: Library, modules: Iterable[str]) -> frozenset[str]:
+    """The class names two or more of the modules define at their top level."""
+    homes: dict[str, set[str]] = {}
+    for module in modules:
+        for node in _top_classes(library, module):
+            homes.setdefault(node.name, set()).add(module)
+    return frozenset(name for name, found in homes.items() if len(found) > 1)
+
+
+def build_code(
+    catalogue: Sequence[str] | Mapping[str, str],
+    root: str,
+    read_module: Callable[[str], str],
+) -> Code:
+    """The catalogue's functions, the composition root, and every class of the service modules
+    (the classes the root builds and the service classes they declare members of first: the
+    services). A class has the methods it defines and the ones it inherits (``lineage``), the
+    nearest definition of each. What each member holds is then read from the calls that build
+    the objects and hand them values (``bind_members``), and the classes it names are read in
+    turn, until neither changes. ``catalogue`` is the catalogue's files, by module name or in
+    order, the entry module first."""
+    sources = _catalogue_sources(catalogue)
     functions: dict[str, Function] = {}
-    for source in catalogue:
+    for source in sources.values():
         functions.update(module_functions(source))
     attributes, imported = composition(root)
-    library = Library(_with_root(read_module, root))
-    modules = _module_closure(library)
+    library = Library(_with_sources(read_module, {**sources, ROOT_MODULE: root}))
+    modules = _module_closure(library, [ROOT_MODULE, *sources])
+    library.collisions = _collisions(library, modules)
+    services: dict[str, str] = {}
+    for attribute, name in attributes.items():
+        found = library.class_of(ROOT_MODULE, name) if name in imported else None
+        services[attribute] = name if found is None else found[2]
+    every = [(module, node) for module in modules for node in _top_classes(library, module)]
     held: Mapping[str, Mapping[str, Held]] = {}
     entries: Mapping[str, Sequence[Arguments] | None] = {}
     extra: dict[str, str] = {}
     for _ in range(SETTLING_ROUNDS):
-        code = _read_classes(functions, attributes, imported, library, extra, held, entries)
+        code = _read_classes(functions, services, library, extra, held, entries, tuple(sources))
         bound = bind_members(code, modules)
         more = {name: home for name, home in bound.carriers.items() if name not in code.classes}
+        more.update(
+            (name, module)
+            for module, node in every
+            if (name := library.ident(module, node.name)) not in code.classes
+            and (module, name) != (ROOT_MODULE, ROOT_CLASS)
+            and _worth_reading(code, module, node)
+        )
         more.update(
             (name, library.defined[name])
             for values in bound.held.values()
@@ -959,33 +1085,55 @@ def build_code(catalogue: Sequence[str], root: str, read_module: Callable[[str],
     raise AssertionError("what the services hold did not settle")
 
 
+def _worth_reading(code: Code, module: str, node: ast.ClassDef) -> bool:
+    """A class of a service module the guard reads although no service builds or holds it: one
+    up whose line stands a class it read (it inherits a service's methods), or one whose methods
+    build a class or run a module-level function of a service module (they may build a service
+    there). Any other class holds no service and builds none: its methods reach a service only
+    when one is handed to them, which the walk reports as handed to a call it cannot read."""
+    for home, base, _ in lineage(code.library, module, node.name)[1:]:
+        if code.library.ident(home, base.name) in code.classes:
+            return True
+    for item in node.body:
+        if not isinstance(item, Function):
+            continue
+        for call in code.library.calls(item):
+            if _class_named(code.library, module, call.func) is not None:
+                return True
+            if _function_named(code.library, module, call.func) is not None:
+                return True
+    return False
+
+
 def _read_classes(
     functions: Mapping[str, Function],
-    attributes: Mapping[str, str],
-    imported: Mapping[str, str],
+    services: Mapping[str, str],
     library: Library,
     extra: Mapping[str, str],
     held: Mapping[str, Mapping[str, Held]],
     entries: Mapping[str, Sequence[Arguments] | None],
+    catalogue: tuple[str, ...],
 ) -> Code:
     """Every class the composition root builds and every service class one of them declares a
     member of (the services), then every class in ``extra`` and the classes those declare, with
     its methods, inherited ones included."""
-    where: dict[str, str] = {**imported, **extra}
+    where = {name: library.defined[name] for name in services.values() if name in library.defined}
+    where.update(extra)
     methods: dict[str, Function] = {}
     members: dict[str, Mapping[str, str]] = {}
     homes: dict[str, str] = {}
+    defined: dict[str, str] = {}
     classes: dict[str, str] = {}
     protocols: set[str] = set()
     properties: set[str] = set()
     read: set[str] = set()
-    found = (where, read, methods, members, homes, classes, protocols, properties)
-    _read_each_class(library, sorted(set(attributes.values())), *found)
-    services = set(read)
+    found = (where, read, methods, members, homes, defined, classes, protocols, properties)
+    _read_each_class(library, sorted(set(services.values())), *found)
+    core = set(read)
     _read_each_class(library, sorted(extra), *found)
     return Code(
         functions,
-        attributes,
+        services,
         methods,
         members,
         homes,
@@ -995,8 +1143,10 @@ def _read_classes(
         frozenset(protocols),
         frozenset(properties),
         frozenset[str](),
-        _bearers(services, members, held, classes),
+        _bearers(core, members, held, classes),
         entries,
+        defined,
+        catalogue,
     )
 
 
@@ -1037,6 +1187,7 @@ def _read_each_class(
     methods: dict[str, Function],
     members: dict[str, Mapping[str, str]],
     homes: dict[str, str],
+    defined: dict[str, str],
     classes: dict[str, str],
     protocols: set[str],
     properties: set[str],
@@ -1070,13 +1221,25 @@ def _read_each_class(
                 for field in fields
                 if (name := _annotated(field.annotation)) is not None
             ]
+            if _is_protocol(node):
+                # What an object that meets the protocol holds, as the protocol declares it.
+                declared += [
+                    (item.target.id, name)
+                    for item in node.body
+                    if isinstance(item, ast.AnnAssign)
+                    and isinstance(item.target, ast.Name)
+                    and (name := _annotated(item.annotation)) is not None
+                ]
+                stored = {} if stored is None else stored
             if fields or inits:
                 stored = {} if stored is None else stored
             for attribute, held_class in declared:
-                if stored is not None and held_class in siblings and attribute not in stored:
-                    stored[attribute] = held_class
-                    where.setdefault(held_class, siblings[held_class])
-                    pending.append(held_class)
+                held_ref = library.class_of(home, held_class) if held_class in siblings else None
+                if stored is not None and held_ref is not None and attribute not in stored:
+                    stored[attribute] = held_ref[2]
+                    where.setdefault(held_ref[2], held_ref[0])
+                    pending.append(held_ref[2])
+            owner = library.ident(home, node.name)
             for item in node.body:
                 if not isinstance(item, Function):
                     continue
@@ -1085,6 +1248,7 @@ def _read_each_class(
                     continue  # a nearer class defines it
                 methods[key] = item
                 homes[key] = home
+                defined[key] = f"{owner}.{item.name}"
                 if _decorated(item, PROPERTIES):
                     properties.add(key)
         if stored is not None:
@@ -1108,7 +1272,38 @@ class Scope:
 
 
 def _evaluate(code: Code, scope: Scope, node: ast.expr) -> Held:
-    """What ``node`` may be, as far as the guard can name it."""
+    """What ``node`` may be, as far as the guard can name it; a part it cannot name says where
+    it comes from."""
+    found = _value_of(code, scope, node)
+    if found.named or found.origins:
+        return found
+    return found | Held(origins=frozenset({f"{scope.module}:{ast.unparse(node)}"}))
+
+
+def _lost_in(code: Code, values: Sequence[Held]) -> Held:
+    """What a place the guard cannot follow holds when ``values`` go into it: lost with a
+    service object among them, wrapped with only a bound service method, unknown otherwise."""
+    if any(_is_service_object(code, value) for value in values):
+        return LOST
+    if any(_holds_service(code, value) or value.wrapped for value in values):
+        return WRAPPED
+    return UNKNOWN
+
+
+def _holds_service(code: Code, value: Held) -> bool:
+    """The value is, or may run, a service: an object of a class that bears one, a method bound
+    to one (a property's getter is not a value), or something a service went into where the
+    guard lost it."""
+    return value.lost or _bears(code.bearers, Held(value.classes, value.methods - code.properties))
+
+
+def _is_service_object(code: Code, value: Held) -> bool:
+    """The value is an object of a class that bears a service, or something a service went into
+    where the guard lost it. A bound method is not one: the walk reads it wherever it is named."""
+    return value.lost or bool(value.classes & code.bearers)
+
+
+def _value_of(code: Code, scope: Scope, node: ast.expr) -> Held:
     if isinstance(node, ast.Constant | ast.JoinedStr):
         return NOTHING
     if isinstance(node, ast.Name):
@@ -1116,9 +1311,9 @@ def _evaluate(code: Code, scope: Scope, node: ast.expr) -> Held:
             return scope.names[node.id]
         return code.library.top_value(scope.module, node.id)
     if isinstance(node, ast.Attribute):
-        unbound = _unbound_method(code, scope, node)
-        if unbound is not None:
-            return Held(methods=frozenset({unbound}))
+        unbound = _unbound_methods(code, scope, node)
+        if unbound:
+            return Held(methods=unbound)
         return _member(code, _evaluate(code, scope, node.value), node.attr)
     if isinstance(node, ast.Call):
         return _returned(code, scope, node)
@@ -1129,23 +1324,61 @@ def _evaluate(code: Code, scope: Scope, node: ast.expr) -> Held:
     if isinstance(node, ast.NamedExpr | ast.Await | ast.Starred):
         return _evaluate(code, scope, node.value)
     if isinstance(node, ast.Lambda):
-        return UNKNOWN
-    # Anything else (a container, an operator, a subscript): built of values that hold no
-    # service, it holds none; with a service in it, the guard cannot name what is taken out.
+        # A closure over a service may run it wherever it is called.
+        captured = (
+            _evaluate(code, scope, part)
+            for part in ast.walk(node.body)
+            if isinstance(part, ast.Name) and part.id in scope.names
+        )
+        return _lost_in(code, list(captured))
+    if isinstance(node, ast.BinOp | ast.UnaryOp | ast.Compare):
+        # An operator on values that hold no service gives a value that holds none.
+        operands = [_evaluate(code, scope, part) for part in ast.iter_child_nodes(node)
+                    if isinstance(part, ast.expr)]
+        lost = [part for part in operands if _holds_service(code, part) or part.wrapped]
+        return _lost_in(code, lost) if lost else NOTHING
+    # Anything else (a container, a subscript): built of values that hold no service, it holds
+    # none; with a service in it, the guard cannot name what is taken out.
     parts = [
         _evaluate(code, scope, child)
         for child in ast.iter_child_nodes(node)
         if isinstance(child, ast.expr)
     ]
+    if any(_holds_service(code, part) for part in parts):
+        return _lost_in(code, parts)
     return NOTHING if all(part.named and not part for part in parts) else UNKNOWN
 
 
-def _unbound_method(code: Code, scope: Scope, node: ast.Attribute) -> str | None:
-    """``Class.method`` named on a class the guard read (``Service.method(self.held, ...)``),
-    as "Class.method"."""
-    named = _class_named(code.library, scope.module, node.value)
-    key = None if named is None else f"{named[1].name}.{node.attr}"
-    return key if key in code.methods else None
+def _classes_named(code: Code, scope: Scope, node: ast.expr) -> frozenset[str]:
+    """The classes an expression names as a class: ``Class``, ``module.Class``, and ``type(x)``
+    or ``x.__class__`` for each class ``x`` may be an object of."""
+    named = _class_named(code.library, scope.module, node)
+    if named is not None:
+        return frozenset({named[2]})
+    inner = _class_of_expression(node)
+    return frozenset() if inner is None else _evaluate(code, scope, inner).classes
+
+
+def _class_of_expression(node: ast.expr) -> ast.expr | None:
+    """``x`` of ``type(x)`` or of ``x.__class__``."""
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "type"
+        and len(node.args) == 1
+        and not node.keywords
+    ):
+        return node.args[0]
+    if isinstance(node, ast.Attribute) and node.attr == "__class__":
+        return node.value
+    return None
+
+
+def _unbound_methods(code: Code, scope: Scope, node: ast.Attribute) -> frozenset[str]:
+    """``Class.method`` named on a class the guard read (``Service.method(self.held, ...)``,
+    ``type(self.held).method(...)``), as "Class.method"."""
+    keys = {f"{name}.{node.attr}" for name in _classes_named(code, scope, node.value)}
+    return frozenset(keys & code.methods.keys())
 
 
 def _member(code: Code, base: Held, attribute: str) -> Held:
@@ -1153,8 +1386,12 @@ def _member(code: Code, base: Held, attribute: str) -> Held:
     method bound to that object, a property's value or a member's. An attribute of a value that
     holds no service holds none."""
     if not base.classes:
-        # The attribute of a bound method (``__self__``) is something the guard cannot name.
-        return Held(named=base.named and not base.methods)
+        # The attribute of a bound method (``__self__``) is something the guard cannot name; a
+        # property's getter is not a value.
+        bound = base.methods - code.properties
+        return Held(
+            named=base.named and not bound, lost=base.lost, wrapped=base.wrapped or bool(bound)
+        )
     return _union(
         [Held(named=base.named), *(_attribute(code, owner, attribute) for owner in base.classes)]
     )
@@ -1180,7 +1417,7 @@ def _attribute(code: Code, owner: str, attribute: str) -> Held:
     )
 
 
-def _class_named(library: Library, module: str, func: ast.expr) -> tuple[str, ast.ClassDef] | None:
+def _class_named(library: Library, module: str, func: ast.expr) -> ClassRef | None:
     """The class of a service module a call builds: ``Class(...)`` or ``module.Class(...)``."""
     if isinstance(func, ast.Name):
         return library.class_of(module, func.id)
@@ -1219,9 +1456,9 @@ def _returned(code: Code, scope: Scope, call: ast.Call) -> Held:
     unless it is handed one."""
     built = _class_named(code.library, scope.module, call.func)
     if built is not None:
-        return Held(frozenset({built[1].name}))
+        return Held(frozenset({built[2]}))
     callee = _evaluate(code, scope, call.func)
-    found = Held(named=callee.named)
+    found = Held(named=callee.named, lost=callee.lost, wrapped=callee.wrapped)
     for key in sorted(callee.methods - code.properties):
         found |= _annotation_value(code, code.homes[key], code.methods[key].returns)
     for owner in sorted(callee.classes):
@@ -1235,9 +1472,10 @@ def _returned(code: Code, scope: Scope, call: ast.Call) -> Held:
     function = _function_named(code.library, scope.module, call.func)
     if function is not None:
         return found | _annotation_value(code, function[0], function[1].returns)
-    if any(_evaluate(code, scope, value) for value in _argument_values(call)):
-        return UNKNOWN
-    return found
+    handed = [_evaluate(code, scope, value) for value in _argument_values(call)]
+    if any(_holds_service(code, value) or value.wrapped for value in handed):
+        return _lost_in(code, handed)  # a call the guard cannot read is handed a service
+    return found  # handed no service, it returns none
 
 
 def _annotation_value(code: Code, module: str, annotation: ast.expr | None) -> Held:
@@ -1251,40 +1489,45 @@ def _annotation_value(code: Code, module: str, annotation: ast.expr | None) -> H
         return UNKNOWN if _service_typed(code, module, annotation) else NOTHING
     found = NOTHING
     for name in names:
+        if _names_root(code.library, module, name):
+            found |= Held(frozenset({ROOT_CLASS}))
+            continue
         built = code.library.class_of(module, name)
         if built is not None:
-            found |= Held(frozenset({built[1].name}), named=not _is_protocol(built[1]))
+            found |= Held(frozenset({built[2]}), named=not _is_protocol(built[1]))
         elif _service_typed(code, module, ast.Name(id=name)):
             found |= UNKNOWN
     return found
+
+
+def _names_root(library: Library, module: str, name: str) -> bool:
+    """``name`` is the composition root's class there (``from . import Services``)."""
+    names = library.names(module)
+    imported = names is not None and names.modules.get(name) == ROOT_CLASS
+    return name == ROOT_CLASS and (imported or module == ROOT_MODULE)
 
 
 def _service_typed(code: Code, module: str, annotation: ast.expr) -> bool:
     """The annotation may stand for a service: it names a protocol of a service module, a class
     whose objects hold a service (``Code.bearers``), a type a service module defines or imports
     that is no class (an alias, followed to what it stands for), a callable, ``object`` or
-    ``Any``. A class of a service module whose objects hold no service (a row, a form) is none."""
+    ``Any`` as the annotation or a part of its union. A class of a service module whose objects
+    hold no service (a row, a form) is none, and so is ``object`` as the item of a container (a
+    JSON value): a service put in a container is read where it is put (``Held.lost``)."""
     library = code.library
     pending = [(module, annotation)]
-    seen: set[tuple[str, str]] = set()
+    seen: set[tuple[str, str, bool]] = set()
     while pending:
         home, node = pending.pop()
-        for part in ast.walk(node):
-            if isinstance(part, ast.Constant) and isinstance(part.value, str):
-                try:
-                    pending.append((home, ast.parse(part.value, mode="eval").body))
-                except SyntaxError:
-                    continue
-            name = part.id if isinstance(part, ast.Name) else None
-            name = part.attr if isinstance(part, ast.Attribute) else name
-            if name is None or (home, name) in seen:
+        for name, nested in _annotation_names(node, False):
+            if (home, name, nested) in seen:
                 continue
-            seen.add((home, name))
-            if name in OPEN_TYPES:
+            seen.add((home, name, nested))
+            if name == "Callable" or (name in OPEN_TYPES and not nested):
                 return True
             found = library.class_of(home, name)
             if found is not None:
-                if _is_protocol(found[1]) or found[1].name in code.bearers:
+                if _is_protocol(found[1]) or found[2] in code.bearers:
                     return True
                 continue
             names = library.names(home)
@@ -1299,6 +1542,39 @@ def _service_typed(code: Code, module: str, annotation: ast.expr) -> bool:
             if isinstance(alias, ast.TypeAlias | ast.Assign):
                 pending.append((home, alias.value))
     return False
+
+
+# Subscripted names whose arguments are the annotation itself, not the items of a container.
+WRAPPING_TYPES = frozenset(
+    {"Optional", "Union", "Annotated", "ClassVar", "Final", "Required", "NotRequired", "ReadOnly"}
+)
+
+
+def _annotation_names(node: ast.expr, nested: bool) -> Iterator[tuple[str, bool]]:
+    """Each name an annotation is made of, and whether it stands inside a container's arguments
+    (``list[T]``, ``dict[str, T]``) rather than for the value itself."""
+    if isinstance(node, ast.Name):
+        yield node.id, nested
+    elif isinstance(node, ast.Attribute):
+        yield node.attr, nested
+    elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+        try:
+            yield from _annotation_names(ast.parse(node.value, mode="eval").body, nested)
+        except SyntaxError:
+            return
+    elif isinstance(node, ast.BinOp):
+        yield from _annotation_names(node.left, nested)
+        yield from _annotation_names(node.right, nested)
+    elif isinstance(node, ast.Subscript):
+        yield from _annotation_names(node.value, nested)
+        inner = nested or not any(_names_type(node.value, name) for name in WRAPPING_TYPES)
+        parts = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+        for part in parts:
+            yield from _annotation_names(part, inner)
+    else:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.expr):
+                yield from _annotation_names(child, True)
 
 
 def _assigned(target: ast.expr, value: ast.expr | None) -> list[tuple[str, ast.expr | None]]:
@@ -1374,9 +1650,10 @@ class Arguments:
     keywords: Mapping[str, Held]
     unpacked: bool
 
-    def bear(self, bearers: frozenset[str]) -> bool:
-        """Some argument is an object of a class in ``bearers``, or a method bound to one."""
-        return any(_bears(bearers, value) for value in (*self.positional, *self.keywords.values()))
+    def bear(self, code: Code) -> bool:
+        """Some argument is, or may run, a service (``_holds_service``)."""
+        values = (*self.positional, *self.keywords.values())
+        return any(_holds_service(code, value) for value in values)
 
 
 UNCLEAR = Arguments((), {}, True)  # a call the guard cannot tell the arguments of
@@ -1634,10 +1911,13 @@ def _every_function(code: Code, modules: Sequence[str]) -> Iterator[tuple[str, s
         for node in [] if tree is None else tree.body:
             if isinstance(node, Function):
                 yield module, "", node
-            elif isinstance(node, ast.ClassDef) and code.classes.get(node.name) != module:
+            elif isinstance(node, ast.ClassDef):
+                owner = code.library.ident(module, node.name)
+                if code.classes.get(owner) == module:
+                    continue  # read: its methods are yielded above
                 for item in node.body:
                     if isinstance(item, Function):
-                        yield module, node.name, item
+                        yield module, owner, item
 
 
 def _declares_services(code: Code, module: str, node: ast.ClassDef) -> bool:
@@ -1651,7 +1931,7 @@ def _declares_services(code: Code, module: str, node: ast.ClassDef) -> bool:
                 if argument.annotation is not None
             ]
     return any(
-        found[1].name in code.bearers
+        found[2] in code.bearers
         for annotation in annotations
         for name in (_union_names(annotation) or ())
         if (found := code.library.class_of(module, name)) is not None
@@ -1672,26 +1952,35 @@ def read_calls(code: Code, modules: Sequence[str]) -> Calls:
     entries: dict[str, list[Arguments]] = {}
     taken: set[str] = set()
     stores: dict[str, dict[str, Held]] = {}
+    places: list[tuple[Scope, list[ast.Call]]] = []
     for module in modules:
         taken |= code.library.taken_at_top(module)
+        # The calls a module makes outside its functions (`STANDARD = AnswerForm(...)`).
+        places.append((Scope(module, {}), _top_calls(code.library, module)))
     for module, owner, function in _every_function(code, modules):
         names = _static_names(code, module, function, owner)
         scope = Scope(module, _locals(code, module, function, names))
         taken |= code.library.taken(module, function)
-        for call in code.library.calls(function):
+        places.append((scope, code.library.calls(function)))
+        _merge_held(stores, _foreign_stores(code, scope, function, owner))
+        if owner == ROOT_CLASS and function.name == "__init__":
+            handovers |= _root_handovers(code, scope, function)
+    for scope, calls in places:
+        module = scope.module
+        for call in calls:
             entry = _function_named(code.library, module, call.func)
             if entry is not None:
                 key = f"{entry[0]}:{entry[1].name}"
                 entries.setdefault(key, []).append(_arguments(code, scope, call))
             target = _class_named(code.library, module, call.func)
             if target is not None:
-                home, node = target
+                home, node, name = target
                 arguments = _arguments(code, scope, call)
-                built.setdefault(node.name, []).append(arguments)
-                if node.name not in code.classes and (
-                    arguments.bear(code.bearers) or _declares_services(code, home, node)
+                built.setdefault(name, []).append(arguments)
+                if name not in code.classes and (
+                    arguments.bear(code) or _declares_services(code, home, node)
                 ):
-                    carriers[node.name] = home
+                    carriers[name] = home
             elif isinstance(call.func, ast.Attribute) and call.func.attr in stored_names:
                 receiver = _evaluate(code, scope, call.func.value)
                 if not receiver.named:
@@ -1700,14 +1989,23 @@ def read_calls(code: Code, modules: Sequence[str]) -> Calls:
                     key = f"{name}.{call.func.attr}"
                     if key in storing:
                         called.setdefault(key, []).append(_arguments(code, scope, call))
-        _merge_held(stores, _foreign_stores(code, scope, function, owner))
-        if owner == ROOT_CLASS and function.name == "__init__":
-            handovers |= _root_handovers(code, scope, function)
     every: dict[str, Sequence[Arguments] | None] = {
         key: None if key in taken else tuple(calls) for key, calls in entries.items()
     }
     every.update(dict.fromkeys(taken))
     return Calls(built, called, frozenset(unclear), carriers, frozenset(handovers), every, stores)
+
+
+def _top_calls(library: Library, module: str) -> list[ast.Call]:
+    """The calls in a module's statements outside its functions, its class bodies' included."""
+    tree = library.tree(module)
+    found: list[ast.Call] = []
+    for node in [] if tree is None else tree.body:
+        parts = node.body if isinstance(node, ast.ClassDef) else [node]
+        for part in parts:
+            if not isinstance(part, Function | ast.ClassDef):
+                found += [call for call in ast.walk(part) if isinstance(call, ast.Call)]
+    return found
 
 
 def _foreign_stores(
@@ -1757,7 +2055,7 @@ def _reads_call(code: Code, scope: Scope, call: ast.Call) -> bool:
     service module."""
     built = _class_named(code.library, scope.module, call.func)
     if built is not None:
-        return built[1].name in code.classes
+        return built[2] in code.classes
     return bool(_evaluate(code, scope, call.func).methods) or (
         _function_named(code.library, scope.module, call.func) is not None
     )
@@ -1768,25 +2066,26 @@ def _root_handovers(code: Code, scope: Scope, function: Function) -> set[str]:
     call the guard does not read, which may call it later."""
     found: set[str] = set()
     for node in ast.walk(function):
-        if (
-            isinstance(node, ast.Call)
-            and not _reads_call(code, scope, node)
-            and any(_bears(code.bearers, _evaluate(code, scope, v)) for v in _argument_values(node))
-        ):
-            found.add(f"{ROOT_CLASS}:{ast.unparse(node.func)}")
+        if isinstance(node, ast.Call) and not _reads_call(code, scope, node):
+            for value in _argument_values(node):
+                handed = _evaluate(code, scope, value)
+                if _holds_service(code, handed) or handed.wrapped:
+                    found.add(f"{ROOT_CLASS}:{ast.unparse(node.func)} <- {_described(handed)}")
         stores: list[tuple[ast.expr, ast.expr]] = []
         if isinstance(node, ast.Assign):
             stores = [(target, node.value) for target in node.targets]
         elif isinstance(node, ast.AnnAssign | ast.AugAssign) and node.value is not None:
             stores = [(node.target, node.value)]
         for target, value in stores:
-            if (
-                isinstance(target, ast.Attribute)
-                and not (isinstance(target.value, ast.Name) and target.value.id == "self")
-                and not _evaluate(code, scope, target.value).classes & code.classes.keys()
-                and _bears(code.bearers, _evaluate(code, scope, value))
+            if not isinstance(target, ast.Attribute) or (
+                isinstance(target.value, ast.Name) and target.value.id == "self"
             ):
-                found.add(f"{ROOT_CLASS}:{ast.unparse(target)}")
+                continue
+            if _evaluate(code, scope, target.value).classes & code.classes.keys():
+                continue  # an object of a class read holds it (`_foreign_stores`)
+            stored = _evaluate(code, scope, value)
+            if _holds_service(code, stored) or stored.wrapped:
+                found.add(f"{ROOT_CLASS}:{ast.unparse(target)} <- {_described(stored)}")
     return found
 
 
@@ -1798,10 +2097,13 @@ def bind_members(code: Code, modules: Sequence[str]) -> Bound:
     of its ``__init__`` say."""
     calls = read_calls(code, modules)
     held: dict[str, dict[str, Held]] = {}
+    below = _subclasses(code)
     for owner, module in [*code.classes.items(), (ROOT_CLASS, ROOT_MODULE)]:
         line = lineage(code.library, module, owner)
         stores: dict[str, Held] = {}
-        for arguments in calls.built.get(owner) or [None]:
+        # A base no call builds is only ever one of its subclasses (`_subclasses`, below).
+        built = calls.built.get(owner) or ([] if below.get(owner) else [None])
+        for arguments in built:
             _merge(stores, _built_stores(code, owner, line, arguments))
         _merge(stores, calls.stores.get(owner, {}))
         seen = {"__init__"}
@@ -1824,18 +2126,36 @@ def bind_members(code: Code, modules: Sequence[str]) -> Bound:
                     _merge(stores, _stores_of(code, home, item, owner, names)[0])
         if stores:
             held[owner] = stores
+    for base, subclasses in below.items():
+        if base in calls.built:
+            continue
+        for subclass in subclasses:
+            _merge(held.setdefault(base, {}), held.get(subclass, {}))
     return Bound(held, calls.carriers, calls.handovers, calls.entries)
 
 
+def _subclasses(code: Code) -> dict[str, set[str]]:
+    """Each class read -> the classes read that have it up their line."""
+    found: dict[str, set[str]] = {}
+    for owner, module in code.classes.items():
+        for home, node, _ in lineage(code.library, module, owner)[1:]:
+            found.setdefault(code.library.ident(home, node.name), set()).add(owner)
+    return found
+
+
 def _returns(code: Code, module: str, owner: str, function: Function) -> Held:
-    """What a property's body returns."""
+    """What a property's body returns; what its annotation says when it returns nothing (a
+    protocol's property)."""
     names = _static_names(code, module, function, owner)
     scope = Scope(module, _locals(code, module, function, names))
-    return _union(
-        _evaluate(code, scope, node.value)
+    returned = [
+        node.value
         for node in ast.walk(function)
         if isinstance(node, ast.Return) and node.value is not None
-    )
+    ]
+    if not returned:
+        return _annotation_value(code, module, function.returns)
+    return _union(_evaluate(code, scope, value) for value in returned)
 
 
 def _declarations(code: Code, owner: str) -> dict[str, tuple[str, ast.expr | None]]:
@@ -1870,24 +2190,39 @@ def _declarations(code: Code, owner: str) -> dict[str, tuple[str, ast.expr | Non
     return found
 
 
+def _described(value: Held | None) -> str:
+    """What a value holds, for a key: where the part the guard cannot name comes from, else
+    the classes and methods it names."""
+    if value is None:
+        return "nothing stored"
+    return ", ".join(sorted(value.origins) or sorted(value.classes | value.methods)) or "nothing"
+
+
 def _unnamed(code: Code, handovers: Iterable[str]) -> frozenset[str]:
-    """Each attribute of a class read that may hold a service (its annotation may stand for one,
-    or it has none) and holds what the guard cannot name, and each hand-over of the root."""
+    """Each attribute of a class read that may hold a service and holds what the guard cannot
+    name, as "Class.attribute <- what is stored there", and each hand-over of the root. An
+    attribute may hold a service when its annotation may stand for one, when it has none, and,
+    whatever its annotation, when a service or a method bound to one went into what it holds."""
     found = set(handovers)
     for owner, module in code.classes.items():
+        if owner in code.protocols:
+            continue  # a protocol declares what an object that meets it holds; it stores nothing
         declarations = _declarations(code, owner)
         # An attribute only other objects store holds what they store, with no annotation.
         for attribute in code.held.get(owner, {}).keys() - declarations.keys():
             declarations[attribute] = (module, None)
         for attribute, (home, annotation) in declarations.items():
+            value = code.held.get(owner, {}).get(attribute)
+            if value is not None and (value.lost or value.wrapped):
+                found.add(f"{owner}.{attribute} <- {_described(value)}")
+                continue
             if annotation is not None and not _service_typed(code, home, annotation):
                 continue
             declared = code.members.get(owner, {}).get(attribute)
             if declared in code.classes and declared not in code.protocols:
                 continue  # an object of the class it names (pyright holds the annotations)
-            value = code.held.get(owner, {}).get(attribute)
             if value is None or not value.named:
-                found.add(f"{owner}.{attribute}")
+                found.add(f"{owner}.{attribute} <- {_described(value)}")
     return frozenset(found)
 
 
@@ -1971,20 +2306,6 @@ def _calls(function: Function) -> Iterator[ast.Call]:
     return (node for node in ast.walk(function) if isinstance(node, ast.Call))
 
 
-def _service_call(call: ast.Call, services: str | None) -> tuple[str, str] | None:
-    """`services.<attribute>.<method>(...)` as (attribute, method)."""
-    func = call.func
-    if (
-        services is not None
-        and isinstance(func, ast.Attribute)
-        and isinstance(func.value, ast.Attribute)
-        and isinstance(func.value.value, ast.Name)
-        and func.value.value.id == services
-    ):
-        return func.value.attr, func.attr
-    return None
-
-
 def _receiver(call: ast.Call, function: Function, name: str | None, offset: int) -> str | None:
     """The parameter of ``function`` that ``call`` passes the local ``name`` to."""
     if name is None:
@@ -2026,6 +2347,10 @@ class Walked:
     unread: tuple[str, ...]
     # "<body>:<line>" of a reach into a service by a name computed at run time (`getattr`)
     dynamic: tuple[str, ...] = ()
+    # "<body>: <callee>(<argument>)" of a held service object, or a thing a service went into,
+    # handed to a call the guard cannot read; "<body>: <callee>(...)" of a call of a thing a
+    # service object went into
+    handed_off: tuple[str, ...] = ()
 
 
 def _method_body(code: Code, key: str, host: str = "self") -> Body:
@@ -2067,24 +2392,43 @@ def _bindings(call: ast.Call, function: Function, offset: int) -> Iterator[tuple
 
 def _callees(code: Code, scope: Scope, call: ast.Call) -> list[tuple[Body, Function, int]]:
     """What ``call`` runs, when the guard can read it: each service method the called value may
-    be bound to (``self.<method>``, ``self.<attribute>.<method>``, a method held as a value), or
-    a module-level function of a service module (``_function_named``). With the body it would be
-    read as before anything is handed to it, and the number of leading parameters the call does
-    not fill (a method's ``self``)."""
+    be bound to (``self.<method>``, ``self.<attribute>.<method>``, a method held as a value, a
+    method named on its class or on ``type(x)``, an object's ``__call__``), or a module-level
+    function of a service module (``_function_named``). With the body it would be read as before
+    anything is handed to it, and the number of leading parameters the call does not fill (a
+    method's ``self``)."""
     found: list[tuple[Body, Function, int]] = []
-    unbound = (
-        _unbound_method(code, scope, call.func) if isinstance(call.func, ast.Attribute) else None
-    )
-    for key in sorted(_evaluate(code, scope, call.func).methods - code.properties):
+    func = call.func
+    unbound = frozenset[str]()
+    if isinstance(func, ast.Attribute):
+        unbound = _unbound_methods(code, scope, func)
+    callee = _evaluate(code, scope, func)
+    called = {f"{owner}.__call__" for owner in callee.classes} & code.methods.keys()
+    for key in sorted((callee.methods - code.properties) | called):
         method = code.methods[key]
         # A method called on its class is handed its `self` as the first argument.
-        bound = key != unbound and not _is_static(method)
+        bound = key not in unbound and not _is_static(method)
         found.append((_method_body(code, key), method, 1 if bound else 0))
-    function = _function_named(code.library, scope.module, call.func)
+    function = _function_named(code.library, scope.module, func)
     if function is not None:
         module, node = function
         found.append((Body("", "", module, node.name, False), node, 0))
     return found
+
+
+def _wholly_read(code: Code, scope: Scope, call: ast.Call) -> bool:
+    """Every thing ``call`` may run is one the guard reads: a class it read, a module-level
+    function of a service module, or a callee whose every alternative is a service method (an
+    object called is read through its ``__call__``). One alternative the guard cannot name is
+    enough for a hand-over to go where it cannot follow."""
+    built = _class_named(code.library, scope.module, call.func)
+    if built is not None:
+        return built[2] in code.classes
+    if _function_named(code.library, scope.module, call.func) is not None:
+        return True
+    callee = _evaluate(code, scope, call.func)
+    objects_read = all(f"{owner}.__call__" in code.methods for owner in callee.classes)
+    return callee.named and not callee.lost and bool(callee) and objects_read
 
 
 def handed_to(code: Code, scope: Scope, call: ast.Call) -> list[tuple[ast.expr, Body]]:
@@ -2106,11 +2450,12 @@ def _carried(code: Code, scope: Scope, call: ast.Call) -> list[Body]:
     among its arguments: every method of that class, read with ``self`` standing for the object,
     whose members hold what the calls that build it hand it (``bind_members``)."""
     built = _class_named(code.library, scope.module, call.func)
-    if built is None or built[1].name not in code.classes:
+    if built is None or built[2] not in code.classes:
         return []
-    if not any(_bears(code.bearers, _evaluate(code, scope, v)) for v in _argument_values(call)):
+    handed = (_evaluate(code, scope, value) for value in _argument_values(call))
+    if not any(_holds_service(code, value) for value in handed):
         return []
-    prefix = f"{built[1].name}."
+    prefix = f"{built[2]}."
     return [_method_body(code, key) for key in sorted(code.methods) if key.startswith(prefix)]
 
 
@@ -2122,50 +2467,97 @@ def _is_static(function: Function) -> bool:
 
 
 # Calls that look at an object and run nothing of it.
-LOOKS_ONLY = frozenset({"isinstance", "id", "type", "repr", "str"})
+LOOKS_ONLY = frozenset({"isinstance", "id", "type"})
+# Builtins that run one method of what they are handed, by its name.
+PROTOCOL_CALLS: Mapping[str, str] = MappingProxyType(
+    {
+        "len": "__len__",
+        "str": "__str__",
+        "repr": "__repr__",
+        "iter": "__iter__",
+        "next": "__next__",
+        "bool": "__bool__",
+        "hash": "__hash__",
+        "format": "__format__",
+    }
+)
 # Calls and attributes that reach into an object by a name computed at run time.
 DYNAMIC_ACCESS = frozenset({"getattr", "setattr", "delattr", "hasattr", "vars"})
 DYNAMIC_ATTRIBUTES = frozenset({"__dict__"})
 
 
-def _hands_its_host(code: Code, scope: Scope, body: Body, call: ast.Call) -> list[ast.expr]:
-    """The arguments of ``call`` that are the body's service object itself (its host, or a local
-    name given it), or that unpack something it is in (``*parts``, ``**options``), which the
-    guard cannot bind to a parameter."""
-    if body.owner not in code.bearers or (
-        isinstance(call.func, ast.Name) and call.func.id in LOOKS_ONLY
-    ):
-        return []
+def _builtin(scope: Scope, call: ast.Call, names: Iterable[str]) -> str | None:
+    """The builtin a call runs, when it is one of ``names`` and the module does not rebind it."""
+    func = call.func
+    if not isinstance(func, ast.Name) or func.id not in names or func.id in scope.names:
+        return None
+    return func.id
 
-    def is_host(value: ast.AST) -> bool:
-        return isinstance(value, ast.Name) and (
-            value.id == body.host or body.owner in _evaluate(code, scope, value).classes
-        )
 
-    named = (*call.args, *(keyword.value for keyword in call.keywords if keyword.arg))
-    unpacked = (
-        *(argument for argument in call.args if isinstance(argument, ast.Starred)),
-        *(keyword.value for keyword in call.keywords if keyword.arg is None),
+def _protocol_methods(code: Code, scope: Scope, call: ast.Call) -> list[str] | None:
+    """For ``len(x)`` and its kind: the method of each class ``x`` may be an object of that the
+    builtin runs; None for any other call."""
+    builtin = _builtin(scope, call, PROTOCOL_CALLS)
+    if builtin is None:
+        return None
+    method = PROTOCOL_CALLS[builtin]
+    classes = {owner for value in call.args for owner in _evaluate(code, scope, value).classes}
+    return sorted({f"{owner}.{method}" for owner in classes} & code.methods.keys())
+
+
+def _service_parts(code: Code, scope: Scope, body: Body, value: ast.expr) -> list[ast.expr]:
+    """The parts of an argument that are a service object or a method bound to one: the
+    argument itself, or what a container written in place (``[self]``, ``*parts``,
+    ``**options``) holds."""
+    if isinstance(value, ast.Starred):
+        return _service_parts(code, scope, body, value.value)
+    if isinstance(value, ast.List | ast.Tuple | ast.Set):
+        return [part for item in value.elts for part in _service_parts(code, scope, body, item)]
+    if isinstance(value, ast.Dict):
+        items = [*(key for key in value.keys if key is not None), *value.values]
+        return [part for item in items for part in _service_parts(code, scope, body, item)]
+    if _is_host(code, scope, body, value):
+        return [value]
+    return [value] if _is_service_object(code, _evaluate(code, scope, value)) else []
+
+
+def _is_host(code: Code, scope: Scope, body: Body, value: ast.expr) -> bool:
+    """The body's own service object: its host, or a local name given it."""
+    return (
+        body.owner in code.bearers
+        and isinstance(value, ast.Name)
+        and (value.id == body.host or body.owner in _evaluate(code, scope, value).classes)
     )
-    return [
-        *(value for value in named if is_host(value)),
-        *(value for value in unpacked if any(is_host(node) for node in ast.walk(value))),
-    ]
+
+
+def _handed_services(code: Code, scope: Scope, body: Body, call: ast.Call) -> list[ast.expr]:
+    """Every part of the call's arguments that is a service object, a method bound to one, or
+    something a service went into, the parts of an unpacked or written-in-place container
+    included; a call that only looks at an object hands nothing."""
+    if _builtin(scope, call, LOOKS_ONLY | DYNAMIC_ACCESS) is not None:
+        return []  # a computed reach is named on its own (`_reaches_dynamically`)
+    values = [*call.args, *(keyword.value for keyword in call.keywords)]
+    return [part for value in values for part in _service_parts(code, scope, body, value)]
 
 
 def _reaches_dynamically(code: Code, scope: Scope, node: ast.expr) -> bool:
-    """``getattr(<service>, name)`` and its kind, or ``<service>.__dict__``: a reach into a
+    """``getattr(<service>, name)`` and its kind, on the service or on its class
+    (``type(<service>)``, ``<service>.__class__``), or ``<service>.__dict__``: a reach into a
     service, or a method bound to one, by a name the guard cannot read."""
+    target: ast.expr | None = None
     if (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Name)
         and node.func.id in DYNAMIC_ACCESS
         and node.args
     ):
-        return _bears(code.bearers, _evaluate(code, scope, node.args[0]))
-    if isinstance(node, ast.Attribute) and node.attr in DYNAMIC_ATTRIBUTES:
-        return _bears(code.bearers, _evaluate(code, scope, node.value))
-    return False
+        target = node.args[0]
+    elif isinstance(node, ast.Attribute) and node.attr in DYNAMIC_ATTRIBUTES:
+        target = node.value
+    if target is None:
+        return False
+    target = _class_of_expression(target) or target
+    return _holds_service(code, _evaluate(code, scope, target))
 
 
 def _calls_a_base(call: ast.Call) -> bool:
@@ -2193,15 +2585,20 @@ def walk_through(code: Code, methods: Iterable[str]) -> Walked:
       (``bind(...)``, ``standing=self.auth.still_stands``);
     - a function or method the body hands the object, or a service it holds, to (``handed_to``),
       which reaches the same way through the parameter that received it and may hand it on;
-    - every method of a class the body builds with a service (``_carried``).
+    - every method of a class the body builds with a service (``_carried``), and the method a
+      builtin such as ``len`` runs of what it is handed.
 
-    A call that is handed the service object itself and that the guard cannot read (a callee
-    it has no source of, an unpacked argument), a call to a replaced base method
-    (``super().<method>``) and a reach into a service by a computed name (``getattr``) end the
-    walk there and are named in ``unread``, so the guard never passes in silence on them."""
+    A hand-over counts as followed only when the guard reads every thing the callee may be
+    (``_wholly_read``). Where it does not, the body's own service object handed over (or
+    unpacked into the call), and a call to a replaced base method (``super().<method>``), are
+    named in ``unread``; any other service, method bound to one or thing a service went into is
+    named in ``handed_off`` by place, callee and argument, and so is a call of something a
+    service object went into (``Held.lost``); a reach into a service by a computed name
+    (``getattr``) is named in ``dynamic``. The guard never passes in silence on any of them."""
     pending = [_method_body(code, key) for key in methods]
     seen: set[Body] = set()
     unread: set[str] = set()
+    handed_off: set[str] = set()
     dynamic: set[str] = set()
     while pending:
         body = pending.pop()
@@ -2216,25 +2613,63 @@ def walk_through(code: Code, methods: Iterable[str]) -> Walked:
                 pending += [_method_body(code, key) for key in sorted(found)]
             if isinstance(node, ast.expr) and _reaches_dynamically(code, scope, node):
                 dynamic.add(f"{body.name}:{node.lineno}")
-            if not isinstance(node, ast.Call):
-                continue
-            handed = handed_to(code, scope, node)
-            pending += [new for _, new in handed]
-            carried = _carried(code, scope, node)
-            pending += carried
-            followed = [value for value, _ in handed]
-            followed += _argument_values(node) if carried else []
-            if _calls_a_base(node) or any(
-                all(value is not other for other in followed)
-                for value in _hands_its_host(code, scope, body, node)
-            ):
-                unread.add(f"{body.name}:{node.lineno}")
+            if isinstance(node, ast.Call):
+                _walk_call(code, scope, body, node, pending, unread, handed_off)
     return Walked(
         frozenset(body.name for body in seen if body.is_method),
         tuple(sorted({body for body in seen if not body.is_method}, key=_body_order)),
         tuple(sorted(unread)),
         tuple(sorted(dynamic)),
+        tuple(sorted(handed_off)),
     )
+
+
+def _walk_call(
+    code: Code,
+    scope: Scope,
+    body: Body,
+    call: ast.Call,
+    pending: list[Body],
+    unread: set[str],
+    handed_off: set[str],
+) -> None:
+    """One call in a body the walk reads: what it hands on, and where the walk cannot follow."""
+    protocol = _protocol_methods(code, scope, call)
+    if protocol is not None:
+        pending += [_method_body(code, key) for key in protocol]
+        return
+    handed = handed_to(code, scope, call)
+    pending += [new for _, new in handed]
+    carried = _carried(code, scope, call)
+    pending += carried
+    followed: list[ast.expr] = []
+    built = _class_named(code.library, scope.module, call.func)
+    if carried or (built is not None and built[2] in code.classes):
+        # A class the guard read holds what it is built with (`bind_members`).
+        followed = _argument_values(call)
+    elif _wholly_read(code, scope, call):
+        # What a callee the guard reads takes as a parameter is read there; what lands in its
+        # `*args` or `**kwargs` is not.
+        followed = [
+            value
+            for _, function, offset in _callees(code, scope, call)
+            for value, _ in _bindings(call, function, offset)
+        ]
+    callee = ast.unparse(call.func)
+    if _calls_a_base(call):
+        unread.add(f"{body.name}:{call.lineno}")
+    computed = isinstance(call.func, ast.Call) and _builtin(scope, call.func, DYNAMIC_ACCESS)
+    if _evaluate(code, scope, call.func).lost and not computed:
+        # A call of something a service object went into (an item of a list of services); the
+        # call of a computed reach is named as that reach.
+        handed_off.add(f"{body.name}: {callee}(...)")
+    for part in _handed_services(code, scope, body, call):
+        if any(part is value for value in followed):
+            continue
+        if _is_host(code, scope, body, part):
+            unread.add(f"{body.name}:{call.lineno}")
+        else:
+            handed_off.add(f"{body.name}: {callee}({ast.unparse(part)})")
 
 
 def _body_order(body: Body) -> tuple[str, str, str, str]:
@@ -2246,15 +2681,52 @@ def reached_through(code: Code, methods: Iterable[str]) -> frozenset[str]:
     return walk_through(code, methods).methods
 
 
+def _service_call(call: ast.Call, services: frozenset[str]) -> tuple[str, str] | None:
+    """`services.<attribute>.<method>(...)` as (attribute, method)."""
+    func = call.func
+    if (
+        isinstance(func, ast.Attribute)
+        and isinstance(func.value, ast.Attribute)
+        and isinstance(func.value.value, ast.Name)
+        and func.value.value.id in services
+    ):
+        return func.value.attr, func.attr
+    return None
+
+
+def _aliases(function: Function, given: frozenset[str]) -> frozenset[str]:
+    """``given`` and every local name a body gives one of them (``svc = services``)."""
+    found = set(given)
+    changed = bool(found)
+    while changed:
+        changed = False
+        for name, value in _assignments(function):
+            if isinstance(value, ast.Name) and value.id in found and name not in found:
+                found.add(name)
+                changed = True
+    return frozenset(found)
+
+
+def _receivers(
+    call: ast.Call, function: Function, names: frozenset[str], offset: int
+) -> frozenset[str]:
+    """The parameters of ``function`` that ``call`` passes one of the local ``names`` to."""
+    return frozenset(
+        parameter
+        for value, parameter in _bindings(call, function, offset)
+        if isinstance(value, ast.Name) and value.id in names
+    )
+
+
 def _taken_as_values(
-    code: Code, function: Function, name: str, services: str | None
+    code: Code, function: Function, name: str, services: frozenset[str]
 ) -> list[str]:
     """A handler or helper reaches a service only by calling a method on it,
     ``services.<attribute>.<method>(...)``. A service taken any other way (kept under a name,
     handed to a function, reached into, a method taken without calling it) is a problem: the
     guard would not see what is called on it. So is a reach into ``services`` by a name computed
     at run time (``getattr(services, name)``, ``services.__dict__``)."""
-    if services is None:
+    if not services:
         return []
     called = {
         id(call.func.value)
@@ -2267,7 +2739,7 @@ def _taken_as_values(
         for node in ast.walk(function)
         if isinstance(node, ast.Attribute)
         and isinstance(node.value, ast.Name)
-        and node.value.id == services
+        and node.value.id in services
         and node.attr in code.services
         and id(node) not in called
     ]
@@ -2279,41 +2751,104 @@ def _taken_as_values(
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
             and node.func.id in DYNAMIC_ACCESS
-            and any(isinstance(value, ast.Name) and value.id == services for value in node.args)
+            and any(isinstance(value, ast.Name) and value.id in services for value in node.args)
         )
         or (
             isinstance(node, ast.Attribute)
             and node.attr in DYNAMIC_ATTRIBUTES
             and isinstance(node.value, ast.Name)
-            and node.value.id == services
+            and node.value.id in services
         )
     ]
 
 
+def _services_elsewhere(
+    code: Code, module: str, function: Function, name: str, services: frozenset[str]
+) -> list[str]:
+    """``services`` itself is only ever reached into (``services.<attribute>``), given another
+    local name, or handed to a function of a service module the guard reads; handed to any other
+    call, or used any other way (returned, kept in a container), the guard cannot see what is
+    done with it."""
+    if not services:
+        return []
+    parents = {
+        id(child): parent for parent in ast.walk(function) for child in ast.iter_child_nodes(parent)
+    }
+    problems: list[str] = []
+    for node in ast.walk(function):
+        if not (
+            isinstance(node, ast.Name) and node.id in services and isinstance(node.ctx, ast.Load)
+        ):
+            continue
+        parent = parents.get(id(node))
+        if isinstance(parent, ast.Attribute) or (
+            isinstance(parent, ast.Assign | ast.AnnAssign | ast.NamedExpr)
+            and parent.value is node
+        ):
+            continue
+        if isinstance(parent, ast.keyword):
+            parent = parents.get(id(parent))
+        if isinstance(parent, ast.Call) and parent.func is not node:
+            if _function_named(code.library, module, parent.func) is not None or (
+                isinstance(parent.func, ast.Name)
+                and parent.func.id in LOOKS_ONLY | DYNAMIC_ACCESS
+            ):
+                continue
+            problems.append(
+                f"{name}:{node.lineno} hands services to a call the guard cannot read"
+            )
+            continue
+        problems.append(
+            f"{name}:{node.lineno} takes services other than to reach into it or hand it to a "
+            "function the guard reads, which the guard cannot follow"
+        )
+    return problems
+
+
+def _handler(code: Code, handler: str) -> tuple[str, Function]:
+    """The handler as the catalogue's entry module names it, with the module that defines it."""
+    for module in code.catalogue:
+        found = code.library.function(module, handler)
+        if found is not None:
+            return found
+    raise KeyError(handler)
+
+
 def reach(code: Code, handler: str) -> Reach:
-    """Follow the handler into catalogue-module helpers and into the service methods it calls:
-    one level for its scopes (rule 3), and all the way down through ``self`` for the methods it
+    """Follow the handler into the functions it hands ``services`` or the actor to (a
+    catalogue-module helper, a function of a service module, each the one its own module names
+    or imports) and into the service methods it calls: one level for its scopes (rule 3, only
+    through the catalogue's modules), and all the way down through ``self`` for the methods it
     reaches (rule 4, ``walk_through``)."""
     opening: set[str] = set()
     checked: set[str] = set()
     methods: set[str] = set()
     problems: list[str] = []
-    parameters = _parameters(code.functions[handler])
-    pending: list[tuple[str, str | None, str | None]] = [(handler, parameters[0], parameters[1])]
-    seen: set[tuple[str, str | None, str | None]] = set()
+    home, start = _handler(code, handler)
+    parameters = _parameters(start)
+    first = frozenset(parameters[:1])
+    pending: list[tuple[str, str, frozenset[str], str | None]] = [
+        (home, start.name, first, parameters[1] if len(parameters) > 1 else None)
+    ]
+    seen: set[tuple[str, str, frozenset[str], str | None]] = set()
     while pending:
         current = pending.pop()
         if current in seen:
             continue
         seen.add(current)
-        name, services, actor = current
-        function = code.functions[name]
-        if actor is not None:
+        module, name, given, actor = current
+        names = code.library.names(module)
+        function = None if names is None else names.functions.get(name)
+        if function is None:
+            continue
+        services = _aliases(function, given)
+        if actor is not None and module in code.catalogue:
             opening |= _opening_scopes(function, actor)
             found, unreadable = _required(function, actor, name)
             checked |= found
             problems += unreadable
         problems += _taken_as_values(code, function, name, services)
+        problems += _services_elsewhere(code, module, function, name, services)
         for call in _calls(function):
             target = _service_call(call, services)
             if target is not None:
@@ -2328,19 +2863,18 @@ def reach(code: Code, handler: str) -> Reach:
                     continue
                 methods.add(key)
                 bound = _receiver(call, method, actor, 1)
-                if bound is not None:
+                if bound is not None and module in code.catalogue:
                     opening |= _opening_scopes(method, bound)
                     found, unreadable = _required(method, bound, key)
                     checked |= found
                     problems += unreadable
-            elif isinstance(call.func, ast.Name) and call.func.id in code.functions:
-                helper = code.functions[call.func.id]
+                continue
+            entry = _function_named(code.library, module, call.func)
+            if entry is not None:
+                helper = entry[1]
+                handed_actor = None if actor is None else _receiver(call, helper, actor, 0)
                 pending.append(
-                    (
-                        call.func.id,
-                        _receiver(call, helper, services, 0),
-                        _receiver(call, helper, actor, 0),
-                    )
+                    (entry[0], helper.name, _receivers(call, helper, services, 0), handed_actor)
                 )
     walked = walk_through(code, methods)
     return Reach(
@@ -2351,6 +2885,7 @@ def reach(code: Code, handler: str) -> Reach:
         walked.beside,
         walked.unread,
         walked.dynamic,
+        walked.handed_off,
     )
 
 
@@ -2577,20 +3112,30 @@ def human_problems(
     editor: Mapping[str, frozenset[str]] = EDITOR_DECISIONS,
     fasttrack: Mapping[str, frozenset[str]] = FASTTRACK_DECISIONS,
     by_design: Mapping[str, Mapping[str, str]] = REACHED_BY_DESIGN,
+    handed: Mapping[str, str] | None = None,
 ) -> list[str]:
+    """Rule 4. A method is matched by the method that defines it (``Code.defined``), so a class
+    that inherits a decision, or names it on itself, takes the decision all the same."""
+    listed_handed = HANDED_OFF if handed is None else handed
+
+    def defining(method: str) -> str:
+        return code.defined.get(method, method)
+
     reserved: dict[str, str] = {}
     for decision in decisions:
         for method in decision.methods:
-            reserved.setdefault(method, decision.action)
+            reserved.setdefault(defining(method), decision.action)
+    gated_by = {defining(method): reason for method, reason in gated.items()}
     excepted = [
         method
         for mapping in (editor, fasttrack, by_design)
         for methods in mapping.values()
         for method in sorted(methods)
     ]
+    listed = [method for decision in decisions for method in decision.methods]
     problems = [
         f"the rule-11a list names {method}, which the services no longer define"
-        for method in dict.fromkeys([*reserved, *gated, *excepted])
+        for method in dict.fromkeys([*listed, *gated, *excepted])
         if method not in code.methods
     ]
     for entry in catalogue:
@@ -2602,18 +3147,19 @@ def human_problems(
         ]
         if not _readable(entry, code):
             continue
-        allowed_editor = editor.get(entry.name, frozenset[str]())
-        allowed_fasttrack = fasttrack.get(entry.name, frozenset[str]())
-        designed = by_design.get(entry.name, {})
+        allowed_editor = {defining(method) for method in editor.get(entry.name, ())}
+        allowed_fasttrack = {defining(method) for method in fasttrack.get(entry.name, ())}
+        designed = {defining(method) for method in by_design.get(entry.name, {})}
         found = reach(code, entry.handler)
         for method in sorted(found.methods):
-            if method in allowed_editor:
+            taken = defining(method)
+            if taken in allowed_editor:
                 if not _opens_with_editor_check(code.methods[method]):
                     problems.append(
                         f"{entry.name} reaches {method}, which no longer opens with "
                         f"{EDITOR_CHECK} (the exception for deciding in the editor)"
                     )
-            elif method in allowed_fasttrack:
+            elif taken in allowed_fasttrack:
                 if not _opens_with_fasttrack_check(code.methods[method]):
                     problems.append(
                         f"{entry.name} reaches {method}, which no longer opens with "
@@ -2624,21 +3170,21 @@ def human_problems(
                         f"{entry.name} reaches {method}, which no longer enforces the Fasttrack "
                         "board gate"
                     )
-            elif method in designed:
+            elif taken in designed:
                 if not opens_with_fasttrack_branch(code.methods[method]):
                     problems.append(
                         f"{entry.name} reaches {method}, which no longer opens with its Fasttrack "
                         f"branch ({FASTTRACK_CHECK} with workflow_mode, else require_human)"
                     )
-            elif method in gated:
+            elif taken in gated_by:
                 if not refuses_a_token(code, method):
                     problems.append(
                         f"{entry.name} reaches {method}, which no longer refuses a token for "
-                        f"{gated[method]} (AGENTS.md rule 11a)"
+                        f"{gated_by[taken]} (AGENTS.md rule 11a)"
                     )
-            elif method in reserved:
+            elif taken in reserved:
                 problems.append(
-                    f"{entry.name} reaches {method}: {reserved[method]} is a person's decision "
+                    f"{entry.name} reaches {method}: {reserved[taken]} is a person's decision "
                     "(AGENTS.md rule 11a)"
                 )
             elif _opens_with_require_human(code.methods[method]):
@@ -2657,10 +3203,32 @@ def human_problems(
             for where in found.unread
         ]
         problems += [
+            f"{entry.name} reaches {where}, which hands a held service to a call the guard "
+            "cannot read"
+            for where in found.handed_off
+            if where not in listed_handed
+        ]
+        problems += [
             f"{entry.name} reaches {where}, which reaches into a service by a name computed at "
             "run time, which the guard cannot follow"
             for where in found.dynamic
         ]
+    return problems
+
+
+def handed_off_problems(walked: Walked, listed: Mapping[str, str]) -> list[str]:
+    """Every held service handed to a call the guard cannot read is listed with its reason; an
+    entry the walk no longer finds fails."""
+    found = set(walked.handed_off)
+    problems = [
+        f"{where} hands a held service to a call the guard cannot read: make it readable, or "
+        "list it in HANDED_OFF with its reason"
+        for where in sorted(found - listed.keys())
+    ]
+    problems += [
+        f"HANDED_OFF lists {where}, which the walk no longer finds"
+        for where in sorted(listed.keys() - found)
+    ]
     return problems
 
 
@@ -2750,7 +3318,7 @@ CATALOGUE = entries(tool_catalog())
 @pytest.fixture(scope="module")
 def code() -> Code:
     return build_code(
-        [path.read_text(encoding="utf-8") for path in CATALOGUE_FILES],
+        {path.stem: path.read_text(encoding="utf-8") for path in CATALOGUE_FILES},
         COMPOSITION_ROOT.read_text(encoding="utf-8"),
         read_service_module,
     )
@@ -2796,6 +3364,10 @@ def test_the_human_decisions_are_rule_11a() -> None:
 
 def test_every_attribute_that_may_hold_a_service_is_named_or_listed(code: Code) -> None:
     assert unnamed_problems(code, UNNAMED) == []
+
+
+def test_every_held_service_handed_to_a_call_the_guard_cannot_read_is_listed(code: Code) -> None:
+    assert handed_off_problems(walk_through(code, code.methods), HANDED_OFF) == []
 
 
 def test_whoami_names_the_rule_11a_decisions() -> None:
@@ -4256,14 +4828,16 @@ def test_what_the_guard_cannot_name_is_listed_and_the_list_only_shrinks() -> Non
     """A member declared as a protocol and handed what the guard cannot name, and a service the
     root hands to an object it does not read."""
     code = _holding_code()
-    assert code.unnamed == {"WorkService.spare", "Services:self.store.on_write"}
+    spare = "WorkService.spare <- __init__:make_spare()"
+    store = "Services:self.store.on_write <- LoopHistoryService.read"
+    assert code.unnamed == {spare, store}
     assert unnamed_problems(code, {}) == [
-        "Services:self.store.on_write may hold a service the guard cannot name: make it "
-        "nameable, or list it in UNNAMED with its reason",
-        "WorkService.spare may hold a service the guard cannot name: make it nameable, or list "
-        "it in UNNAMED with its reason",
+        f"{store} may hold a service the guard cannot name: make it nameable, or list it in "
+        "UNNAMED with its reason",
+        f"{spare} may hold a service the guard cannot name: make it nameable, or list it in "
+        "UNNAMED with its reason",
     ]
-    listed = {"WorkService.spare": "a reason", "Services:self.store.on_write": "a reason"}
+    listed = {spare: "a reason", store: "a reason"}
     assert unnamed_problems(code, listed) == []
     stale = {**listed, "WorkService.history": "named now", "WorkService.gone": "gone"}
     assert unnamed_problems(code, stale) == [
@@ -4332,3 +4906,389 @@ def test_no_real_service_or_handler_reaches_a_service_by_a_computed_name(code: C
     for entry in CATALOGUE:
         problems = reach(code, entry.handler).problems
         assert [problem for problem in problems if "by a name it computes" in problem] == []
+
+
+# --- the paths a decision hid behind ------------------------------------------------------------
+
+
+# Each probe ends at resetting a scope, which no tool may reach. The reset does not open with
+# `require_human`, so only the rule-11a list can tell: a tool that reaches it is reported by name.
+REVIEW_ROOT = """
+from .documents import LoopDocumentService
+from .generation import GenerationService
+
+
+class Services:
+    def __init__(self, settings):
+        self.loop_document = LoopDocumentService()
+        self.generation = GenerationService(self.loop_document)
+        self.boards = Store()
+        self.boards.on_write = self.loop_document.read
+"""
+REVIEW_DOCUMENTS = """
+class LoopDocumentService:
+    def __init__(self, store=None):
+        self.store = store
+
+    def reset(self, actor, board_id, loop_id):
+        return loop_id
+
+    def read(self, loop_id):
+        return loop_id
+"""
+REVIEW_GENERATION = '''
+import functools
+
+from . import box_one, box_two
+from .documents import LoopDocumentService
+
+
+class _QuietHistory(LoopDocumentService):
+    pass
+
+
+class _Helper:
+    def __init__(self, store):
+        self.store = store
+
+    def run(self, actor):
+        return LoopDocumentService(self.store).reset(actor, None, None)
+
+
+class GenerationService:
+    def __init__(self, documents: LoopDocumentService):
+        self.documents = documents
+        self._wipe: functools.partial[object] = functools.partial(documents.reset)
+
+    def _keep(self, value: object) -> object:
+        return None
+
+    def probe_either(self, actor, purpose):
+        step = self._keep if purpose == "never" else (lambda host: host.documents.reset(actor))
+        return step(self)
+
+    def probe_subclass(self, actor):
+        return _QuietHistory(None).reset(actor, None, None)
+
+    def probe_boxes(self, actor):
+        box_one._Box(self.documents).run(actor)
+        return box_two._Box(self.documents).run(actor)
+
+    def probe_type(self, actor):
+        return type(self.documents).reset(self.documents, actor, None, None)
+
+    def probe_class(self, actor):
+        return self.documents.__class__.reset(self.documents, actor, None, None)
+
+    def probe_computed(self, actor):
+        return getattr(type(self.documents), "re" + "set")(self.documents, actor, None, None)
+
+    def probe_caller(self, actor):
+        return __import__("operator").methodcaller("reset", actor, None, None)(self.documents)
+
+    def probe_container(self, actor):
+        return relay([self])
+
+    def probe_partial(self, actor):
+        return self._wipe(actor, None, None)
+
+    def probe_nested(self, actor):
+        def inner(host):
+            return host.reset(actor, None, None)
+
+        return inner(self.documents)
+
+    def probe_iterated(self, actor):
+        parts = [self.documents]
+        for part in parts:
+            part.reset(actor, None, None)
+
+    def probe_helper(self, actor):
+        return _Helper(None).run(actor)
+'''
+REVIEW_BOX_ONE = """
+class _Box:
+    def __init__(self, documents):
+        self.documents = documents
+
+    def run(self, actor):
+        return self.documents.reset(actor, None, None)
+"""
+REVIEW_BOX_TWO = """
+class _Box:
+    def __init__(self, documents):
+        self.documents = documents
+
+    def run(self, actor):
+        return None
+"""
+REVIEW_NOTES = """
+def note_side_effect(services, actor):
+    return services.loop_document.reset(actor, None, None)
+"""
+PROBES = (
+    "either",
+    "subclass",
+    "boxes",
+    "type",
+    "class",
+    "computed",
+    "caller",
+    "container",
+    "partial",
+    "nested",
+    "iterated",
+    "helper",
+)
+REVIEW_TOOLS = (
+    "from .notes import note_side_effect\n"
+    "from .tools_notes import _write_note\n"
+    + "".join(
+        f"\n\ndef _probe_{probe}(services, actor, args):\n"
+        f"    return services.generation.probe_{probe}(actor)\n"
+        for probe in PROBES
+    )
+    + '''
+
+def _alias_services(services, actor, args):
+    svc = services
+    return svc.loop_document.reset(actor, None, None)
+
+
+def _side_effect(services, actor, args):
+    return note_side_effect(services, actor)
+'''
+)
+REVIEW_TOOLS_NOTES = """
+def _write_note(services, actor, args):
+    return _is_list(services, actor)
+
+
+def _is_list(services, actor):
+    return services.loop_document.reset(actor, None, None)
+"""
+REVIEW_TOOLS_WORK = """
+def _is_list(value):
+    return isinstance(value, list)
+"""
+RESETTING = (HumanDecision("resetting a scope", ("reset",), ("LoopDocumentService.reset",)),)
+RESET_DECISION = "resetting a scope is a person's decision"
+REACHES_RESET = f"reaches LoopDocumentService.reset: {RESET_DECISION}"
+
+
+def _review_code(root: str = REVIEW_ROOT, **changed: str) -> Code:
+    modules = {
+        "documents": REVIEW_DOCUMENTS,
+        "generation": REVIEW_GENERATION,
+        "box_one": REVIEW_BOX_ONE,
+        "box_two": REVIEW_BOX_TWO,
+        "notes": REVIEW_NOTES,
+        **changed,
+    }
+    catalogue = {"tools": REVIEW_TOOLS, "tools_notes": REVIEW_TOOLS_NOTES}
+    catalogue["tools_work"] = REVIEW_TOOLS_WORK
+    return build_code(catalogue, root, modules.__getitem__)
+
+
+def _review(tool: str, handler: str = "", code: Code | None = None) -> list[str]:
+    entry = _entry(tool, handler or f"_{tool}", "loops:write")
+    return human_problems([entry], code or _review_code(), RESETTING, {}, {}, {}, {}, {})
+
+
+@pytest.mark.parametrize(
+    ("probe", "reported"),
+    [
+        ("subclass", f"probe_subclass reaches _QuietHistory.reset: {RESET_DECISION}"),
+        ("boxes", f"probe_boxes {REACHES_RESET}"),
+        ("type", f"probe_type {REACHES_RESET}"),
+        ("class", f"probe_class {REACHES_RESET}"),
+        ("helper", f"probe_helper {REACHES_RESET}"),
+    ],
+    ids=["S9-subclass", "R3-same-name", "S11-type", "S2-class", "built-without-a-service"],
+)
+def test_a_decision_behind_a_class_the_guard_now_tells_apart_is_reported(
+    probe: str, reported: str
+) -> None:
+    assert _review(f"probe_{probe}") == [f"{reported} (AGENTS.md rule 11a)"]
+
+
+@pytest.mark.parametrize(
+    ("probe", "where"),
+    [
+        ("caller", "GenerationService.probe_caller: __import__('operator').methodcaller("
+         "'reset', actor, None, None)(self.documents)"),
+        ("nested", "GenerationService.probe_nested: inner(self.documents)"),
+        ("iterated", "GenerationService.probe_iterated: part.reset(...)"),
+    ],
+    ids=["S7-methodcaller", "nested-function", "container-iterated"],
+)
+def test_a_held_service_handed_where_the_guard_cannot_follow_is_reported(
+    probe: str, where: str
+) -> None:
+    assert _review(f"probe_{probe}") == [
+        f"probe_{probe} reaches {where}, which hands a held service to a call the guard cannot "
+        "read"
+    ]
+
+
+def test_a_hand_over_that_may_go_where_the_guard_cannot_read_is_reported() -> None:
+    """R1: the callee is a method the guard reads or a closure it cannot; the service object
+    handed to it counts as followed only when every alternative is read."""
+    (problem,) = _review("probe_either")
+    assert problem.startswith("probe_either reaches GenerationService.probe_either:")
+    assert problem.endswith("which hands the service to a call the guard cannot read")
+    (problem,) = _review("probe_container")
+    assert problem.startswith("probe_container reaches GenerationService.probe_container:")
+    assert problem.endswith("which hands the service to a call the guard cannot read")
+
+
+def test_a_computed_reach_on_a_services_class_is_reported() -> None:
+    """S1: ``getattr(type(service), name)(service)``: the reach and the hand-over."""
+    problems = _review("probe_computed")
+    assert len(problems) == 2
+    assert problems[0].startswith("probe_computed reaches GenerationService.probe_computed: ")
+    assert problems[0].endswith("which hands a held service to a call the guard cannot read")
+    assert problems[1].startswith("probe_computed reaches GenerationService.probe_computed:")
+    assert problems[1].endswith("by a name computed at run time, which the guard cannot follow")
+
+
+def test_an_attribute_built_from_a_service_is_named_whatever_its_annotation() -> None:
+    """R7: ``functools.partial(documents.reset)`` under ``functools.partial[object]``."""
+    code = _review_code()
+    key = "GenerationService._wipe <- generation:functools.partial(documents.reset)"
+    assert key in code.unnamed
+
+
+@pytest.mark.parametrize(
+    ("tool", "handler"),
+    [
+        ("write_note", "_write_note"),
+        ("alias_services", "_alias_services"),
+        ("side_effect", "_side_effect"),
+    ],
+    ids=["R8-helper-of-its-own-module", "S3-alias", "S4-service-module-function"],
+)
+def test_a_handler_that_reaches_a_decision_through_services_is_reported(
+    tool: str, handler: str
+) -> None:
+    assert _review(tool, handler) == [f"{tool} {REACHES_RESET} (AGENTS.md rule 11a)"]
+
+
+def test_a_different_value_at_a_listed_target_is_reported() -> None:
+    """S10: an entry names what is stored as well as where."""
+    listed = {"Services:self.boards.on_write <- LoopDocumentService.read": "a reason"}
+
+    def root_entries(code: Code) -> list[str]:
+        return [problem for problem in unnamed_problems(code, listed) if "Services:" in problem]
+
+    assert root_entries(_review_code()) == []
+    harmful = _changed(REVIEW_ROOT, "self.loop_document.read", "self.loop_document.reset")
+    assert root_entries(_review_code(root=harmful)) == [
+        "Services:self.boards.on_write <- LoopDocumentService.reset may hold a service the "
+        "guard cannot name: make it nameable, or list it in UNNAMED with its reason",
+        "UNNAMED lists Services:self.boards.on_write <- LoopDocumentService.read, which the "
+        "guard names now or which is gone",
+    ]
+
+
+def test_a_class_name_two_modules_give_is_told_apart_by_module() -> None:
+    code = _review_code()
+    assert code.library.collisions == {"_Box"}
+    assert {"_Box@box_one", "_Box@box_two"} <= code.classes.keys()
+    assert code.defined["_QuietHistory.reset"] == "LoopDocumentService.reset"
+
+
+def test_a_builtin_runs_the_method_of_what_it_is_handed() -> None:
+    """``len(service)`` runs the service's ``__len__``, which the walk reads; nothing is
+    handed off."""
+    documents = REVIEW_DOCUMENTS + "\n    def __len__(self):\n        return self.reset(1, 2, 3)\n"
+    sized = _changed(REVIEW_GENERATION, "return relay([self])", "return len(self.documents)")
+    code = _review_code(documents=documents, generation=sized)
+    walked = walk_through(code, ["GenerationService.probe_container"])
+    assert "LoopDocumentService.__len__" in walked.methods
+    assert walked.handed_off == ()
+    assert walked.unread == ()
+
+
+PRECISE_ROOT = """
+from .history import LoopHistoryService
+from .parts import Comments, Holder
+
+
+class Services:
+    def __init__(self, settings):
+        self.loop_history = LoopHistoryService()
+        self.comments = Comments(self.loop_history)
+        self.holder = Holder(self.loop_history, make_clock())
+"""
+PRECISE_PARTS = """
+import httpcore
+from dataclasses import dataclass
+from typing import Callable, Protocol
+
+from .history import LoopHistoryService
+
+
+class Closer(Protocol):
+    def finalize(self, repos, loop_id, actor): ...
+
+
+class Seen(Protocol):
+    history: LoopHistoryService
+
+
+class Base:
+    def __init__(self, history: Closer):
+        self.history = history
+
+    def note(self, text):
+        return _parse(text)
+
+
+class Comments(Base):
+    pass
+
+
+def _parse(text):
+    return text
+
+
+@dataclass
+class Form:
+    parse: Callable[[str], str]
+
+    def read(self, text):
+        return _parse(text)
+
+
+FORM = Form(_parse)
+
+
+class Backend:
+    pass
+
+
+class Holder:
+    def __init__(
+        self, history: LoopHistoryService, clock: Callable[[], float], seen: Seen | None = None
+    ):
+        self.history = history
+        self.seen = seen
+        self.ends = clock() + 1
+        self.pool = httpcore.ConnectionPool(network_backend=Backend())
+"""
+
+
+def test_what_holds_no_service_is_not_listed_as_unnamed() -> None:
+    """A base no call builds holds what its subclasses hold; a protocol declares what an object
+    that meets it holds; a dataclass built at module level holds what it is built with; an
+    operator on values that hold no service gives one that holds none; a call the guard cannot
+    read, handed no service, returns none."""
+    modules = {"history": HOLDING_HISTORY, "parts": PRECISE_PARTS}
+    code = build_code([""], PRECISE_ROOT, modules.__getitem__)
+    assert code.unnamed == set()
+    assert code.held["Base"]["history"] == Held(frozenset({"LoopHistoryService"}))
+    assert code.members["Seen"]["history"] == "LoopHistoryService"
+    assert code.held["Form"]["parse"] == NOTHING
+    assert code.held["Holder"]["ends"] == NOTHING
+    assert code.held["Holder"]["pool"] == NOTHING
