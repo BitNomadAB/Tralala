@@ -13,19 +13,10 @@ from sqlalchemy.pool import StaticPool
 from app.storage.schema import ensure_fts, runner
 
 from . import BuildError
-from .rules import (
-    Column,
-    ForeignKey,
-    Index,
-    RevisionCheck,
-    RevisionChecks,
-    Table,
-    TableChecks,
-    check_expressions,
-    migration_hint,
-    python_type,
-    sqlite_problem,
-)
+from .rules_check_sql import check_expressions
+from .rules_revisions import RevisionCheck, RevisionChecks, TableChecks
+from .rules_strict import migration_hint, sqlite_problem
+from .rules_tables import Column, ForeignKey, Index, Table, python_type
 
 CHAINS = ("registry", "board")
 

@@ -38,7 +38,18 @@ FORBIDDEN_MODULES = (
 )
 # Modules inside a forbidden package that open nothing: the build tool's schema rules are plain
 # functions over plain data, so the unit suite holds them to fixed descriptions.
-PURE_MODULES = ("tools.dbgen.rules",)
+PURE_MODULES = (
+    "tools.dbgen.rules",
+    "tools.dbgen.rules_check_sql",
+    "tools.dbgen.rules_closed_values",
+    "tools.dbgen.rules_record",
+    "tools.dbgen.rules_references",
+    "tools.dbgen.rules_revisions",
+    "tools.dbgen.rules_rows",
+    "tools.dbgen.rules_sets",
+    "tools.dbgen.rules_strict",
+    "tools.dbgen.rules_tables",
+)
 # Calls that wait for real time or run work beside the test: (module, attribute).
 FORBIDDEN_CALLS = frozenset(
     {
@@ -205,14 +216,18 @@ def test_a_violation_names_the_file_and_the_line() -> None:
 
 
 def test_a_pure_module_imports_nothing_that_opens_a_database() -> None:
-    """A pure module uses the standard library only: no sibling module, no database layer."""
+    """A pure module uses the standard library and the other pure modules only: no other sibling
+    module, no database layer."""
     for module in PURE_MODULES:
         path = BACKEND_ROOT.joinpath(*module.split(".")).with_suffix(".py")
         source = path.read_text(encoding="utf-8")
+        package = module.rsplit(".", 1)[0]
         relative = [
             node.lineno
             for node in ast.walk(ast.parse(source, str(path)))
-            if isinstance(node, ast.ImportFrom) and node.level > 0
+            if isinstance(node, ast.ImportFrom)
+            and node.level > 0
+            and (node.level != 1 or f"{package}.{node.module}" not in PURE_MODULES)
         ]
         assert relative == [], f"{module} imports a sibling module at line(s) {relative}"
         assert violations(source, module) == []

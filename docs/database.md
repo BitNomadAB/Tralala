@@ -308,11 +308,11 @@ Two independent Alembic chains live under `backend/migrations`:
 - The migrations are also the build's source of truth. `python -m tools.dbgen` (run from
   `backend/`, first in every build) refuses a chain with more than one head, a merge or a branch,
   migrates both chains into an in-memory database one revision at a time, applies the schema
-  rules in `tools/dbgen/rules.py`, writes one frozen dataclass per table to `app/db/generated/`
-  (git-ignored; Alembic's table and the FTS5 tables are excluded by name) and compiles every SQL
-  statement in `app/` against that schema with SQLite's `EXPLAIN`. A table name the two chains share
-  (`idempotency_records`) must have the same columns in both, because a statement passes when
-  either database accepts it.
+  rules in `tools/dbgen/rules_sets.py` (their exception lists are in `tools/dbgen/rules.py`),
+  writes one frozen dataclass per table to `app/db/generated/` (git-ignored; Alembic's table and
+  the FTS5 tables are excluded by name) and compiles every SQL statement in `app/` against that
+  schema with SQLite's `EXPLAIN`. A table name the two chains share (`idempotency_records`) must
+  have the same columns in both, because a statement passes when either database accepts it.
 
 Runtime control: `app/storage/schema/runner.py` (programmatic Alembic), orchestration:
 `app/storage/migration_manager.py`. Structured events: `migration_completed`,

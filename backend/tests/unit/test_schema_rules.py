@@ -14,8 +14,18 @@ from types import MappingProxyType
 
 import pytest
 
-from tools.dbgen import rules
-from tools.dbgen.rules import Column, Exceptions, ForeignKey, Index, Table
+from tools.dbgen import (
+    rules,
+    rules_check_sql,
+    rules_closed_values,
+    rules_record,
+    rules_references,
+    rules_revisions,
+    rules_sets,
+    rules_strict,
+    rules_tables,
+)
+from tools.dbgen.rules_tables import Column, Exceptions, ForeignKey, Index, Table
 
 NO_LISTS: Mapping[str, Exceptions] = {}
 NO_UNCHECKED: Exceptions = {}
@@ -50,15 +60,17 @@ def key(*columns: str, on_delete: str = "RESTRICT") -> ForeignKey:
 
 
 def references(table: Table, lists: Mapping[str, Exceptions] = NO_LISTS) -> list[str]:
-    return rules.rule_reference_columns_have_a_foreign_key({"board": [parent(), table]}, lists)
+    return rules_references.rule_reference_columns_have_a_foreign_key(
+        {"board": [parent(), table]}, lists
+    )
 
 
 def indexed(table: Table) -> list[str]:
-    return rules.rule_foreign_keys_are_indexed({"board": [parent(), table]})
+    return rules_references.rule_foreign_keys_are_indexed({"board": [parent(), table]})
 
 
 def on_delete(table: Table) -> list[str]:
-    return rules.rule_foreign_keys_declare_on_delete({"board": [parent(), table]})
+    return rules_references.rule_foreign_keys_declare_on_delete({"board": [parent(), table]})
 
 
 # --- every reference column has a foreign key ---------------------------------------------------
@@ -117,7 +129,7 @@ def test_a_list_entry_for_a_column_not_named_like_a_reference_is_stale() -> None
 
 
 def test_a_column_on_two_lists_stops_the_build() -> None:
-    entry: rules.ColumnKey = ("board", "phases", "actor_id")
+    entry: rules_tables.ColumnKey = ("board", "phases", "actor_id")
     lists: Mapping[str, Exceptions] = {
         "CROSS_DATABASE": {entry: rules.REGISTRY},
         "UNENFORCED": {entry: "blocked"},
@@ -187,7 +199,7 @@ def test_the_primary_key_and_the_rowid_count_as_indexes() -> None:
         foreign_keys=(key("loop_id"),),
         indexes=(Index("rowid", ("loop_id",)),),
     )
-    assert rules.rule_foreign_keys_are_indexed({"board": [rowid]}) == []
+    assert rules_references.rule_foreign_keys_are_indexed({"board": [rowid]}) == []
 
 
 # --- every foreign key declares ON DELETE --------------------------------------------------------
@@ -227,10 +239,10 @@ def test_set_null_on_a_not_null_column_stops_the_build() -> None:
 
 def test_the_reference_rules_are_part_of_the_build() -> None:
     assert {
-        rules.rule_reference_columns_have_a_foreign_key,
-        rules.rule_foreign_keys_are_indexed,
-        rules.rule_foreign_keys_declare_on_delete,
-    } <= set(rules.SCHEMA_RULES)
+        rules_references.rule_reference_columns_have_a_foreign_key,
+        rules_references.rule_foreign_keys_are_indexed,
+        rules_references.rule_foreign_keys_declare_on_delete,
+    } <= set(rules_sets.SCHEMA_RULES)
 
 
 def test_schema_problems_runs_every_rule_and_names_table_and_column() -> None:
@@ -238,7 +250,7 @@ def test_schema_problems_runs_every_rule_and_names_table_and_column() -> None:
     table = child(column("plan_id"), column("loop_id"), keys=(undeclared,))
     loose = Table(name="notes", columns=(column("id", nullable=False),), created_by="0016_notes")
     # A chain the lists do not name, so none of their entries is judged against this table.
-    problems = rules.schema_problems({"scratch": [parent(), table, loose]})
+    problems = rules_sets.schema_problems({"scratch": [parent(), table, loose]})
     assert [problem.split(" ")[1] for problem in problems] == [
         "phases.plan_id",  # no foreign key
         "phases.loop_id",  # no index
@@ -258,7 +270,7 @@ def test_every_list_entry_is_a_reference_column_with_a_reason_on_one_list() -> N
     for entries in rules.EXCEPTION_LISTS.values():
         for entry, reason in entries.items():
             assert entry[0] in {"registry", "board"}
-            assert rules.is_reference(entry[2]), entry
+            assert rules_references.is_reference(entry[2]), entry
             assert reason.strip(), entry
             assert entry not in seen, entry
             seen.add(entry)
@@ -282,7 +294,7 @@ CARDS_SQL = (
 
 
 def test_check_expressions_reads_every_table_and_column_check_outside_literals() -> None:
-    assert rules.check_expressions(CARDS_SQL) == (
+    assert rules_check_sql.check_expressions(CARDS_SQL) == (
         "priority IN ('none','low')",
         "\"kind\" IN ('manual', 'ticket')",
         "workplace IN ('codebase','outside')",
@@ -291,13 +303,15 @@ def test_check_expressions_reads_every_table_and_column_check_outside_literals()
 
 
 def test_a_check_names_the_columns_it_reads_and_not_its_literals() -> None:
-    assert rules.check_columns("\"kind\" IN ('manual', 'Ticket')") == frozenset({"kind", "in"})
-    assert rules.check_columns("length(waiting_reason) <= 500") == frozenset(
+    assert rules_check_sql.check_columns("\"kind\" IN ('manual', 'Ticket')") == frozenset(
+        {"kind", "in"}
+    )
+    assert rules_check_sql.check_columns("length(waiting_reason) <= 500") == frozenset(
         {"length", "waiting_reason"}
     )
 
 
-CLOSED: Mapping[rules.ColumnKey, str] = {("board", "cards", "kind"): "read as a closed set"}
+CLOSED: Mapping[rules_tables.ColumnKey, str] = {("board", "cards", "kind"): "read as a closed set"}
 
 
 def cards(*checks: str) -> Table:
@@ -310,7 +324,9 @@ def cards(*checks: str) -> Table:
 
 
 def closed(table: Table) -> list[str]:
-    return rules.rule_closed_value_columns_have_a_check({"board": [table]}, CLOSED, {})
+    return rules_closed_values.rule_closed_value_columns_have_a_check(
+        {"board": [table]}, CLOSED, {}
+    )
 
 
 def test_a_closed_value_column_without_a_check_stops_the_build() -> None:
@@ -333,7 +349,10 @@ def test_a_closed_value_entry_for_a_column_the_schema_lacks_is_stale() -> None:
 
 
 def test_a_closed_value_entry_for_another_chain_is_not_judged_without_that_chain() -> None:
-    assert rules.rule_closed_value_columns_have_a_check({"registry": []}, CLOSED, {}) == []
+    assert (
+        rules_closed_values.rule_closed_value_columns_have_a_check({"registry": []}, CLOSED, {})
+        == []
+    )
 
 
 def test_the_cards_columns_that_gate_human_work_are_closed_value_columns() -> None:
@@ -359,7 +378,9 @@ def checked(
         strict=True,
         checks=checks,
     )
-    return rules.rule_closed_value_columns_have_a_check({"board": [table]}, {}, unchecked)
+    return rules_closed_values.rule_closed_value_columns_have_a_check(
+        {"board": [table]}, {}, unchecked
+    )
 
 
 @pytest.mark.parametrize("name", ["status", "actor_type", "role", "scope"])
@@ -425,11 +446,16 @@ def test_an_unchecked_entry_for_a_column_the_schema_lacks_is_stale() -> None:
 
 
 def test_a_closed_value_column_may_wait_on_unchecked_until_it_has_a_check() -> None:
-    entry: rules.ColumnKey = ("board", "cards", "kind")
+    entry: rules_tables.ColumnKey = ("board", "cards", "kind")
     waiting: Exceptions = {entry: "older"}
-    assert rules.rule_closed_value_columns_have_a_check({"board": [cards()]}, CLOSED, waiting) == []
+    assert (
+        rules_closed_values.rule_closed_value_columns_have_a_check(
+            {"board": [cards()]}, CLOSED, waiting
+        )
+        == []
+    )
     checked_now = cards("kind IN ('manual')")
-    assert rules.rule_closed_value_columns_have_a_check(
+    assert rules_closed_values.rule_closed_value_columns_have_a_check(
         {"board": [checked_now]}, CLOSED, waiting
     ) == ["board: cards.kind has a CHECK now; remove it from UNCHECKED in tools/dbgen/rules.py"]
 
@@ -441,7 +467,7 @@ def test_the_unchecked_list_is_frozen_and_reasoned() -> None:
 
 
 def test_the_check_rule_is_part_of_the_build() -> None:
-    assert rules.rule_closed_value_columns_have_a_check in rules.SCHEMA_RULES
+    assert rules_closed_values.rule_closed_value_columns_have_a_check in rules_sets.SCHEMA_RULES
 
 
 # --- STRICT tables -------------------------------------------------------------------------------
@@ -458,7 +484,7 @@ def table(name: str, created_by: str, *, strict: bool = False) -> Table:
 
 
 def strict(*tables: Table, exempt: Mapping[tuple[str, str], str] = OLDER) -> list[str]:
-    return rules.rule_new_tables_are_strict({"board": list(tables)}, exempt)
+    return rules_strict.rule_new_tables_are_strict({"board": list(tables)}, exempt)
 
 
 def test_a_new_table_without_strict_stops_the_build_naming_chain_table_and_revision() -> None:
@@ -486,7 +512,7 @@ def test_a_table_an_exempt_revision_created_may_stay_without_strict() -> None:
 
 def test_an_exemption_is_per_chain() -> None:
     schema = {"registry": [table("loops", "0008_loops")]}
-    assert rules.rule_new_tables_are_strict(schema, OLDER) == [
+    assert rules_strict.rule_new_tables_are_strict(schema, OLDER) == [
         "registry: loops is not STRICT, but revision 0008_loops created it after STRICT became the"
         " rule; create it with op.create_table(..., sqlite_strict=True)"
     ]
@@ -512,7 +538,7 @@ def test_an_exemption_for_another_chain_is_not_judged_without_that_chain() -> No
 
 
 def test_the_strict_rule_is_part_of_the_build() -> None:
-    assert rules.rule_new_tables_are_strict in rules.SCHEMA_RULES
+    assert rules_strict.rule_new_tables_are_strict in rules_sets.SCHEMA_RULES
 
 
 def test_the_exempt_revisions_are_frozen_reasoned_and_older_than_the_rule() -> None:
@@ -532,7 +558,7 @@ def test_the_exempt_revisions_are_frozen_reasoned_and_older_than_the_rule() -> N
 def test_the_build_needs_a_sqlite_that_knows_strict_tables(
     version: tuple[int, int, int], allowed: bool
 ) -> None:
-    problem = rules.sqlite_problem(version)
+    problem = rules_strict.sqlite_problem(version)
     if allowed:
         assert problem is None
     else:
@@ -543,17 +569,17 @@ def test_the_build_needs_a_sqlite_that_knows_strict_tables(
 
 
 def test_a_type_strict_refuses_gets_the_types_it_takes() -> None:
-    hint = rules.migration_hint('unknown datatype for notes.title: "VARCHAR"')
+    hint = rules_strict.migration_hint('unknown datatype for notes.title: "VARCHAR"')
     assert hint.startswith(
         "; a STRICT table takes only the types INT, INTEGER, REAL, TEXT, BLOB, ANY: use sa.Text(),"
     )
 
 
 def test_a_value_strict_refuses_is_explained_and_other_errors_are_left_alone() -> None:
-    assert rules.migration_hint("cannot store TEXT value in INTEGER column notes.n") == (
+    assert rules_strict.migration_hint("cannot store TEXT value in INTEGER column notes.n") == (
         "; a STRICT table refuses a value that does not fit the column's type"
     )
-    assert rules.migration_hint("no such table: notes") == ""
+    assert rules_strict.migration_hint("no such table: notes") == ""
 
 
 @pytest.mark.parametrize(
@@ -562,36 +588,36 @@ def test_a_value_strict_refuses_is_explained_and_other_errors_are_left_alone() -
 )
 def test_every_strict_type_but_any_maps_to_one_python_type(declared: str, python: str) -> None:
     # The rows' converters check exactly these types, which a STRICT column guarantees.
-    assert declared in rules.STRICT_TYPES
-    assert rules.python_type(declared) == python
+    assert declared in rules_strict.STRICT_TYPES
+    assert rules_tables.python_type(declared) == python
 
 
 def test_any_has_no_single_python_type() -> None:
-    assert rules.python_type("ANY") is None
+    assert rules_tables.python_type("ANY") is None
 
 
 # --- a revision keeps every CHECK a table had ----------------------------------------------------
 
-CARDS_BEFORE = rules.TableChecks(
+CARDS_BEFORE = rules_revisions.TableChecks(
     columns=("id", "kind", "workplace"),
     checks=("kind IN ('manual','ticket')", "workplace IN ('codebase','outside')"),
 )
 
 
-def after(revision: str, **tables: rules.TableChecks) -> rules.RevisionCheck:
+def after(revision: str, **tables: rules_revisions.TableChecks) -> rules_revisions.RevisionCheck:
     return revision, tables
 
 
 def kept(
-    *steps: rules.RevisionCheck,
+    *steps: rules_revisions.RevisionCheck,
     exempt: Mapping[tuple[str, str], str] = MappingProxyType({}),
 ) -> list[str]:
-    return rules.rule_revisions_keep_their_checks({"board": steps}, exempt)
+    return rules_revisions.rule_revisions_keep_their_checks({"board": steps}, exempt)
 
 
 def test_a_rebuild_that_drops_the_checks_of_a_column_stops_the_build() -> None:
     # The new CHECK of kind replaces the count, so only the column the rule reads tells the loss.
-    rebuilt = rules.TableChecks(
+    rebuilt = rules_revisions.TableChecks(
         columns=("id", "kind", "workplace"),
         checks=("kind IN ('manual','ticket','qa')", "id <> ''"),
     )
@@ -604,7 +630,7 @@ def test_a_rebuild_that_drops_the_checks_of_a_column_stops_the_build() -> None:
 
 
 def test_a_revision_that_leaves_a_table_fewer_checks_stops_the_build() -> None:
-    merged = rules.TableChecks(
+    merged = rules_revisions.TableChecks(
         columns=("id", "kind", "workplace"),
         checks=("kind IN ('manual','ticket') AND workplace IN ('codebase','outside')",),
     )
@@ -616,7 +642,7 @@ def test_a_revision_that_leaves_a_table_fewer_checks_stops_the_build() -> None:
 
 
 def test_a_widened_set_a_new_check_and_an_untouched_table_pass() -> None:
-    widened = rules.TableChecks(
+    widened = rules_revisions.TableChecks(
         columns=("id", "kind", "workplace", "version"),
         checks=(
             "kind IN ('manual','ticket','qa')",
@@ -629,7 +655,7 @@ def test_a_widened_set_a_new_check_and_an_untouched_table_pass() -> None:
 
 
 def test_a_dropped_table_or_column_takes_its_checks_with_it() -> None:
-    without_workplace = rules.TableChecks(
+    without_workplace = rules_revisions.TableChecks(
         columns=("id", "kind"), checks=("kind IN ('manual','ticket')",)
     )
     assert kept(after("0001_a", cards=CARDS_BEFORE), after("0002_b", cards=without_workplace)) == []
@@ -637,7 +663,7 @@ def test_a_dropped_table_or_column_takes_its_checks_with_it() -> None:
 
 
 def test_a_revision_on_the_list_may_drop_a_check_and_a_needless_entry_is_stale() -> None:
-    bare = rules.TableChecks(columns=("id", "kind", "workplace"), checks=())
+    bare = rules_revisions.TableChecks(columns=("id", "kind", "workplace"), checks=())
     steps = (after("0001_a", cards=CARDS_BEFORE), after("0002_b", cards=bare))
     assert kept(*steps, exempt={("board", "0002_b"): "the set moved to a lookup table"}) == []
     assert kept(steps[0], exempt={("board", "0001_a"): "the set moved"}) == [
@@ -656,12 +682,12 @@ def test_the_list_of_revisions_that_drop_a_check_is_frozen_and_reasoned() -> Non
 
 
 def test_the_revision_rule_is_part_of_the_build() -> None:
-    assert rules.rule_revisions_keep_their_checks in rules.REVISION_RULES
+    assert rules_revisions.rule_revisions_keep_their_checks in rules_sets.REVISION_RULES
 
 
 # --- a revision keeps every trigger a table had --------------------------------------------------
 
-HISTORY_BEFORE = rules.TableChecks(
+HISTORY_BEFORE = rules_revisions.TableChecks(
     columns=("id", "envelope_json"),
     checks=(),
     triggers=("loop_history_never_deleted", "loop_history_never_updated"),
@@ -669,14 +695,14 @@ HISTORY_BEFORE = rules.TableChecks(
 
 
 def triggers_kept(
-    *steps: rules.RevisionCheck,
+    *steps: rules_revisions.RevisionCheck,
     exempt: Mapping[tuple[str, str], str] = MappingProxyType({}),
 ) -> list[str]:
-    return rules.rule_revisions_keep_their_triggers({"board": steps}, exempt)
+    return rules_revisions.rule_revisions_keep_their_triggers({"board": steps}, exempt)
 
 
 def test_a_rebuild_that_loses_a_trigger_stops_the_build() -> None:
-    rebuilt = rules.TableChecks(columns=("id", "envelope_json"), checks=())
+    rebuilt = rules_revisions.TableChecks(columns=("id", "envelope_json"), checks=())
     steps = (after("0039_a", loop_history=HISTORY_BEFORE), after("0040_b", loop_history=rebuilt))
     assert triggers_kept(*steps) == [
         "board: revision 0040_b leaves loop_history without its trigger(s)"
@@ -686,7 +712,7 @@ def test_a_rebuild_that_loses_a_trigger_stops_the_build() -> None:
     ]
 
 
-ARTIFACTS_BEFORE = rules.TableChecks(
+ARTIFACTS_BEFORE = rules_revisions.TableChecks(
     columns=("id", "history_id", "inclusion", "data"),
     checks=("inclusion IN ('included','excluded')",),
     triggers=("loop_history_artifacts_never_deleted", "loop_history_artifacts_never_updated"),
@@ -694,7 +720,9 @@ ARTIFACTS_BEFORE = rules.TableChecks(
 
 
 def test_a_rebuild_of_the_stored_files_that_loses_their_triggers_stops_the_build() -> None:
-    rebuilt = rules.TableChecks(columns=ARTIFACTS_BEFORE.columns, checks=ARTIFACTS_BEFORE.checks)
+    rebuilt = rules_revisions.TableChecks(
+        columns=ARTIFACTS_BEFORE.columns, checks=ARTIFACTS_BEFORE.checks
+    )
     sealed = {"loop_history": HISTORY_BEFORE, "loop_history_artifacts": ARTIFACTS_BEFORE}
     steps = (
         after("0042_a", **sealed),
@@ -720,7 +748,7 @@ def test_a_kept_or_recreated_trigger_and_a_dropped_table_pass() -> None:
 
 
 def test_a_revision_on_the_trigger_list_may_drop_one_and_a_needless_entry_is_stale() -> None:
-    bare = rules.TableChecks(columns=("id", "envelope_json"), checks=())
+    bare = rules_revisions.TableChecks(columns=("id", "envelope_json"), checks=())
     steps = (after("0039_a", loop_history=HISTORY_BEFORE), after("0040_b", loop_history=bare))
     assert triggers_kept(*steps, exempt={("board", "0040_b"): "a person decided"}) == []
     assert triggers_kept(steps[0], exempt={("board", "0039_a"): "a person decided"}) == [
@@ -730,7 +758,7 @@ def test_a_revision_on_the_trigger_list_may_drop_one_and_a_needless_entry_is_sta
 
 
 def test_the_trigger_rule_is_part_of_the_build_and_its_list_is_frozen() -> None:
-    assert rules.rule_revisions_keep_their_triggers in rules.REVISION_RULES
+    assert rules_revisions.rule_revisions_keep_their_triggers in rules_sets.REVISION_RULES
     assert isinstance(rules.TRIGGERS_DROPPED_BY_DESIGN, MappingProxyType)
 
 
@@ -747,30 +775,30 @@ RECORD_HOW = (
 
 
 def test_a_revision_digest_ignores_line_endings_only() -> None:
-    assert rules.revision_digest(b"a\r\nb\n") == rules.revision_digest(b"a\nb\n")
-    assert rules.revision_digest(b"a\nb\n") != rules.revision_digest(b"a\nc\n")
+    assert rules_record.revision_digest(b"a\r\nb\n") == rules_record.revision_digest(b"a\nb\n")
+    assert rules_record.revision_digest(b"a\nb\n") != rules_record.revision_digest(b"a\nc\n")
 
 
 def test_revisions_as_recorded_pass() -> None:
     files = {FIRST: "1", NEXT: "2"}
-    assert rules.rule_revisions_as_recorded(files, dict(files)) == []
+    assert rules_record.rule_revisions_as_recorded(files, dict(files)) == []
 
 
 def test_a_changed_recorded_revision_stops_the_build_and_says_how_to_record() -> None:
-    assert rules.rule_revisions_as_recorded({FIRST: "1"}, {FIRST: "9"}) == [
+    assert rules_record.rule_revisions_as_recorded({FIRST: "1"}, {FIRST: "9"}) == [
         f"{FIRST} changed after it was recorded in tools/dbgen/revisions.json, and a database"
         f" already at that revision never runs its new text.{RECORD_HOW}"
     ]
 
 
 def test_a_revision_that_is_not_recorded_stops_the_build_and_says_how_to_record() -> None:
-    assert rules.rule_revisions_as_recorded({FIRST: "1"}, {FIRST: "1", NEXT: "2"}) == [
+    assert rules_record.rule_revisions_as_recorded({FIRST: "1"}, {FIRST: "1", NEXT: "2"}) == [
         f"{NEXT} is not recorded in tools/dbgen/revisions.json.{RECORD_HOW}"
     ]
 
 
 def test_a_recorded_revision_that_is_gone_stops_the_build() -> None:
-    assert rules.rule_revisions_as_recorded({FIRST: "1", NEXT: "2"}, {FIRST: "1"}) == [
+    assert rules_record.rule_revisions_as_recorded({FIRST: "1", NEXT: "2"}, {FIRST: "1"}) == [
         f"{NEXT} is recorded in tools/dbgen/revisions.json but no longer exists; a released"
         " revision is never removed or renamed. If it was never released, record the revisions"
         " again: run python -m tools.dbgen --record-revisions in backend/."
