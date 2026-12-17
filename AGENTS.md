@@ -114,9 +114,10 @@ message broker.
     Strict boards and every `require_human` operation (resets, cancels, stop lists, work
     instructions, board mode changes, formal QA, key management) always refuse it.
 11b. **Completed Loops are read-only.** Finalization writes an immutable, hashed snapshot to
-    `loop_history` in the same transaction and blocks every mutation path afterwards, with one
-    exception: comments on its Tickets (written, edited, deleted) while the board is not archived,
-    so a later Loop can point back at the work it replaced. The same holds for a cancelled or
+    `loop_history` (its files to `loop_history_artifacts`) in the same transaction and blocks
+    every mutation path afterwards, with one exception: comments on its Tickets (written, edited,
+    deleted) while the board is not archived, so a later Loop can point back at the work it
+    replaced. The same holds for a cancelled or
     archived Loop. A later comment never changes the snapshot or its hash; the live Ticket marks it
     as written after the Loop was completed (`after_loop_completed`).
 11. **Role templates and agents are separate resources.** `role_templates` holds the shared,

@@ -244,6 +244,18 @@ answered a completed mention job, as the provider named it (else the one the cal
 agent's comment can be traced to its model after the agent's settings change. It stays NULL for a
 job that has not completed and for every job completed before the revision.
 
+Revision `0042_sealed_loop_history_artifacts` seals the files stored with a completed Loop's
+snapshot the same way: the triggers `loop_history_artifacts_never_updated` and
+`loop_history_artifacts_never_deleted` refuse every UPDATE and DELETE of a `loop_history_artifacts`
+row (`RAISE(ABORT, 'loop_history_artifacts_sealed: ...')`). Finalization inserts the rows right
+after the history row and the import of an older Loop stores none; nothing changes or deletes one
+afterwards. The `ON DELETE CASCADE` from `history_id` never reaches a file, because the trigger of
+`0039` refuses the DELETE of the history row first. Whether a file is stored with its bytes
+(`inclusion` `included`, `data` set) or only by its name, size and SHA-256 (`excluded`, `data`
+NULL) is decided at finalization (`LoopHistoryService._artifacts`): a file of at most 2 MiB whose
+bytes still match the hash taken at upload is included while the Loop's included files total less
+than 20 MiB. The decision, and every byte included, stays for the life of the board.
+
 ### Schema migrations (Alembic)
 
 Two independent Alembic chains live under `backend/migrations`:
@@ -251,7 +263,7 @@ Two independent Alembic chains live under `backend/migrations`:
 | Chain | Database | Version table | Head (current) |
 | --- | --- | --- | --- |
 | `registry` | `data/registry.sqlite` | `alembic_version` | `0028_unique_repository_urls` |
-| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0041_mention_job_model` |
+| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0042_sealed_loop_history_artifacts` |
 
 - A released revision never changes: a database already at it would never run its new text.
   `backend/tools/dbgen/revisions.json` records a SHA-256 of every revision file (line endings
@@ -348,8 +360,9 @@ Runtime control: `app/storage/schema/runner.py` (programmatic Alembic), orchestr
   it had, unless `CHECKS_DROPPED_BY_DESIGN` in `tools/dbgen/rules.py` names the revision with its
   reason. A rebuild restates an unnamed CHECK, named, in `table_args`; a column or table the
   revision drops takes its CHECKs with it. The same comparison holds the triggers a revision
-  created (those of `loop_history` since `0039`): a rebuild drops them with the old table, so the
-  revision creates them again, unless `TRIGGERS_DROPPED_BY_DESIGN` names it.
+  created (those of `loop_history` since `0039`, of `loop_history_artifacts` since `0042`): a
+  rebuild drops them with the old table, so the revision creates them again, unless
+  `TRIGGERS_DROPPED_BY_DESIGN` names it.
 - A key whose column is filled in later in the same transaction is `DEFERRABLE INITIALLY DEFERRED`,
   so SQLite checks it at the COMMIT: a plan revision is stored with `''` for its two roadmap
   revisions and linked to them before its transaction ends (`loop_plans.roadmap_ai_revision_id`,
