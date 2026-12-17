@@ -39,7 +39,7 @@ from ..core.errors import Conflict, ValidationFailure, VersionConflict
 from ..db.generated.board import LoopDocumentsRow, LoopsRow
 from ..repositories.board import BoardRepositories
 from ..schemas.briefs import GOAL_MAX_WORDS, HumanBrief, RoadmapBrief
-from ..schemas.loops import AnalysisPayload
+from ..schemas.loop_documents import AnalysisPayload
 from .loop_documents_human_limits import refuse_sign, sign_findings
 from .loop_documents_render import render_analysis_brief, render_roadmap_brief
 from .loop_documents_revisions import invalidate_downstream, log_loop_activity, write_revision

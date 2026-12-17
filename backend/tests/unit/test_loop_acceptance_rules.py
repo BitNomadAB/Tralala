@@ -16,7 +16,7 @@ import pytest
 
 from app.core.context import ActorContext, EditorDecision
 from app.core.errors import Forbidden
-from app.schemas.loops import ImplementationAcceptance
+from app.schemas.loop_qa import ImplementationAcceptance
 from app.services.loop_acceptance_rules import (
     ACCEPTING,
     CLOSING_QA_STATUSES,

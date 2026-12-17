@@ -25,14 +25,10 @@ from app.core.context import DECIDE_SCOPE, ActorContext, EditorDecision
 from app.core.errors import Forbidden, ValidationFailure
 from app.schemas.auth import CredentialCreate
 from app.schemas.cards import TicketWaitClear
-from app.schemas.loops import (
-    ApprovalRequest,
-    HumanConfirmation,
-    ImplementationAcceptance,
-    LoopCancel,
-    QaDecision,
-    ScopeResetRequest,
-)
+from app.schemas.loop_documents import ApprovalRequest, ScopeResetRequest
+from app.schemas.loop_plans import HumanConfirmation
+from app.schemas.loop_qa import ImplementationAcceptance, QaDecision
+from app.schemas.loops import LoopCancel
 from app.services.decision_requests import approval_marks
 from tests.unit import test_auth_service as accounts
 from tests.unit import test_loop_document_service as documents

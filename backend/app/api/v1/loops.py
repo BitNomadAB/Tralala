@@ -9,35 +9,43 @@ from pydantic import JsonValue
 
 from ...schemas.briefs import BriefWrite
 from ...schemas.envelope import Envelope, OpenObject
-from ...schemas.loop_overview import LoopOverviewOut
-from ...schemas.loops import (
+from ...schemas.loop_documents import (
     ApprovalOut,
     ApprovalRequest,
-    BulkHumanConfirmation,
-    BulkHumanConfirmationOut,
     CandidateSubmission,
     DocumentListOut,
+    InfoRevisionWrite,
+    ScopeResetOut,
+    ScopeResetRequest,
+)
+from ...schemas.loop_generation import (
     GenerationRequest,
     GenerationRunOut,
-    HumanConfirmation,
-    ImplementationAcceptance,
-    InfoRevisionWrite,
     LoopAgentPreferencesOut,
     LoopAgentPreferencesUpdate,
+)
+from ...schemas.loop_overview import LoopOverviewOut
+from ...schemas.loop_plans import (
+    BulkHumanConfirmation,
+    BulkHumanConfirmationOut,
+    HumanConfirmation,
+    PlanOut,
+    ReadinessOut,
+)
+from ...schemas.loop_qa import (
+    ImplementationAcceptance,
+    QaCycleOut,
+    QaDecision,
+    QaInstructions,
+    QaResultSubmission,
+)
+from ...schemas.loops import (
     LoopCancel,
     LoopContextOut,
     LoopCreate,
     LoopOut,
     LoopSummariesOut,
     LoopUpdate,
-    PlanOut,
-    QaCycleOut,
-    QaDecision,
-    QaInstructions,
-    QaResultSubmission,
-    ReadinessOut,
-    ScopeResetOut,
-    ScopeResetRequest,
 )
 from ...schemas.waiting_loops import WaitingLoopsOut
 from ...services.agent_tools_documents import loop_overview

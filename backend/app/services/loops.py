@@ -33,15 +33,8 @@ from ..core.identifiers import new_uuid
 from ..db.generated.board import CardsRow, ListsRow, LoopsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.loops import LoopChanges
-from ..schemas.loops import (
-    DOCUMENT_KINDS,
-    EXECUTION_POLICIES,
-    BulkHumanConfirmation,
-    HumanConfirmation,
-    LoopCancel,
-    LoopCreate,
-    LoopUpdate,
-)
+from ..schemas.loop_plans import BulkHumanConfirmation, HumanConfirmation
+from ..schemas.loops import DOCUMENT_KINDS, EXECUTION_POLICIES, LoopCancel, LoopCreate, LoopUpdate
 from . import idempotency
 from .activity import activity_entry
 from .boards import board_default_execution_policy, board_status, board_workflow_mode

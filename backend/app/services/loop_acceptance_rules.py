@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from ..core.context import ActorContext
 from ..core.errors import Forbidden
-from ..schemas.loops import ImplementationAcceptance
+from ..schemas.loop_qa import ImplementationAcceptance
 
 ACCEPTING = "Accepting implementation as complete"
 FINALIZING = "Finalizing a Loop"

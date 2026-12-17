@@ -63,7 +63,9 @@ from ..core.dates import iso_utc
 from ..core.errors import ApiError, ValidationFailure
 from ..core.identifiers import canonical_board_id
 from ..schemas.cards import TicketWaitClear
-from ..schemas.loops import ApprovalRequest, HumanConfirmation, ImplementationAcceptance
+from ..schemas.loop_documents import ApprovalRequest
+from ..schemas.loop_plans import HumanConfirmation
+from ..schemas.loop_qa import ImplementationAcceptance
 from .agent_tools_args import required_text, text_or_none
 from .agent_tools_decide import (
     FORM_RULE,

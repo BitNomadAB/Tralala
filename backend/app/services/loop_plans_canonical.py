@@ -10,7 +10,7 @@ import hashlib
 import json
 from typing import TypedDict
 
-from ..schemas.loops import PlanPhase, PlanTicket
+from ..schemas.loop_documents import PlanPhase, PlanTicket
 
 # --- the canonical plan --------------------------------------------------------------------------
 

@@ -35,7 +35,7 @@ from ..db.generated.registry import AgentsRow, BoardsRow
 from ..repositories.board import BoardUnitOfWork
 from ..repositories.errors import ConstraintViolationError
 from ..repositories.registry import RegistryUnitOfWork
-from ..schemas.loops import GenerationRequest
+from ..schemas.loop_generation import GenerationRequest
 from . import runtime
 from .board_reference import PromptMaterial, current_material
 from .boards import board_workflow_mode

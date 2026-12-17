@@ -30,7 +30,7 @@ from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.board_files import AttachmentFiles
 from ..repositories.loop_history import ArtifactSummary, HistoryQuery
 from ..repositories.search import FullTextIndex
-from ..schemas.loops import LegacyImportRequest
+from ..schemas.loop_history import LegacyImportRequest
 from .activity import activity_entry
 from .attachments import attachment_path
 from .decision_requests import with_asked_through

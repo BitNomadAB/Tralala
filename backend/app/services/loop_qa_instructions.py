@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from ..core.context import ActorContext
 from ..db.generated.board import LoopQaCyclesRow, LoopsRow
 from ..repositories.board import BoardRepositories
-from ..schemas.loops import QaInstructions
+from ..schemas.loop_qa import QaInstructions
 from .loop_qa_cycles import Entry, delivery_baseline, ensure_qa_cycle
 from .loop_qa_render import render_qa_ai, render_qa_human, render_qa_task
 

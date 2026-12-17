@@ -38,12 +38,9 @@ from pydantic import JsonValue
 from ..core.context import ActorContext
 from ..core.errors import ValidationFailure
 from ..schemas.cards import TicketWaitClear
-from ..schemas.loops import (
-    ApprovalRequest,
-    BulkHumanConfirmation,
-    HumanConfirmation,
-    ImplementationAcceptance,
-)
+from ..schemas.loop_documents import ApprovalRequest
+from ..schemas.loop_plans import BulkHumanConfirmation, HumanConfirmation
+from ..schemas.loop_qa import ImplementationAcceptance
 from ..schemas.poc_decisions import PocDecisionAnswerCreate
 from .agent_tools_args import required_text, text_or_none
 from .agent_tools_discussions import validated

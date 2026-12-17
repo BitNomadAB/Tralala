@@ -25,7 +25,8 @@ from app.core.errors import Conflict, Forbidden, ValidationFailure, VersionConfl
 from app.db.generated.board import CARDS_COLUMNS, CardsRow, LabelsRow
 from app.repositories.cards import CardCounts
 from app.schemas.cards import CardCreate, TicketWaitClear, TicketWaitSet, TicketWorkplaceUpdate
-from app.schemas.loops import HumanConfirmation, PlanPayload
+from app.schemas.loop_documents import PlanPayload
+from app.schemas.loop_plans import HumanConfirmation
 from app.services.agent_tools import (
     ToolResult,
     allowed_actions,

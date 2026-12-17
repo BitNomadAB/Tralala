@@ -16,7 +16,9 @@ from app.schemas.auth import CredentialCreate, LoginRequest
 from app.schemas.boards import BoardCreate
 from app.schemas.cards import CardCreate, CardUpdate
 from app.schemas.common import OutModel, StrictModel
-from app.schemas.loops import AnalysisPayload, GenerationRequest, QaInstructions
+from app.schemas.loop_documents import AnalysisPayload
+from app.schemas.loop_generation import GenerationRequest
+from app.schemas.loop_qa import QaInstructions
 
 # Response shapes that are neither requests nor `OutModel`s; nothing parses a request with them.
 RESPONSE_SHAPES = {"Envelope", "ErrorBody", "ErrorEnvelope"}

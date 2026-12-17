@@ -24,7 +24,9 @@ from pydantic import JsonValue
 from ..core.context import ActorContext
 from ..core.errors import ApiError, NotFound, ValidationFailure, VersionConflict
 from ..schemas.cards import CardMove, CardUpdate
-from ..schemas.loops import GenerationRequest, InfoRevisionWrite, LoopCreate
+from ..schemas.loop_documents import InfoRevisionWrite
+from ..schemas.loop_generation import GenerationRequest
+from ..schemas.loops import LoopCreate
 from .agent_tools_args import required_text, text_or_none
 from .agent_tools_read import (
     ToolArguments,

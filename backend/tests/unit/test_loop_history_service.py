@@ -17,7 +17,7 @@ from pydantic import TypeAdapter
 from app.core.context import ActorContext
 from app.core.errors import Conflict, Forbidden, NotFound
 from app.db.generated.board import AttachmentsRow, CommentsRow, LoopNotesRow
-from app.schemas.loops import HistorySummary, LegacyImportRequest
+from app.schemas.loop_history import HistorySummary, LegacyImportRequest
 from app.schemas.subresources import CommentCreate
 from app.services.comments import CommentService
 from app.services.loop_history import (

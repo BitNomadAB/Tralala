@@ -8,7 +8,7 @@ from pydantic import JsonValue, ValidationError
 
 from app.core.errors import ValidationFailure
 from app.schemas.briefs import HumanBrief, RoadmapBrief
-from app.schemas.loops import AnalysisPayload
+from app.schemas.loop_documents import AnalysisPayload
 from app.services.loop_documents_human import (
     brief_coverage_missing,
     brief_finding_ids,

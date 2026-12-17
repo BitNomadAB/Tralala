@@ -23,7 +23,7 @@ from app.api.llms_documents import tools_md
 from app.core.config import Settings
 from app.core.errors import ValidationFailure
 from app.db.generated.board import LoopPlanItemsRow
-from app.schemas.loops import PlanTicket
+from app.schemas.loop_documents import PlanTicket
 from app.services.agent_tools import tool_catalog
 from app.services.loop_generation_ask import FACE_REPAIR, MAX_REPAIRS, repair_step
 from app.services.loop_generation_prompts import (

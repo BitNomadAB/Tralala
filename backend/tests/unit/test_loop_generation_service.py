@@ -23,13 +23,9 @@ from app.db.generated.board import LoopDocumentsRow, LoopGenerationRunsRow, Loop
 from app.db.generated.registry import AgentsRow, BoardsRow
 from app.repositories.board import BoardRepositories
 from app.schemas.briefs import HumanBrief, HumanBriefWriter, RoadmapBrief
-from app.schemas.loops import (
-    AnalysisPayload,
-    CandidateSubmission,
-    GenerationRequest,
-    PlanPayload,
-    QaInstructions,
-)
+from app.schemas.loop_documents import AnalysisPayload, CandidateSubmission, PlanPayload
+from app.schemas.loop_generation import GenerationRequest
+from app.schemas.loop_qa import QaInstructions
 from app.services.agents import EffectiveRole
 from app.services.idempotency import request_fingerprint
 from app.services.loop_documents import LoopDocumentService

@@ -15,8 +15,8 @@ from pydantic import JsonValue, ValidationError
 from app.core.context import DECIDE_SCOPE, ActorContext, EditorDecision
 from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailure, VersionConflict
 from app.db.generated.board import PocDecisionsRow
-from app.schemas.loops import (
-    GenerationRequest,
+from app.schemas.loop_generation import GenerationRequest
+from app.schemas.loop_qa import (
     ImplementationAcceptance,
     QaDecision,
     QaInstructions,

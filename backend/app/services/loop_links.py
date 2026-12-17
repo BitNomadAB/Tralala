@@ -19,7 +19,8 @@ from ..core.context import ActorContext
 from ..core.errors import ServiceUnavailable
 from ..db.generated.board import LoopsRow
 from ..repositories.board import BoardRepositories
-from ..schemas.loops import GenerationRequest, QaInstructions
+from ..schemas.loop_generation import GenerationRequest
+from ..schemas.loop_qa import QaInstructions
 from .loop_documents_views import HumanViewStart
 
 

@@ -21,7 +21,8 @@ from app.api.mcp import tool_list
 from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import Conflict, Forbidden, ValidationFailure, VersionConflict
-from app.schemas.loops import CRITERION_MAX_CHARS, ApprovalRequest, InfoRevisionWrite, PlanPayload
+from app.schemas.loop_documents import ApprovalRequest, InfoRevisionWrite, PlanPayload
+from app.schemas.loops import CRITERION_MAX_CHARS
 from app.services.agent_tools import (
     ToolResult,
     map_plan_ids,

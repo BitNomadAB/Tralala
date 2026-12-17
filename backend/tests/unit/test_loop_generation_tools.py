@@ -21,7 +21,7 @@ from pydantic import JsonValue
 
 from app.db.generated.board import LoopGenerationRunsRow
 from app.db.generated.registry import AgentsRow
-from app.schemas.loops import GenerationRequest
+from app.schemas.loop_generation import GenerationRequest
 from app.services.loop_documents import LoopDocumentService
 from app.services.loop_generation import LoopGenerationService
 from app.services.loop_generation_ask import repair_step

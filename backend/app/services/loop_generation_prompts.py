@@ -25,7 +25,8 @@ from ..schemas.briefs import (
     HumanBriefWriter,
     RoadmapBrief,
 )
-from ..schemas.loops import AnalysisPayload, PlanPayload, QaInstructions
+from ..schemas.loop_documents import AnalysisPayload, PlanPayload
+from ..schemas.loop_qa import QaInstructions
 from .board_reference import material_block
 from .loop_documents_human import BRIEF_FINDING_CATEGORIES
 from .loop_documents_human_limits import SIGN_QUESTION_EXAMPLE

@@ -18,7 +18,7 @@ from ..core.errors import Conflict, ValidationFailure, VersionConflict
 from ..db.generated.board import LoopsRow
 from ..repositories.board import BoardRepositories
 from ..schemas.briefs import HumanBrief, RoadmapBrief
-from ..schemas.loops import AnalysisPayload, CandidateSubmission, PlanPayload
+from ..schemas.loop_documents import AnalysisPayload, CandidateSubmission, PlanPayload
 from .loop_documents_human import MATERIAL_FINDING_CATEGORIES, store_brief
 from .loop_documents_render import (
     render_analysis,

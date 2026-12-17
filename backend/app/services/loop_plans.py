@@ -37,7 +37,7 @@ from ..db.generated.board import (
 )
 from ..repositories.board import BoardRepositories
 from ..repositories.loop_plans import PlannedItem
-from ..schemas.loops import PlanPayload
+from ..schemas.loop_documents import PlanPayload
 from .activity import activity_entry
 from .cards_writes import known_label_ids
 from .decision_requests import with_asked_through

@@ -8,7 +8,7 @@ from __future__ import annotations
 import uuid
 
 from ..core.errors import ValidationFailure
-from ..schemas.loops import PlanPayload, PlanTicket
+from ..schemas.loop_documents import PlanPayload, PlanTicket
 
 # --- validation ----------------------------------------------------------------------------------
 

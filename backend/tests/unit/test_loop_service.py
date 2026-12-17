@@ -22,14 +22,12 @@ from app.db.generated.board import (
     IdempotencyRecordsRow,
     LoopsRow,
 )
-from app.schemas.loops import (
+from app.schemas.loop_plans import (
     BulkHumanConfirmation,
     BulkHumanConfirmationOut,
     HumanConfirmation,
-    LoopCancel,
-    LoopCreate,
-    LoopUpdate,
 )
+from app.schemas.loops import LoopCancel, LoopCreate, LoopUpdate
 from app.services.cards import CardService
 from app.services.decision_requests import open_questions
 from app.services.loops import (

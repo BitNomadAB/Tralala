@@ -30,8 +30,8 @@ from ..core.identifiers import new_uuid
 from ..db.generated.board import LoopApprovalsRow, LoopQaCyclesRow, LoopQaResultsRow, LoopsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.poc_decisions import PocDecisionAnswer
-from ..schemas.loops import (
-    GenerationRequest,
+from ..schemas.loop_generation import GenerationRequest
+from ..schemas.loop_qa import (
     ImplementationAcceptance,
     QaDecision,
     QaInstructions,

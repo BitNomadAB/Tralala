@@ -12,7 +12,7 @@ from pydantic import JsonValue
 
 from app.core.errors import ValidationFailure
 from app.schemas.briefs import HumanBrief
-from app.schemas.loops import AnalysisPayload
+from app.schemas.loop_documents import AnalysisPayload
 from app.services.loop_documents_human import check_analysis_brief, render_brief
 from app.services.loop_documents_human_limits import (
     SIGN_QUESTION_EXAMPLE,

@@ -30,15 +30,15 @@ from ..core.identifiers import new_uuid
 from ..db.generated.board import LoopApprovalsRow, LoopDocumentsRow, LoopsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..schemas.briefs import BriefWrite, HumanBrief, HumanBriefWriter, RoadmapBrief
-from ..schemas.loops import (
+from ..schemas.loop_documents import (
     AnalysisPayload,
     ApprovalRequest,
     CandidateSubmission,
     InfoRevisionWrite,
     PlanPayload,
-    QaInstructions,
     ScopeResetRequest,
 )
+from ..schemas.loop_qa import QaInstructions
 from .boards import board_workflow_mode
 from .decision_requests import approval_marks
 from .lists import BoardChecks

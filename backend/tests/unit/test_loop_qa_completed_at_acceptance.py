@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from app.core.context import DECIDE_SCOPE, ActorContext, EditorDecision
 from app.core.errors import Conflict, Forbidden
-from app.schemas.loops import ImplementationAcceptance
+from app.schemas.loop_qa import ImplementationAcceptance
 from app.services.loop_qa import LoopQaService
 from app.services.plan_views import OpenDeliveryTicket
 from tests.unit.fakes.board import BOARD_ID, BoardState, card_row, list_row

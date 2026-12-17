@@ -19,14 +19,9 @@ from app.db.generated.board import (
 )
 from app.repositories.loop_history import ArtifactSummary
 from app.schemas.common import DeclaredOutModel
-from app.schemas.loops import (
-    GenerationRunOut,
-    HistoryArtifactOut,
-    HistoryDetail,
-    HistorySummary,
-    QaCycleOut,
-    QaResultOut,
-)
+from app.schemas.loop_generation import GenerationRunOut
+from app.schemas.loop_history import HistoryArtifactOut, HistoryDetail, HistorySummary
+from app.schemas.loop_qa import QaCycleOut, QaResultOut
 from app.schemas.subresources import CommentMentionOut
 from app.services.loop_generation_runs import GenerationRunEntry, serialize_run
 from app.services.loop_history import (

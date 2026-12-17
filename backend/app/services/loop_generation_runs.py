@@ -25,7 +25,8 @@ from ..core.context import ActorContext
 from ..db.generated.board import LoopGenerationRunsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..schemas.briefs import HumanBrief, RoadmapBrief
-from ..schemas.loops import AnalysisPayload, PlanPayload, QaInstructions
+from ..schemas.loop_documents import AnalysisPayload, PlanPayload
+from ..schemas.loop_qa import QaInstructions
 from .boards import board_workflow_mode
 from .idempotency import request_fingerprint
 from .loop_documents import LoopDocumentService

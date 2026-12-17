@@ -29,7 +29,7 @@ from typing import TypedDict
 from pydantic import JsonValue
 
 from ..core.errors import ValidationFailure
-from ..schemas.loops import PlanPayload
+from ..schemas.loop_documents import PlanPayload
 from .plain_text import ALLOWED_WORDS, code_symbol, plain_rules, sentence_count, word_count
 
 FACE_MAX_SUMMARY_WORDS = 20

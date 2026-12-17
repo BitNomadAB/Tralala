@@ -10,7 +10,7 @@ import hashlib
 import json
 
 from ..schemas.briefs import HumanBrief, RoadmapBrief
-from ..schemas.loops import AnalysisPayload
+from ..schemas.loop_documents import AnalysisPayload
 from .loop_plans import CanonicalPlan
 
 

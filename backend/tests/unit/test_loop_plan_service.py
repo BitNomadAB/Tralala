@@ -21,7 +21,7 @@ from app.core.context import ActorContext
 from app.core.errors import Conflict, NotFound, ValidationFailure
 from app.db.generated.board import LoopDependenciesRow, LoopPlanItemsRow, LoopsRow
 from app.repositories.loop_plans import PlannedItem
-from app.schemas.loops import PlanPayload, PlanPhase, PlanTicket
+from app.schemas.loop_documents import PlanPayload, PlanPhase, PlanTicket
 from app.services.loop_plans import (
     LoopPlanService,
     Prerequisites,

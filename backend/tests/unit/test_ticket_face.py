@@ -11,7 +11,7 @@ import pytest
 from pydantic import JsonValue
 
 from app.core.errors import ValidationFailure
-from app.schemas.loops import PlanPayload
+from app.schemas.loop_documents import PlanPayload
 from app.services.ticket_face import (
     FACE_ALLOWED_WORDS,
     FACE_INVALID,

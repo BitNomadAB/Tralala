@@ -13,7 +13,8 @@ from dataclasses import dataclass, field
 from app.core.context import ActorContext
 from app.db.generated.board import LoopsRow
 from app.repositories.board import BoardRepositories
-from app.schemas.loops import GenerationRequest, QaInstructions
+from app.schemas.loop_generation import GenerationRequest
+from app.schemas.loop_qa import QaInstructions
 from app.services.loop_documents_views import HumanViewStart
 from app.services.loop_links import LoopWorkflowLinks
 

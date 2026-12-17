@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request
 
 from ...schemas.envelope import Envelope
-from ...schemas.loops import NoteOut, NotePageOut, NoteWrite
+from ...schemas.loop_notes import NoteOut, NotePageOut, NoteWrite
 from ..deps import RequestContext, get_context, ok
 
 router = APIRouter(tags=["loops"])

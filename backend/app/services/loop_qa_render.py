@@ -6,7 +6,7 @@ scenario in the other. Pure functions: nothing here reads or writes a board.
 
 from __future__ import annotations
 
-from ..schemas.loops import QaInstructions
+from ..schemas.loop_qa import QaInstructions
 
 
 def render_qa_ai(instructions: QaInstructions) -> str:

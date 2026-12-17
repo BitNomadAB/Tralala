@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request
 
 from ...schemas.envelope import Envelope
-from ...schemas.loops import HistoryDetail, HistorySummary, LegacyImportRequest
+from ...schemas.loop_history import HistoryDetail, HistorySummary, LegacyImportRequest
 from ..deps import RequestContext, get_context, ok
 
 router = APIRouter(tags=["history"])

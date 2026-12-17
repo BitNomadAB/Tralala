@@ -19,7 +19,7 @@ from ..core.errors import Conflict, ValidationFailure
 from ..db.generated.board import LoopApprovalsRow, LoopDocumentsRow
 from ..repositories.board import BoardRepositories
 from ..repositories.loops import ApprovalColumn
-from ..schemas.loops import ApprovalRequest, ScopeResetRequest
+from ..schemas.loop_documents import ApprovalRequest, ScopeResetRequest
 from .decision_outcomes import AskedDecision
 from .decision_requests import open_questions, with_asked_through
 from .loop_documents_revisions import (

@@ -20,7 +20,7 @@ from app.core.context import DECIDE_SCOPE, ActorContext
 from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailure, VersionConflict
 from app.db.generated.board import LoopGenerationRunsRow, LoopsRow
 from app.schemas.briefs import BriefWrite, HumanBrief, RoadmapBrief
-from app.schemas.loops import (
+from app.schemas.loop_documents import (
     AnalysisPayload,
     ApprovalRequest,
     CandidateSubmission,
