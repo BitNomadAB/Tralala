@@ -7,6 +7,7 @@ import {
   Moon,
   MonitorSmartphone,
 } from "lucide-react";
+import { useRef } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { QuietPlaceholder, SkeletonLine } from "@/components/ui/placeholder";
@@ -18,6 +19,7 @@ import type { ThemeMode } from "@/themes/theme";
 import { useTheme } from "@/themes/useTheme";
 import { PagePending } from "./PagePending";
 import { RefreshButton } from "./RefreshButton";
+import { useHeaderHeight } from "./useHeaderHeight";
 
 /** Each mode's label and icon, and the mode the toggle switches to next. */
 const themeOptions: Record<ThemeMode, { label: string; Icon: typeof Sun; next: ThemeMode }> = {
@@ -35,6 +37,8 @@ export function AppLayout({ pending = false }: { pending?: boolean | undefined }
   const { actor, logout } = useAuth();
   const { mode, setMode } = useTheme();
   const navigate = useNavigate();
+  const header = useRef<HTMLElement>(null);
+  useHeaderHeight(header);
 
   const nextMode = themeOptions[mode].next;
   const nextTheme = themeOptions[nextMode];
@@ -64,13 +68,16 @@ export function AppLayout({ pending = false }: { pending?: boolean | undefined }
       </a>
       {/* Sticky only in a window tall enough to spare it: at 400% zoom a header that stays on
           top would cover what the focus is on (WCAG 2.4.11). Narrow, its rows wrap (1.4.10). */}
-      <header className="top-0 z-30 border-b border-[var(--border)] bg-[color-mix(in_srgb,var(--background)_88%,transparent)] backdrop-blur [@media(min-height:36rem)]:sticky">
+      <header
+        ref={header}
+        className="top-0 z-30 border-b border-[var(--border)] bg-[color-mix(in_srgb,var(--background)_88%,transparent)] backdrop-blur [@media(min-height:36rem)]:sticky"
+      >
         <div className="mx-auto flex min-h-14 w-full max-w-[1600px] flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2">
           <NavLink to="/" className="flex items-center gap-2 text-sm">
             <TralalaLogo className="h-7" />
             <span className="text-sm font-semibold text-[var(--foreground)]">Tralala</span>
           </NavLink>
-          <nav className="flex flex-wrap items-center gap-1 text-sm">
+          <nav aria-label="Main" className="flex flex-wrap items-center gap-1 text-sm">
             <NavLink
               to="/"
               end

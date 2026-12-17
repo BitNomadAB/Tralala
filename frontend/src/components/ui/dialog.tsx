@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { useFocusReturn } from "./useFocusReturn";
+import { useDismissStayingToast } from "./useToast";
 
 export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;
@@ -26,12 +27,16 @@ export function DialogContent({
   onCloseAutoFocus?: ((event: Event) => void) | undefined;
 }) {
   const focusReturn = useFocusReturn(onOpenAutoFocus, onCloseAutoFocus);
+  const dismissToast = useDismissStayingToast();
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm" />
       <DialogPrimitive.Content
         onOpenAutoFocus={focusReturn.onOpenAutoFocus}
         onCloseAutoFocus={focusReturn.onCloseAutoFocus}
+        onEscapeKeyDown={(event) => {
+          if (dismissToast()) event.preventDefault();
+        }}
         className={cn(
           "fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[min(680px,94vw)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl scrollbar-thin",
           className,
@@ -68,7 +73,9 @@ export const DialogTitle = DialogPrimitive.Title;
  * the dialog with a `DialogTitle`. Escape closes it, except while the focus sits in something that
  * takes Escape itself (an open listbox, or an element marked `data-keeps-escape`, such as a field
  * being edited inline): Radix listens on the document before the field sees the key, so without
- * this one Escape would close the menu and the whole dialog at once.
+ * this one Escape would close the menu and the whole dialog at once. Next, while a toast that
+ * stays (an error, or one with an action) is over the dialog, Escape dismisses the newest such
+ * toast instead, as `DialogContent` does: the focus trap keeps the keyboard from its Dismiss.
  *
  * A modal Radix dialog gives the focus back only to its own `DialogTrigger`. This one gives it back
  * to what had focus when it opened (`useFocusReturn`); a caller whose opener may be gone by then
@@ -89,6 +96,7 @@ export function DialogFrame({
     event.preventDefault();
     target.focus();
   });
+  const dismissToast = useDismissStayingToast();
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm" />
@@ -97,7 +105,7 @@ export function DialogFrame({
         onOpenAutoFocus={focusReturn.onOpenAutoFocus}
         onCloseAutoFocus={focusReturn.onCloseAutoFocus}
         onEscapeKeyDown={(event) => {
-          if (keepsEscape(event.target)) event.preventDefault();
+          if (keepsEscape(event.target) || dismissToast()) event.preventDefault();
         }}
         className={cn(
           "fixed z-50 overflow-hidden border border-[var(--border)] bg-[var(--background)] shadow-2xl",

@@ -456,6 +456,13 @@ provider should see, point the board's agents at a model on your own network.
 - API responses carry `Cache-Control: no-store`, `nosniff`, `X-Frame-Options: DENY` and
   `Referrer-Policy: no-referrer`; the web tier adds a CSP that forbids inline scripts. Neither tier
   advertises its product or version.
+- Every answer of the backend application, an error included, carries
+  `X-Robots-Tag: noindex, nofollow` (only what the server process answers before the application
+  sees a request, such as a request it cannot parse, does not); the web tier sets the same header
+  on what it serves and on everything it passes on, and the page shell carries the same as a
+  robots meta. So an installation reachable from the internet is not listed
+  by a search engine: not its sign-in page, its API documentation or its guide for AI clients.
+  There is no setting for it; `/robots.txt` stays the backend's `404`.
 - An unknown request field is rejected (`422`), so a typo cannot silently change behaviour.
 
 ## The installation's log

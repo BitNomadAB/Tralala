@@ -27,12 +27,14 @@
 	encode zstd gzip
 
 	# One policy for the whole origin. A proxied response keeps the backend's own headers, and a
-	# static file gets the same ones instead of none.
+	# static file gets the same ones instead of none. X-Robots-Tag keeps the installation out of
+	# search results: the shell, the licence files and everything the backend answers.
 	header {
 		-Server
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "no-referrer"
+		X-Robots-Tag "noindex, nofollow"
 		Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'"
 	}
 

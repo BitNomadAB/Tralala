@@ -25,7 +25,7 @@ export function GenerationRunPanel({ scope, run, onDismiss }: RunPanelProps) {
  */
 export function GenerationRunAside({ scope, run, onDismiss }: RunPanelProps) {
   return (
-    <aside className="sticky top-20 hidden self-start 2xl:block">
+    <aside aria-label="Run steps" className="sticky top-20 hidden self-start 2xl:block">
       <RunPhases purpose={runPurpose(scope, run)} run={run} onDismiss={onDismiss} />
     </aside>
   );

@@ -73,13 +73,17 @@ function LoopRow({
   return (
     <li className="relative flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 transition-colors hover:bg-[var(--surface-raised)]">
       {selectable ? (
-        <input
-          type="checkbox"
-          aria-label={`Select ${loop.name} for bulk close`}
-          className="relative z-10 h-4 w-4 accent-[var(--primary)]"
-          checked={selected}
-          onChange={onToggleSelect}
-        />
+        // The label is the target, 32 px over the row's link (WCAG 2.5.8): a press that misses
+        // the box selects the Loop instead of opening it. Its negative margin keeps the row's layout.
+        <label className="relative z-10 -m-2 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center">
+          <input
+            type="checkbox"
+            aria-label={`Select ${loop.name} for bulk close`}
+            className="h-4 w-4 accent-[var(--primary)]"
+            checked={selected}
+            onChange={onToggleSelect}
+          />
+        </label>
       ) : null}
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
