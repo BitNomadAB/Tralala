@@ -622,6 +622,19 @@ class RunService:
                     # again, of them, once the run is read again.
                     continue
                 if cause is not None:
+                    # The ending is written only while the one who was asked about still stands
+                    # behind the run. A resume names who stands behind it inside its own write,
+                    # so the two writes see each other: resumed by someone else since, the run
+                    # is not ended for the first one, and the question is asked again of them.
+                    if not self._finish(
+                        board_id,
+                        discussion_id,
+                        run_id,
+                        "stopped",
+                        ACCESS_ENDED,
+                        still=lambda behind=behind: self._who_stands_behind(run_id) is behind,
+                    ):
+                        continue
                     logger.info(
                         "discussion_run_access_ended",
                         extra={
@@ -632,7 +645,6 @@ class RunService:
                             "cause": cause,
                         },
                     )
-                    self._finish(board_id, discussion_id, run_id, "stopped", ACCESS_ENDED)
                     break
                 outcome = self.engine.run_round(
                     board_id,
@@ -696,9 +708,15 @@ class RunService:
         reason: str | None,
         *,
         error: str | None = None,
-    ) -> None:
+        still: Callable[[], bool] | None = None,
+    ) -> bool:
+        """End the run, or note that it stays paused. ``still`` is asked inside the write, after
+        every write that came before it: when it says no, nothing is written and the answer is
+        False."""
         now = self._clock()
         with self.store.writer(board_id) as repos:
+            if still is not None and not still():
+                return False
             published = finish_run(
                 repos,
                 discussion_id,
@@ -712,6 +730,7 @@ class RunService:
                 error=error,
             )
         self._publish(board_id, *published)
+        return True
 
     def _fail(self, board_id: str, discussion_id: str, run_id: str, error: str) -> None:
         """Fail a run that has rounds ahead of it. One that is over already (a person stopped

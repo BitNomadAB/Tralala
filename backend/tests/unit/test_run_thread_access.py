@@ -36,7 +36,13 @@ from app.services import runs as runs_module
 from app.services.board_work import BoardReach
 from app.services.discussion_privacy import NOT_FOUND
 from app.services.discussion_route_access import ROUTED_ELSEWHERE
-from app.services.events import RUN_FINISHED, Event, EventService
+from app.services.events import (
+    CONSENSUS_PROPOSED,
+    RUN_FINISHED,
+    STATUS_CHANGED,
+    Event,
+    EventService,
+)
 from app.services.orchestrator import RoundOutcome
 from app.services.runs import ACCESS_ENDED, WRITE_SCOPE, RunService, Standing, ThreadWriteReach
 from tests.unit.fakes.board import BoardState, FakeBoardChecks
@@ -173,6 +179,32 @@ class Unserved(RunService):
     @property
     def behind(self) -> set[str]:
         return set(self._behind)
+
+    def close_the_pool(self) -> None:
+        """The workers are told to stop while the service still holds them: asking for a worker
+        is refused from now on."""
+        executor = self._executor
+        assert executor is not None
+        executor.shutdown()
+
+
+@dataclass
+class WatchedWrites:
+    """The board store, in which ``before`` runs each time a write opens: what another request
+    committed just before that write began."""
+
+    inner: BoardUnitOfWork
+    before: Callable[[], None]
+
+    def exists(self, board_id: str) -> bool:
+        return self.inner.exists(board_id)
+
+    def reader(self, board_id: str) -> AbstractContextManager[BoardRepositories]:
+        return self.inner.reader(board_id)
+
+    def writer(self, board_id: str) -> AbstractContextManager[BoardRepositories]:
+        self.before()
+        return self.inner.writer(board_id)
 
 
 @dataclass
@@ -776,6 +808,31 @@ def test_a_run_no_worker_can_be_asked_for_is_let_go(settings: Settings) -> None:
     assert (runs.claimed, runs.behind) == (set(), set())
 
 
+def test_a_resumed_run_whose_worker_is_refused_is_let_go(settings: Settings) -> None:
+    """The workers were told to stop just as a paused run is resumed: the resume is committed,
+    asking for a worker is refused, and the run is left with no claim and nobody behind it."""
+    w, thread_id = routed_scene(settings)
+    state_of(w).runs["run-1"] = stored_run(thread_id, status="paused")
+    runs = Unserved(
+        RunSettings(),
+        FakeBoardChecks(),
+        Rounds(),
+        w.runs.store,
+        write_reach=w.discussions.write_reach,
+        standing=stands,
+        clock=lambda: NOW,
+        new_id=RunIds(),
+    )
+    runs.close_the_pool()
+
+    with pytest.raises(RuntimeError):
+        runs.resume(PERSON, GLOBAL, thread_id, "run-1")
+
+    assert state_of(w).runs["run-1"].status == "running"
+    assert (runs.claimed, runs.behind) == (set(), set())
+    runs.shutdown()
+
+
 # --- an ending that a pause came too late for -----------------------------------------------------
 
 
@@ -830,6 +887,20 @@ def keeping_history(runs: InlineRuns, w: World) -> InlineRuns:
     return runs
 
 
+def told_of_the_round(w: World, run_id: str) -> list[str]:
+    """What the thread's history tells of the run's rounds beyond the round itself: a new status
+    of the thread, and an agreement proposed."""
+    told: list[str] = []
+    for row in state_of(w).discussion_events:
+        payload = json.loads(row.payload_json)
+        if payload.get("run_id") != run_id:
+            continue
+        of_a_round = row.type == STATUS_CHANGED and "round_number" in payload
+        if row.type == CONSENSUS_PROPOSED or of_a_round:
+            told.append(row.type)
+    return told
+
+
 def told_finished(w: World, run_id: str) -> list[str]:
     """The endings the thread's history tells of the run, in order."""
     told: list[str] = []
@@ -870,6 +941,21 @@ def test_a_round_that_arrives_after_a_stop_leaves_the_thread_as_it_is_by_then(
     assert (thread.round_count, run.rounds_completed) == (1, 1)
     assert state.outcomes == []
     assert told_finished(w, str(summary["run_id"])) == ["stopped"]
+    assert told_of_the_round(w, str(summary["run_id"])) == []
+
+
+def test_a_round_of_a_run_that_goes_on_tells_the_threads_status_and_the_agreement(
+    settings: Settings,
+) -> None:
+    """The same round with nothing in its way: the history tells both."""
+    w, thread_id = routed_scene(settings)
+    runs = keeping_history(
+        run_service(w.runs.store, Rounds(agreed=frozenset({1})), w.discussions.write_reach), w
+    )
+
+    summary = runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+
+    assert told_of_the_round(w, str(summary["run_id"])) == [STATUS_CHANGED, CONSENSUS_PROPOSED]
 
 
 def test_a_stopped_runs_late_ending_does_not_touch_the_run_that_came_after_it(
@@ -1013,3 +1099,42 @@ def test_a_run_paused_while_access_was_asked_ends_when_that_access_ended(
     assert state_of(w).discussions[thread_id].run_state == "stopped"
     with pytest.raises(Conflict):
         runs.resume(PERSON, GLOBAL, thread_id, paused[0])
+
+
+def test_a_run_someone_else_resumed_before_the_ending_was_written_goes_on_for_them(
+    settings: Settings,
+) -> None:
+    """The key behind the run lost its access and still stood behind it when that was asked.
+    Just before the ending is written, a person pauses and resumes the run: nothing is ended
+    for the key, the question is asked again, of the person, and the run goes on."""
+    w, thread_id = routed_scene(settings)
+    engine = Rounds()
+    ended: list[str] = []
+    took_over: list[str] = []
+    asked: list[str] = []
+
+    def standing(actor: ActorContext, scope: str) -> bool:
+        del scope
+        if actor.actor_id != SHOP_KEY.actor_id:
+            asked.append(actor.actor_id)
+            return True
+        if engine.asked == [1]:
+            ended.append(actor.actor_id)
+        return not ended
+
+    def before() -> None:
+        if ended and not took_over:
+            (run,) = state_of(w).runs.values()
+            took_over.append(run.id)
+            runs.pause(PERSON, GLOBAL, thread_id, run.id)
+            runs.resume(PERSON, GLOBAL, thread_id, run.id)
+
+    store = WatchedWrites(w.runs.store, before)
+    runs = run_service(store, engine, w.discussions.write_reach, standing=standing)
+    summary = runs.start(SHOP_KEY, GLOBAL, thread_id, rounds=3, background=False)
+
+    assert took_over
+    assert engine.asked == [1, 2, 3]
+    assert (summary["run_status"], summary["stop_reason"]) == ("completed", "rounds_completed")
+    assert PERSON.actor_id in asked
+    assert runs.submitted == 0
