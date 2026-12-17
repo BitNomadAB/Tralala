@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 from ..core.context import ActorContext
 from ..core.errors import Forbidden, NotFound
-from .agent_tools_args import text_or_none
+from .agent_tools_args import ToolArguments, ToolResult, text_or_none
 from .agent_tools_attachments import attachment_tools, list_attachments, read_attachment
 from .agent_tools_board_discussions import (
     CLOSE_DISCUSSION_RULE,
@@ -47,6 +47,7 @@ from .agent_tools_board_discussions import (
     reopen_discussion,
     route_discussion,
 )
+from .agent_tools_decision_links import DECISION_LINK_RULE
 from .agent_tools_decisions import ask_person, ask_person_with_input, decision_tools
 from .agent_tools_discussions import OTHERS_WORDS, ask_agents, read_discussion, reply_discussion
 from .agent_tools_documents import document_tools, read_document, read_loop
@@ -77,19 +78,15 @@ from .agent_tools_private_threads import (
     private_thread_tools,
 )
 from .agent_tools_read import (
-    DECISION_LINK_RULE,
     INFORMATION_RULE,
     NOTICES_RULE,
-    REPORT_RULE,
-    ToolArguments,
-    ToolResult,
     _read_board,
     _read_ticket,
-    allowed_actions,
     list_boards,
     search_tickets,
 )
 from .agent_tools_reference import propose_reference_material, reference_tools
+from .agent_tools_reports import REPORT_RULE
 from .agent_tools_schema import (
     NO_INPUT,
     AgentTool,
@@ -102,6 +99,7 @@ from .agent_tools_schema import (
 )
 from .agent_tools_schema import object_schema as _object
 from .agent_tools_schema import string_argument as _string
+from .agent_tools_ticket_view import allowed_actions
 from .agent_tools_tickets import comment_ticket, complete_ticket, create_ticket
 from .agent_tools_work import set_ticket_wait, work_tools
 from .agent_tools_write import (

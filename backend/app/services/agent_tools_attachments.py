@@ -20,9 +20,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol
 
 from ..core.context import ActorContext
-from .agent_tools_args import required_text, whole_number
+from .agent_tools_args import ToolArguments, ToolResult, required_text, whole_number
 from .agent_tools_documents import MAX_START_LINE, PAGE_CHARS, text_page
-from .agent_tools_read import INFORMATION_RULE, ToolArguments, ToolResult
+from .agent_tools_read import INFORMATION_RULE
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
 from .attachments import attachment_summary, is_text
 

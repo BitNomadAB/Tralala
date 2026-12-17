@@ -1,4 +1,4 @@
-"""The worker tools that only read, and the helpers many tool handlers share.
+"""The worker tools that only read: the boards, a board, a Ticket, and Tickets found by words.
 
 The catalogue in ``agent_tools`` declares each tool's name, description, scopes and input schema;
 the handlers here run the read-only entries (``list_boards``, ``read_board``,
@@ -11,49 +11,45 @@ The two listing handlers are public and typed on the attributes of the compositi
 (``BoardListing``, ``TicketSearching``), so a unit test runs them with the real services on the
 typed fakes; the others still take the whole ``Services``.
 
-A key reports on a Ticket it took before it takes another one (``409 report_required``).
-``loop_summaries``, ``list_tickets`` and ``read_ticket`` show the key the Tickets it owes a report
-on under ``unreported`` (``unreported_rows``), and ``next_step`` asks for the reports first
-(``report_first``); ``REPORT_RULE`` is the rule in the one sentence the worker texts give it.
-
-What waits for a person carries ``decision_link``, the address in the web UI where the person
-decides (``decision_links``): ``loop_summaries`` and ``read_loop`` for the Loop's next decision,
-``read_ticket`` for a wait to clear and a person's task to confirm (``ticket_decision_link``),
-``write_analysis`` and ``write_roadmap`` for the document they handed in for review, and the
-refusals a tool meets on a person's decision (``refused_at``). ``tool_decision_link`` builds
-each from the ids the services read, with the address from the composition root
-(``Services.settings.public_url``); ``DECISION_LINK_RULE`` is the sentence the worker texts give it.
+``read_ticket`` shows the key the Tickets it owes a report on under ``unreported``
+(``agent_tools_reports``) and where a person decides what waits for them (``decision_link``,
+``agent_tools_decision_links``); the parts of its answer are built in ``agent_tools_ticket_view``.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Final, Literal, Protocol, TypedDict
 
 from ..core.context import ActorContext
-from ..core.errors import ApiError, NotFound, ValidationFailure
-from ..core.identifiers import canonical_board_id
-from .agent_tools_args import ToolArguments, required_text, text_or_none, whole_number
-from .attachments import attachment_summary
-from .decision_links import Decision, decision_link
+from ..core.errors import NotFound, ValidationFailure
+from .agent_tools_args import (
+    ToolArguments,
+    ToolResult,
+    required_text,
+    text_or_none,
+    whole_number,
+)
+from .agent_tools_reports import unreported_besides
+from .agent_tools_ticket_view import (
+    allowed_actions,
+    person_notes,
+    ticket_attachments,
+    ticket_standing,
+    ticket_task,
+)
 from .find import DirectHit, FindResult, TicketHit, read_text
 from .search import search_engine
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
     from . import Services
-    from .attachments import AttachmentEntry
     from .boards import BoardService
-    from .card_notes import CardNoteEntry
-    from .cards import CardEntry, CardService, UnreportedEntry
+    from .cards import CardEntry, CardService
     from .find import FindService
     from .lists import ListEntry, ListService
     from .loops import LoopEntry, LoopService
-    from .plan_views import Readiness
-    from .poc_decisions_entries import PocDecisionList
     from .search import SearchHit, SearchService
 
-# A tool's answer: an object built from the services' entries, sent back as JSON.
-type ToolResult = dict[str, object]
 
 # The listing tools are the way in, not a report: at most this many boards, and this many hits.
 BOARD_LIST_LIMIT = 100
@@ -64,27 +60,7 @@ MORE_HITS = (
     "or a loop_id. "
 )
 """What ``search_tickets`` says first in ``next_step`` when more Tickets matched than it answers."""
-# read_ticket names a Ticket's newest files; list_attachments names them all.
-TICKET_ATTACHMENTS = 50
 
-# The rule of 409 report_required in one sentence: move_ticket's description, the MCP instructions
-# and /llms/workflow.md give it in these words.
-REPORT_RULE: Final = (
-    "A key that took another Ticket and has not reported on it since, with a comment, a wait or a "
-    "completion, is refused with 409 report_required; moving a Ticket back to the first column "
-    "never is."
-)
-# What next_step says first while the key has Tickets under unreported.
-REPORT_FIRST: Final = (
-    "Report on each Ticket under unreported with comment_ticket, set_ticket_wait or "
-    "complete_ticket before you move another Ticket."
-)
-# The address of a person's decision in one sentence: the MCP instructions, /llms/workflow.md and
-# whoami's note on what only a person decides give it in these words.
-DECISION_LINK_RULE: Final = (
-    "An answer or a refusal that waits for a person carries decision_link, the address in "
-    "Tralala where that person decides."
-)
 # What a tool answer's notices mean in one sentence: the MCP instructions and /llms/tools.md
 # (through read_discussion's description) give it in these words.
 NOTICES_RULE: Final = (
@@ -162,108 +138,6 @@ def _ticket_location(
 ) -> tuple[str, CardEntry]:
     loop_id, _ = services.card.locate(board_id, card_id)
     return loop_id, services.card.get(board_id, loop_id, card_id)
-
-
-class UnreportedRow(TypedDict):
-    """A Ticket a key took and has not reported on since, as the worker tools and the Loop
-    summaries answer it under ``unreported``."""
-
-    id: str
-    key: str | None
-    title: str
-    loop: str
-    taken_at: str
-
-
-def unreported_rows(entries: Sequence[UnreportedEntry]) -> list[UnreportedRow]:
-    """The Tickets a key took and has not reported on since, as the worker tools answer them under
-    ``unreported``: id, key, title, the Loop's key and when the key first moved it."""
-    return [
-        {
-            "id": entry["id"],
-            "key": entry["key"],
-            "title": entry["title"],
-            "loop": entry["loop_key"],
-            "taken_at": entry["taken_at"],
-        }
-        for entry in entries
-    ]
-
-
-def unreported_besides(entries: Sequence[UnreportedEntry], card_id: str) -> list[UnreportedRow]:
-    """What ``read_ticket`` answers under ``unreported``: the Tickets other than ``card_id`` that
-    the key has not reported on, the ones that make its move of this Ticket refused."""
-    return unreported_rows([entry for entry in entries if entry["id"] != card_id])
-
-
-def report_first(unreported: Sequence[object], advice: str) -> str:
-    """A ``next_step``: ``advice``, after ``REPORT_FIRST`` while ``unreported`` is not empty."""
-    return f"{REPORT_FIRST} {advice}" if unreported else advice
-
-
-def tool_decision_link(
-    decision: Decision,
-    *,
-    board_id: str,
-    loop_id: str,
-    card_id: str | None = None,
-    public_url: str | None,
-) -> str:
-    """``decision_links.decision_link`` as a worker tool answers it.
-
-    ``board_id`` is the board the call named, which the services have already resolved: they read
-    the board's registry row by its canonical text (``BoardService.require_row``), so that text is
-    the board's id, whichever way a UUID was written. ``loop_id`` and ``card_id`` are the ids of
-    the rows the services read, never a key, so the path is built from ids alone. ``public_url``
-    is ``Services.settings.public_url``: a handler never reads the environment or a request.
-    """
-    return decision_link(
-        decision,
-        board_id=canonical_board_id(board_id),
-        loop_id=loop_id,
-        card_id=card_id,
-        public_url=public_url,
-    )
-
-
-def ticket_decision_link(
-    card: CardEntry,
-    decision: Literal["wait", "confirmation"],
-    *,
-    loop_read_only: bool,
-    public_url: str | None,
-) -> str | None:
-    """Where a person takes ``decision`` on the Ticket while it waits for them: clearing its wait
-    (``wait``) while it waits for something, confirming it (``confirmation``) while it is a
-    person's task. None otherwise, and for a completed or archived Ticket or one in a Loop that is
-    read-only, where nobody clears or confirms anything any more (its page offers neither)."""
-    if card["completed_at"] or card["archived_at"] or loop_read_only:
-        return None
-    pending = (
-        card["waiting_for"] != "nothing" if decision == "wait" else card["human_action_required"]
-    )
-    if not pending:
-        return None
-    return tool_decision_link(
-        decision,
-        board_id=card["board_id"],
-        loop_id=card["loop_id"],
-        card_id=card["id"],
-        public_url=public_url,
-    )
-
-
-def refused_at(refusal: ApiError, link: str, where: str) -> ApiError:
-    """``refusal`` as a worker tool answers a decision that is a person's: the same class, code
-    and status, ``details.decision_link`` the address of that decision, and the message ending in
-    ``where`` the person takes it, followed by the address."""
-    return type(refusal)(
-        f"{refusal.message.rstrip('. ')}. {where}: {link}",
-        code=refusal.code,
-        status_code=refusal.status_code,
-        details={**(refusal.details or {}), "decision_link": link},
-        retryable=refusal.retryable,
-    )
 
 
 def list_boards(services: BoardListing, actor: ActorContext, args: ToolArguments) -> ToolResult:
@@ -550,40 +424,6 @@ def _read_board(
     }
 
 
-def allowed_actions(
-    card: CardEntry,
-    *,
-    execution_allowed: bool,
-    loop_read_only: bool = False,
-    others_unreported: bool = False,
-) -> list[str]:
-    """The tools a worker may call on a Ticket now. ``comment_ticket`` always, done or not, in a
-    completed, archived or cancelled Loop too, as the service allows (only an archived board
-    refuses it); nothing else in such a Loop; ``set_ticket_wait`` while it is open and waits for
-    nothing (clearing a wait is a person's act); ``complete_ticket`` only while the Ticket is ready
-    (no blocker, or only unconfirmed human-only Tickets behind it, and no wait), open and not a
-    person's, and for a planned one only while the Loop executes. ``move_ticket`` is left out
-    while the key has another Ticket it took and has not reported on (``others_unreported``),
-    which ``409 report_required`` would refuse."""
-    if card["archived_at"] or loop_read_only:
-        return ["comment_ticket"]
-    may_wait = not card["completed_at"] and card["waiting_for"] == "nothing"
-    if card["human_action_required"] and not card["completed_at"]:
-        return ["comment_ticket", "ask_agents", *(["set_ticket_wait"] if may_wait else [])]
-    allowed = ["comment_ticket", "assign_ticket", "move_ticket", "ask_agents"]
-    # A planned Ticket waits for its phase entry conditions, a manual one does not, and one held
-    # up only by a person's confirmation may be worked; while the key owes a report on another
-    # Ticket, 409 report_required would refuse the move.
-    held = not card["ready"] and not card["awaiting_confirmation"]
-    if (card["plan_item_id"] and held) or others_unreported:
-        allowed.remove("move_ticket")
-    if may_wait:
-        allowed.append("set_ticket_wait")
-    if card["state"] == "ready" and (execution_allowed or not card["plan_item_id"]):
-        allowed.append("complete_ticket")
-    return allowed
-
-
 def _read_ticket(
     services: Services, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
@@ -610,64 +450,14 @@ def _read_ticket(
         others_unreported=bool(unreported),
     )
     public_url = services.settings.public_url
+    poc_decisions = services.poc_decisions.list(actor, board_id, loop_id, card_id=card_id)
     return {
         "ticket": {
-            "id": card["id"],
-            "key": card["ticket_key"],
-            "title": card["title"],
-            "summary": card["summary"],
-            "summary_source": card["summary_source"],
-            "summary_stale": card["summary_stale"],
-            "face": card["face"],
-            "description": card["description"],
-            "plan": ticket_plan(readiness, card["id"]),
-            "column": column,
-            "list_id": card["list_id"],
-            "priority": card["priority"],
-            "labels": [label["name"] for label in card["labels"]],
-            "assignee": (
-                {
-                    "id": card["assignee_actor_id"],
-                    "name": card["assignee_name"],
-                    "type": card["assignee_type"],
-                }
-                if card["assignee_actor_id"]
-                else None
+            **ticket_task(card, readiness, column),
+            **ticket_standing(
+                card, poc_decisions, loop_read_only=loop_read_only, public_url=public_url
             ),
-            "version": card["version"],
-            "completed_at": card["completed_at"],
-            "acceptance_criteria": card["acceptance_criteria"],
-            "expected_evidence": card["expected_evidence"],
-            "state": card["state"],
-            "workplace": card["workplace"],
-            "wait": ticket_wait(card, loop_read_only=loop_read_only, public_url=public_url),
-            "returned": ticket_returned(card),
-            "blockers": card["blockers"],
-            "awaiting_confirmation": card["awaiting_confirmation"],
-            "confirmations": card["confirmations"],
-            "poc_decisions": ticket_poc_decisions(
-                services.poc_decisions.list(actor, board_id, loop_id, card_id=card_id)
-            ),
-            "human_action_required": card["human_action_required"],
-            # Where a person confirms a person's task.
-            "decision_link": ticket_decision_link(
-                card, "confirmation", loop_read_only=loop_read_only, public_url=public_url
-            ),
-            "needs_person": card["needs_person"],
-            "human_instructions": card["human_instructions"],
-            "checklists": services.checklist.list(board_id, card_id),
-            "comments": [
-                {
-                    **comment,
-                    "for_ai": comment["content"],
-                    "for_you": comment["human_content"],
-                }
-                for comment in services.comment.list(board_id, card_id)
-            ],
-            "person_notes": person_notes(
-                services.card_note.list(actor, board_id, loop_id, card_id)
-            ),
-            **ticket_attachments(services.attachment.for_ticket(board_id, card_id)),
+            **_ticket_records(services, actor, board_id, loop_id, card_id),
         },
         "loop": {
             "id": loop_id,
@@ -681,125 +471,43 @@ def _read_ticket(
     }
 
 
-def ticket_wait(
-    card: CardEntry, *, loop_read_only: bool, public_url: str | None
-) -> ToolResult | None:
-    """What the Ticket waits for as ``read_ticket`` shows it, None while it waits for nothing:
-    the kind, the reason, who set it and when, ``decision_link``, where the person who answers
-    clears it (``ticket_decision_link``), and ``stop``, the line of the stop list it is for, when
-    the wait names one."""
-    if card["waiting_for"] == "nothing":
-        return None
-    wait: ToolResult = {
-        "waiting_for": card["waiting_for"],
-        "reason": card["waiting_reason"],
-        "set_by": card["waiting_set_by"],
-        "set_at": card["waiting_set_at"],
-        "decision_link": ticket_decision_link(
-            card, "wait", loop_read_only=loop_read_only, public_url=public_url
+def _ticket_records(
+    services: Services, actor: ActorContext, board_id: str, loop_id: str, card_id: str
+) -> ToolResult:
+    """What is kept on the Ticket beside its task, as ``read_ticket`` shows it: its checklists,
+    its comments with the text for the AI and for a person, a person's notes and its files."""
+    return {
+        "checklists": services.checklist.list(board_id, card_id),
+        "comments": [
+            {
+                **comment,
+                "for_ai": comment["content"],
+                "for_you": comment["human_content"],
+            }
+            for comment in services.comment.list(board_id, card_id)
+        ],
+        "person_notes": person_notes(
+            services.card_note.list(actor, board_id, loop_id, card_id)
         ),
-    }
-    if card["waiting_stop"] is not None:
-        # The line of the Loop's stop list the wait is for; a wait that names none has no key.
-        wait["stop"] = card["waiting_stop"]
-    return wait
-
-
-def ticket_returned(card: CardEntry) -> ToolResult | None:
-    """Why a person sent the Ticket's work back from the review column, who and when, as
-    ``read_ticket`` shows it; None for a Ticket that was never sent back or was completed since.
-    A return is no wait: it changes neither the Ticket's state nor what a worker may do, and the
-    reason is read before the work starts again."""
-    returned = card["returned"]
-    if returned is None:
-        return None
-    return {
-        "reason": returned["reason"],
-        "returned_by": returned["actor_name"],
-        "returned_at": returned["created_at"],
-    }
-
-
-def ticket_poc_decisions(listing: PocDecisionList) -> ToolResult:
-    """The POC decisions and reports of something missing taken on the Ticket, as ``read_ticket``
-    names them: how many, how many still wait for a person's review, and their keys in review
-    order; ``list_poc_decisions`` with the Ticket's id reads them."""
-    items = listing["items"]
-    return {
-        "count": len(items),
-        "open": sum(1 for item in items if item["status"] == "open"),
-        "keys": [item["key"] for item in items],
-    }
-
-
-def ticket_attachments(entries: list[AttachmentEntry]) -> ToolResult:
-    """A Ticket's files as ``read_ticket`` shows them: the newest ``TICKET_ATTACHMENTS`` of
-    ``entries`` (newest first already) and how many there are; the rest is
-    ``list_attachments``'."""
-    return {
-        "attachments": [attachment_summary(entry) for entry in entries[:TICKET_ATTACHMENTS]],
-        "attachment_count": len(entries),
-    }
-
-
-def person_notes(entries: list[CardNoteEntry]) -> list[ToolResult]:
-    """A person's notes on the Ticket as `read_ticket` shows them, oldest first: who wrote each,
-    when, and the text. A person writes them and no token can; they are the person's words beside
-    the plan, not part of it."""
-    return [
-        {"author": entry["author"], "written_at": entry["written_at"], "text": entry["text"]}
-        for entry in entries
-    ]
-
-
-def ticket_plan(readiness: Readiness, card_id: str) -> ToolResult | None:
-    """What the approved RoadMap says about a planned Ticket beyond its instructions: why it is
-    there (its objective) and the Phase it belongs to. A Ticket outside the plan has none."""
-    item = next((entry for entry in readiness["items"] if entry["card_id"] == card_id), None)
-    if item is None:
-        return None
-    phase = next((entry for entry in readiness["phases"] if entry["id"] == item["phase_id"]), None)
-    return {
-        "objective": item["objective"],
-        "phase": {"number": item["phase_number"], "name": phase["name"] if phase else None},
+        **ticket_attachments(services.attachment.for_ticket(board_id, card_id)),
     }
 
 
 __all__ = [
     "BOARD_LIST_LIMIT",
-    "DECISION_LINK_RULE",
     "INFORMATION_RULE",
     "MORE_HITS",
     "NOTICES_RULE",
-    "REPORT_FIRST",
-    "REPORT_RULE",
     "SEARCH_DEFAULT",
     "SEARCH_LIMIT",
-    "TICKET_ATTACHMENTS",
     "BoardListing",
     "LoopFinding",
     "TicketSearching",
-    "ToolArguments",
-    "ToolResult",
-    "UnreportedRow",
     "_loop_lists",
     "_read_board",
     "_read_ticket",
     "_ticket_location",
-    "allowed_actions",
     "find_loop",
     "list_boards",
-    "person_notes",
-    "refused_at",
-    "report_first",
     "search_tickets",
-    "ticket_attachments",
-    "ticket_decision_link",
-    "ticket_plan",
-    "ticket_poc_decisions",
-    "ticket_returned",
-    "ticket_wait",
-    "tool_decision_link",
-    "unreported_besides",
-    "unreported_rows",
 ]

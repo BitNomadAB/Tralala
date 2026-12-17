@@ -24,7 +24,7 @@ from app.core.context import ActorContext
 from app.core.errors import ValidationFailure
 from app.schemas.cards import CardUpdate
 from app.services.agent_tools import ToolResult, list_tickets, tool_catalog
-from app.services.agent_tools_read import ticket_returned
+from app.services.agent_tools_ticket_view import ticket_returned
 from app.services.cards import CardService
 from app.services.lists import ListService
 from app.services.loops import LoopService

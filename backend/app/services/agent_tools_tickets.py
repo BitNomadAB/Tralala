@@ -52,8 +52,8 @@ from ..core.errors import ApiError, Conflict, NotFound, ValidationFailure, Versi
 from ..schemas.cards import CardCreate, CardUpdate
 from ..schemas.common import Priority
 from ..schemas.subresources import CommentCreate
-from .agent_tools_args import required_text, seconds_since, text_or_none
-from .agent_tools_read import ToolArguments, ToolResult, tool_decision_link
+from .agent_tools_args import ToolArguments, ToolResult, required_text, seconds_since, text_or_none
+from .agent_tools_decision_links import tool_decision_link
 from .agent_tools_write import DEDUPE_WINDOW_SECONDS
 from .ticket_face import FACE_FIELDS
 

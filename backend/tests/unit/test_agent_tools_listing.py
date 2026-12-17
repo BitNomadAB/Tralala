@@ -25,7 +25,7 @@ from app.services.agent_tools import (
     write_ticket_summaries,
 )
 from app.services.agent_tools_listing import empty_advice
-from app.services.agent_tools_read import REPORT_FIRST
+from app.services.agent_tools_reports import REPORT_FIRST
 from app.services.cards import CardService
 from app.services.lists import ListService
 from app.services.loops import LoopService

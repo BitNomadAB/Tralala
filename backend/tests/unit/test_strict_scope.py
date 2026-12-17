@@ -192,7 +192,7 @@ def test_covered_matches_whole_path_segments(module: str, expected: bool) -> Non
 # ``app/services`` names an open dictionary its readers can only read back by string keys, which
 # pyright cannot check. ``<module>::<alias>`` with why it is still open; the list only shrinks.
 OPEN_ALIASES: dict[str, str] = {
-    "app/services/agent_tools_read.py::ToolResult": (
+    "app/services/agent_tools_args.py::ToolResult": (
         "a worker tool's answer: each tool of the catalogue answers its own shape as JSON"
     ),
     "app/services/loop_history.py::HistoryEntry": (

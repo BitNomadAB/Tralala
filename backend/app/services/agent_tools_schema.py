@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, NotRequired, Required, TypedDict
 from pydantic import BaseModel, JsonValue
 
 from ..core.context import ActorContext
-from .agent_tools_read import ToolArguments, ToolResult
+from .agent_tools_args import ToolArguments, ToolResult
 
 if TYPE_CHECKING:  # the composition root imports the catalogue lazily, so keep the cycle out
     from . import Services

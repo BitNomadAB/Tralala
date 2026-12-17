@@ -33,10 +33,10 @@ from pydantic import JsonValue
 from ..core.context import ActorContext
 from ..core.errors import NotFound, ValidationFailure
 from ..schemas.loops import DOCUMENT_KINDS
-from .agent_tools_args import required_text, text_or_none, whole_number
+from .agent_tools_args import ToolArguments, ToolResult, required_text, text_or_none, whole_number
 from .agent_tools_listing import loop_id_of
 from .agent_tools_loops import loop_decision_link, poc_summary
-from .agent_tools_read import INFORMATION_RULE, ToolArguments, ToolResult
+from .agent_tools_read import INFORMATION_RULE
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
 from .loop_overview import DocumentSummary, LoopOverview
 

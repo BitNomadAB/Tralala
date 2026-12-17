@@ -36,7 +36,7 @@ from app.services.agent_tools_poc_decisions import (
     REWRITE,
     listed_next_step,
 )
-from app.services.agent_tools_read import ticket_poc_decisions, ticket_wait
+from app.services.agent_tools_ticket_view import ticket_poc_decisions, ticket_wait
 from app.services.agent_tools_work import INSTEAD, USE_INSTEAD
 from app.services.cards import CardService
 from app.services.loop_stops import DEFAULT_STOPS, NOT_A_STOP, LoopStopService

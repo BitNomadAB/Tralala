@@ -31,10 +31,9 @@ from typing import TYPE_CHECKING, Final, Protocol
 from ..core.context import ActorContext
 from ..core.errors import ValidationFailure
 from ..schemas.poc_decisions import POC_STATUSES, PocDecisionCreate
-from .agent_tools_args import required_text, text_or_none
+from .agent_tools_args import ToolArguments, ToolResult, required_text, text_or_none
 from .agent_tools_discussions import validated
 from .agent_tools_listing import loop_id_of
-from .agent_tools_read import ToolArguments, ToolResult
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
 from .poc_decision_rules import (
     POC_DETAILS_MAX_CHARS,

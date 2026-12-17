@@ -23,9 +23,8 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 from ..core.context import ActorContext
 from ..schemas.discussions import PrivateDiscussionNamed
-from .agent_tools_args import required_text, text_or_none
+from .agent_tools_args import ToolArguments, ToolResult, required_text, text_or_none
 from .agent_tools_discussions import OTHERS_WORDS, thread_view, validated
-from .agent_tools_read import ToolArguments, ToolResult
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
 from .conversation_plain import CONVERSATION_PLAIN_RULE, FOR_AI_DESCRIPTION, FOR_YOU_DESCRIPTION
 from .discussion_titles import TITLE_RULE
