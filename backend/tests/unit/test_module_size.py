@@ -50,11 +50,7 @@ CATALOGUE_BUILDER = re.compile(r"^tool_catalog$|_tools$")
 OVERSIZED: frozenset[str] = frozenset[str]()
 # ``<module>::<qualified name>`` of the functions over ``MAX_FUNCTION_LINES`` when the limit came;
 # the list only shrinks.
-LONG_FUNCTIONS: frozenset[str] = frozenset(
-    {
-        "app/services/agent_tools_tickets.py::create_ticket",
-    }
-)
+LONG_FUNCTIONS: frozenset[str] = frozenset[str]()
 _NOT_CODE = frozenset(
     {
         tokenize.COMMENT,
