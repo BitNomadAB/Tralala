@@ -14,30 +14,30 @@ it (archive, delete, export, duplicate, rename, a template from it, a Loop) is r
 
 This module is the public import path. ``BoardService`` keeps the queries, the lifecycle and the
 checks other services use, and delegates the use cases that live beside it: the registry entry and
-activity writes they share (``boards_registry``), replaying a creation (``boards_idempotency``) and
-export and import (``boards_archive``), whose names it re-exports.
+activity writes they share (``boards_registry``), replaying a creation (``boards_idempotency``),
+export and import (``boards_archive``), what a new board starts with (``boards_creation``), its
+status (``boards_status``), its settings and mode (``boards_settings``), its selected repositories
+and agents (``boards_selection``), what it needs from the services beside it
+(``boards_collaborators``), the global board (``boards_global``), deleting it for good
+(``boards_deletion``) and its answer (``boards_views``); it re-exports their public names.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Callable, Mapping
-from typing import Protocol
 
 from ..core.config import Settings
 from ..core.context import ActorContext
 from ..core.dates import Clock, iso_utc, utc_moment
-from ..core.errors import Conflict, NotFound, ServiceUnavailable, ValidationFailure
+from ..core.errors import Conflict, NotFound, ServiceUnavailable
 from ..core.identifiers import canonical_board_id, new_uuid
-from ..core.platform import remove_tree
-from ..db.generated.board import BoardLoopDefaultsRow, LabelsRow
 from ..db.generated.registry import BoardRepositoriesRow, BoardsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.board_files import BoardFiles, BoardMigrator
 from ..repositories.board_rows import BoardChanges
 from ..repositories.registry import RegistryUnitOfWork
-from ..schemas.boards import BoardCreate, BoardUpdate, RepositoryPaths
+from ..schemas.boards import BoardCreate, BoardUpdate
 from . import boards_archive, boards_idempotency, boards_registry
 from .boards_archive import (
     EXPORT_FORMAT_VERSION,
@@ -46,85 +46,43 @@ from .boards_archive import (
     MAX_ARCHIVE_ATTACHMENTS,
     ImportRefusal,
 )
+from .boards_collaborators import (
+    AgentSelection,
+    BoardCounters,
+    RepositorySelection,
+    TemplateResolver,
+)
+from .boards_creation import BoardStart, board_start, created_changes, seed_board
+from .boards_deletion import check_deletable, remove_board_files
+from .boards_global import (
+    GLOBAL_BOARD_CREATOR,
+    GLOBAL_BOARD_DESCRIPTION,
+    GLOBAL_BOARD_MISSING,
+    GLOBAL_BOARD_NAME,
+    GLOBAL_BOARD_RESERVED,
+    refuse_global,
+)
 from .boards_registry import BoardEntry, BoardSchema, Counts, JsonObject, project_boards
+from .boards_selection import check_new_selection, checked_selection, link_new_selection, relink
+from .boards_settings import (
+    DEFAULT_EXECUTION_POLICIES,
+    WORKFLOW_MODES,
+    board_default_execution_policy,
+    board_workflow_mode,
+    check_policy_fits_mode,
+    row_changes,
+)
+from .boards_status import (
+    ALLOWED_STATUSES,
+    board_status,
+    check_status_filter,
+    require_takes_writes,
+)
+from .boards_views import board_entry
 from .idempotency import request_fingerprint
-from .repository_links import paths_by_repository
-from .templates import TemplateEntry, default_labels
+from .templates import TemplateEntry
 
 logger = logging.getLogger("tralala")
-
-ALLOWED_STATUSES = {"active", "archived", "maintenance", "error", "migration_failed"}
-WORKFLOW_MODES: tuple[str, ...] = ("strict", "fasttrack")
-DEFAULT_EXECUTION_POLICIES: tuple[str, ...] = ("analysis_gate", "autopilot")
-
-
-def board_workflow_mode(row: object) -> str:
-    """The board's governance mode from its registry row, defaulting to ``strict``."""
-    return row.workflow_mode if isinstance(row, BoardsRow) else "strict"
-
-
-def board_status(row: object) -> str | None:
-    """The board's status from its registry row, or None for anything else."""
-    return row.status if isinstance(row, BoardsRow) else None
-
-
-def board_default_execution_policy(row: object) -> str:
-    """The board's default Loop execution policy for Fasttrack boards."""
-    if isinstance(row, BoardsRow) and row.workflow_mode == "fasttrack":
-        return row.default_execution_policy
-    return "analysis_gate"
-
-GLOBAL_BOARD_NAME = "Global threads"
-GLOBAL_BOARD_DESCRIPTION = "Threads that belong to no project."
-GLOBAL_BOARD_RESERVED = "global_board_reserved"
-"""The error code of everything refused on the global board."""
-GLOBAL_BOARD_MISSING = "global_board_missing"
-"""The error code when the global board is asked for before a start made it."""
-
-# Who creates the global board when the application starts: neither a person nor an agent key.
-GLOBAL_BOARD_CREATOR = ActorContext(actor_id="system", actor_type="system", actor_name="Tralala")
-
-
-class BoardCounters(Protocol):
-    """The dashboard counters (``BoardStatsCache``)."""
-
-    def counts(self, board_id: str) -> Counts: ...
-
-    def counts_for(self, board_ids: list[str]) -> dict[str, Counts]: ...
-
-
-class AgentSelection(Protocol):
-    """What BoardService needs from AgentService: a board's agents, checked and replaced."""
-
-    def validate_ids(self, agent_ids: list[str], *, global_board: bool = False) -> None: ...
-
-    def set_board_agents(self, board_id: str, agent_ids: list[str]) -> None: ...
-
-    def agent_ids(self, board_id: str) -> list[str]: ...
-
-    def agent_ids_for_boards(self) -> dict[str, list[str]]: ...
-
-
-class RepositorySelection(Protocol):
-    """What BoardService needs from RepositoryService: a board's repositories and their globs,
-    checked and replaced."""
-
-    def validate_ids(
-        self, repository_ids: list[str], paths: Mapping[str, RepositoryPaths] | None = None
-    ) -> None: ...
-
-    def set_board_links(
-        self,
-        board_id: str,
-        repository_ids: list[str],
-        paths: Mapping[str, RepositoryPaths] | None = None,
-    ) -> None: ...
-
-
-class TemplateResolver(Protocol):
-    """What BoardService needs from TemplateService: the template a new board starts from."""
-
-    def resolve(self, template_id: str) -> TemplateEntry: ...
 
 
 class BoardService:
@@ -189,7 +147,6 @@ class BoardService:
             counts = (count_map or {}).get(row.id) or self.stats.counts(row.id)
         else:
             counts = (0, 0, 0)
-        loops, lists, cards = counts
         links = (
             repository_map.get(row.id, [])
             if repository_map is not None
@@ -198,26 +155,7 @@ class BoardService:
         agent_ids = (
             agent_map.get(row.id, []) if agent_map is not None else self.agents.agent_ids(row.id)
         )
-        return {
-            "id": row.id,
-            "name": row.name,
-            "description": row.description,
-            "status": row.status,
-            "created_at": row.created_at,
-            "updated_at": row.updated_at,
-            "archived_at": row.archived_at,
-            "schema_version": row.schema_version,
-            "schema_revision": row.schema_revision,
-            "loop_count": loops,
-            "list_count": lists,
-            "card_count": cards,
-            "repository_ids": [link.repository_id for link in links],
-            "agent_ids": agent_ids,
-            "repository_paths": paths_by_repository(links),
-            "is_global": row.is_global == 1,
-            "workflow_mode": row.workflow_mode,
-            "default_execution_policy": row.default_execution_policy,
-        }
+        return board_entry(row, counts, links, agent_ids)
 
     def _repository_links(self, board_id: str) -> list[BoardRepositoriesRow]:
         with self.store.reader() as repos:
@@ -276,11 +214,7 @@ class BoardService:
         offset: int = 0,
         with_counts: bool = True,
     ) -> tuple[list[BoardEntry], int]:
-        if status and status not in ALLOWED_STATUSES:
-            raise ValidationFailure(
-                "Unknown board status",
-                details={"allowed": sorted(ALLOWED_STATUSES)},
-            )
+        check_status_filter(status)
         with self.store.reader() as repos:
             # The project boards only: the global board is reached by ``global_board``.
             page, total = project_boards(
@@ -353,13 +287,8 @@ class BoardService:
         try:
             self.files.create_database(board_id, GLOBAL_BOARD_DESCRIPTION)
             with self.boards.writer(board_id) as board:
-                board.loop_defaults.add(
-                    BoardLoopDefaultsRow(
-                        id=1,
-                        column_names_json=json.dumps(self.settings.list_names),
-                        updated_at=self._now(),
-                    )
-                )
+                start = BoardStart(GLOBAL_BOARD_DESCRIPTION, self.settings.list_names, [])
+                seed_board(board, start, new_id=self._new_id, now=self._clock)
                 changes = {"name": GLOBAL_BOARD_NAME, "global": True}
                 self._log(board, GLOBAL_BOARD_CREATOR, action, board_id, changes)
             self._activate(board_id)
@@ -380,69 +309,32 @@ class BoardService:
         actor.require("boards:write")
         if payload.workflow_mode != "strict" or payload.default_execution_policy != "analysis_gate":
             actor.require_human("Setting board workflow mode")
-        if payload.workflow_mode == "strict" and payload.default_execution_policy == "autopilot":
-            raise ValidationFailure(
-                "Autopilot default execution policy requires Fasttrack workflow mode",
-                details={
-                    "field": "default_execution_policy",
-                    "workflow_mode": payload.workflow_mode,
-                },
-            )
+        check_policy_fits_mode(payload.workflow_mode, payload.default_execution_policy)
         template = self._resolve_template(payload.template_id)
-        if payload.repository_ids or payload.repository_paths:
-            self.repositories.validate_ids(list(payload.repository_ids), payload.repository_paths)
-        if payload.agent_ids:
-            self.agents.validate_ids(list(payload.agent_ids))
+        check_new_selection(self.repositories, self.agents, payload)
         fingerprint = request_fingerprint({"op": "board.create", "payload": payload.model_dump()})
         board_id = self._new_id()
         if idempotency_key:
             replayed = self._replay_or_reserve(actor, idempotency_key, fingerprint, board_id)
             if replayed is not None:
                 return replayed, True
-        description = payload.description or (template["description"] if template else "")
-        names = (
-            payload.lists
-            or (template["lists"] if template and template["lists"] else None)
-            or self.settings.list_names
-        )
-        labels = list(template["labels"]) if template else default_labels(self.settings)
+        start = board_start(self.settings, payload, template)
         self._add_row(
             board_id,
             payload.name,
-            description,
+            start.description,
             workflow_mode=payload.workflow_mode,
             default_execution_policy=payload.default_execution_policy,
         )
         try:
-            self.files.create_database(board_id, description)
+            self.files.create_database(board_id, start.description)
             with self.boards.writer(board_id) as board:
-                board.loop_defaults.add(
-                    BoardLoopDefaultsRow(
-                        id=1, column_names_json=json.dumps(names), updated_at=self._now()
-                    )
-                )
-                for label in labels:
-                    board.labels.add(
-                        LabelsRow(id=self._new_id(), name=label["name"], color=label["color"])
-                    )
-                changes: dict[str, object] = {
-                    "name": payload.name,
-                    "loop_columns": names,
-                    "workflow_mode": payload.workflow_mode,
-                    "default_execution_policy": payload.default_execution_policy,
-                }
-                if template is not None:
-                    changes["template_id"] = template["id"]
-                    changes["template_name"] = template["name"]
+                seed_board(board, start, new_id=self._new_id, now=self._clock)
+                changes = created_changes(payload, start.names, template)
                 self._log(board, actor, "board.created", board_id, changes)
             # Links first: a crash before the board turns active leaves it in "maintenance", which
             # the dashboard shows, instead of an active board that silently analyses nothing.
-            if payload.repository_ids:
-                self.repositories.set_board_links(
-                    board_id, payload.repository_ids, payload.repository_paths
-                )
-            if payload.agent_ids:
-                self.agents.set_board_agents(board_id, payload.agent_ids)
+            link_new_selection(self.repositories, self.agents, board_id, payload)
             self._activate(board_id)
         except Exception:
             self._update_row(board_id, {"status": "error"})
@@ -486,68 +378,23 @@ class BoardService:
         if payload.workflow_mode is not None or payload.default_execution_policy is not None:
             actor.require_human("Changing board workflow mode")
             refuse_global(row, "change workflow mode")
-        changes: BoardChanges = {}
-        before: dict[str, str] = {}
-        if payload.name is not None:
-            changes["name"] = payload.name
-            before["name"] = row.name
-        if payload.description is not None:
-            changes["description"] = payload.description
-            before["description"] = row.description
-        target_mode = (
-            payload.workflow_mode if payload.workflow_mode is not None else row.workflow_mode
-        )
-        if target_mode == "strict" and payload.default_execution_policy == "autopilot":
-            raise ValidationFailure(
-                "Autopilot default execution policy requires Fasttrack workflow mode",
-                details={"field": "default_execution_policy", "workflow_mode": target_mode},
-            )
-        if payload.workflow_mode is not None and payload.workflow_mode != row.workflow_mode:
-            changes["workflow_mode"] = payload.workflow_mode
-            before["workflow_mode"] = row.workflow_mode
-        if target_mode == "strict":
-            if row.default_execution_policy != "analysis_gate":
-                changes["default_execution_policy"] = "analysis_gate"
-                before["default_execution_policy"] = row.default_execution_policy
-        elif (
-            payload.default_execution_policy is not None
-            and payload.default_execution_policy != row.default_execution_policy
-        ):
-            changes["default_execution_policy"] = payload.default_execution_policy
-            before["default_execution_policy"] = row.default_execution_policy
+        changes, before = row_changes(row, payload)
         repository_ids = payload.repository_ids
-        paths = payload.repository_paths
-        if repository_ids is None and paths is not None:
+        if repository_ids is None and payload.repository_paths is not None:
             # Globs alone keep the selection and replace the globs of the links the board has.
             repository_ids = [link.repository_id for link in self._repository_links(board_id)]
-        if repository_ids is not None:
-            self.repositories.validate_ids(list(repository_ids), paths)
-        agent_ids = payload.agent_ids
-        if agent_ids is not None:
-            self.agents.validate_ids(list(agent_ids), global_board=row.is_global == 1)
+        selection = checked_selection(self.repositories, self.agents, row, payload, repository_ids)
         if not changes:
-            self._relink(board_id, repository_ids, agent_ids, paths)
-            if repository_ids is not None or agent_ids is not None:
+            relink(self.repositories, self.agents, board_id, selection)
+            if selection.repository_ids is not None or selection.agent_ids is not None:
                 return self.get(board_id)
             return self.serialize(row)
         self._update_row(board_id, changes)
         with self.boards.writer(board_id) as board:
             after = dict(changes)
             self._log(board, actor, "board.updated", board_id, {"before": before, "after": after})
-        self._relink(board_id, repository_ids, agent_ids, paths)
+        relink(self.repositories, self.agents, board_id, selection)
         return self.get(board_id)
-
-    def _relink(
-        self,
-        board_id: str,
-        repository_ids: list[str] | None,
-        agent_ids: list[str] | None,
-        paths: Mapping[str, RepositoryPaths] | None,
-    ) -> None:
-        if repository_ids is not None:
-            self.repositories.set_board_links(board_id, list(repository_ids), paths)
-        if agent_ids is not None:
-            self.agents.set_board_agents(board_id, list(agent_ids))
 
     def archive(self, actor: ActorContext, board_id: str) -> BoardEntry:
         actor.require("boards:write")
@@ -613,33 +460,10 @@ class BoardService:
     def delete(self, actor: ActorContext, board_id: str, confirm_name: str) -> None:
         actor.require("boards:admin")
         row = self.require_project_board(board_id, "delete")
-        if row.status != "archived":
-            raise Conflict("Archive the board before permanently deleting it")
-        if confirm_name.strip() != row.name:
-            raise ValidationFailure("Confirmation name does not match the board name")
+        check_deletable(row, confirm_name)
         # Order matters: everything on disk goes first, so an interrupted delete leaves a row that
         # can be deleted again rather than a row pointing at files that no longer exist.
-        profile = self.settings.file_profile
-        with self.files.locked(board_id):
-            try:
-                self.files.delete_database(board_id)
-                remove_tree(self.settings.backups_dir / board_id, profile=profile)
-            except OSError as exc:
-                # The board survives on purpose: it still has data, and the operator can retry once
-                # whatever held the file has let go. Naming the leftover directory is the useful
-                # part, and it is relative so the response stays free of absolute paths.
-                raise Conflict(
-                    "The board's files could not all be removed, so the board was not deleted",
-                    code="board_files_busy",
-                    details={
-                        "leftover": f"boards/{board_id}",
-                        "backups_leftover": f"backups/{board_id}",
-                        "reason": type(exc).__name__,
-                        "errno": getattr(exc, "errno", None),
-                        "winerror": getattr(exc, "winerror", None),
-                        "platform_profile": profile,
-                    },
-                ) from exc
+        remove_board_files(self.files, self.settings, board_id)
         # The links go first, through the repository service, so a mirrored repository this was
         # the last board of loses its mirror too.
         self.repositories.set_board_links(row.id, [])
@@ -688,29 +512,10 @@ class BoardService:
 
     def ensure_active(self, board_id: str) -> BoardsRow:
         row = self.require_row(board_id)
-        if row.status == "archived":
-            raise Conflict("Board is archived", code="board_archived")
-        if row.status == "migration_failed":
-            raise Conflict(
-                "Board migration failed; writes are blocked until it is repaired",
-                code="board_migration_failed",
-            )
-        if row.status in {"maintenance", "error"}:
-            raise Conflict("Board is not available", details={"status": row.status})
+        require_takes_writes(row)
         if not self.boards.exists(board_id):
             raise NotFound("Board database not found")
         return row
-
-
-def refuse_global(row: BoardsRow, action: str) -> None:
-    """``409 global_board_reserved`` when ``row`` is the global board: it is not a project, so it
-    is never archived, deleted, exported, duplicated, renamed, made a template or given a Loop."""
-    if row.is_global == 1:
-        raise Conflict(
-            "The global threads board is not a project board, so this is not possible on it",
-            code=GLOBAL_BOARD_RESERVED,
-            details={"board_id": row.id, "action": action},
-        )
 
 
 __all__ = [

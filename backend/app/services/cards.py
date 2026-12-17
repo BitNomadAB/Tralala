@@ -39,7 +39,7 @@ from ..repositories.cards import CardQuery
 from ..repositories.registry import RegistryUnitOfWork
 from ..schemas.cards import BulkCardCreate, CardCreate, CardMove, CardUpdate
 from . import idempotency
-from .boards import board_status
+from .boards_status import board_status
 from .cards_bulk import check_bulk_size, failure_recorded
 from .cards_moves import (
     REPORT_MEANS,

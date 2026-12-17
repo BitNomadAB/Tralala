@@ -36,7 +36,8 @@ from ..schemas.loop_plans import BulkHumanConfirmation, HumanConfirmation
 from ..schemas.loops import DOCUMENT_KINDS, EXECUTION_POLICIES, LoopCancel, LoopCreate, LoopUpdate
 from . import idempotency
 from .activity import activity_entry
-from .boards import board_default_execution_policy, board_status, board_workflow_mode
+from .boards_settings import board_default_execution_policy, board_workflow_mode
+from .boards_status import board_status
 from .decision_requests import add_answer_comment, open_questions, with_asked_through
 from .lists import BoardChecks
 from .loop_identifiers import format_loop_key, loop_prefix
