@@ -30,7 +30,11 @@ from .api.v1 import history as history_routes
 from .api.v1 import labels as label_routes
 from .api.v1 import lists as list_routes
 from .api.v1 import log as log_routes
+from .api.v1 import loop_acceptance as loop_acceptance_routes
+from .api.v1 import loop_documents as loop_document_routes
+from .api.v1 import loop_generation as loop_generation_routes
 from .api.v1 import loop_notes as loop_note_routes
+from .api.v1 import loop_status as loop_status_routes
 from .api.v1 import loops as loop_routes
 from .api.v1 import poc_decisions as poc_decision_routes
 from .api.v1 import repositories as repository_routes
@@ -250,6 +254,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         board_routes.router,
         board_reference_routes.router,
         loop_routes.router,
+        loop_document_routes.router,
+        loop_status_routes.router,
+        loop_generation_routes.router,
+        loop_acceptance_routes.router,
         loop_note_routes.router,
         poc_decision_routes.router,
         work_instruction_routes.router,
