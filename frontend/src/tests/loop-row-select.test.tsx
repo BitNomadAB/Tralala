@@ -9,10 +9,14 @@ import { LocationProbe } from "./LocationProbe";
 import { loop, summary } from "./msw/boards";
 import { MEMBER } from "./msw/session";
 
-/** A Fasttrack board's Loop whose Tickets are all done, so it may be selected for bulk close. */
+/**
+ * A Fasttrack board's Loop whose Tickets are all done, which the server's summary says may be
+ * closed quickly, so it may be selected for bulk close.
+ */
 function renderReadyLoop() {
   const ready = summary("loop-1", "Search polish", {
     stage: "in_progress",
+    can_quick_close: true,
     tickets: { completed: 2, total: 2 },
   });
   const auth = {
