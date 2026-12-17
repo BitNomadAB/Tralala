@@ -4,7 +4,7 @@ import { useAnnounce } from "@/components/ui/useAnnounce";
 import { useToast } from "@/components/ui/useToast";
 import { isDoneName } from "@/features/cards/sendBack";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
 import type { BoardList } from "@/lib/types";
 
 const READ_ONLY = "The Loop is read-only";
@@ -59,7 +59,7 @@ export function useReviewColumn(boardId: string, loopId: string, onListsChanged:
       onListsChanged();
       toast.push({
         title: "Could not change the review column",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

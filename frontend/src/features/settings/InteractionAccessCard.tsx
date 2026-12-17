@@ -7,7 +7,7 @@ import { Placeholder, SkeletonRows } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { scopeChoicesFor } from "@/lib/agentAccess";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription, describeError } from "@/lib/describeError";
 import { keys, useApiMeta, useCredentials } from "@/lib/queries";
 import type { Credential } from "@/lib/types";
 import { AgentAccessGuide } from "./AgentAccessGuide";
@@ -61,7 +61,7 @@ export function InteractionAccessCard({ isAdmin, currentUserId }: InteractionAcc
   const queryClient = useQueryClient();
   const toast = useToast();
   const metaQuery = useApiMeta();
-  const credentialsQuery = useCredentials(isAdmin);
+  const credentialsQuery = useCredentials(isAdmin ? "all" : "mine");
 
   const [editing, setEditing] = useState<Credential | null>(null);
   const [creating, setCreating] = useState(false);
@@ -95,7 +95,7 @@ export function InteractionAccessCard({ isAdmin, currentUserId }: InteractionAcc
     onError: (error) => {
       toast.push({
         title: "Could not revoke the access",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -115,7 +115,7 @@ export function InteractionAccessCard({ isAdmin, currentUserId }: InteractionAcc
     onError: (error) => {
       toast.push({
         title: "Could not rotate the access",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

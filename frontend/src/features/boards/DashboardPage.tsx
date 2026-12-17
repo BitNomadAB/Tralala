@@ -13,7 +13,7 @@ import { useToast } from "@/components/ui/useToast";
 import { useWaitingReferenceProposals } from "@/features/reference/useProposalDecision";
 import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription, describeError } from "@/lib/describeError";
 import { keys, useBoards, useDiscussionInbox, useWaitingLoops } from "@/lib/queries";
 import { shownOf } from "@/lib/shownOf";
 import { useDashboardTools } from "@/webmcp/useWebMcp";
@@ -93,7 +93,7 @@ export function DashboardPage() {
     onError: (mutationError) => {
       toast.push({
         title: "Import failed",
-        description: describeError(mutationError, undefined),
+        description: apiErrorDescription(mutationError),
         variant: "error",
       });
     },

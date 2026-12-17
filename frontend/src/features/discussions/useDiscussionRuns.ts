@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useAnnounce } from "@/components/ui/useAnnounce";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
 import type { DiscussionRunAction } from "@/lib/types";
 import { talkStartedNotice } from "./discussionNotices";
 import { controlledText, type TalkRequest } from "./discussionRules";
@@ -33,7 +33,7 @@ export function useDiscussionRuns(boardId: string, discussionId: string, refresh
       refresh();
       toast.push({
         title: "autonomous" in input ? "Could not start the run" : "Could not start the round",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -50,7 +50,7 @@ export function useDiscussionRuns(boardId: string, discussionId: string, refresh
       refresh();
       toast.push({
         title: "Could not change the run",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

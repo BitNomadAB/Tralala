@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAnnounce } from "@/components/ui/useAnnounce";
 import { useToast } from "@/components/ui/useToast";
 import { ApiError, api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
 import type { Card, TicketRef } from "@/lib/types";
 import { NEED_DONE, type TicketNeed } from "./unblock";
@@ -75,7 +75,7 @@ export function useUnblock({
       } else {
         toast.push({
           title: "Change rejected",
-          description: describeError(error, undefined),
+          description: apiErrorDescription(error),
           variant: "error",
         });
       }

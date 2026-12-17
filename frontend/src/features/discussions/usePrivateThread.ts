@@ -28,7 +28,7 @@ export function usePrivateCandidates(boardId: string, question: Discussion, open
   const { actor } = useAuth();
   const agents = useAskableAgents(boardId, open);
   const people = useBoardPeople(open ? boardId : "");
-  const mine = useCredentials(false, open);
+  const mine = useCredentials("mine", open);
   // A key that had expired when the keys were read is left out.
   const keysFound = keyCandidates(question, mine.data ?? [], mine.dataUpdatedAt);
   const groups: Record<Candidate["kind"], CandidateGroup> = {

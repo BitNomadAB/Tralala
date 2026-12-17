@@ -12,7 +12,7 @@ import { BoardWorkflowModeField } from "@/features/boards/BoardWorkflowModeField
 import { pathsPayload, type RepositoryPathsDrafts } from "@/features/boards/repositoryPaths";
 import { RepositoryPicker } from "@/features/boards/RepositoryPicker";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription, describeError } from "@/lib/describeError";
 import { keys, useTemplates } from "@/lib/queries";
 import type { DefaultExecutionPolicy, WorkflowMode } from "@/lib/types";
 import { WithBoardChoices, type BoardFormPart } from "./BoardChoices";
@@ -86,7 +86,7 @@ export function NewBoardDialog({
     onError: (mutationError) => {
       toast.push({
         title: "Could not create board",
-        description: describeError(mutationError, undefined),
+        description: apiErrorDescription(mutationError),
         variant: "error",
       });
     },

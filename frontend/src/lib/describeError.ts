@@ -77,21 +77,22 @@ export function fieldErrors(error: unknown): FieldError[] {
 }
 
 /**
- * How a failed request reads in a toast or beside a form: `"<field>: <message>"` for each field the
- * error names, else the API's message, else `fallback`. Pass `undefined` as the fallback where an
- * error that is not the API's should leave the description out.
+ * How an API refusal reads in a toast or beside a form: `"<field>: <message>"` for each field the
+ * error names, else the API's message. None for an error that is not the API's, where a toast
+ * leaves its description out.
  */
-export function describeError(error: unknown, fallback: undefined): string | undefined;
-export function describeError(error: unknown, fallback?: string): string;
-export function describeError(
-  error: unknown,
-  ...fallback: [fallback?: string | undefined]
-): string | undefined {
+export function apiErrorDescription(error: unknown): string | undefined {
   const fields = fieldErrors(error);
   if (fields.length > 0) {
     return fields.map(({ field, message }) => `${field}: ${message}`).join("; ");
   }
-  if (error instanceof ApiError) return error.message;
-  // Not a default parameter: that would also replace an explicit `undefined`, which means "none".
-  return fallback.length > 0 ? fallback[0] : TRY_AGAIN;
+  return error instanceof ApiError ? error.message : undefined;
+}
+
+/**
+ * How a failed request reads in a toast or beside a form: the API's description
+ * (`apiErrorDescription`), else `fallback`.
+ */
+export function describeError(error: unknown, fallback = TRY_AGAIN): string {
+  return apiErrorDescription(error) ?? fallback;
 }

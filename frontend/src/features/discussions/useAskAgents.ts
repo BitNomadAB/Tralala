@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
 import { ASK_NOT_STARTED, askRequest } from "./inboxRules";
 
@@ -31,7 +31,7 @@ export function useAskAgents(boardId: string, cardId: string, onAsked: (id: stri
       } catch (error) {
         toast.push({
           title: ASK_NOT_STARTED,
-          description: describeError(error, undefined),
+          description: apiErrorDescription(error),
           variant: "error",
         });
       }

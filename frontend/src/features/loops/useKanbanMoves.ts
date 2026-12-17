@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAnnounce } from "@/components/ui/useAnnounce";
 import { useToast } from "@/components/ui/useToast";
 import { ApiError, api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
 import type { BoardList, Card } from "@/lib/types";
 import { menuMoveText } from "./kanbanAnnouncements";
@@ -113,7 +113,7 @@ export function useKanbanMoves({
       onListsChanged();
       toast.push({
         title: "Could not archive column",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -145,7 +145,7 @@ export function useKanbanMoves({
       onCardsChanged();
       toast.push({
         title: "Could not restore the column where it was",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -183,7 +183,7 @@ export function useKanbanMoves({
         description:
           error instanceof ApiError && error.code === "version_conflict"
             ? "The ticket changed elsewhere. The loop has been refreshed."
-            : describeError(error, undefined),
+            : apiErrorDescription(error),
         variant: "error",
       });
     },

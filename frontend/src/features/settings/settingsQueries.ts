@@ -21,7 +21,7 @@ export function useSettingsQueries(isAdmin: boolean): Answerable[] {
   const templates = useTemplates();
   const roles = useRoleTemplates();
   const agents = useAgents();
-  const credentials = useCredentials(isAdmin);
+  const credentials = useCredentials(isAdmin ? "all" : "mine");
   const users = useUsers(isAdmin);
   const queries: Answerable[] = [meta, instructions, templates, roles, agents, credentials];
   return isAdmin ? [...queries, users] : queries;

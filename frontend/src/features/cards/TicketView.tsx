@@ -3,7 +3,7 @@ import { Placeholder, SkeletonDetail } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { useAuth } from "@/features/auth/useAuth";
 import { answered } from "@/lib/answered";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription, describeError } from "@/lib/describeError";
 import type { MarkdownOptions } from "@/lib/markdown";
 import type { ViewHost } from "@/lib/viewHost";
 import { useCardTools } from "@/webmcp/useWebMcp";
@@ -55,7 +55,7 @@ export function TicketView({
   const onError = (error: unknown) => {
     toast.push({
       title: "Change rejected",
-      description: describeError(error, undefined),
+      description: apiErrorDescription(error),
       variant: "error",
     });
     data.refresh();

@@ -1,4 +1,10 @@
-import type { BoardListFilters, HistoryFilters, LogQuery, TicketSearchFilters } from "./types";
+import type {
+  BoardListFilters,
+  HistoryFilters,
+  LogQuery,
+  TicketSearchFilters,
+  WhoseCredentials,
+} from "./types";
 
 /**
  * Every query key of the app, one place: a query, an invalidation and a cache write all take their
@@ -77,7 +83,7 @@ export const keys = {
     ["activity", boardId, entityId ?? "board"] as const,
   credentials: ["credentials"] as const,
   /** Every key (an administrator's view) or the person's own; under `credentials`. */
-  credentialList: (whose: "all" | "mine") => ["credentials", whose] as const,
+  credentialList: (whose: WhoseCredentials) => ["credentials", whose] as const,
   /** A key's history of permissions at one version; under `credentials`. */
   credentialHistory: (credentialId: string, version: number) =>
     ["credentials", "history", credentialId, version] as const,

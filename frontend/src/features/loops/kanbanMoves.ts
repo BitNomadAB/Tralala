@@ -128,9 +128,11 @@ function moveItem(
 export function cardMoveItems(
   state: KanbanState,
   card: Card,
-  readOnly: boolean,
-  onMove: (target: CardTarget) => void,
-  filtered = false,
+  {
+    readOnly,
+    filtered,
+    onMove,
+  }: { readOnly: boolean; filtered: boolean; onMove: (target: CardTarget) => void },
 ): MenuItem[] {
   const { listId, index } = currentTarget(state, card);
   const last = (state.cardsByList[listId] ?? []).length - 1;

@@ -8,7 +8,7 @@ import { HeldButton } from "@/components/ui/held-button";
 import { Placeholder, SkeletonRows } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription, describeError } from "@/lib/describeError";
 import { keys, useTemplates } from "@/lib/queries";
 import type { BoardTemplate } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
@@ -43,7 +43,7 @@ export function BoardTemplatesCard() {
     onError: (error) => {
       toast.push({
         title: "Could not delete template",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

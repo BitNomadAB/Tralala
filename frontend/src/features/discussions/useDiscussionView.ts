@@ -4,7 +4,7 @@ import { useAnnounce } from "@/components/ui/useAnnounce";
 import { useToast } from "@/components/ui/useToast";
 import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
-import { describeError, fieldErrors } from "@/lib/describeError";
+import { apiErrorDescription, fieldErrors } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
 import { ROUND_REFRESH_MS } from "@/lib/refresh";
 import type { Discussion, DiscussionEvent, DiscussionReviewDecision } from "@/lib/types";
@@ -134,7 +134,7 @@ export function useDiscussionView(boardId: string, discussionId: string) {
     onError: (error) => {
       toast.push({
         title: "Could not record the decision",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -160,7 +160,7 @@ export function useDiscussionView(boardId: string, discussionId: string) {
       if (fieldErrors(error).some((entry) => entry.field === "ticket")) return;
       toast.push({
         title: "Could not send the reply",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

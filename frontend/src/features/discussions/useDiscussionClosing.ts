@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
 import type { Discussion } from "@/lib/types";
 
@@ -28,7 +28,7 @@ export function useDiscussionClosing(
     invalidate();
   };
   const refused = (title: string) => (error: Error) => {
-    toast.push({ title, description: describeError(error, undefined), variant: "error" });
+    toast.push({ title, description: apiErrorDescription(error), variant: "error" });
   };
 
   const close = useMutation({

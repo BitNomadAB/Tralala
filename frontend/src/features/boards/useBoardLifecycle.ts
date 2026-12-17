@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
 import type { Board } from "@/lib/types";
 import type { BoardLifecycleAction } from "./BoardTile";
@@ -55,7 +55,7 @@ export function useBoardLifecycle({
     onError: (error) => {
       toast.push({
         title: "Action failed",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -98,7 +98,7 @@ export function useBoardLifecycle({
     onError: (error) => {
       toast.push({
         title: "Could not delete board",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

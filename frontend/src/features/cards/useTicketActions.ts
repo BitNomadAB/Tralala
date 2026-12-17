@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAnnounce } from "@/components/ui/useAnnounce";
 import { useToast } from "@/components/ui/useToast";
 import { ApiError, api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
 import type { BoardList, Card, CardDetail, TicketRef, Workplace } from "@/lib/types";
 import { focusRestoredCard } from "./archiveFocus";
@@ -70,7 +70,7 @@ export function useTicketActions({
       } else {
         toast.push({
           title: "Change rejected",
-          description: describeError(error, undefined),
+          description: apiErrorDescription(error),
           variant: "error",
         });
       }
@@ -108,7 +108,7 @@ export function useTicketActions({
       (error: unknown) => {
         toast.push({
           title: "Could not restore the Ticket",
-          description: describeError(error, undefined),
+          description: apiErrorDescription(error),
           variant: "error",
         });
       },
@@ -129,7 +129,7 @@ export function useTicketActions({
     onError: (error: unknown) => {
       toast.push({
         title: "Change rejected",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

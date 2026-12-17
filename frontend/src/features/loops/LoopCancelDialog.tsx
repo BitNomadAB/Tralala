@@ -6,7 +6,7 @@ import { HeldButton } from "@/components/ui/held-button";
 import { Field, Textarea } from "@/components/ui/input";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
 import type { Loop } from "@/lib/types";
 
 /** "Cancel Loop": asks first, because a cancelled Loop is read-only for good. */
@@ -38,7 +38,7 @@ export function LoopCancelDialog({
     onError: (error) => {
       toast.push({
         title: "Could not cancel the Loop",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

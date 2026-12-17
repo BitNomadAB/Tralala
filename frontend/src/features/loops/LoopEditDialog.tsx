@@ -6,7 +6,7 @@ import { HeldButton } from "@/components/ui/held-button";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
 import type { ExecutionPolicy, Loop, WorkflowMode } from "@/lib/types";
 import { LoopExecutionPolicyField } from "./LoopExecutionPolicyField";
 
@@ -47,7 +47,7 @@ export function LoopEditDialog({
     onError: (error) => {
       toast.push({
         title: "Could not save the Loop",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

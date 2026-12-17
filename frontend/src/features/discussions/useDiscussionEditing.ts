@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useToast } from "@/components/ui/useToast";
 import type { Confirmation } from "@/features/settings/ConfirmDialog";
 import { api } from "@/lib/api";
-import { describeError, fieldErrors } from "@/lib/describeError";
+import { apiErrorDescription, fieldErrors } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
 import type { Discussion, DiscussionRef } from "@/lib/types";
 
@@ -66,7 +66,7 @@ export function useDiscussionEditing(
       if (fieldErrors(error).some(({ field }) => field === "title" || field === "goal")) return;
       toast.push({
         title: "Could not update the discussion",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -86,7 +86,7 @@ export function useDiscussionEditing(
       setDeleteAsking(false);
       toast.push({
         title: "Could not delete the discussion",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -99,7 +99,7 @@ export function useDiscussionEditing(
     onError: (error: Error) => {
       toast.push({
         title: "Could not update the comment",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -115,7 +115,7 @@ export function useDiscussionEditing(
       setDeletingMessageId(null);
       toast.push({
         title: "Could not delete the comment",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

@@ -6,7 +6,7 @@ import { HeldButton } from "@/components/ui/held-button";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
 
 /** Saves the Loop's column names and the board's labels as a board template. */
@@ -40,7 +40,7 @@ export function SaveTemplateDialog({
     onError: (error) => {
       toast.push({
         title: "Could not save template",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

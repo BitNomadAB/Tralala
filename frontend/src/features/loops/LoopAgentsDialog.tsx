@@ -9,7 +9,7 @@ import { SkeletonLine, WhenAnswered } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { generationAgents } from "@/lib/boardAgents";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription, describeError } from "@/lib/describeError";
 import { keys, useAgents, useBoard, useLoopAgents } from "@/lib/queries";
 import type { Loop } from "@/lib/types";
 import { type AgentChanges, changedChoices, type PurposeKey, PURPOSES } from "./loopAgentChoices";
@@ -63,7 +63,7 @@ export function LoopAgentsDialog({
     onError: (error) => {
       toast.push({
         title: "Could not save the Loop agents",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
       void queryClient.invalidateQueries({ queryKey: preferencesKey });

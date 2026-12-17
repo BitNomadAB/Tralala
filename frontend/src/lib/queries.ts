@@ -2,7 +2,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import { keys } from "./queryKeys";
 import { LIST_REFRESH_MS } from "./refresh";
-import type { BoardListFilters, HistoryFilters } from "./types";
+import type { BoardListFilters, HistoryFilters, WhoseCredentials } from "./types";
 
 export { keys };
 
@@ -66,7 +66,7 @@ export function useOpenCards(boardId: string, loopId: string, enabled = true) {
   });
 }
 
-export function useLoops(boardId: string, includeCompleted = false) {
+export function useLoops(boardId: string, { includeCompleted }: { includeCompleted: boolean }) {
   return useQuery({
     queryKey: keys.loops(boardId, includeCompleted),
     queryFn: () => api.listLoops(boardId, { include_completed: includeCompleted }),
@@ -252,10 +252,10 @@ export function useRepositories(enabled = true) {
 }
 
 /** The agent access an administrator sees (every key) or a member sees (their own). */
-export function useCredentials(isAdmin: boolean, enabled = true) {
+export function useCredentials(whose: WhoseCredentials, enabled = true) {
   return useQuery({
-    queryKey: keys.credentialList(isAdmin ? "all" : "mine"),
-    queryFn: () => (isAdmin ? api.listCredentials() : api.listMyCredentials()),
+    queryKey: keys.credentialList(whose),
+    queryFn: () => (whose === "all" ? api.listCredentials() : api.listMyCredentials()),
     enabled,
   });
 }

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useToast } from "@/components/ui/useToast";
 import { pathsDrafts, pathsPayload } from "@/features/boards/repositoryPaths";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
 import type { Board } from "@/lib/types";
 import type { BoardEditDraft } from "./EditBoardDialog";
@@ -46,7 +46,7 @@ export function useBoardEditing(boardId: string) {
     onError: (error) => {
       toast.push({
         title: "Could not update the board",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

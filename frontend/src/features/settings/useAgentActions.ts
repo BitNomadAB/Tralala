@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { useToast } from "@/components/ui/useToast";
 import { api, type AgentConnectionProbe } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
 import type { AgentTestResult } from "@/lib/types";
 import { agentPayload, DEFAULT_TIMEOUT_SECONDS, type AgentForm } from "./agentForm";
@@ -42,7 +42,7 @@ export function useAgentActions({
     onError: (error) => {
       toast.push({
         title: "Could not save agent",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -80,7 +80,7 @@ export function useAgentActions({
     onError: (error) => {
       toast.push({
         title: "Test failed",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -96,7 +96,7 @@ export function useAgentActions({
     onError: (error) => {
       toast.push({
         title: "Could not duplicate agent",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -113,7 +113,7 @@ export function useAgentActions({
     onError: (error) => {
       toast.push({
         title: "Could not delete agent",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
