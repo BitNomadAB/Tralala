@@ -22,7 +22,6 @@ import logging
 import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
-from typing import Protocol
 
 from ..core.build import BUILD_UNKNOWN
 from ..core.config import Settings
@@ -32,7 +31,7 @@ from ..core.errors import ApiError, Conflict, NotFound, ServiceUnavailable, Vali
 from ..core.identifiers import new_uuid
 from ..core.logging import carry_request_id
 from ..db.generated.board import LoopGenerationRunsRow
-from ..db.generated.registry import AgentsRow, BoardsRow
+from ..db.generated.registry import AgentsRow
 from ..repositories.board import BoardUnitOfWork
 from ..repositories.errors import ConstraintViolationError
 from ..repositories.registry import RegistryUnitOfWork
@@ -40,6 +39,7 @@ from ..schemas.loop_generation import GenerationRequest
 from . import runtime
 from .board_reference import PromptMaterial, current_material
 from .boards import board_workflow_mode
+from .boards_status import BoardChecks
 from .idempotency import remember, request_fingerprint, stored_answer
 from .loop_documents import LoopDocumentService
 from .loop_documents_views import HumanViewStart
@@ -116,7 +116,6 @@ __all__ = [
     "PURPOSE_PROMPTS",
     "SCHEMAS",
     "SNAPSHOT_CAPS",
-    "BoardRows",
     "CompletionCall",
     "GenerationRunEntry",
     "JsonObject",
@@ -138,19 +137,11 @@ logger = logging.getLogger("tralala.loop_generation")
 AGENT_PURPOSE = {"analysis_human": "analysis", "roadmap_human": "roadmap"}
 
 
-class BoardRows(Protocol):
-    """What generation needs from BoardService: the board takes writes, and its name."""
-
-    def ensure_active(self, board_id: str) -> object: ...
-
-    def require_row(self, board_id: str) -> BoardsRow: ...
-
-
 class LoopGenerationService:
     def __init__(
         self,
         settings: Settings,
-        board_service: BoardRows,
+        board_service: BoardChecks,
         store: BoardUnitOfWork,
         registry: RegistryUnitOfWork,
         documents: LoopDocumentService,

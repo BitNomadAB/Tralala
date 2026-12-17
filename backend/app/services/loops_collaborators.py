@@ -5,7 +5,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol
 
-from .lists import BoardChecks
+from ..db.generated.registry import BoardsRow
+from .boards_status import BoardChecks
 
 if TYPE_CHECKING:
     from .cards import CardEntry
@@ -15,7 +16,7 @@ class LoopBoards(BoardChecks, Protocol):
     """What LoopService needs from BoardService: the board checks, and that a new Loop goes on a
     project board (the global board holds threads, never a Loop)."""
 
-    def require_project_board(self, board_id: str, action: str) -> object: ...
+    def require_project_board(self, board_id: str, action: str) -> BoardsRow: ...
 
 
 class TicketReader(Protocol):

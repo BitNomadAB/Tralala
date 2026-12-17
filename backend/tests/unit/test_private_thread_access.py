@@ -20,6 +20,7 @@ from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import ApiError, Conflict, NotFound
 from app.db.generated.board import DiscussionRunsRow
+from app.db.generated.registry import BoardsRow
 from app.repositories.board import BoardUnitOfWork
 from app.repositories.discussions import NoticeThread, ThreadReader
 from app.schemas.discussions import (
@@ -514,7 +515,7 @@ class Activity:
     boards: BoardUnitOfWork
     checks: FakeBoardChecks
 
-    def require_row(self, board_id: str) -> object:
+    def require_row(self, board_id: str) -> BoardsRow:
         return self.checks.require_row(board_id)
 
 

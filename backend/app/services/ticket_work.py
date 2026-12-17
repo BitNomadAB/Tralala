@@ -35,11 +35,11 @@ from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.cards import CardChanges
 from ..schemas.cards import TicketWaitClear, TicketWaitSet, TicketWorkplaceUpdate
 from .boards_settings import board_workflow_mode
+from .boards_status import BoardChecks
 from .cards import CardEntry, CardService
 from .cards_writes import check_version, log_card, require_writable, ticket_in_loop
 from .decision_outcomes import AskedDecision
 from .decision_requests import add_answer_comment, open_questions, with_asked_through
-from .lists import BoardChecks
 from .loop_stops import STOP_NOT_NAMED, require_stop, same_stop
 from .loops import require_loop
 

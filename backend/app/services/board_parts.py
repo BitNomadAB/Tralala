@@ -16,7 +16,7 @@ from ..core.context import ActorContext
 from ..core.dates import Clock, iso_utc
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from .activity import activity_entry
-from .lists import BoardChecks
+from .boards_status import BoardChecks
 
 
 def utc_now() -> datetime:

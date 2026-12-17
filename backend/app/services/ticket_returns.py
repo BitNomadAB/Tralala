@@ -37,6 +37,7 @@ from ..core.identifiers import new_uuid
 from ..db.generated.board import CardsRow, CommentsRow, ListsRow, TicketReturnsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..schemas.cards import CardUpdate
+from .boards_status import BoardChecks
 from .cards import CardEntry, CardService
 from .cards_writes import (
     apply_update,
@@ -46,7 +47,6 @@ from .cards_writes import (
     require_writable,
     ticket_in_loop,
 )
-from .lists import BoardChecks
 from .loops import require_loop
 from .ticket_completion import is_done_name, require_delivery_card, resolve_return
 

@@ -20,7 +20,7 @@ source are passed in, so every rule here runs in a unit test without a database.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import Protocol, TypedDict
+from typing import TypedDict
 
 from ..core.context import ActorContext
 from ..core.dates import Clock, iso_utc, utc_moment
@@ -31,19 +31,12 @@ from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.errors import ConstraintViolationError
 from ..schemas.lists import ListCreate, ListMove, ListUpdate
 from .activity import activity_entry
+from .boards_status import BoardChecks
 from .ordering import place
 from .ticket_completion import is_done_name
 
 REVIEW_COLUMN_INVALID = "review_column_invalid"
 REVIEW_COLUMN_TAKEN = "review_column_taken"
-
-
-class BoardChecks(Protocol):
-    """What ListService needs from BoardService: the board is registered, and it takes writes."""
-
-    def require_row(self, board_id: str) -> object: ...
-
-    def ensure_active(self, board_id: str) -> object: ...
 
 
 class ListEntry(TypedDict):

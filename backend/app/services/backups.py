@@ -8,7 +8,7 @@ import zipfile
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import NotRequired, Protocol, TypedDict
+from typing import NotRequired, TypedDict
 
 from ..core.context import ActorContext
 from ..core.dates import Clock, iso_utc, utc_moment
@@ -19,6 +19,7 @@ from ..core.platform import PARTIAL_SUFFIX, partial_path, remove_file, replace_f
 from ..core.trace import error_fields
 from ..repositories.backups import BoardSnapshots, FileVerification
 from ..repositories.board_files import BoardFiles
+from .boards_status import BoardChecks
 from .common import archive_file_name
 
 logger = logging.getLogger("tralala.backups")
@@ -79,12 +80,6 @@ def leftovers(files: Mapping[str, datetime], now: datetime) -> list[str]:
         elif is_sidecar_name(name) and name.removesuffix(SIDECAR_SUFFIX) + ".sqlite" not in files:
             found.append(name)
     return found
-
-
-class BoardChecks(Protocol):
-    def require_row(self, board_id: str) -> object: ...
-
-    def ensure_active(self, board_id: str) -> object: ...
 
 
 class BackupEntry(TypedDict):

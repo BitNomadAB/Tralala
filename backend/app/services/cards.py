@@ -39,7 +39,7 @@ from ..repositories.cards import CardQuery
 from ..repositories.registry import RegistryUnitOfWork
 from ..schemas.cards import BulkCardCreate, CardCreate, CardMove, CardUpdate
 from . import idempotency
-from .boards_status import board_status
+from .boards_status import BoardChecks, board_status
 from .cards_bulk import check_bulk_size, failure_recorded
 from .cards_filters import CardFilters
 from .cards_moves import (
@@ -72,7 +72,6 @@ from .cards_writes import (
     require_writable,
     ticket_in_loop,
 )
-from .lists import BoardChecks
 from .loops import ensure_execution_allowed, readiness_item, refresh_stage, require_loop
 from .plan_views import PlanViews, ReadinessItem, plan_blocks
 from .ticket_state import ensure_not_waiting

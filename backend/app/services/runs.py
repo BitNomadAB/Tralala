@@ -26,6 +26,7 @@ from ..core.logging import carry_request_id
 from ..db.generated.board import DiscussionRunsRow
 from ..repositories.board import BoardUnitOfWork
 from .board_work import BoardReach
+from .boards_status import BoardChecks
 from .discussion_privacy import readable
 from .events import Event, EventService
 from .orchestrator_round import Failure, RoundOutcome
@@ -77,12 +78,6 @@ WORKER_THREADS = 4
 # The stop reason of a run that ended before a round because the one who set it going may no
 # longer write in its thread; the run is ``stopped``.
 ACCESS_ENDED = "access_ended"
-
-
-class BoardChecks(Protocol):
-    def require_row(self, board_id: str) -> object: ...
-
-    def ensure_active(self, board_id: str) -> object: ...
 
 
 class RoundEngine(Protocol):

@@ -13,7 +13,6 @@ import logging
 from ..core.context import ActorContext
 from ..core.dates import iso_utc
 from ..core.errors import ApiError, ValidationFailure
-from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories
 from ..schemas.discussions import DiscussionCreate, PrivateDiscussionCreate
 from .agents import RoleSnapshot
@@ -57,7 +56,7 @@ def create_thread(
 ) -> DiscussionEntry:
     """``DiscussionService.create`` once the actor's scope is checked."""
     board = host.board_service.ensure_active(board_id)
-    board_name = board.name if isinstance(board, BoardsRow) else ""
+    board_name = board.name
     install_names = installation_names(host) if actor.credential_id is not None else []
     on_global = is_global(host, board_id)
     participant_ids = list(payload.participant_ids)
@@ -135,7 +134,7 @@ def create_private_thread(
     """``DiscussionService.create_private`` once the actor's scope is checked."""
     board = host.board_service.ensure_active(board_id)
     title = checked_title(payload.title, on_ticket=False)
-    board_name = board.name if isinstance(board, BoardsRow) else ""
+    board_name = board.name
     install_names = installation_names(host) if actor.credential_id is not None else []
     human_goal = human_text(actor, payload.human_goal, known=[board_name, *install_names, title])
     reach = host.write_reach(actor, board_id) if parent_id is not None else None

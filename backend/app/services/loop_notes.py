@@ -22,10 +22,9 @@ from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import ValidationFailure
 from ..core.identifiers import new_uuid
 from ..db.generated.board import LoopNotesRow
-from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardUnitOfWork
+from .boards_status import BoardChecks
 from .conversation_plain import require_for_you
-from .lists import BoardChecks
 from .loop_qa_cycles import log_loop_activity
 from .loops import ensure_writable, require_loop
 
@@ -105,7 +104,7 @@ class LoopNoteService:
             )
         digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
         board = self.boards.ensure_active(board_id)
-        board_name = board.name if isinstance(board, BoardsRow) else ""
+        board_name = board.name
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             ensure_writable(loop)

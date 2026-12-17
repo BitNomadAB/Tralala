@@ -16,7 +16,8 @@ from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailure
 from app.db.generated.board import LoopsRow
 from app.schemas.lists import ListCreate, ListMove, ListUpdate
 from app.services.boards import BoardService
-from app.services.lists import BoardChecks, ListEntry, ListService
+from app.services.boards_status import BoardChecks
+from app.services.lists import ListEntry, ListService
 from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import (
     BOARD_ID,

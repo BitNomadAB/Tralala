@@ -25,6 +25,7 @@ from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import NotFound
 from ..core.identifiers import canonical_board_id, new_uuid
 from ..db.generated.board import CardEventsRow, DiscussionEventsRow
+from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.events import NewEvent
 from .discussion_privacy import readable
@@ -100,7 +101,7 @@ def _scope(board_id: str, kind: str, scope_id: str) -> tuple[str, str, str]:
 
 
 class BoardRowCheck(Protocol):
-    def require_row(self, board_id: str) -> object: ...
+    def require_row(self, board_id: str) -> BoardsRow: ...
 
 
 class _Actor(TypedDict):

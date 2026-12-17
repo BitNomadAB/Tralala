@@ -53,7 +53,7 @@ from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.board_reference import ReferenceStatus
 from ..repositories.registry import RegistryUnitOfWork
 from .activity import activity_entry
-from .lists import BoardChecks
+from .boards_status import BoardChecks
 
 REFERENCE_MAX_CHARACTERS = 20_000
 REFERENCE_TOO_LONG = "reference_too_long"

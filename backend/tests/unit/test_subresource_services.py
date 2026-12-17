@@ -37,10 +37,10 @@ from app.schemas.subresources import (
     LabelUpdate,
 )
 from app.services.boards import BoardService
+from app.services.boards_status import BoardChecks
 from app.services.checklists import ChecklistService
 from app.services.comments import CommentService, MentionQueue
 from app.services.labels import LabelService
-from app.services.lists import BoardChecks
 from app.services.loops import (
     after_completion,
     ensure_ticket_commentable,

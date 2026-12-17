@@ -279,8 +279,8 @@ class Boards:
         self.workflow_mode = workflow_mode
         self.description = description
 
-    def ensure_active(self, board_id: str) -> object:
-        return board_id
+    def ensure_active(self, board_id: str) -> BoardsRow:
+        return self.require_row(board_id)
 
     def require_row(self, board_id: str) -> BoardsRow:
         row = board_row(board_id, name="Delivery", workflow_mode=self.workflow_mode)

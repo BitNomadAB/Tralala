@@ -50,7 +50,7 @@ from app.services.boards import (
     project_boards,
 )
 from app.services.boards_deletion import remove_board_files
-from app.services.lists import BoardChecks
+from app.services.boards_status import BoardChecks
 from app.services.repo_mirror import MirrorService
 from app.services.repositories import RepositoryService
 from app.services.templates import TemplateCatalogue, TemplateService

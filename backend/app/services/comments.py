@@ -19,14 +19,13 @@ from ..core.context import ActorContext
 from ..core.dates import Clock
 from ..core.errors import Forbidden, NotFound
 from ..db.generated.board import CommentsRow, LoopsRow
-from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.registry import RegistryUnitOfWork
 from ..schemas.subresources import CommentCreate
 from . import idempotency
 from .board_parts import BoardParts, new_uuid, utc_now
+from .boards_status import BoardChecks
 from .conversation_plain import require_for_you
-from .lists import BoardChecks
 from .loops import after_completion, ensure_ticket_commentable, ticket_loop
 
 logger = logging.getLogger("tralala.subresources")
@@ -168,7 +167,7 @@ class CommentService(BoardParts):
         (``409 idempotency_key_reused``); a key whose comment was deleted since answers ``404``."""
         actor.require("comments:write")
         board = self.boards.ensure_active(board_id)
-        board_name = board.name if isinstance(board, BoardsRow) else ""
+        board_name = board.name
         install_names = self._installation_names() if actor.credential_id is not None else []
         fingerprint_payload: dict[str, object] = {
             "op": "comment.create",
@@ -278,7 +277,7 @@ class CommentService(BoardParts):
     ) -> CommentEntry:
         actor.require("comments:write")
         board = self.boards.ensure_active(board_id)
-        board_name = board.name if isinstance(board, BoardsRow) else ""
+        board_name = board.name
         install_names = self._installation_names() if actor.credential_id is not None else []
         with self.store.writer(board_id) as repos:
             comment, loop = self._comment(repos, actor, comment_id)

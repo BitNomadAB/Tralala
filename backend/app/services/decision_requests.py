@@ -54,8 +54,8 @@ from ..db.generated.board import ActivityLogRow, CommentsRow, LoopApprovalsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.registry import RegistryUnitOfWork
 from .activity import activity_entry
+from .boards_status import BoardChecks
 from .decision_outcomes import TICKET_DECISIONS, AskedDecision
-from .lists import BoardChecks
 from .request_state import REQUEST_STATE_TTL
 
 REQUESTED: Final = "decision.requested"

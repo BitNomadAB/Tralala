@@ -48,6 +48,7 @@ from ..repositories.registry import RegistryUnitOfWork
 from . import runtime
 from .activity import activity_entry
 from .agents import RoleSnapshot
+from .boards_status import BoardChecks
 from .events import AGENT_COMPLETED, AGENT_FAILED, AGENT_STARTED, Event, EventService
 from .failure_kinds import (
     AGENT_MISSING,
@@ -69,12 +70,6 @@ call reported (for an error status, the provider's own words, at most 200 charac
 
 WORKER_THREADS = 2
 MAX_MENTIONS_PER_COMMENT = 5
-
-
-class BoardChecks(Protocol):
-    def require_row(self, board_id: str) -> object: ...
-
-    def ensure_active(self, board_id: str) -> object: ...
 
 
 class MentionAgents(Protocol):

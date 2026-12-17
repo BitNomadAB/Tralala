@@ -12,14 +12,14 @@ WORKFLOW_MODES: tuple[str, ...] = ("strict", "fasttrack")
 DEFAULT_EXECUTION_POLICIES: tuple[str, ...] = ("analysis_gate", "autopilot")
 
 
-def board_workflow_mode(row: object) -> str:
-    """The board's governance mode from its registry row, defaulting to ``strict``."""
-    return row.workflow_mode if isinstance(row, BoardsRow) else "strict"
+def board_workflow_mode(row: BoardsRow) -> str:
+    """The board's governance mode from its registry row."""
+    return row.workflow_mode
 
 
-def board_default_execution_policy(row: object) -> str:
+def board_default_execution_policy(row: BoardsRow) -> str:
     """The board's default Loop execution policy for Fasttrack boards."""
-    if isinstance(row, BoardsRow) and row.workflow_mode == "fasttrack":
+    if row.workflow_mode == "fasttrack":
         return row.default_execution_policy
     return "analysis_gate"
 

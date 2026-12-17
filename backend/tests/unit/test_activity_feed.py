@@ -13,6 +13,7 @@ import pytest
 from app.core.context import ActorContext
 from app.core.errors import NotFound
 from app.db.generated.board import ActivityLogRow
+from app.db.generated.registry import BoardsRow
 from app.repositories.board import BoardUnitOfWork
 from app.services.activity import ActivityBoards, activity_entry, activity_feed
 from app.services.boards import BoardService
@@ -36,7 +37,7 @@ class Source:
     boards: BoardUnitOfWork
     checks: FakeBoardChecks = field(default_factory=FakeBoardChecks)
 
-    def require_row(self, board_id: str) -> object:
+    def require_row(self, board_id: str) -> BoardsRow:
         return self.checks.require_row(board_id)
 
 

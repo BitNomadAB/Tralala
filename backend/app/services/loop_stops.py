@@ -33,7 +33,7 @@ from ..core.identifiers import new_uuid
 from ..db.generated.board import LoopsRow
 from ..repositories.board import BoardUnitOfWork
 from .activity import activity_entry
-from .lists import BoardChecks
+from .boards_status import BoardChecks
 from .loops_rules import ensure_writable, require_loop
 
 DEFAULT_STOPS: Final[tuple[str, ...]] = (

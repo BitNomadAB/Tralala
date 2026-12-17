@@ -29,7 +29,7 @@ from ..db.generated.board import AttachmentsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.board_files import AttachmentFiles
 from .activity import activity_entry
-from .lists import BoardChecks
+from .boards_status import BoardChecks
 from .loops import ensure_ticket_writable
 
 # extension -> (content type, magic-byte predicate name)

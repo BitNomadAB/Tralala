@@ -37,9 +37,9 @@ from ..schemas.loop_qa import (
     QaScenario,
 )
 from .boards import board_workflow_mode
+from .boards_status import BoardChecks
 from .decision_requests import open_questions
 from .idempotency import remember, request_fingerprint, stored_answer
-from .lists import BoardChecks
 from .loop_acceptance_rules import ACCEPTING, CLOSING_QA_STATUSES, check_key_channel
 from .loop_history import LoopHistoryService
 from .loop_links import LoopWorkflowLinks

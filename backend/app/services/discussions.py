@@ -22,12 +22,13 @@ from ..schemas.discussions import (
 from . import discussion_messages, discussion_reading, discussion_thread_changes
 from .board_work import BoardReach, RouteKey
 from .boards_global import GLOBAL_BOARD_MISSING
+from .boards_status import BoardChecks
 from .discussion_closing import close_thread, reopen_thread
 from .discussion_creation import create_private_thread, create_thread
 from .discussion_editing import delete_thread as soft_delete_thread
 from .discussion_inbox import InboxPage, read_inbox
 from .discussion_notices import Notices, global_board_id, read_global_notices, read_notices
-from .discussion_parts import BoardChecks, RoleSnapshots, is_global, publish, stored_thread
+from .discussion_parts import RoleSnapshots, is_global, publish, stored_thread
 from .discussion_privacy import (
     effective,
     ensure_may_write,

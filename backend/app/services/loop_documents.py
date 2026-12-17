@@ -39,7 +39,7 @@ from ..schemas.loop_documents import (
     ScopeResetRequest,
 )
 from .boards import board_workflow_mode
-from .lists import BoardChecks
+from .boards_status import BoardChecks
 from .loop_documents_generated import (
     check_expected_sources,
     store_analysis_candidate,

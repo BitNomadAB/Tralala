@@ -31,6 +31,7 @@ from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import Conflict, Forbidden, NotFound
 from app.db.generated.board import DiscussionRunsRow
+from app.db.generated.registry import BoardsRow
 from app.repositories.board import BoardRepositories, BoardUnitOfWork
 from app.services import runs as runs_module
 from app.services.board_work import BoardReach
@@ -47,7 +48,7 @@ from app.services.orchestrator_round import RoundOutcome
 from app.services.runs import ACCESS_ENDED, WRITE_SCOPE, RunService, Standing, ThreadWriteReach
 from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import BoardState, FakeBoardChecks
-from tests.unit.fakes.registry import actor_row
+from tests.unit.fakes.registry import actor_row, board_row
 from tests.unit.test_discussion_route_access import (
     BILLING_KEY,
     PERSON,
@@ -245,15 +246,15 @@ class Boards:
     archived: set[str] = field(default_factory=set[str])
     gone: set[str] = field(default_factory=set[str])
 
-    def require_row(self, board_id: str) -> object:
-        return board_id
+    def require_row(self, board_id: str) -> BoardsRow:
+        return board_row(board_id)
 
-    def ensure_active(self, board_id: str) -> object:
+    def ensure_active(self, board_id: str) -> BoardsRow:
         if board_id in self.gone:
             raise NotFound("Board not found")
         if board_id in self.archived:
             raise Conflict("Board is archived", code="board_archived")
-        return board_id
+        return board_row(board_id)
 
 
 def run_service(

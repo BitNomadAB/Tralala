@@ -39,7 +39,7 @@ from ..db.generated.board import LoopsRow
 from ..repositories.board import BoardUnitOfWork
 from ..schemas.work_instructions import WORK_INSTRUCTION_MODES, WorkInstructionMode
 from .activity import activity_entry
-from .lists import BoardChecks
+from .boards_status import BoardChecks
 from .loops_rules import ensure_writable, require_loop
 
 DEFAULT_WORK_INSTRUCTION: Final = (

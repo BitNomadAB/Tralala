@@ -47,10 +47,10 @@ from ..schemas.cards import CardCreate
 from ..schemas.poc_decisions import PocDecisionAnswerCreate, PocDecisionCreate
 from .activity import activity_entry
 from .boards import board_workflow_mode
+from .boards_status import BoardChecks
 from .cards import CardService
 from .cards_writes import ticket_in_loop
 from .decision_requests import with_asked_through
-from .lists import BoardChecks
 from .loops_rules import ensure_writable, require_loop
 from .plan_views import PlanViews, unplanned_tickets
 from .poc_decision_rules import (

@@ -18,7 +18,6 @@ from ..core.context import ActorContext
 from ..core.dates import iso_utc
 from ..core.errors import Conflict, ValidationFailure
 from ..db.generated.board import CardsRow, DiscussionThreadsRow
-from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories
 from ..schemas.discussions import DiscussionMessageCreate, DiscussionMessageUpdate
 from .discussion_closing import CLOSED
@@ -66,7 +65,7 @@ def edit_message(
 ) -> DiscussionEntry:
     """``DiscussionService.edit_message`` once the actor's scope is checked."""
     board = host.board_service.ensure_active(board_id)
-    board_name = board.name if isinstance(board, BoardsRow) else ""
+    board_name = board.name
     install_names = installation_names(host) if actor.credential_id is not None else []
     reach = host.write_reach(actor, board_id)
     with host.store.writer(board_id) as repos:
@@ -149,7 +148,7 @@ def add_message(
 ) -> DiscussionEntry:
     """``DiscussionService.add_message`` once the actor's scope is checked."""
     board = host.board_service.ensure_active(board_id)
-    board_name = board.name if isinstance(board, BoardsRow) else ""
+    board_name = board.name
     install_names = installation_names(host) if actor.credential_id is not None else []
     reach = host.write_reach(actor, board_id)
     posting = _Posting(

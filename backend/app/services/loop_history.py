@@ -16,7 +16,7 @@ import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Protocol, TypedDict
+from typing import TypedDict
 
 from pydantic import JsonValue
 
@@ -32,6 +32,7 @@ from ..repositories.search import FullTextIndex
 from ..schemas.loop_history import LegacyImportRequest
 from .activity import activity_entry
 from .attachments import attachment_path
+from .boards_status import BoardChecks
 from .decision_requests import with_asked_through
 from .idempotency import require_same_request
 from .loop_history_legacy import (
@@ -101,12 +102,6 @@ class HistoryDetailEntry(HistoryRecordEntry):
     """A stored snapshot as its detail answers it: the record and its evidence files."""
 
     artifacts: list[ArtifactSummary]
-
-
-class BoardChecks(Protocol):
-    def require_row(self, board_id: str) -> object: ...
-
-    def ensure_active(self, board_id: str) -> object: ...
 
 
 def _closed_without_plan(envelope: object) -> bool:

@@ -31,9 +31,9 @@ from ..db.generated.board import CardNotesRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..schemas.card_notes import CardNoteCreate, CardNoteUpdate
 from .activity import activity_entry
+from .boards_status import BoardChecks
 from .cards_writes import ticket_in_loop
 from .events import Event
-from .lists import BoardChecks
 from .loops_rules import ensure_writable, require_loop
 
 # The card events a note write records; the live Ticket view refetches on them.
