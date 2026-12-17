@@ -18,27 +18,38 @@ has no credential. ``unreported`` is the same read for the worker tools. Every T
 answers carries ``unreported_since``, read for all of them at once, so the board marks a Ticket a
 key took and has not reported on, the last one of a working session included.
 
-The JSON shapes live in ``cards_views`` and the inserting and editing writes in ``cards_writes``;
-this module keeps the service, its checks and guards, and re-exports what callers import from it.
+The JSON shapes live in ``cards_views``, the inserting and editing writes in ``cards_writes``, the
+answers' reads in ``cards_reads``, what the plan holds a write to in ``cards_plan_scope`` and the
+rules of a move in ``cards_moves``; this module keeps the service, its completion guard, and
+re-exports what callers import from it.
 """
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Callable, Mapping, Sequence
 
 from ..core.config import Settings
 from ..core.context import ActorContext
 from ..core.dates import Clock, iso_utc, parse_due_filter, utc_moment
-from ..core.errors import Conflict, NotFound, ValidationFailure
+from ..core.errors import Conflict, NotFound
 from ..core.identifiers import new_uuid
-from ..db.generated.board import CardsRow, ListsRow, LoopsRow
+from ..db.generated.board import CardsRow, LoopsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.cards import CardQuery
 from ..repositories.registry import RegistryUnitOfWork
 from ..schemas.cards import BulkCardCreate, CardCreate, CardMove, CardUpdate
 from . import idempotency
-from .boards import board_status
+from .boards_status import board_status
+from .cards_bulk import check_bulk_size, failure_recorded
+from .cards_moves import (
+    REPORT_MEANS,
+    REPORT_REQUIRED_CODE,
+    move_target,
+    owes_reports,
+    require_reports,
+)
+from .cards_plan_scope import PLAN_CHANGE_CODE, guard_plan_scope, loop_taking_new_work
+from .cards_reads import AnsweredOn, board_tickets, ticket_entries
 from .cards_views import (
     BoardTicketEntry,
     BulkFailure,
@@ -61,18 +72,10 @@ from .cards_writes import (
     require_writable,
     ticket_in_loop,
 )
-from .labels import label_entries
 from .lists import BoardChecks
-from .loops import (
-    EXECUTION_STAGES,
-    ensure_execution_allowed,
-    is_read_only,
-    readiness_item,
-    refresh_stage,
-    require_loop,
-)
+from .loops import ensure_execution_allowed, readiness_item, refresh_stage, require_loop
 from .plan_views import PlanViews, ReadinessItem, plan_blocks
-from .ticket_state import ensure_not_waiting, loop_closed
+from .ticket_state import ensure_not_waiting
 
 __all__ = [
     "NEW_LABEL_COLOR",
@@ -90,19 +93,6 @@ __all__ = [
     "card_record",
     "card_sort",
 ]
-
-logger = logging.getLogger("tralala.cards")
-
-PLAN_CHANGE_CODE = "plan_change_required"
-REPORT_REQUIRED_CODE = "report_required"
-# What counts as a report, in the words the refusal gives a key.
-REPORT_MEANS = "A comment, a wait or a completion on the Ticket since you took it"
-
-
-def _owes_reports(actor: ActorContext) -> bool:
-    """An issued key: not a person, and authenticated by a credential. An internal role agent is
-    an agent too, but has none."""
-    return not actor.is_user and actor.credential_id is not None
 
 
 class CardService:
@@ -128,18 +118,6 @@ class CardService:
     def _now(self) -> str:
         return iso_utc(self._clock())
 
-    @staticmethod
-    def _card(repos: BoardRepositories, loop_id: str, card_id: str) -> CardsRow:
-        return ticket_in_loop(repos, loop_id, card_id)
-
-    @staticmethod
-    def _require_writable(loop: LoopsRow) -> None:
-        require_writable(loop)
-
-    @staticmethod
-    def _check_version(card: CardsRow, expected: int) -> None:
-        check_version(card, expected)
-
     def _readiness_for(
         self, repos: BoardRepositories, loop: LoopsRow, card_id: str
     ) -> ReadinessItem | None:
@@ -156,49 +134,9 @@ class CardService:
         *,
         board_active: bool = True,
     ) -> list[CardEntry]:
-        """The Tickets as the API returns them. ``board_active`` is whether the board is in use:
-        a write has passed ``ensure_active`` before it gets here, a read says it."""
-        ids = [row.id for row in rows]
-        labels = repos.cards.labels(ids)
-        counts = repos.cards.counts(ids)
-        # One read for every listed card: when a key took each one and has not reported since.
-        unreported = repos.cards.unreported_since(ids)
-        # One read for every listed card: the open return of each that was sent back.
-        returns = repos.returns.open_for_cards(ids)
-        readiness: dict[str, ReadinessItem] = {}
-        if loop.current_plan_id:
-            for item in self.plans.readiness(repos, loop)["items"]:
-                if item["card_id"]:
-                    readiness[item["card_id"]] = item
-        closed = loop_closed(loop)
-        # AGENTS.md rule 11b: a finished Loop's Tickets take no change, yet take a comment while
-        # the board is in use (``ensure_ticket_writable``, ``ensure_ticket_commentable``).
-        read_only = not board_active or is_read_only(loop)
-        return [
-            card_entry(
-                board_id,
-                row,
-                labels[row.id],
-                counts[row.id],
-                readiness.get(row.id),
-                loop_closed=closed,
-                unreported_since=unreported[row.id],
-                returned=returns.get(row.id),
-                read_only=read_only,
-                can_comment=board_active,
-            )
-            for row in rows
-        ]
-
-    def _position(
-        self,
-        repos: BoardRepositories,
-        list_id: str,
-        index: int | None,
-        *,
-        exclude: str | None = None,
-    ) -> int:
-        return card_position(repos, list_id, index, exclude=exclude)
+        return ticket_entries(
+            repos, self.plans, loop, rows, AnsweredOn(board_id, board_active=board_active)
+        )
 
     def _log(
         self,
@@ -214,7 +152,7 @@ class CardService:
         """Cheap ownership check for routes that address a Ticket through its Loop."""
         self.boards.require_row(board_id)
         with self.store.reader(board_id) as repos:
-            self._card(repos, loop_id, card_id)
+            ticket_in_loop(repos, loop_id, card_id)
 
     def locate(self, board_id: str, card_id: str) -> tuple[str, CardRecord]:
         """Which Loop owns a Ticket.
@@ -234,7 +172,7 @@ class CardService:
         active = board_status(self.boards.require_row(board_id)) == "active"
         with self.store.reader(board_id) as repos:
             loop = require_loop(repos, loop_id)
-            row = self._card(repos, loop_id, card_id)
+            row = ticket_in_loop(repos, loop_id, card_id)
             return self._decorate(repos, board_id, loop, [row], board_active=active)[0]
 
     def list(
@@ -290,26 +228,7 @@ class CardService:
         self, board_id: str, *, q: str | None = None, limit: int = 200
     ) -> list[BoardTicketEntry]:
         """Explicit Board-level aggregate read; every row identifies its owning Loop."""
-        self.boards.require_row(board_id)
-        with self.store.reader(board_id) as repos:
-            tickets = repos.cards.board_tickets(contains=q or None, limit=limit)
-            ids = [ticket.card.id for ticket in tickets]
-            labels = repos.cards.labels(ids)
-            counts = repos.cards.counts(ids)
-        return [
-            {
-                **card_record(ticket.card),
-                "loop_key": ticket.loop_key,
-                "loop_name": ticket.loop_name,
-                "loop_stage": ticket.loop_stage,
-                "board_id": board_id,
-                "labels": label_entries(labels[ticket.card.id]),
-                "checklist_total": counts[ticket.card.id].checklist_total,
-                "checklist_completed": counts[ticket.card.id].checklist_completed,
-                "comment_count": counts[ticket.card.id].comment_count,
-            }
-            for ticket in tickets
-        ]
+        return board_tickets(self.boards, self.store, board_id, q=q, limit=limit)
 
     def unreported(self, board_id: str, actor: ActorContext) -> list[UnreportedEntry]:
         """The Tickets on the board the key took and has not reported on since, oldest first.
@@ -317,7 +236,7 @@ class CardService:
         Empty for a person and for an actor without a credential, whom the rule never refuses.
         """
         self.boards.require_row(board_id)
-        if not _owes_reports(actor):
+        if not owes_reports(actor):
             return []
         with self.store.reader(board_id) as repos:
             tickets = repos.cards.unreported_by(actor.actor_id)
@@ -341,19 +260,6 @@ class CardService:
             now=self._clock,
             known_labels_only=known_labels_only,
         )
-
-    def _loop_taking_new_work(self, repos: BoardRepositories, loop_id: str) -> LoopsRow:
-        loop = require_loop(repos, loop_id)
-        self._require_writable(loop)
-        # A Loop with a plan takes work outside it only while it executes; that work is keyed
-        # <LoopKey>-UNP-<nnn> and never blocks readiness or completion.
-        if loop.current_plan_id and loop.stage not in EXECUTION_STAGES:
-            raise Conflict(
-                "This Loop's plan is not executing; amend the plan or wait for it to run",
-                code=PLAN_CHANGE_CODE,
-                details={"loop_id": loop_id, "stage": loop.stage},
-            )
-        return loop
 
     def _refresh_without_plan(self, repos: BoardRepositories, loop: LoopsRow) -> None:
         """A Loop without a plan is under way while it holds Tickets (``compute_stage``), so adding,
@@ -385,7 +291,7 @@ class CardService:
             }
         )
         with self.store.writer(board_id) as repos:
-            loop = self._loop_taking_new_work(repos, loop_id)
+            loop = loop_taking_new_work(repos, loop_id)
             if idempotency_key:
                 stored = self._stored(repos, actor, idempotency_key, fingerprint)
                 if stored is not None:
@@ -406,7 +312,7 @@ class CardService:
         (a Loop that takes new work in its stage, the column, the key, the activity entry, the
         stage of a Loop without a plan), so a caller that stores something with the Ticket keeps
         both or neither. The caller checks ``cards:write`` and that the board takes writes."""
-        loop = self._loop_taking_new_work(repos, loop_id)
+        loop = loop_taking_new_work(repos, loop_id)
         row = self._insert_card(repos, actor, loop, payload)
         self._refresh_without_plan(repos, loop)
         return row
@@ -423,11 +329,7 @@ class CardService:
         """Each card in its own savepoint: one that fails is reported and leaves the others."""
         actor.require("cards:write")
         self.boards.ensure_active(board_id)
-        if len(payload.cards) > self.settings.bulk_limit:
-            raise ValidationFailure(
-                "Bulk request exceeds the configured limit",
-                details={"limit": self.settings.bulk_limit},
-            )
+        check_bulk_size(self.settings, payload)
         fingerprint = idempotency.request_fingerprint(
             {
                 "op": "card.bulk_create",
@@ -437,30 +339,16 @@ class CardService:
             }
         )
         with self.store.writer(board_id) as repos:
-            loop = self._loop_taking_new_work(repos, loop_id)
+            loop = loop_taking_new_work(repos, loop_id)
             if idempotency_key:
                 stored = self._stored(repos, actor, idempotency_key, fingerprint)
                 if stored is not None:
                     return stored, True
             result: BulkResult = {"created": [], "failed": []}
             for index, card_payload in enumerate(payload.cards):
-                try:
-                    with repos.savepoint():
-                        row = self._insert_card(repos, actor, loop, card_payload)
-                        result["created"].append(self._decorate(repos, board_id, loop, [row])[0])
-                except (ValidationFailure, Conflict) as exc:
-                    result["failed"].append(
-                        {"index": index, "code": "card_create_failed", "message": exc.message}
-                    )
-                except Exception:  # partial failure is the contract here
-                    logger.exception("bulk_card_create_failed", extra={"index": index})
-                    result["failed"].append(
-                        {
-                            "index": index,
-                            "code": "card_create_failed",
-                            "message": "Card could not be created",
-                        }
-                    )
+                with failure_recorded(result, index), repos.savepoint():
+                    row = self._insert_card(repos, actor, loop, card_payload)
+                    result["created"].append(self._decorate(repos, board_id, loop, [row])[0])
             if result["created"]:
                 self._refresh_without_plan(repos, loop)
             if idempotency_key:
@@ -508,10 +396,10 @@ class CardService:
         self.boards.ensure_active(board_id)
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
-            self._require_writable(loop)
-            existing = self._card(repos, loop_id, card_id)
-            self._check_version(existing, payload.version)
-            self._guard_plan_scope(existing, payload)
+            require_writable(loop)
+            existing = ticket_in_loop(repos, loop_id, card_id)
+            check_version(existing, payload.version)
+            guard_plan_scope(existing, payload)
             self._guard_completion(repos, loop, existing, payload, actor)
             apply_update(
                 repos,
@@ -523,26 +411,8 @@ class CardService:
                 new_id=self._new_id,
                 now=self._clock,
             )
-            row = self._card(repos, loop_id, card_id)
+            row = ticket_in_loop(repos, loop_id, card_id)
             return self._decorate(repos, board_id, loop, [row])[0]
-
-    @staticmethod
-    def _guard_plan_scope(existing: CardsRow, payload: CardUpdate) -> None:
-        """The approved work definition is not editable through a card endpoint."""
-        if not existing.plan_item_id:
-            return
-        if payload.title is not None and payload.title != existing.title:
-            raise Conflict(
-                "Changing an approved Ticket title needs a reviewed plan amendment",
-                code=PLAN_CHANGE_CODE,
-                details={"field": "title", "ticket_key": existing.ticket_key},
-            )
-        if payload.description is not None and payload.description != existing.description:
-            raise Conflict(
-                "Changing approved instructions needs a reviewed plan amendment",
-                code=PLAN_CHANGE_CODE,
-                details={"field": "description", "ticket_key": existing.ticket_key},
-            )
 
     def _guard_completion(
         self,
@@ -594,23 +464,12 @@ class CardService:
         self.boards.ensure_active(board_id)
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
-            self._require_writable(loop)
-            existing = self._card(repos, loop_id, card_id)
-            self._check_version(existing, payload.version)
-            target = repos.lists.get(payload.list_id)
-            if target is None or target.archived_at is not None:
-                raise ValidationFailure(
-                    "Target list does not exist or is archived",
-                    details={"list_id": payload.list_id},
-                )
-            if target.loop_id != loop_id:
-                raise Conflict(
-                    "A Ticket cannot move to another Loop",
-                    code="loop_mismatch",
-                    details={"target_loop_id": target.loop_id},
-                )
-            self._require_reports(repos, actor, card_id, target)
-            position = self._position(repos, payload.list_id, payload.position, exclude=card_id)
+            require_writable(loop)
+            existing = ticket_in_loop(repos, loop_id, card_id)
+            check_version(existing, payload.version)
+            target = move_target(repos, payload.list_id, loop_id)
+            require_reports(repos, actor, card_id, target)
+            position = card_position(repos, payload.list_id, payload.position, exclude=card_id)
             repos.cards.move(card_id, payload.list_id, position, now=self._now())
             self._log(
                 repos,
@@ -623,37 +482,8 @@ class CardService:
                     "position": payload.position,
                 },
             )
-            row = self._card(repos, loop_id, card_id)
+            row = ticket_in_loop(repos, loop_id, card_id)
             return self._decorate(repos, board_id, loop, [row])[0]
-
-    @staticmethod
-    def _require_reports(
-        repos: BoardRepositories, actor: ActorContext, card_id: str, target: ListsRow
-    ) -> None:
-        """A key that took another Ticket and has not reported on it since is refused the move,
-        ``409 report_required`` naming those Tickets.
-
-        It runs in the move's own transaction, after its other checks and before anything is
-        written, so the check and the move see the same board. The Ticket being moved is left out,
-        so a key moves its own Ticket onward; a move to the Loop's first column puts work back and
-        is never refused.
-        """
-        if not _owes_reports(actor):
-            return
-        columns = repos.lists.for_loop(target.loop_id, include_archived=False)
-        if columns and columns[0].id == target.id:
-            return
-        taken = repos.cards.unreported_by(actor.actor_id)
-        owed = [ticket for ticket in taken if ticket.card.id != card_id]
-        if owed:
-            raise Conflict(
-                "Report on the Tickets you took before you take another one",
-                code=REPORT_REQUIRED_CODE,
-                details={
-                    "tickets": [unreported_entry(ticket) for ticket in owed],
-                    "report": REPORT_MEANS,
-                },
-            )
 
     def archive(
         self, actor: ActorContext, board_id: str, loop_id: str, card_id: str
@@ -662,8 +492,8 @@ class CardService:
         self.boards.ensure_active(board_id)
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
-            self._require_writable(loop)
-            existing = self._card(repos, loop_id, card_id)
+            require_writable(loop)
+            existing = ticket_in_loop(repos, loop_id, card_id)
             if existing.archived_at is None:
                 repos.cards.archive(card_id, now=self._now())
                 self._log(
@@ -677,7 +507,7 @@ class CardService:
                     },
                 )
                 self._refresh_without_plan(repos, loop)
-            row = self._card(repos, loop_id, card_id)
+            row = ticket_in_loop(repos, loop_id, card_id)
             return self._decorate(repos, board_id, loop, [row])[0]
 
     def restore(
@@ -688,12 +518,12 @@ class CardService:
         now = self._now()
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
-            self._require_writable(loop)
-            existing = self._card(repos, loop_id, card_id)
+            require_writable(loop)
+            existing = ticket_in_loop(repos, loop_id, card_id)
             if existing.archived_at is not None:
-                position = self._position(repos, existing.list_id, None)
+                position = card_position(repos, existing.list_id, None)
                 repos.cards.restore(card_id, position, now=now)
                 self._log(repos, actor, "card.restored", card_id)
                 self._refresh_without_plan(repos, loop)
-            row = self._card(repos, loop_id, card_id)
+            row = ticket_in_loop(repos, loop_id, card_id)
             return self._decorate(repos, board_id, loop, [row])[0]

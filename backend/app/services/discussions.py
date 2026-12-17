@@ -23,7 +23,7 @@ from ..schemas.discussions import (
 )
 from . import discussion_messages, discussion_reading, discussion_thread_changes
 from .board_work import BoardReach, RouteKey
-from .boards import GLOBAL_BOARD_MISSING
+from .boards_global import GLOBAL_BOARD_MISSING
 from .discussion_closing import close_thread, reopen_thread
 from .discussion_creation import create_private_thread, create_thread
 from .discussion_editing import delete_thread as soft_delete_thread

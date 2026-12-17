@@ -34,7 +34,7 @@ from ..db.generated.board import CardsRow, LoopsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.cards import CardChanges
 from ..schemas.cards import TicketWaitClear, TicketWaitSet, TicketWorkplaceUpdate
-from .boards import board_workflow_mode
+from .boards_settings import board_workflow_mode
 from .cards import CardEntry, CardService
 from .cards_writes import check_version, log_card, require_writable, ticket_in_loop
 from .decision_outcomes import AskedDecision
