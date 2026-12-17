@@ -1060,6 +1060,12 @@ they were at completion. The live Ticket shows every comment, and one written (o
 `after_loop_completed: true`, which the Ticket view shows as "written after the Loop was
 completed".
 
+The files on the Loop's Tickets are saved with the snapshot when the Loop is completed. Each one is
+saved either whole, with its bytes, or only as a fingerprint (its name, size and SHA-256 hash), and
+the snapshot's manifest says which. That choice is made at completion and cannot be changed
+afterwards: the board database refuses every change to the snapshot and to the files saved with it,
+so they stay as they were for the life of the board.
+
 Legacy material is stored with `source_kind = imported_legacy`, `conformance = legacy_unvalidated`
 and its original bytes. It is never converted into an active Loop, never creates Tickets and never
 counts as a verified QA result; every view labels it

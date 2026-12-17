@@ -528,7 +528,10 @@ manager keeps it.
 - A board is its directory: the database and the uploaded files, moved, copied, backed up, exported
   and deleted as one unit.
 - A completed Loop is read-only: finalization writes an immutable, hashed snapshot to `loop_history`
-  in the same transaction and blocks every later mutation path.
+  in the same transaction and blocks every later mutation path. The board database itself refuses a
+  change to the snapshot and to the files saved with it, which stay for the life of the board.
+  Whether a file is saved with its bytes or only as a fingerprint is decided when the Loop is
+  completed and cannot be changed afterwards.
 - Uploaded files are allowlisted by extension and content signature, capped per file and per board,
   and stored under a generated name; the original filename is metadata only.
 - Every active board is snapshotted every `TRALALA_BACKUP_INTERVAL_HOURS` (default 24, `0` disables)

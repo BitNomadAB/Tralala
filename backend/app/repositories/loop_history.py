@@ -134,8 +134,9 @@ class LoopArchiveRepository(Protocol):
 
 
 class LoopHistoryRepository(Protocol):
-    """Snapshots are added whole and never changed or deleted (AGENTS.md rule 11b): board
-    revision 0039 makes SQLite refuse an UPDATE or DELETE of a ``loop_history`` row."""
+    """Snapshots and their files are added whole and never changed or deleted (AGENTS.md rule
+    11b): board revision 0039 makes SQLite refuse an UPDATE or DELETE of a ``loop_history`` row,
+    and revision 0042 of a ``loop_history_artifacts`` row."""
 
     def get(self, history_id: str) -> LoopHistoryRow | None: ...
 

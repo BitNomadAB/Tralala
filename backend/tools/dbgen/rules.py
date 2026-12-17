@@ -50,9 +50,9 @@ a CHECK read before is still read by one, unless ``CHECKS_DROPPED_BY_DESIGN`` na
 with its reason. A column or a table the revision drops takes its CHECKs with it. Comparing columns,
 not only the count, catches a rebuild that loses one rule while it adds another. A rebuild also
 drops the table's triggers, so a trigger a revision created (``loop_history`` refuses every UPDATE
-and DELETE since board revision ``0039``) is still there after every later revision that keeps the
-table, unless ``TRIGGERS_DROPPED_BY_DESIGN`` names it. The FTS triggers are created after the chain
-(``ensure_fts``), so the comparison never sees them.
+and DELETE since board revision ``0039``, ``loop_history_artifacts`` since ``0042``) is still there
+after every later revision that keeps the table, unless ``TRIGGERS_DROPPED_BY_DESIGN`` names it.
+The FTS triggers are created after the chain (``ensure_fts``), so the comparison never sees them.
 
 **A recorded revision never changes unseen (DA037).** dbgen migrates an empty database, which
 always runs a revision's current text, while a database already at that revision never runs it

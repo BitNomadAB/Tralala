@@ -686,6 +686,30 @@ def test_a_rebuild_that_loses_a_trigger_stops_the_build() -> None:
     ]
 
 
+ARTIFACTS_BEFORE = rules.TableChecks(
+    columns=("id", "history_id", "inclusion", "data"),
+    checks=("inclusion IN ('included','excluded')",),
+    triggers=("loop_history_artifacts_never_deleted", "loop_history_artifacts_never_updated"),
+)
+
+
+def test_a_rebuild_of_the_stored_files_that_loses_their_triggers_stops_the_build() -> None:
+    rebuilt = rules.TableChecks(columns=ARTIFACTS_BEFORE.columns, checks=ARTIFACTS_BEFORE.checks)
+    sealed = {"loop_history": HISTORY_BEFORE, "loop_history_artifacts": ARTIFACTS_BEFORE}
+    steps = (
+        after("0042_a", **sealed),
+        after("0043_b", loop_history=HISTORY_BEFORE, loop_history_artifacts=rebuilt),
+    )
+    assert triggers_kept(*steps) == [
+        "board: revision 0043_b leaves loop_history_artifacts without its trigger(s)"
+        " loop_history_artifacts_never_deleted, loop_history_artifacts_never_updated; a rebuild"
+        " by batch_alter_table drops a table's triggers, so create them again in the same"
+        " revision, or list the revision on TRIGGERS_DROPPED_BY_DESIGN in tools/dbgen/rules.py"
+        " with the reason"
+    ]
+    assert triggers_kept(after("0042_a", **sealed), after("0043_b", **sealed)) == []
+
+
 def test_a_kept_or_recreated_trigger_and_a_dropped_table_pass() -> None:
     steps = (
         after("0039_a", loop_history=HISTORY_BEFORE),
