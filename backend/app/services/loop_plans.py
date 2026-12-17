@@ -9,7 +9,8 @@ repositories of that unit of work, so a plan is registered, published and read i
 transaction. It is the ``PlanViews`` the Loop, Ticket and search services read, and it takes the
 clock and the id source as arguments, so every rule here runs in a unit test without a database.
 
-The canonical plan lives in ``loop_plans_canonical``, validation in ``loop_plans_validation`` and
+The canonical plan lives in ``loop_plans_canonical``, validation in ``loop_plans_validation``,
+a plan item in ``loop_plans_items``, publishing onto the Kanban in ``loop_plans_publication`` and
 readiness in ``loop_plans_readiness``; this module keeps ``LoopPlanService`` and re-exports their
 names, so every caller imports them from here.
 """
@@ -17,30 +18,23 @@ names, so every caller imports them from here.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Collection, Mapping
-from typing import NotRequired, TypedDict
-
-from pydantic import TypeAdapter
+from collections.abc import Callable, Mapping
 
 from ..core.context import ActorContext
 from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import Conflict, NotFound
 from ..core.identifiers import new_uuid
 from ..db.generated.board import (
-    CardsRow,
     LoopDependenciesRow,
     LoopPhasesRow,
-    LoopPlanItemsRow,
     LoopPlansRow,
     LoopsRow,
 )
 from ..repositories.board import BoardRepositories
-from ..repositories.loop_plans import PlannedItem
 from ..schemas.loop_documents import PlanPayload
 from .activity import activity_entry
 from .cards_writes import known_label_ids
 from .decision_requests import with_asked_through
-from .loop_identifiers import format_ticket_key, phase_prefix
 from .loop_plans_canonical import (
     CanonicalPhase,
     CanonicalPlan,
@@ -49,62 +43,33 @@ from .loop_plans_canonical import (
     Publication,
     PublishedTicket,
     Withdrawal,
+    canonical_payload,
     canonical_phase,
     canonical_ticket,
     plan_hash,
 )
+from .loop_plans_items import project_item
+from .loop_plans_publication import (
+    STORED_PLAN,
+    CardPlacement,
+    planned_card,
+    replace_earlier_cards,
+    untouched,
+)
 from .loop_plans_readiness import (
     Dependencies,
     Prerequisites,
+    active_phase_views,
     confirmations_behind,
     dependencies,
     downstream_phase_numbers,
     items_by_phase,
+    loop_phase_views,
     phase_views,
+    plan_readiness,
 )
 from .loop_plans_validation import validate_plan
-from .loops import EXECUTION_STAGES
-from .plan_views import BlockedReason, PhaseView, PlanView, PlanViews, Readiness
-from .ticket_face import face_to_text, make_face
-from .ticket_state import loop_closed
-from .ticket_summaries import summary_basis
-
-
-# What publishing reads back from a stored payload; any other key is left alone.
-class _StoredTicket(TypedDict):
-    id: str
-    key: str
-    title: str
-    summary: NotRequired[str]  # absent from a plan stored before Tickets had summaries
-    instructions: str
-    priority: str
-    required_actor: str
-    execution_mode: str
-    human_action_reason: str
-    human_instructions: str
-    # absent from a plan stored before Tickets said where their work is done and what they wait for
-    workplace: NotRequired[str]
-    waiting_for: NotRequired[str]
-    waiting_reason: NotRequired[str]
-    labels: NotRequired[list[str]]
-    # absent from a plan stored before Tickets had a face for people
-    why: NotRequired[str]
-    if_skipped: NotRequired[str]
-    pros: NotRequired[list[str]]
-    cons: NotRequired[list[str]]
-    steps: NotRequired[list[str]]
-
-
-class _StoredPhase(TypedDict):
-    id: str
-    tickets: list[_StoredTicket]
-
-
-class _StoredPlan(TypedDict):
-    phases: list[_StoredPhase]
-
-
-_STORED_PLAN = TypeAdapter(_StoredPlan)
+from .plan_views import PlanView, PlanViews, Readiness
 
 
 class LoopPlanService(PlanViews):
@@ -147,7 +112,7 @@ class LoopPlanService(PlanViews):
         revision = repos.plans.next_revision(loop.id)
         plan_id = self._new_id()
         now = self._now()
-        canonical = _canonical_payload(repos, loop, payload, plan_id, revision)
+        canonical = canonical_payload(repos, loop, payload, plan_id, revision)
         repos.plans.add(
             LoopPlansRow(
                 id=plan_id,
@@ -201,7 +166,7 @@ class LoopPlanService(PlanViews):
             for reference in phase["prerequisite_ticket_ids"]:
                 self._add_edge(repos, row, ("phase", phase["id"]), ("ticket", reference), now)
             for ticket in phase["tickets"]:
-                _project_item(repos, row, ticket, now)
+                project_item(repos, row, ticket, now)
                 for reference in ticket["prerequisite_ticket_ids"]:
                     edge = ("ticket", reference)
                     self._add_edge(repos, row, ("ticket", ticket["id"]), edge, now)
@@ -267,7 +232,7 @@ class LoopPlanService(PlanViews):
         plan = repos.plans.get(plan_id)
         if plan is None:
             raise NotFound("Plan not found")
-        stored = _STORED_PLAN.validate_json(plan.payload_json)
+        stored = STORED_PLAN.validate_json(plan.payload_json)
         lists = repos.lists.for_loop(loop.id, include_archived=False)
         if not lists:
             raise Conflict(
@@ -291,15 +256,17 @@ class LoopPlanService(PlanViews):
                     created.append({"id": existing.id, "key": ticket["key"]})
                     continue
                 repos.cards.add(
-                    _planned_card(
+                    planned_card(
                         ticket,
-                        loop_id=loop.id,
-                        list_id=target_list,
-                        position=repos.cards.highest_position(target_list) + 1024,
-                        phase_id=phase["id"],
-                        plan_id=plan_id,
-                        now=now,
-                        publisher=actor.actor_id,
+                        CardPlacement(
+                            loop_id=loop.id,
+                            list_id=target_list,
+                            position=repos.cards.highest_position(target_list) + 1024,
+                            phase_id=phase["id"],
+                            plan_id=plan_id,
+                            now=now,
+                            publisher=actor.actor_id,
+                        ),
                     )
                 )
                 # A label removed from the board since the plan was written is left out.
@@ -308,7 +275,7 @@ class LoopPlanService(PlanViews):
                     repos.cards.set_labels(ticket["id"], labels)
                 created.append({"id": ticket["id"], "key": ticket["key"]})
         planned = {ticket["id"] for phase in stored["phases"] for ticket in phase["tickets"]}
-        removed, kept = _replace_earlier_cards(repos, loop.id, planned)
+        removed, kept = replace_earlier_cards(repos, loop.id, planned)
         repos.plans.activate(loop.id, plan_id, approval_id=approval_id, now=now)
         repos.loops.set_current_plan(loop.id, plan_id, now=now)
         changes: dict[str, object] = {"plan_id": plan_id, "tickets": len(created)}
@@ -364,14 +331,14 @@ class LoopPlanService(PlanViews):
             "status": plan.status,
             "activated_at": plan.activated_at,
             "approved_at": plan.activated_at,
-            "phases": _phases(repos, loop),
+            "phases": active_phase_views(repos, loop),
             "warnings": [],
         }
 
     def readiness(self, repos: BoardRepositories, loop: LoopsRow) -> Readiness:
         if repos.plans.active(loop.id) is None:
             return plan_readiness(loop, None)
-        return plan_readiness(loop, _phases(repos, loop))
+        return plan_readiness(loop, active_phase_views(repos, loop))
 
     def _log(
         self,
@@ -392,250 +359,6 @@ class LoopPlanService(PlanViews):
                 timestamp=self._now(),
             )
         )
-
-
-def untouched(card: CardsRow, additions: int) -> bool:
-    """Whether nobody has worked on a published card: it was never changed (version 1), nobody
-    has it, it is not completed, confirmed or archived, and nothing was added to it (a comment, a
-    checklist, an attachment, a note or a discussion)."""
-    return (
-        card.version == 1
-        and card.assignee_actor_id is None
-        and card.completed_at is None
-        and card.human_confirmed_at is None
-        and card.archived_at is None
-        and additions == 0
-    )
-
-
-def _replace_earlier_cards(
-    repos: BoardRepositories, loop_id: str, planned: Collection[str]
-) -> tuple[list[PublishedTicket], list[PublishedTicket]]:
-    """The cards an earlier plan of the Loop published that ``planned`` leaves out: the
-    untouched ones are deleted and the others stay. Answers both, in creation order."""
-    earlier = [card for card in repos.cards.planned(loop_id) if card.plan_item_id not in planned]
-    additions = repos.cards.additions([card.id for card in earlier])
-    removed: list[PublishedTicket] = []
-    kept: list[PublishedTicket] = []
-    for card in earlier:
-        entry: PublishedTicket = {"id": card.id, "key": card.ticket_key or card.id}
-        if untouched(card, additions.get(card.id, 0)):
-            repos.cards.delete(card.id)
-            removed.append(entry)
-        else:
-            kept.append(entry)
-    return removed, kept
-
-
-def _canonical_payload(
-    repos: BoardRepositories,
-    loop: LoopsRow,
-    payload: PlanPayload,
-    plan_id: str,
-    revision: int,
-) -> CanonicalPlan:
-    """Attach server-allocated keys and Phase numbers to the model's structure. A Ticket the Loop
-    already planned keeps its key and sequence; a new one takes the next sequence of its Phase."""
-    phases: list[CanonicalPhase] = []
-    counters: dict[int, int] = {}
-    for phase in sorted(payload.phases, key=lambda entry: entry.number):
-        tickets: list[CanonicalTicket] = []
-        for ticket in phase.tickets:
-            known = repos.plan_items.get(loop.id, ticket.id)
-            if known is not None:
-                sequence = known.ticket_sequence
-                key = known.key
-            else:
-                sequence = counters.get(phase.number)
-                if sequence is None:
-                    sequence = repos.plan_items.next_sequence(loop.id, phase.number)
-                counters[phase.number] = sequence + 1
-                key = format_ticket_key(loop.key, phase_prefix(phase.name), phase.number, sequence)
-            tickets.append(
-                canonical_ticket(ticket, key=key, sequence=sequence, phase_number=phase.number)
-            )
-        phases.append(canonical_phase(phase, tickets))
-    return {
-        "schema_version": payload.schema_version,
-        "summary": payload.summary,
-        "loop_id": loop.id,
-        "loop_key": loop.key,
-        "plan_id": plan_id,
-        "revision_number": revision,
-        "phases": phases,
-    }
-
-
-def _project_item(
-    repos: BoardRepositories, phase: LoopPhasesRow, ticket: CanonicalTicket, now: str
-) -> None:
-    """Store the item under its identity; a card already published from it follows the plan."""
-    row = LoopPlanItemsRow(
-        id=ticket["id"],
-        loop_id=phase.loop_id,
-        plan_id=phase.plan_id,
-        phase_id=phase.id,
-        phase_number=phase.number,
-        key=ticket["key"],
-        ticket_sequence=ticket["sequence"],
-        title=ticket["title"],
-        objective=ticket["objective"],
-        instructions=ticket["instructions"],
-        summary=ticket["summary"],
-        required_actor=ticket["required_actor"],
-        execution_mode=ticket["execution_mode"],
-        priority=ticket["priority"],
-        acceptance_criteria_json=json.dumps(ticket["acceptance_criteria"]),
-        expected_evidence_json=json.dumps(ticket["expected_evidence"]),
-        human_action_reason=ticket["human_action_reason"],
-        human_instructions=ticket["human_instructions"],
-        created_at=now,
-        workplace=ticket["workplace"],
-        waiting_for=ticket["waiting_for"],
-        waiting_reason=ticket["waiting_reason"],
-        face=face_to_text(
-            make_face(
-                ticket["why"], ticket["if_skipped"], ticket["pros"], ticket["cons"], ticket["steps"]
-            )
-        ),
-    )
-    if repos.plan_items.get(phase.loop_id, ticket["id"]) is None:
-        repos.plan_items.add(row)
-    else:
-        repos.plan_items.update(row)
-        repos.cards.sync_plan_item(
-            row, now=now, summary_basis=summary_basis(row.title, row.instructions)
-        )
-
-
-def _planned_card(
-    ticket: _StoredTicket,
-    *,
-    loop_id: str,
-    list_id: str,
-    position: int,
-    phase_id: str,
-    plan_id: str,
-    now: str,
-    publisher: str,
-) -> CardsRow:
-    """The Ticket card a planned Ticket becomes; it carries the plan item's identity, the
-    RoadMap's summary and face of it and its starting workplace and wait (set by whoever published
-    the plan, when the plan gave one). A plan stored before the face existed publishes none."""
-    summary = ticket.get("summary", "")
-    waiting_for = ticket.get("waiting_for", "nothing")
-    waiting = waiting_for != "nothing"
-    return CardsRow(
-        id=ticket["id"],
-        list_id=list_id,
-        title=ticket["title"],
-        description=ticket["instructions"],
-        position=position,
-        priority=ticket["priority"],
-        due_at=None,
-        completed_at=None,
-        created_at=now,
-        updated_at=now,
-        archived_at=None,
-        version=1,
-        assignee_actor_id=None,
-        assignee_type=None,
-        assignee_name=None,
-        assigned_at=None,
-        assigned_by_actor_id=None,
-        loop_id=loop_id,
-        phase_id=phase_id,
-        plan_item_id=ticket["id"],
-        ticket_key=ticket["key"],
-        kind="ticket",
-        required_actor=ticket["required_actor"],
-        execution_mode=ticket["execution_mode"],
-        human_action_reason=ticket["human_action_reason"],
-        human_instructions=ticket["human_instructions"],
-        human_confirmed_at=None,
-        human_confirmed_by_actor_id=None,
-        plan_revision_id=plan_id,
-        summary=summary,
-        summary_source="plan" if summary else "",
-        summary_basis_sha256=(
-            summary_basis(ticket["title"], ticket["instructions"]) if summary else ""
-        ),
-        workplace=ticket.get("workplace", "unknown"),
-        waiting_for=waiting_for,
-        waiting_reason=ticket.get("waiting_reason", "") if waiting else "",
-        waiting_set_at=now if waiting else None,
-        waiting_set_by=publisher if waiting else None,
-        face=face_to_text(
-            make_face(
-                ticket.get("why", ""),
-                ticket.get("if_skipped", ""),
-                ticket.get("pros", []),
-                ticket.get("cons", []),
-                ticket.get("steps", []),
-            )
-        ),
-        waiting_stop=None,
-    )
-
-
-def plan_readiness(loop: LoopsRow, phases: list[PhaseView] | None) -> Readiness:
-    """Whether delivery may run in the Loop's stage, and each planned Ticket's readiness, from the
-    Phases of its active plan (``loop_phase_views``), or ``None`` for a Loop without one."""
-    execution_allowed = loop.stage in EXECUTION_STAGES
-    if phases is None:
-        # A Loop without a plan that holds Tickets is under way in an execution stage
-        # (``compute_stage``); any other one waits for a plan.
-        waiting: BlockedReason | None = None
-        if not execution_allowed:
-            waiting = {
-                "code": "approval_required",
-                "message": "No approved plan has been published for this Loop",
-            }
-        return {
-            "loop_id": loop.id,
-            "stage": loop.stage,
-            "execution_allowed": execution_allowed,
-            "blocked_reason": waiting,
-            "items": [],
-            "phases": [],
-        }
-    blocked_reason: BlockedReason | None = None
-    if not execution_allowed:
-        blocked_reason = {
-            "code": "plan_change_required" if loop.stage == "replanning" else "approval_required",
-            "message": "Execution transitions are frozen for this Loop stage",
-            "stage": loop.stage,
-        }
-    return {
-        "loop_id": loop.id,
-        "stage": loop.stage,
-        "execution_allowed": execution_allowed,
-        "blocked_reason": blocked_reason,
-        "items": [item for phase in phases for item in phase["tickets"]],
-        "phases": phases,
-    }
-
-
-def loop_phase_views(
-    loop: LoopsRow,
-    phases: list[LoopPhasesRow],
-    items: list[PlannedItem],
-    edges: list[LoopDependenciesRow],
-) -> list[PhaseView]:
-    """The Phases of the Loop's active plan with their Tickets' readiness, from its Phases, its
-    planned items with their cards and its dependencies as the repositories read them."""
-    return phase_views(
-        phases, items_by_phase(items), dependencies(edges), loop_closed=loop_closed(loop)
-    )
-
-
-def _phases(repos: BoardRepositories, loop: LoopsRow) -> list[PhaseView]:
-    return loop_phase_views(
-        loop,
-        repos.phases.of_active_plan(loop.id),
-        repos.plan_items.active_with_cards(loop.id),
-        repos.dependencies.for_loop(loop.id),
-    )
 
 
 __all__ = [

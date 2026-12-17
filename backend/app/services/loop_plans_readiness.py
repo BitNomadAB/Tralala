@@ -1,6 +1,7 @@
 """Readiness: each Phase's state and entry blockers, each planned Ticket's readiness and the
 Phases downstream of it, from the Phases, the plan items with their cards and the dependency
-edges. ``loop_plans`` re-exports every name here, so callers keep importing them from there.
+edges, and whether a Loop's delivery may run. ``loop_plans`` re-exports its public names, so
+callers keep importing them from there.
 """
 
 from __future__ import annotations
@@ -12,10 +13,12 @@ from dataclasses import dataclass, field
 
 from pydantic import JsonValue
 
-from ..db.generated.board import LoopDependenciesRow, LoopPhasesRow
+from ..db.generated.board import LoopDependenciesRow, LoopPhasesRow, LoopsRow
+from ..repositories.board import BoardRepositories
 from ..repositories.loop_plans import PlannedItem
-from .plan_views import Blocker, Confirmation, PhaseView, ReadinessItem
-from .ticket_state import ticket_state
+from .loops import EXECUTION_STAGES
+from .plan_views import BlockedReason, Blocker, Confirmation, PhaseView, Readiness, ReadinessItem
+from .ticket_state import loop_closed, ticket_state
 
 
 @dataclass(slots=True)
@@ -55,51 +58,48 @@ def _json(raw: str) -> JsonValue:
     return value
 
 
-def phase_views(
-    phases: list[LoopPhasesRow],
-    grouped: dict[str, list[PlannedItem]],
-    edges: Dependencies,
-    *,
-    loop_closed: bool,
-) -> list[PhaseView]:
-    """Each Phase's state and entry blockers and each planned Ticket's readiness; ``loop_closed``
-    says the Loop was completed or cancelled, which leaves what is not done ``not_done``."""
-    phase_by_id = {phase.id: phase for phase in phases}
-    item_lookup = {entry.item.id: entry for entries in grouped.values() for entry in entries}
-    completed_items = {
-        item_id for item_id, entry in item_lookup.items() if entry.completed_at is not None
-    }
-    phase_complete: dict[str, bool] = {}
+@dataclass(frozen=True, slots=True)
+class _Plan:
+    """The plan as readiness reads it: its Phases, their planned items and the edges, the items by
+    id with the completed ones, and each Phase's completeness once it is known."""
 
-    def phase_prerequisites(phase_id: str) -> Prerequisites:
-        return edges.get(f"phase:{phase_id}", Prerequisites())
+    phases: list[LoopPhasesRow]
+    grouped: dict[str, list[PlannedItem]]
+    edges: Dependencies
+    phase_by_id: dict[str, LoopPhasesRow]
+    item_lookup: dict[str, PlannedItem]
+    completed_items: set[str]
+    phase_complete: dict[str, bool] = field(default_factory=dict[str, bool])
 
-    def item_prerequisites(item_id: str) -> Prerequisites:
-        return edges.get(f"ticket:{item_id}", Prerequisites())
+    def phase_prerequisites(self, phase_id: str) -> Prerequisites:
+        return self.edges.get(f"phase:{phase_id}", Prerequisites())
 
-    def gates_in(phase_id: str) -> list[PlannedItem]:
+    def item_prerequisites(self, item_id: str) -> Prerequisites:
+        return self.edges.get(f"ticket:{item_id}", Prerequisites())
+
+    def gates_in(self, phase_id: str) -> list[PlannedItem]:
         return [
             entry
-            for entry in grouped.get(phase_id, [])
+            for entry in self.grouped.get(phase_id, [])
             if entry.item.execution_mode == "pre_phase_gate"
         ]
 
-    def compute_phase_complete(phase_id: str) -> bool:
-        entries = grouped.get(phase_id, [])
+    def compute_phase_complete(self, phase_id: str) -> bool:
+        entries = self.grouped.get(phase_id, [])
         if not entries:
             return all(
-                phase_complete.get(reference, False)
-                for reference in phase_prerequisites(phase_id).phases
+                self.phase_complete.get(reference, False)
+                for reference in self.phase_prerequisites(phase_id).phases
             )
         return all(entry.completed_at is not None for entry in entries)
 
     def blockers_for(
-        phase_ids: list[str], ticket_ids: list[str], *, include_gates_of: str | None
+        self, phase_ids: list[str], ticket_ids: list[str], *, include_gates_of: str | None
     ) -> list[Blocker]:
         blockers: list[Blocker] = []
         for reference in phase_ids:
-            if not phase_complete.get(reference, False):
-                phase = phase_by_id.get(reference)
+            if not self.phase_complete.get(reference, False):
+                phase = self.phase_by_id.get(reference)
                 blockers.append(
                     {
                         "type": "phase",
@@ -110,8 +110,8 @@ def phase_views(
                     }
                 )
         for reference in ticket_ids:
-            if reference not in completed_items:
-                entry = item_lookup.get(reference)
+            if reference not in self.completed_items:
+                entry = self.item_lookup.get(reference)
                 blockers.append(
                     {
                         "type": "ticket",
@@ -130,29 +130,12 @@ def phase_views(
                     "title": gate.item.title,
                     "reason": "pre_phase_gate_incomplete",
                 }
-                for gate in gates_in(include_gates_of)
+                for gate in self.gates_in(include_gates_of)
                 if gate.completed_at is None
             )
         return blockers
 
-    # Phases are evaluated in dependency order; validation guarantees the graph is acyclic.
-    remaining = list(phases)
-    while remaining:
-        progressed = False
-        for phase in list(remaining):
-            waits_for = phase_prerequisites(phase.id).phases
-            if all(reference in phase_complete for reference in waits_for):
-                phase_complete[phase.id] = compute_phase_complete(phase.id)
-                remaining.remove(phase)
-                progressed = True
-        if not progressed:  # pragma: no cover - defensive, validation rejects cycles
-            for phase in remaining:
-                phase_complete[phase.id] = compute_phase_complete(phase.id)
-            break
-
-    downstream = downstream_phase_numbers(phases, grouped, edges)
-
-    def gate_reaches_tickets(gate_id: str) -> set[str]:
+    def gate_reaches_tickets(self, gate_id: str) -> set[str]:
         """Ticket ids that ``gate_id`` depends on through explicit ticket prerequisites.
 
         Validation rejects a ``pre_phase_gate`` that depends on a normal Ticket in its own Phase,
@@ -161,33 +144,99 @@ def phase_views(
         in their intended order without affecting any valid plan.
         """
         seen: set[str] = set()
-        stack = list(item_prerequisites(gate_id).tickets)
+        stack = list(self.item_prerequisites(gate_id).tickets)
         while stack:
             current = stack.pop()
             if current in seen:
                 continue
             seen.add(current)
-            stack.extend(item_prerequisites(current).tickets)
+            stack.extend(self.item_prerequisites(current).tickets)
         return seen
 
-    # Each Phase's entry blockers and each planned Ticket's blockers, before any view is built:
-    # whether a Ticket awaits only a confirmation follows the blockers of the Tickets behind it.
+
+@dataclass(frozen=True, slots=True)
+class _Holds:
+    """What holds each planned Ticket up, read once for every Ticket view: the Phases downstream
+    of each node, each Ticket's blockers, what keeps each incomplete Phase incomplete, the open
+    human-only Tickets, and whether the Loop is closed."""
+
+    downstream: dict[str, set[int]]
+    item_blockers: dict[str, list[Blocker]]
+    phase_holds: dict[str, list[Blocker]]
+    open_human: dict[str, Confirmation]
+    loop_closed: bool
+
+
+def phase_views(
+    phases: list[LoopPhasesRow],
+    grouped: dict[str, list[PlannedItem]],
+    edges: Dependencies,
+    *,
+    loop_closed: bool,
+) -> list[PhaseView]:
+    """Each Phase's state and entry blockers and each planned Ticket's readiness; ``loop_closed``
+    says the Loop was completed or cancelled, which leaves what is not done ``not_done``."""
+    item_lookup = {entry.item.id: entry for entries in grouped.values() for entry in entries}
+    plan = _Plan(
+        phases=phases,
+        grouped=grouped,
+        edges=edges,
+        phase_by_id={phase.id: phase for phase in phases},
+        item_lookup=item_lookup,
+        completed_items={
+            item_id for item_id, entry in item_lookup.items() if entry.completed_at is not None
+        },
+    )
+    _complete_in_dependency_order(plan)
+    downstream = downstream_phase_numbers(phases, grouped, edges)
+    phase_entry, item_blockers = _blockers(plan)
+    holds = _Holds(
+        downstream=downstream,
+        item_blockers=item_blockers,
+        phase_holds=_phase_holds(plan),
+        open_human=_open_human(plan),
+        loop_closed=loop_closed,
+    )
+    return [_phase_view(plan, phase, phase_entry[phase.id], holds) for phase in phases]
+
+
+def _complete_in_dependency_order(plan: _Plan) -> None:
+    """Each Phase's completeness, in dependency order; validation guarantees the graph is
+    acyclic."""
+    remaining = list(plan.phases)
+    while remaining:
+        progressed = False
+        for phase in list(remaining):
+            waits_for = plan.phase_prerequisites(phase.id).phases
+            if all(reference in plan.phase_complete for reference in waits_for):
+                plan.phase_complete[phase.id] = plan.compute_phase_complete(phase.id)
+                remaining.remove(phase)
+                progressed = True
+        if not progressed:  # pragma: no cover - defensive, validation rejects cycles
+            for phase in remaining:
+                plan.phase_complete[phase.id] = plan.compute_phase_complete(phase.id)
+            break
+
+
+def _blockers(plan: _Plan) -> tuple[dict[str, list[Blocker]], dict[str, list[Blocker]]]:
+    """Each Phase's entry blockers and each planned Ticket's blockers, before any view is built:
+    whether a Ticket awaits only a confirmation follows the blockers of the Tickets behind it."""
     phase_entry: dict[str, list[Blocker]] = {}
     item_blockers: dict[str, list[Blocker]] = {}
-    for phase in phases:
-        prerequisites = phase_prerequisites(phase.id)
-        entry_blockers = blockers_for(
+    for phase in plan.phases:
+        prerequisites = plan.phase_prerequisites(phase.id)
+        entry_blockers = plan.blockers_for(
             prerequisites.phases, prerequisites.tickets, include_gates_of=phase.id
         )
         phase_entry[phase.id] = entry_blockers
         gate_deps = {
-            gate.item.id: gate_reaches_tickets(gate.item.id)
-            for gate in gates_in(phase.id)
+            gate.item.id: plan.gate_reaches_tickets(gate.item.id)
+            for gate in plan.gates_in(phase.id)
             if gate.completed_at is None
         }
-        for entry in grouped.get(phase.id, []):
-            explicit = item_prerequisites(entry.item.id)
-            blockers = blockers_for(explicit.phases, explicit.tickets, include_gates_of=None)
+        for entry in plan.grouped.get(phase.id, []):
+            explicit = plan.item_prerequisites(entry.item.id)
+            blockers = plan.blockers_for(explicit.phases, explicit.tickets, include_gates_of=None)
             if entry.item.execution_mode == "normal" and entry_blockers:
                 blockers.extend(
                     [
@@ -201,103 +250,113 @@ def phase_views(
                     ]
                 )
             item_blockers[entry.item.id] = blockers
-    # What keeps each incomplete Phase incomplete: its open Tickets, or, for a Phase without
-    # Tickets, its incomplete prerequisite Phases.
+    return phase_entry, item_blockers
+
+
+def _phase_holds(plan: _Plan) -> dict[str, list[Blocker]]:
+    """What keeps each incomplete Phase incomplete: its open Tickets, or, for a Phase without
+    Tickets, its incomplete prerequisite Phases."""
     phase_holds: dict[str, list[Blocker]] = {}
-    for phase in phases:
-        if phase_complete.get(phase.id, False):
+    for phase in plan.phases:
+        if plan.phase_complete.get(phase.id, False):
             continue
-        entries = grouped.get(phase.id, [])
+        entries = plan.grouped.get(phase.id, [])
         if not entries:
-            phase_holds[phase.id] = blockers_for(
-                phase_prerequisites(phase.id).phases, [], include_gates_of=None
+            phase_holds[phase.id] = plan.blockers_for(
+                plan.phase_prerequisites(phase.id).phases, [], include_gates_of=None
             )
             continue
-        open_ids = dict.fromkeys(e.item.id for e in entries if e.item.id not in completed_items)
+        open_ids = dict.fromkeys(
+            e.item.id for e in entries if e.item.id not in plan.completed_items
+        )
         phase_holds[phase.id] = [
             {"type": "ticket", "id": item_id, "reason": "phase_ticket_open"}
             for item_id in open_ids
         ]
-    open_human: dict[str, Confirmation] = {
+    return phase_holds
+
+
+def _open_human(plan: _Plan) -> dict[str, Confirmation]:
+    """The open human-only Tickets by planned id."""
+    return {
         item_id: {"id": item_id, "key": entry.item.key, "title": entry.item.title}
-        for item_id, entry in item_lookup.items()
-        if entry.item.required_actor == "human" and item_id not in completed_items
+        for item_id, entry in plan.item_lookup.items()
+        if entry.item.required_actor == "human" and item_id not in plan.completed_items
     }
 
-    views: list[PhaseView] = []
-    for phase in phases:
-        prerequisites = phase_prerequisites(phase.id)
-        entry_blockers = phase_entry[phase.id]
-        entered = not entry_blockers
-        if compute_phase_complete(phase.id):
-            state = "complete"
-        elif entered:
-            state = "active"
-        else:
-            state = "pending"
-        tickets: list[ReadinessItem] = []
-        for entry in grouped.get(phase.id, []):
-            item = entry.item
-            explicit = item_prerequisites(item.id)
-            blockers = list(item_blockers[item.id])
-            confirmations = confirmations_behind(
-                blockers, phase_holds=phase_holds, item_holds=item_blockers, open_human=open_human
-            )
-            tickets.append(
-                {
-                    "id": item.id,
-                    "key": item.key,
-                    "title": item.title,
-                    "phase_id": item.phase_id,
-                    "phase_number": item.phase_number,
-                    "objective": item.objective,
-                    "instructions": item.instructions,
-                    "required_actor": item.required_actor,
-                    "execution_mode": item.execution_mode,
-                    "acceptance_criteria": _json(item.acceptance_criteria_json),
-                    "expected_evidence": _json(item.expected_evidence_json),
-                    "human_action_reason": item.human_action_reason,
-                    "human_instructions": item.human_instructions,
-                    "prerequisite_ticket_ids": explicit.tickets,
-                    "prerequisite_phase_ids": explicit.phases,
-                    "card_id": entry.card_id,
-                    "completed_at": entry.completed_at,
-                    "ready": not blockers,
-                    "blockers": blockers,
-                    "awaiting_confirmation": bool(confirmations),
-                    "confirmations": confirmations,
-                    "human_action_required": (
-                        item.required_actor == "human" and entry.completed_at is None
-                    ),
-                    "downstream_phase_numbers": sorted(
-                        downstream.get(f"ticket:{item.id}", set[int]())
-                    ),
-                    "workplace": entry.workplace if entry.card_id else item.workplace,
-                    "waiting_for": entry.waiting_for if entry.card_id else item.waiting_for,
-                    "state": ticket_state(
-                        completed=entry.completed_at is not None,
-                        waiting_for=entry.waiting_for if entry.card_id else item.waiting_for,
-                        blocked=bool(blockers) and not confirmations,
-                        loop_closed=loop_closed,
-                    ),
-                }
-            )
-        views.append(
-            {
-                "id": phase.id,
-                "number": phase.number,
-                "name": phase.name,
-                "objective": phase.objective,
-                "entry_conditions": _json(phase.entry_conditions_json),
-                "exit_conditions": _json(phase.exit_conditions_json),
-                "prerequisite_phase_ids": prerequisites.phases,
-                "prerequisite_ticket_ids": prerequisites.tickets,
-                "state": state,
-                "blocked_by": entry_blockers,
-                "tickets": tickets,
-            }
-        )
-    return views
+
+def _phase_view(
+    plan: _Plan, phase: LoopPhasesRow, entry_blockers: list[Blocker], holds: _Holds
+) -> PhaseView:
+    """A Phase's state, entry blockers and Tickets."""
+    prerequisites = plan.phase_prerequisites(phase.id)
+    entered = not entry_blockers
+    if plan.compute_phase_complete(phase.id):
+        state = "complete"
+    elif entered:
+        state = "active"
+    else:
+        state = "pending"
+    tickets = [_ticket_view(plan, entry, holds) for entry in plan.grouped.get(phase.id, [])]
+    return {
+        "id": phase.id,
+        "number": phase.number,
+        "name": phase.name,
+        "objective": phase.objective,
+        "entry_conditions": _json(phase.entry_conditions_json),
+        "exit_conditions": _json(phase.exit_conditions_json),
+        "prerequisite_phase_ids": prerequisites.phases,
+        "prerequisite_ticket_ids": prerequisites.tickets,
+        "state": state,
+        "blocked_by": entry_blockers,
+        "tickets": tickets,
+    }
+
+
+def _ticket_view(plan: _Plan, entry: PlannedItem, holds: _Holds) -> ReadinessItem:
+    """A planned Ticket's readiness: its blockers, the confirmations behind them and its state."""
+    item = entry.item
+    explicit = plan.item_prerequisites(item.id)
+    blockers = list(holds.item_blockers[item.id])
+    confirmations = confirmations_behind(
+        blockers,
+        phase_holds=holds.phase_holds,
+        item_holds=holds.item_blockers,
+        open_human=holds.open_human,
+    )
+    return {
+        "id": item.id,
+        "key": item.key,
+        "title": item.title,
+        "phase_id": item.phase_id,
+        "phase_number": item.phase_number,
+        "objective": item.objective,
+        "instructions": item.instructions,
+        "required_actor": item.required_actor,
+        "execution_mode": item.execution_mode,
+        "acceptance_criteria": _json(item.acceptance_criteria_json),
+        "expected_evidence": _json(item.expected_evidence_json),
+        "human_action_reason": item.human_action_reason,
+        "human_instructions": item.human_instructions,
+        "prerequisite_ticket_ids": explicit.tickets,
+        "prerequisite_phase_ids": explicit.phases,
+        "card_id": entry.card_id,
+        "completed_at": entry.completed_at,
+        "ready": not blockers,
+        "blockers": blockers,
+        "awaiting_confirmation": bool(confirmations),
+        "confirmations": confirmations,
+        "human_action_required": (item.required_actor == "human" and entry.completed_at is None),
+        "downstream_phase_numbers": sorted(holds.downstream.get(f"ticket:{item.id}", set[int]())),
+        "workplace": entry.workplace if entry.card_id else item.workplace,
+        "waiting_for": entry.waiting_for if entry.card_id else item.waiting_for,
+        "state": ticket_state(
+            completed=entry.completed_at is not None,
+            waiting_for=entry.waiting_for if entry.card_id else item.waiting_for,
+            blocked=bool(blockers) and not confirmations,
+            loop_closed=holds.loop_closed,
+        ),
+    }
 
 
 def downstream_phase_numbers(
@@ -383,3 +442,63 @@ def confirmations_behind(
         found.setdefault(blocker["id"], person)
         pending.extend(item_holds.get(blocker["id"], ()))
     return list(found.values())
+
+
+def plan_readiness(loop: LoopsRow, phases: list[PhaseView] | None) -> Readiness:
+    """Whether delivery may run in the Loop's stage, and each planned Ticket's readiness, from the
+    Phases of its active plan (``loop_phase_views``), or ``None`` for a Loop without one."""
+    execution_allowed = loop.stage in EXECUTION_STAGES
+    if phases is None:
+        # A Loop without a plan that holds Tickets is under way in an execution stage
+        # (``compute_stage``); any other one waits for a plan.
+        waiting: BlockedReason | None = None
+        if not execution_allowed:
+            waiting = {
+                "code": "approval_required",
+                "message": "No approved plan has been published for this Loop",
+            }
+        return {
+            "loop_id": loop.id,
+            "stage": loop.stage,
+            "execution_allowed": execution_allowed,
+            "blocked_reason": waiting,
+            "items": [],
+            "phases": [],
+        }
+    blocked_reason: BlockedReason | None = None
+    if not execution_allowed:
+        blocked_reason = {
+            "code": "plan_change_required" if loop.stage == "replanning" else "approval_required",
+            "message": "Execution transitions are frozen for this Loop stage",
+            "stage": loop.stage,
+        }
+    return {
+        "loop_id": loop.id,
+        "stage": loop.stage,
+        "execution_allowed": execution_allowed,
+        "blocked_reason": blocked_reason,
+        "items": [item for phase in phases for item in phase["tickets"]],
+        "phases": phases,
+    }
+
+
+def loop_phase_views(
+    loop: LoopsRow,
+    phases: list[LoopPhasesRow],
+    items: list[PlannedItem],
+    edges: list[LoopDependenciesRow],
+) -> list[PhaseView]:
+    """The Phases of the Loop's active plan with their Tickets' readiness, from its Phases, its
+    planned items with their cards and its dependencies as the repositories read them."""
+    return phase_views(
+        phases, items_by_phase(items), dependencies(edges), loop_closed=loop_closed(loop)
+    )
+
+
+def active_phase_views(repos: BoardRepositories, loop: LoopsRow) -> list[PhaseView]:
+    return loop_phase_views(
+        loop,
+        repos.phases.of_active_plan(loop.id),
+        repos.plan_items.active_with_cards(loop.id),
+        repos.dependencies.for_loop(loop.id),
+    )
