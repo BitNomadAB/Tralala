@@ -39,4 +39,5 @@ analysis/
 .claude/worktrees/
 
 # Local agent skills: installed on the machine that uses them, never tracked
-.claude/skills/
+.agents/skills/
+.claude/skills
