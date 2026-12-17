@@ -38,6 +38,7 @@ from app.services.discussion_privacy import (
     thread_reader,
 )
 from app.services.discussion_private_threads import PARENT_PRIVATE
+from app.services.discussion_reading import DiscussionFilters
 from app.services.discussions import DiscussionService
 from app.services.find import Reading, direct_hits
 from app.services.runs import RunService
@@ -172,9 +173,9 @@ def test_list_leaves_a_private_thread_out_for_a_key_that_takes_no_part(settings:
     s.w.clock.now = LATER
     say(s, OPENER, s.private, "One more detail.")
 
-    outsider = s.discussions.list(GLOBAL, reader=SHOP_KEY)
-    codex = s.discussions.list(GLOBAL, reader=CODEX)
-    person = s.discussions.list(GLOBAL, reader=BO)
+    outsider = s.discussions.list(GLOBAL, DiscussionFilters(), limit=50, reader=SHOP_KEY)
+    codex = s.discussions.list(GLOBAL, DiscussionFilters(), limit=50, reader=CODEX)
+    person = s.discussions.list(GLOBAL, DiscussionFilters(), limit=50, reader=BO)
 
     assert ids(outsider) == [s.w.question]
     assert ids(codex) == [s.private, s.w.question]
@@ -182,7 +183,10 @@ def test_list_leaves_a_private_thread_out_for_a_key_that_takes_no_part(settings:
     # What is unread is counted only over what the reader reads.
     assert [entry["unread"] for entry in codex if entry["id"] == s.private] == [True]
     for state in ("open", "closed"):
-        assert s.private not in ids(s.discussions.list(GLOBAL, reader=SHOP_KEY, state=state))
+        listed = s.discussions.list(
+            GLOBAL, DiscussionFilters(state=state), limit=50, reader=SHOP_KEY
+        )
+        assert s.private not in ids(listed)
 
 
 def test_the_page_counts_every_thread_the_reader_may_read_not_only_those_sent(
@@ -191,7 +195,7 @@ def test_the_page_counts_every_thread_the_reader_may_read_not_only_those_sent(
     s = scene(settings)
     s.w.clock.now = LATER
     say(s, OPENER, s.private, "One more detail.")
-    page = s.discussions.list_page(GLOBAL, reader=BO, limit=1)
+    page = s.discussions.list_page(GLOBAL, DiscussionFilters(), limit=1, reader=BO)
     assert ids(page["items"]) == [s.private]
     assert page["total"] == 2
 
@@ -200,12 +204,12 @@ def test_the_page_counts_no_private_thread_for_a_key_that_takes_no_part(
     settings: Settings,
 ) -> None:
     s = scene(settings)
-    outsider = s.discussions.list_page(GLOBAL, reader=SHOP_KEY, limit=1)
+    outsider = s.discussions.list_page(GLOBAL, DiscussionFilters(), limit=1, reader=SHOP_KEY)
     assert (ids(outsider["items"]), outsider["total"]) == ([s.w.question], 1)
-    codex = s.discussions.list_page(GLOBAL, reader=CODEX, limit=1)
+    codex = s.discussions.list_page(GLOBAL, DiscussionFilters(), limit=1, reader=CODEX)
     assert codex["total"] == 2
     # A filter narrows the count as it narrows the list.
-    closed = s.discussions.list_page(GLOBAL, reader=BO, state="closed")
+    closed = s.discussions.list_page(GLOBAL, DiscussionFilters(state="closed"), limit=50, reader=BO)
     assert (closed["items"], closed["total"]) == ([], 0)
 
 

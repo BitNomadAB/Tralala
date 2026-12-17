@@ -19,6 +19,7 @@ from app.schemas.discussions import (
     DiscussionScope,
     DiscussionState,
 )
+from app.services.discussion_reading import DiscussionFilters
 from app.services.events import STATUS_CHANGED, EventService
 from tests.unit.fakes.board import BOARD_ID, FakeBoardChecks, discussion_row, loop_row
 from tests.unit.test_discussion_services import (
@@ -124,21 +125,15 @@ def test_the_list_narrows_to_the_board_or_the_tickets_and_to_open_or_closed() ->
     w = world()
     listed(w)
     service = w.discussions
-    assert [e["id"] for e in service.list(BOARD_ID, scope="board", reader=GRACE)] == [
-        "board-open",
-        "board-closed",
-    ]
-    assert [e["id"] for e in service.list(BOARD_ID, scope="ticket", reader=GRACE)] == [
-        "ticket-open",
-        "ticket-closed",
-    ]
-    assert [e["id"] for e in service.list(BOARD_ID, state="open", reader=GRACE)] == [
-        "ticket-open",
-        "board-open",
-    ]
-    closed = service.list(BOARD_ID, scope="board", state="closed", reader=GRACE)
-    assert [e["id"] for e in closed] == ["board-closed"]
-    assert len(service.list(BOARD_ID, reader=GRACE)) == 4
+
+    def ids(filters: DiscussionFilters) -> list[str]:
+        return [e["id"] for e in service.list(BOARD_ID, filters, limit=50, reader=GRACE)]
+
+    assert ids(DiscussionFilters(scope="board")) == ["board-open", "board-closed"]
+    assert ids(DiscussionFilters(scope="ticket")) == ["ticket-open", "ticket-closed"]
+    assert ids(DiscussionFilters(state="open")) == ["ticket-open", "board-open"]
+    assert ids(DiscussionFilters(scope="board", state="closed")) == ["board-closed"]
+    assert len(ids(DiscussionFilters())) == 4
 
 
 def test_the_list_filters_take_only_their_named_values() -> None:

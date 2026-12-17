@@ -8,14 +8,12 @@ from ..core.errors import NotFound
 from ..core.identifiers import new_uuid
 from ..db.generated.board import DiscussionThreadsRow
 from ..repositories.board import BoardUnitOfWork
-from ..repositories.discussions import ThreadState
 from ..repositories.registry import RegistryUnitOfWork
 from ..schemas.discussions import (
     DiscussionCreate,
     DiscussionMessageCreate,
     DiscussionMessageUpdate,
     DiscussionRouteSet,
-    DiscussionScope,
     DiscussionUpdate,
     PrivateDiscussionCreate,
     PrivateDiscussionNamed,
@@ -39,7 +37,7 @@ from .discussion_privacy import (
 )
 from .discussion_private_names import resolve_named
 from .discussion_private_threads import PrivateThreadView
-from .discussion_reading import ReadMarker, unread_for
+from .discussion_reading import DiscussionFilters, ReadMarker, unread_for
 from .discussion_route_access import WriteReach, routed_boards
 from .discussion_routes import route_view
 from .discussion_views import DiscussionEntry, DiscussionPage, private_views, serialize
@@ -164,54 +162,18 @@ class DiscussionService:
         return discussion_thread_changes.set_route(self, actor, board_id, discussion_id, payload)
 
     def list(
-        self,
-        board_id: str,
-        *,
-        status: str | None = None,
-        card_id: str | None = None,
-        limit: int = 50,
-        scope: DiscussionScope | None = None,
-        state: ThreadState | None = None,
-        reader: ActorContext,
+        self, board_id: str, filters: DiscussionFilters, *, limit: int, reader: ActorContext
     ) -> list[DiscussionEntry]:
         """The threads of ``list_page`` without their count."""
-        return discussion_reading.list_threads(
-            self,
-            board_id,
-            status=status,
-            card_id=card_id,
-            limit=limit,
-            scope=scope,
-            state=state,
-            reader=reader,
-            counted=False,
-        )["items"]
+        return discussion_reading.list_threads(self, board_id, filters, limit=limit, reader=reader)
 
     def list_page(
-        self,
-        board_id: str,
-        *,
-        status: str | None = None,
-        card_id: str | None = None,
-        limit: int = 50,
-        scope: DiscussionScope | None = None,
-        state: ThreadState | None = None,
-        reader: ActorContext,
+        self, board_id: str, filters: DiscussionFilters, *, limit: int, reader: ActorContext
     ) -> DiscussionPage:
         """At most ``limit`` threads as ``list`` reads them, and ``total``: how many the same
         filters find for the same reader, counted in the same reader by the same condition, so a
         private thread the reader may not read is neither listed nor counted."""
-        return discussion_reading.list_threads(
-            self,
-            board_id,
-            status=status,
-            card_id=card_id,
-            limit=limit,
-            scope=scope,
-            state=state,
-            reader=reader,
-            counted=True,
-        )
+        return discussion_reading.thread_page(self, board_id, filters, limit=limit, reader=reader)
 
     def get(self, board_id: str, discussion_id: str, *, reader: ActorContext) -> DiscussionEntry:
         """One thread with its detail, ``unread`` and ``opened_by_me`` as ``list`` reads them; a

@@ -28,8 +28,8 @@ from app.repositories.discussions import (
     NoticeThread,
     Replies,
     RouteReach,
+    ThreadQuery,
     ThreadReader,
-    ThreadState,
 )
 from tests.unit.fakes.registry import ConstraintError, nocase
 
@@ -101,22 +101,19 @@ def replies_in(state: BoardState, thread: DiscussionThreadsRow) -> Replies:
 
 
 def _newest(
-    state: BoardState,
-    status: str | None,
-    card_id: str | None,
-    reader: ThreadReader,
-    silent_before: str,
-    board_level: bool | None,
-    thread_state: ThreadState | None,
+    state: BoardState, query: ThreadQuery, reader: ThreadReader
 ) -> list[DiscussionThreadsRow]:
     """The threads ``newest`` and ``count_newest`` find: the one condition of both statements."""
     return [
         row
         for row in state.discussions.values()
-        if (not status or row.status == status)
-        and (not card_id or row.card_id == card_id)
-        and (board_level is None or (row.card_id is None) == board_level)
-        and (thread_state is None or closed_now(row, silent_before) == (thread_state == "closed"))
+        if (not query.status or row.status == query.status)
+        and (not query.card_id or row.card_id == query.card_id)
+        and (query.board_level is None or (row.card_id is None) == query.board_level)
+        and (
+            query.state is None
+            or closed_now(row, query.silent_before) == (query.state == "closed")
+        )
         and reads(state, reader, row)
     ]
 
@@ -138,30 +135,13 @@ class FakeDiscussionThreadRepository:
         return sorted(found, key=lambda row: row.id)
 
     def newest(
-        self,
-        *,
-        status: str | None,
-        card_id: str | None,
-        limit: int,
-        reader: ThreadReader,
-        silent_before: str,
-        board_level: bool | None = None,
-        state: ThreadState | None = None,
+        self, query: ThreadQuery, *, limit: int, reader: ThreadReader
     ) -> list[DiscussionThreadsRow]:
-        rows = _newest(self._state, status, card_id, reader, silent_before, board_level, state)
+        rows = _newest(self._state, query, reader)
         return sorted(rows, key=lambda row: row.last_activity_at, reverse=True)[:limit]
 
-    def count_newest(
-        self,
-        *,
-        status: str | None,
-        card_id: str | None,
-        reader: ThreadReader,
-        silent_before: str,
-        board_level: bool | None = None,
-        state: ThreadState | None = None,
-    ) -> int:
-        return len(_newest(self._state, status, card_id, reader, silent_before, board_level, state))
+    def count_newest(self, query: ThreadQuery, *, reader: ThreadReader) -> int:
+        return len(_newest(self._state, query, reader))
 
     def inbox(self, *, limit: int, reader: ThreadReader) -> list[InboxThread]:
         rounds = FakeDiscussionRoundRepository(self._state)

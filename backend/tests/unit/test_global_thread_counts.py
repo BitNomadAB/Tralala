@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from app.core.config import Settings
 from app.core.context import ActorContext
 from app.schemas.discussions import DiscussionMessageCreate
+from app.services.discussion_reading import DiscussionFilters
 from app.services.discussions import DiscussionEntry
 from tests.unit.test_discussion_services import answer
 from tests.unit.test_global_roles import GLOBAL, OPENER, World, ask, without_a_round, world
@@ -33,7 +34,9 @@ CODEX = ActorContext(
 def row(w: World, thread_id: str, reader: ActorContext = ADA) -> DiscussionEntry:
     (found,) = [
         entry
-        for entry in w.discussions.list(GLOBAL, scope="board", reader=reader)
+        for entry in w.discussions.list(
+            GLOBAL, DiscussionFilters(scope="board"), limit=50, reader=reader
+        )
         if entry["id"] == thread_id
     ]
     return found

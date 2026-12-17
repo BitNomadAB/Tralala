@@ -20,6 +20,7 @@ from app.schemas.discussions import DiscussionMessageCreate
 from app.services.agent_tools import ToolResult, ask_agents, read_discussion, reply_discussion
 from app.services.agent_tools_discussions import OTHERS_WORDS
 from app.services.agents import AgentService
+from app.services.discussion_reading import DiscussionFilters
 from app.services.discussions import DiscussionService
 from app.services.runs import RunService
 from tests.unit.fakes.board import BOARD_ID
@@ -429,7 +430,8 @@ def test_read_discussion_marks_the_thread_read_and_answers_its_state_and_message
     w.discussions.add_message(
         ada, BOARD_ID, THREAD, DiscussionMessageCreate(content="Late word.", ticket=CARD)
     )
-    assert w.discussions.list(BOARD_ID, reader=WORKER)[0]["unread"] is True
+    listed = w.discussions.list(BOARD_ID, DiscussionFilters(), limit=50, reader=WORKER)
+    assert listed[0]["unread"] is True
     result = read_discussion(
         tools(w, settings), WORKER, {"board_id": BOARD_ID, "discussion_id": THREAD}
     )
@@ -444,7 +446,8 @@ def test_read_discussion_marks_the_thread_read_and_answers_its_state_and_message
     assert message["after_closed"] is True
     assert field(message, "ref_ticket")["card_id"] == CARD
     assert (THREAD, WORKER.actor_id) in w.state.discussion_reads
-    assert w.discussions.list(BOARD_ID, reader=WORKER)[0]["unread"] is False
+    listed = w.discussions.list(BOARD_ID, DiscussionFilters(), limit=50, reader=WORKER)
+    assert listed[0]["unread"] is False
 
 
 def test_a_tool_that_hands_the_thread_to_the_caller_marks_it_read(settings: Settings) -> None:
@@ -455,7 +458,8 @@ def test_a_tool_that_hands_the_thread_to_the_caller_marks_it_read(settings: Sett
         actor_id="actor-1", actor_type="user", actor_name="Ada", scopes=WORKER.scopes
     )
     w.discussions.add_message(ada, BOARD_ID, THREAD, DiscussionMessageCreate(content="Any news?"))
-    assert w.discussions.list(BOARD_ID, reader=WORKER)[0]["unread"] is True
+    listed = w.discussions.list(BOARD_ID, DiscussionFilters(), limit=50, reader=WORKER)
+    assert listed[0]["unread"] is True
     reply_discussion(
         tools(w, settings),
         WORKER,
@@ -467,7 +471,8 @@ def test_a_tool_that_hands_the_thread_to_the_caller_marks_it_read(settings: Sett
         },
     )
     assert (THREAD, WORKER.actor_id) in w.state.discussion_reads
-    assert w.discussions.list(BOARD_ID, reader=WORKER)[0]["unread"] is False
+    listed = w.discussions.list(BOARD_ID, DiscussionFilters(), limit=50, reader=WORKER)
+    assert listed[0]["unread"] is False
     # A key that cannot read keeps no marker, and its reply still goes in.
     writer = WORKER.__replace__(actor_id="worker-2", scopes=frozenset({"discussions:write"}))
     reply_discussion(

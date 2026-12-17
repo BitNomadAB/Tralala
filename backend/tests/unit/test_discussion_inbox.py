@@ -30,6 +30,7 @@ from app.services.discussion_inbox import (
     verdict_of,
     waits_for,
 )
+from app.services.discussion_reading import DiscussionFilters
 from app.services.discussions import DiscussionService
 from tests.unit.fakes.board import (
     BOARD_ID,
@@ -445,11 +446,13 @@ def test_the_board_list_narrows_to_one_ticket() -> None:
     thread(state, "second", card_id="card-2", at="2026-11-02T00:00:00Z")
     thread(state, "third", card_id="card-1", at="2026-11-03T00:00:00Z")
     discussions = service(state)
-    on_ticket = discussions.list(BOARD_ID, card_id="card-1", reader=READER)
+    on_card = DiscussionFilters(card_id="card-1")
+    on_ticket = discussions.list(BOARD_ID, on_card, limit=50, reader=READER)
     assert [e["id"] for e in on_ticket] == ["third", "first"]
-    every = discussions.list(BOARD_ID, reader=READER)
+    every = discussions.list(BOARD_ID, DiscussionFilters(), limit=50, reader=READER)
     assert [e["id"] for e in every] == ["third", "second", "first"]
-    assert discussions.list(BOARD_ID, card_id="card-1", status="vetoed", reader=READER) == []
+    vetoed = DiscussionFilters(card_id="card-1", status="vetoed")
+    assert discussions.list(BOARD_ID, vetoed, limit=50, reader=READER) == []
 
 
 def test_a_decision_carries_the_deciders_name_on_the_thread() -> None:
@@ -460,7 +463,8 @@ def test_a_decision_carries_the_deciders_name_on_the_thread() -> None:
     decided = discussions.review(ADA, BOARD_ID, "wait", decision="veto", reason="Too early.")
     assert decided["decided_by_name"] == "Ada"
     assert json.loads(state.outcomes[-1].payload_json)["actor_name"] == "Ada"
-    (listed,) = discussions.list(BOARD_ID, card_id="card-1", reader=READER)
+    on_card = DiscussionFilters(card_id="card-1")
+    (listed,) = discussions.list(BOARD_ID, on_card, limit=50, reader=READER)
     assert listed["decided_by_name"] == "Ada"
 
 
@@ -487,7 +491,8 @@ def test_the_ticket_list_carries_each_thread_s_verdict_and_sides_in_one_read(
         return newest(self, discussion_ids)
 
     monkeypatch.setattr(FakeDiscussionRoundRepository, "newest_for_threads", counted)
-    decided, fresh = service(state).list(BOARD_ID, card_id="card-1", reader=READER)
+    on_card = DiscussionFilters(card_id="card-1")
+    decided, fresh = service(state).list(BOARD_ID, on_card, limit=50, reader=READER)
     # Every listed thread carries the key; the typed entry marks it as one the list adds.
     assert "synthesis" in decided and "synthesis" in fresh
     support = decided.get("synthesis")
@@ -629,7 +634,7 @@ def test_the_list_and_the_detail_carry_unread_and_opened_by_me_for_the_reader(
         return unread_ids(self, actor_id, discussion_ids)
 
     monkeypatch.setattr(FakeDiscussionReadRepository, "unread_ids", counted)
-    listed = discussions.list(BOARD_ID, reader=READER)
+    listed = discussions.list(BOARD_ID, DiscussionFilters(), limit=50, reader=READER)
     assert [(e["id"], e["unread"], e["opened_by_me"]) for e in listed] == [
         ("mine", True, True),
         ("theirs", False, False),
@@ -646,7 +651,7 @@ def test_marking_a_thread_read_moves_the_marker_and_reading_never_does() -> None
     state = read_state()
     discussions = service(state)
     before = dict(state.discussion_reads)
-    discussions.list(BOARD_ID, reader=READER)
+    discussions.list(BOARD_ID, DiscussionFilters(), limit=50, reader=READER)
     discussions.get(BOARD_ID, "mine", reader=READER)
     discussions.inbox(READER)
     assert state.discussion_reads == before

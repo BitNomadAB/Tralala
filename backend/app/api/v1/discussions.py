@@ -26,6 +26,7 @@ from ...schemas.discussions import (
     PrivateDiscussionCreate,
 )
 from ...schemas.envelope import Envelope, OpenObject
+from ...services.discussion_reading import DiscussionFilters
 from ..deps import RequestContext, get_context, ok
 from .streaming import STREAM_HEADERS, event_stream
 
@@ -40,27 +41,25 @@ def discussion_inbox(
     return ok(request, ctx.services.discussion.inbox(ctx.actor))
 
 
+def discussion_filters(
+    status: Annotated[str | None, Query(max_length=40)] = None,
+    card_id: Annotated[str | None, Query(max_length=64)] = None,
+    scope: Annotated[DiscussionScope | None, Query()] = None,
+    state: Annotated[DiscussionState | None, Query()] = None,
+) -> DiscussionFilters:
+    return DiscussionFilters(status=status, card_id=card_id, scope=scope, state=state)
+
+
 @router.get("/boards/{board_id}/discussions", response_model=Envelope[DiscussionListOut])
 def list_discussions(
     board_id: str,
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
-    status: Annotated[str | None, Query(max_length=40)] = None,
-    card_id: Annotated[str | None, Query(max_length=64)] = None,
+    filters: Annotated[DiscussionFilters, Depends(discussion_filters)],
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
-    scope: Annotated[DiscussionScope | None, Query()] = None,
-    state: Annotated[DiscussionState | None, Query()] = None,
 ) -> dict[str, object]:
     ctx.actor.require("discussions:read")
-    page = ctx.services.discussion.list_page(
-        board_id,
-        status=status,
-        card_id=card_id,
-        limit=limit,
-        scope=scope,
-        state=state,
-        reader=ctx.actor,
-    )
+    page = ctx.services.discussion.list_page(board_id, filters, limit=limit, reader=ctx.actor)
     return ok(request, page)
 
 

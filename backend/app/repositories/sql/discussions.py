@@ -26,8 +26,8 @@ from ..discussions import (
     InboxThread,
     MentioningThread,
     MentionReason,
+    ThreadQuery,
     ThreadReader,
-    ThreadState,
 )
 from .discussions_messages import replies_in_row as _replies
 from .discussions_visibility import READABLE as _READABLE
@@ -200,6 +200,18 @@ _SETTLE = text(
 )
 
 
+def _thread_query(query: ThreadQuery) -> dict[str, str | bool | None]:
+    """The values ``_NEWEST_WHERE`` binds for ``query``; an empty status or Ticket filters
+    nothing."""
+    return {
+        "status": query.status or None,
+        "card_id": query.card_id or None,
+        "board_level": query.board_level,
+        "state": query.state,
+        "silent_before": query.silent_before,
+    }
+
+
 def _inbox_thread(row: values.ColumnValues) -> InboxThread:
     """One inbox result row as its rows; a joined row whose ``id`` is NULL was not there."""
 
@@ -245,46 +257,14 @@ class SqlDiscussionThreadRepository:
         return [DiscussionThreadsRow.from_mapping(row) for row in result]
 
     def newest(
-        self,
-        *,
-        status: str | None,
-        card_id: str | None,
-        limit: int,
-        reader: ThreadReader,
-        silent_before: str,
-        board_level: bool | None = None,
-        state: ThreadState | None = None,
+        self, query: ThreadQuery, *, limit: int, reader: ThreadReader
     ) -> list[DiscussionThreadsRow]:
-        parameters = {
-            "status": status or None,
-            "card_id": card_id or None,
-            "limit": limit,
-            "board_level": board_level,
-            "state": state,
-            "silent_before": silent_before,
-            **_reading(reader),
-        }
+        parameters = {**_thread_query(query), "limit": limit, **_reading(reader)}
         result = self._connection.execute(_NEWEST_THREADS, parameters)
         return [DiscussionThreadsRow.from_mapping(row) for row in result.mappings()]
 
-    def count_newest(
-        self,
-        *,
-        status: str | None,
-        card_id: str | None,
-        reader: ThreadReader,
-        silent_before: str,
-        board_level: bool | None = None,
-        state: ThreadState | None = None,
-    ) -> int:
-        parameters = {
-            "status": status or None,
-            "card_id": card_id or None,
-            "board_level": board_level,
-            "state": state,
-            "silent_before": silent_before,
-            **_reading(reader),
-        }
+    def count_newest(self, query: ThreadQuery, *, reader: ThreadReader) -> int:
+        parameters = {**_thread_query(query), **_reading(reader)}
         row = self._connection.execute(_COUNT_NEWEST_THREADS, parameters).mappings().one()
         return values.integer(row, "total")
 

@@ -17,6 +17,7 @@ from app.db.generated.board import DiscussionMessagesRow
 from app.repositories.discussions import NO_REPLIES, Replies
 from app.services.agent_tools import list_discussions, read_discussion
 from app.services.discussion_inbox import last_reply_by, read_inbox, replies_of
+from app.services.discussion_reading import DiscussionFilters
 from app.services.discussions import DiscussionService
 from tests.unit.fakes.board import BOARD_ID, BoardState, FakeBoardUnitOfWork
 from tests.unit.fakes.discussions import FakeDiscussionMessageRepository
@@ -202,7 +203,7 @@ def test_the_list_reads_the_replies_once_for_the_page_and_the_detail_from_its_me
         return replies(self, discussion_ids)
 
     monkeypatch.setattr(FakeDiscussionMessageRepository, "replies", counted)
-    listed = discussions.list(BOARD_ID, reader=READER)
+    listed = discussions.list(BOARD_ID, DiscussionFilters(), limit=50, reader=READER)
     assert [(e["id"], e["reply_count"], e["last_reply_by"]) for e in listed] == [
         ("asked", 3, ALPHA),
         ("quiet", 0, None),
@@ -212,7 +213,8 @@ def test_the_list_reads_the_replies_once_for_the_page_and_the_detail_from_its_me
     assert replies_fields(discussions.get(BOARD_ID, "quiet", reader=READER)) == (0, None)
     # The detail counts the messages it loads; it reads no replies of its own.
     assert len(calls) == 1
-    assert discussions.list(BOARD_ID, status="vetoed", reader=READER) == []
+    vetoed = DiscussionFilters(status="vetoed")
+    assert discussions.list(BOARD_ID, vetoed, limit=50, reader=READER) == []
     assert len(calls) == 1
 
 

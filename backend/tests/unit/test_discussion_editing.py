@@ -18,6 +18,7 @@ from app.schemas.discussions import (
     PrivateParticipantIn,
 )
 from app.services.discussion_editing import DISCUSSION_HAS_ACTIVITY
+from app.services.discussion_reading import DiscussionFilters
 from app.services.discussion_titles import TitleRefusal
 from tests.unit.fakes.board import BOARD_ID
 from tests.unit.fakes.registry import actor_row
@@ -77,7 +78,7 @@ def test_opener_key_can_edit_and_soft_delete_before_any_reply() -> None:
     assert deleted == {"deleted": True, "discussion_id": thread_id}
     with pytest.raises(NotFound):
         w.discussions.get(BOARD_ID, thread_id, reader=PERSON)
-    listed = w.discussions.list(BOARD_ID, reader=PERSON)
+    listed = w.discussions.list(BOARD_ID, DiscussionFilters(), limit=50, reader=PERSON)
     assert all(entry["id"] != thread_id for entry in listed)
 
 

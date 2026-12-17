@@ -22,6 +22,7 @@ from app.schemas.discussions import DiscussionCreate, DiscussionMessageCreate
 from app.services.agents import AgentService
 from app.services.board_work import BoardWorkService
 from app.services.discussion_privacy import thread_reader
+from app.services.discussion_reading import DiscussionFilters
 from app.services.discussion_route_access import WriteReach
 from app.services.discussions import DiscussionEntry, DiscussionService
 from app.services.events import EventService
@@ -446,7 +447,7 @@ def test_without_an_organisation_role_the_thread_says_so_and_stays_open(
     assert created["status"] == "open"
     assert w.boards[GLOBAL].state.runs == {}
     thread_id = str(created["id"])
-    listed = w.discussions.list(GLOBAL, reader=OPENER)
+    listed = w.discussions.list(GLOBAL, DiscussionFilters(), limit=50, reader=OPENER)
     assert [entry.get("roles") for entry in listed] == [no_roles()]
     assert events(caplog.records) == [
         {"event": "global_thread_without_roles", "board_id": GLOBAL, "discussion_id": thread_id}

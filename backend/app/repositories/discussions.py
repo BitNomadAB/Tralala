@@ -137,6 +137,22 @@ class NamedVote(TypedDict):
     created_at: str
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ThreadQuery:
+    """The threads a board's list asks for, besides who reads them; every field that is set
+    narrows it. ``status`` keeps one status and ``card_id`` the threads on one Ticket;
+    ``board_level`` True keeps the threads on the board itself (no Ticket), False those on a
+    Ticket; ``state`` ``"open"`` keeps the threads that are not closed, ``"closed"`` the closed
+    ones, where a private thread that is not closed, cancelled, approved or vetoed and was last
+    active at or before ``silent_before`` counts as closed by its silence."""
+
+    silent_before: str
+    status: str | None = None
+    card_id: str | None = None
+    board_level: bool | None = None
+    state: ThreadState | None = None
+
+
 class DiscussionThreadRepository(Protocol):
     """The threads of a board. Every read that lists threads keeps those the ``reader`` reads
     (``ThreadReader.admits``, in the statement itself); ``get`` reads one by id for every caller,
@@ -150,37 +166,13 @@ class DiscussionThreadRepository(Protocol):
         ...
 
     def newest(
-        self,
-        *,
-        status: str | None,
-        card_id: str | None,
-        limit: int,
-        reader: ThreadReader,
-        silent_before: str,
-        board_level: bool | None = None,
-        state: ThreadState | None = None,
+        self, query: ThreadQuery, *, limit: int, reader: ThreadReader
     ) -> list[DiscussionThreadsRow]:
-        """The threads the reader reads by most recent activity, optionally in one status and on
-        one Ticket.
-
-        ``board_level`` True keeps the threads on the board itself (no Ticket), False those on a
-        Ticket; ``state`` ``"open"`` keeps the threads that are not closed, ``"closed"`` the closed
-        ones, where a private thread that is not closed, cancelled, approved or vetoed and was
-        last active at or before ``silent_before`` counts as closed by its silence. ``None``
-        filters nothing."""
+        """The threads the reader reads that ``query`` keeps, by most recent activity."""
         ...
 
-    def count_newest(
-        self,
-        *,
-        status: str | None,
-        card_id: str | None,
-        reader: ThreadReader,
-        silent_before: str,
-        board_level: bool | None = None,
-        state: ThreadState | None = None,
-    ) -> int:
-        """How many threads ``newest`` finds with the same filters and no limit: the threads the
+    def count_newest(self, query: ThreadQuery, *, reader: ThreadReader) -> int:
+        """How many threads ``newest`` finds with the same query and no limit: the threads the
         reader reads, never one more."""
         ...
 

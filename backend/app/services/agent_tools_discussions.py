@@ -42,6 +42,7 @@ from .agent_tools_args import (
 from .agent_tools_write import DEDUPE_WINDOW_SECONDS
 from .discussion_closing import CLOSED
 from .discussion_privacy import PRIVATE
+from .discussion_reading import DiscussionFilters
 from .runs_start import CLOSED_THREAD_STATUSES
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
@@ -393,8 +394,12 @@ def ask_agents(services: DiscussionAsking, actor: ActorContext, args: ToolArgume
             code="no_agents_available",
         )
     recent = [
-        *services.discussion.list(board_id, status="open", limit=50, reader=actor),
-        *services.discussion.list(board_id, status="discussing", limit=50, reader=actor),
+        *services.discussion.list(
+            board_id, DiscussionFilters(status="open"), limit=50, reader=actor
+        ),
+        *services.discussion.list(
+            board_id, DiscussionFilters(status="discussing"), limit=50, reader=actor
+        ),
     ]
     for existing in recent:
         if _same_thread(existing, actor, card_id=card_id, title=title, question=for_ai):

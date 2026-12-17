@@ -33,6 +33,7 @@ from app.services.discussion_private_threads import (
     PARENT_PRIVATE,
     PARTICIPANT_UNKNOWN,
 )
+from app.services.discussion_reading import DiscussionFilters
 from app.services.discussion_route_access import WriteReach
 from app.services.discussion_thread_changes import ROUTE_PRIVATE
 from app.services.discussions import DiscussionEntry, DiscussionService
@@ -511,7 +512,8 @@ def test_after_seven_days_of_silence_it_counts_as_closed_and_is_still_there(
     assert (entry["closed_at"], entry["closed_by_type"]) == (SEVEN_DAYS_LATER, None)
     # Computed when read: nothing was written, and the thread is still listed everywhere.
     assert stored(w, thread_id).status == "open"
-    listed = {str(row["id"]): row["state"] for row in w.discussions.list(GLOBAL, reader=ADA)}
+    rows = w.discussions.list(GLOBAL, DiscussionFilters(), limit=50, reader=ADA)
+    listed = {str(row["id"]): row["state"] for row in rows}
     assert listed[thread_id] == "closed"
     (child,) = w.discussions.private_threads(GLOBAL, w.question, reader=ADA)
     assert (child["state"], child["closed_by_silence"]) == ("closed", True)

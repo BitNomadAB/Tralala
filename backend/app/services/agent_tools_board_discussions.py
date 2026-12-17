@@ -51,6 +51,7 @@ from .agent_tools_discussions import (
 )
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
 from .conversation_plain import CONVERSATION_PLAIN_RULE, FOR_AI_DESCRIPTION, FOR_YOU_DESCRIPTION
+from .discussion_reading import DiscussionFilters
 from .discussion_titles import TITLE_RULE
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
@@ -204,8 +205,7 @@ def list_discussions(
     narrowed = unread or mine
     entries = services.discussion.list(
         board_id,
-        scope=scope,
-        state=state,
+        DiscussionFilters(scope=scope, state=state),
         limit=FILTER_WINDOW if narrowed else limit + 1,
         reader=actor,
     )
