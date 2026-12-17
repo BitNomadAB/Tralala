@@ -55,7 +55,6 @@ LONG_FUNCTIONS: frozenset[str] = frozenset(
         "app/services/__init__.py::Services.__init__",
         "app/services/agent_tools_read.py::_read_ticket",
         "app/services/agent_tools_tickets.py::create_ticket",
-        "app/services/discussion_ask.py::ask_participant",
     }
 )
 _NOT_CODE = frozenset(
