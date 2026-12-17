@@ -107,9 +107,10 @@ def patch(w: World, actor: ActorContext, card_id: str, **fields: JsonValue) -> N
 def test_a_ticket_created_without_a_face_has_none_and_reads_null(settings: Settings) -> None:
     w = world(settings)
     created, _ = w.card.create(
-        PERSON, BOARD_ID, loop_id=LOOP, payload=CardCreate(
-            list_id="todo", title="Rename the export"
-        )
+        PERSON,
+        BOARD_ID,
+        loop_id=LOOP,
+        payload=CardCreate(list_id="todo", title="Rename the export"),
     )
     card = w.state.cards[str(created["id"])]
     assert card.face == ""

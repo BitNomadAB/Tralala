@@ -68,7 +68,10 @@ def _with_events(actor_opens: bool = False) -> tuple[World, str, EventService]:
 
 def _reply(w: World, thread_id: str, content: str = OLD) -> str:
     after = w.discussions.add_message(
-        KEY_B, BOARD_ID, thread_id, DiscussionMessageCreate(content=content, human_content=content)
+        KEY_B,
+        BOARD_ID,
+        discussion_id=thread_id,
+        payload=DiscussionMessageCreate(content=content, human_content=content),
     )
     return str(_messages(after)[-1]["id"])
 
@@ -77,9 +80,9 @@ def _edit(w: World, thread_id: str, message_id: str, text: str) -> DiscussionEnt
     return w.discussions.edit_message(
         KEY_B,
         BOARD_ID,
-        thread_id,
-        message_id,
-        DiscussionMessageUpdate(content=text, human_content=text),
+        discussion_id=thread_id,
+        message_id=message_id,
+        payload=DiscussionMessageUpdate(content=text, human_content=text),
     )
 
 
@@ -100,7 +103,7 @@ def _of_type(events: Sequence[Mapping[str, object]], kind: str) -> list[Mapping[
 def test_a_message_has_no_edited_at_before_an_edit() -> None:
     w, thread_id, _ = _with_events()
     reply_id = _reply(w, thread_id)
-    detail = w.discussions.get(BOARD_ID, thread_id, reader=PERSON)
+    detail = w.discussions.get(BOARD_ID, discussion_id=thread_id, reader=PERSON)
     reply = next(m for m in _messages(detail) if m["id"] == reply_id)
     assert reply["edited_at"] is None
     assert DiscussionMessageOut.model_validate(reply).edited_at is None
@@ -116,7 +119,7 @@ def test_an_edit_rewrites_every_stored_event_and_the_replay_gives_the_new_text()
     reply = next(m for m in _messages(detail) if m["id"] == reply_id)
     assert (reply["content"], reply["edited_at"]) == (NEW, NOW)
     assert DiscussionMessageOut.model_validate(reply).edited_at == NOW
-    replayed = events.replay(BOARD_ID, thread_id, reader=PERSON)
+    replayed = events.replay(BOARD_ID, discussion_id=thread_id, reader=PERSON)
     created = _of_type(replayed, MESSAGE_CREATED)
     assert [(p["content"], p["human_content"], p["edited_at"]) for p in created] == [
         (NEW, NEW, NOW)
@@ -142,10 +145,10 @@ def test_a_delete_takes_the_text_out_of_every_stored_event() -> None:
     w, thread_id, events = _with_events()
     reply_id = _reply(w, thread_id)
     _edit(w, thread_id, reply_id, NEW)
-    w.discussions.delete_message(PERSON, BOARD_ID, thread_id, reply_id)
+    w.discussions.delete_message(PERSON, BOARD_ID, discussion_id=thread_id, message_id=reply_id)
     stored = _stored(w, thread_id)
     assert not any(OLD in payload or NEW in payload for payload in stored)
-    replayed = events.replay(BOARD_ID, thread_id, reader=PERSON)
+    replayed = events.replay(BOARD_ID, discussion_id=thread_id, reader=PERSON)
     created = _of_type(replayed, MESSAGE_CREATED)
     assert len(created) == 1
     assert "content" not in created[0] and "human_content" not in created[0]
@@ -159,7 +162,7 @@ def test_a_delete_leaves_the_other_messages_events_alone() -> None:
     w, thread_id, _ = _with_events()
     kept_id = _reply(w, thread_id, "Kept as it was")
     gone_id = _reply(w, thread_id)
-    w.discussions.delete_message(PERSON, BOARD_ID, thread_id, gone_id)
+    w.discussions.delete_message(PERSON, BOARD_ID, discussion_id=thread_id, message_id=gone_id)
     kept = [
         json.loads(payload)
         for payload in _stored(w, thread_id)
@@ -173,13 +176,15 @@ def test_editing_the_opening_question_marks_its_message() -> None:
     w.discussions.edit(
         KEY_A,
         BOARD_ID,
-        thread_id,
-        DiscussionUpdate(goal="A clearer question", human_goal="A clearer question"),
+        discussion_id=thread_id,
+        payload=DiscussionUpdate(goal="A clearer question", human_goal="A clearer question"),
     )
-    detail = w.discussions.get(BOARD_ID, thread_id, reader=PERSON)
+    detail = w.discussions.get(BOARD_ID, discussion_id=thread_id, reader=PERSON)
     first = _messages(detail)[0]
     assert (first["content"], first["edited_at"]) == ("A clearer question", NOW)
-    updated = _of_type(events.replay(BOARD_ID, thread_id, reader=PERSON), MESSAGE_UPDATED)
+    updated = _of_type(
+        events.replay(BOARD_ID, discussion_id=thread_id, reader=PERSON), MESSAGE_UPDATED
+    )
     assert [(p["message_id"], p["content"]) for p in updated] == [
         (first["id"], "A clearer question")
     ]

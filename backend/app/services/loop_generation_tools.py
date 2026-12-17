@@ -209,11 +209,11 @@ def open_workspace(
 
 def attach_workspace(
     board_id: str,
+    *,
     loop_id: str,
     run_id: str,
     captured: JsonObject,
     entries: list[JsonValue],
-    *,
     store: BoardUnitOfWork,
 ) -> JsonObject:
     """The captured context with the repositories as the model reads them, written to the run:
@@ -230,7 +230,9 @@ def attach_workspace(
         "source_revisions": sources,
         "repository_reading": "tools",
     }
-    write_input(board_id, loop_id, run_id, captured, sources, store=store)
+    write_input(
+        board_id, loop_id=loop_id, run_id=run_id, captured=captured, sources=sources, store=store
+    )
     return captured
 
 

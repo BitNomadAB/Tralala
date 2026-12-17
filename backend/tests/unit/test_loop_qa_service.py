@@ -144,7 +144,7 @@ def make(
 
 def accept(service: LoopQaService, **fields: object) -> Mapping[str, object]:
     payload = ImplementationAcceptance.model_validate({"version": 1, **fields})
-    return service.accept_implementation(ADA, BOARD_ID, LOOP, payload)
+    return service.accept_implementation(ADA, BOARD_ID, loop_id=LOOP, payload=payload)
 
 
 def actions(state: BoardState) -> list[str]:
@@ -200,7 +200,7 @@ def test_a_second_acceptance_reuses_the_open_cycle(tmp_path: Path) -> None:
     # The fakes hold no planning documents, so the refreshed stage is not an execution stage.
     state.loops[LOOP] = state.loops[LOOP].__replace__(stage="awaiting_qa")
     payload = ImplementationAcceptance(version=2)
-    service.accept_implementation(ADA, BOARD_ID, LOOP, payload)
+    service.accept_implementation(ADA, BOARD_ID, loop_id=LOOP, payload=payload)
     assert len(state.qa_cycles) == 1
     assert [card.kind for card in state.cards.values()].count("qa") == 1
     assert [phase.id for phase in state.phases.values() if phase.is_qa_phase == 1] == ["phase-qa"]
@@ -307,7 +307,7 @@ def test_leaving_tickets_unfinished_is_a_persons_decision(tmp_path: Path) -> Non
     service, state, _ = make(tmp_path, open_ticket=True)
     payload = ImplementationAcceptance(version=1, accept_unfinished=True, unfinished_ids=["t-1"])
     with pytest.raises(Forbidden) as refused:
-        service.accept_implementation(BOT, BOARD_ID, LOOP, payload)
+        service.accept_implementation(BOT, BOARD_ID, loop_id=LOOP, payload=payload)
     assert refused.value.code == "human_action_required"
     assert state.approvals == []
     assert state.activity == []
@@ -472,7 +472,9 @@ def test_an_acceptance_without_a_column_for_the_qa_task_is_refused(tmp_path: Pat
 def test_acceptance_is_a_human_decision_on_the_current_version(tmp_path: Path) -> None:
     service, _, _ = make(tmp_path)
     with pytest.raises(Forbidden) as refused:
-        service.accept_implementation(BOT, BOARD_ID, LOOP, ImplementationAcceptance(version=1))
+        service.accept_implementation(
+            BOT, BOARD_ID, loop_id=LOOP, payload=ImplementationAcceptance(version=1)
+        )
     assert refused.value.code == "human_action_required"
     with pytest.raises(VersionConflict):
         accept(service, version=3)
@@ -483,7 +485,9 @@ def test_the_right_to_decide_in_the_editor_does_not_let_a_key_accept(tmp_path: P
     service, state, _ = make(tmp_path)
     key = BOT.__replace__(scopes=SCOPES | {DECIDE_SCOPE}, credential_id="key-1")
     with pytest.raises(Forbidden) as refused:
-        service.accept_implementation(key, BOARD_ID, LOOP, ImplementationAcceptance(version=1))
+        service.accept_implementation(
+            key, BOARD_ID, loop_id=LOOP, payload=ImplementationAcceptance(version=1)
+        )
     assert refused.value.code == "human_action_required"
     assert state.qa_cycles == {}
 
@@ -520,7 +524,7 @@ def test_submitted_instructions_fill_both_views_and_the_task(tmp_path: Path) -> 
     accept(service)
     (cycle,) = state.qa_cycles.values()
     task_version = state.cards[cycle.card_id or ""].version
-    entry = service.submit_instructions(BOT, BOARD_ID, LOOP, INSTRUCTIONS)
+    entry = service.submit_instructions(BOT, BOARD_ID, loop_id=LOOP, payload=INSTRUCTIONS)
     (cycle,) = state.qa_cycles.values()
     task = state.cards[cycle.card_id or ""]
     assert (cycle.status, cycle.instruction_revision) == ("instructions_ready", 1)
@@ -539,7 +543,7 @@ def test_submitted_instructions_fill_both_views_and_the_task(tmp_path: Path) -> 
 def test_submitted_instructions_name_no_generation_run(tmp_path: Path) -> None:
     service, state, _ = make(tmp_path)
     accept(service)
-    service.submit_instructions(BOT, BOARD_ID, LOOP, INSTRUCTIONS)
+    service.submit_instructions(BOT, BOARD_ID, loop_id=LOOP, payload=INSTRUCTIONS)
     (cycle,) = state.qa_cycles.values()
     assert cycle.generation_run_id is None
 
@@ -547,11 +551,11 @@ def test_submitted_instructions_name_no_generation_run(tmp_path: Path) -> None:
 def test_results_move_the_cycle_into_progress(tmp_path: Path) -> None:
     service, state, _ = make(tmp_path)
     accept(service)
-    service.submit_instructions(ADA, BOARD_ID, LOOP, INSTRUCTIONS)
+    service.submit_instructions(ADA, BOARD_ID, loop_id=LOOP, payload=INSTRUCTIONS)
     payload = QaResultSubmission.model_validate(
         {"results": [{"scenario_id": "S1", "status": "passed", "evidence": "log"}]}
     )
-    entry = service.submit_results(BOT, BOARD_ID, LOOP, payload)
+    entry = service.submit_results(BOT, BOARD_ID, loop_id=LOOP, payload=payload)
     (cycle,) = state.qa_cycles.values()
     (result,) = state.qa_results
     assert cycle.status == "in_progress"
@@ -587,7 +591,7 @@ def test_results_need_an_open_cycle(tmp_path: Path) -> None:
         {"results": [{"scenario_id": "S1", "status": "passed"}]}
     )
     with pytest.raises(NotFound) as missing:
-        service.submit_results(BOT, BOARD_ID, LOOP, payload)
+        service.submit_results(BOT, BOARD_ID, loop_id=LOOP, payload=payload)
     assert missing.value.code == "qa_incomplete"
 
 
@@ -597,9 +601,9 @@ def test_results_need_an_open_cycle(tmp_path: Path) -> None:
 def _ready(tmp_path: Path, results: list[dict[str, str]]) -> tuple[LoopQaService, BoardState, str]:
     service, state, _ = make(tmp_path)
     accept(service)
-    service.submit_instructions(ADA, BOARD_ID, LOOP, INSTRUCTIONS)
+    service.submit_instructions(ADA, BOARD_ID, loop_id=LOOP, payload=INSTRUCTIONS)
     service.submit_results(
-        BOT, BOARD_ID, LOOP, QaResultSubmission.model_validate({"results": results})
+        BOT, BOARD_ID, loop_id=LOOP, payload=QaResultSubmission.model_validate({"results": results})
     )
     (cycle,) = state.qa_cycles.values()
     return service, state, cycle.id
@@ -620,7 +624,7 @@ def test_unresolved_scenarios_block_acceptance(tmp_path: Path) -> None:
         ],
     )
     with pytest.raises(Conflict) as refused:
-        service.decide(ADA, BOARD_ID, LOOP, decision(cycle_id, "accepted"))
+        service.decide(ADA, BOARD_ID, loop_id=LOOP, payload=decision(cycle_id, "accepted"))
     assert refused.value.code == "qa_incomplete"
     assert refused.value.details == {
         "blockers": [
@@ -642,8 +646,8 @@ def test_accepting_a_complete_cycle_finalizes_the_loop(tmp_path: Path) -> None:
     record = service.decide(
         ADA,
         BOARD_ID,
-        LOOP,
-        decision(cycle_id, "accepted", not_applicable_approvals=["S2"], note="ok"),
+        loop_id=LOOP,
+        payload=decision(cycle_id, "accepted", not_applicable_approvals=["S2"], note="ok"),
     )
     cycle = state.qa_cycles[cycle_id]
     loop = state.loops[LOOP]
@@ -662,7 +666,7 @@ def test_accepting_a_complete_cycle_finalizes_the_loop(tmp_path: Path) -> None:
     (stored,) = state.history.values()
     assert record["id"] == stored.id
     assert "loop.qa_accepted" in actions(state)
-    again = service.decide(ADA, BOARD_ID, LOOP, decision(cycle_id, "accepted"))
+    again = service.decide(ADA, BOARD_ID, loop_id=LOOP, payload=decision(cycle_id, "accepted"))
     assert again["id"] == stored.id
 
 
@@ -673,16 +677,18 @@ def test_qa_moves_from_review_to_done_on_decision(tmp_path: Path) -> None:
     accept(service)
     (cycle,) = state.qa_cycles.values()
     assert cycle.card_id and state.cards[cycle.card_id].list_id == "review"
-    service.decide(ADA, BOARD_ID, LOOP, decision(cycle.id, "rejected"))
+    service.decide(ADA, BOARD_ID, loop_id=LOOP, payload=decision(cycle.id, "rejected"))
     assert state.cards[cycle.card_id].list_id == "done"
     with pytest.raises(Conflict, match="closed"):
-        service.decide(ADA, BOARD_ID, LOOP, decision(cycle.id, "accepted"))
+        service.decide(ADA, BOARD_ID, loop_id=LOOP, payload=decision(cycle.id, "accepted"))
 
 
 def test_a_rejection_closes_the_cycle_and_replays_by_key(tmp_path: Path) -> None:
     service, state, cycle_id = _ready(tmp_path, [{"scenario_id": "S1", "status": "failed"}])
     answer = service.decide(
-        ADA, BOARD_ID, LOOP, decision(cycle_id, "rejected", note="redo"), idempotency_key="k1"
+        ADA, BOARD_ID, loop_id=LOOP, payload=decision(
+            cycle_id, "rejected", note="redo"
+        ), idempotency_key="k1"
     )
     cycle = state.qa_cycles[cycle_id]
     assert (cycle.status, cycle.decision_note) == ("rejected", "redo")
@@ -690,7 +696,9 @@ def test_a_rejection_closes_the_cycle_and_replays_by_key(tmp_path: Path) -> None
     assert (answer["id"], answer["status"]) == (cycle_id, "rejected")
     assert actions(state)[-1] == "loop.qa_rejected"
     replay = service.decide(
-        ADA, BOARD_ID, LOOP, decision(cycle_id, "rejected", note="redo"), idempotency_key="k1"
+        ADA, BOARD_ID, loop_id=LOOP, payload=decision(
+            cycle_id, "rejected", note="redo"
+        ), idempotency_key="k1"
     )
     assert replay == answer
     assert actions(state).count("loop.qa_rejected") == 1
@@ -700,7 +708,7 @@ def test_a_completed_loop_refuses_a_decision_on_an_open_cycle(tmp_path: Path) ->
     service, state, cycle_id = _ready(tmp_path, [{"scenario_id": "S1", "status": "passed"}])
     state.loops[LOOP] = state.loops[LOOP].__replace__(stage="completed", completed_at=NOW)
     with pytest.raises(Conflict) as refused:
-        service.decide(ADA, BOARD_ID, LOOP, decision(cycle_id, "accepted"))
+        service.decide(ADA, BOARD_ID, loop_id=LOOP, payload=decision(cycle_id, "accepted"))
     assert refused.value.code == "loop_read_only"
 
 
@@ -708,7 +716,7 @@ def test_a_qa_decision_needs_the_review_scope(tmp_path: Path) -> None:
     service, state, cycle_id = _ready(tmp_path, [{"scenario_id": "S1", "status": "passed"}])
     writer = ADA.__replace__(scopes=frozenset({"loops:write"}))
     with pytest.raises(Forbidden) as refused:
-        service.decide(writer, BOARD_ID, LOOP, decision(cycle_id, "accepted"))
+        service.decide(writer, BOARD_ID, loop_id=LOOP, payload=decision(cycle_id, "accepted"))
     assert refused.value.details == {"required_scope": "loops:review"}
     assert state.qa_cycles[cycle_id].status == "in_progress"
 
@@ -717,7 +725,7 @@ def test_a_cancelled_loop_refuses_a_qa_decision(tmp_path: Path) -> None:
     service, state, cycle_id = _ready(tmp_path, [{"scenario_id": "S1", "status": "passed"}])
     state.loops[LOOP] = state.loops[LOOP].__replace__(stage="cancelled", cancelled_at=NOW)
     with pytest.raises(Conflict) as refused:
-        service.decide(ADA, BOARD_ID, LOOP, decision(cycle_id, "accepted"))
+        service.decide(ADA, BOARD_ID, loop_id=LOOP, payload=decision(cycle_id, "accepted"))
     assert refused.value.code == "loop_read_only"
     assert state.qa_cycles[cycle_id].status == "in_progress"
 
@@ -725,7 +733,9 @@ def test_a_cancelled_loop_refuses_a_qa_decision(tmp_path: Path) -> None:
 def test_a_qa_decision_on_a_version_the_loop_no_longer_has_is_refused(tmp_path: Path) -> None:
     service, state, cycle_id = _ready(tmp_path, [{"scenario_id": "S1", "status": "passed"}])
     with pytest.raises(VersionConflict):
-        service.decide(ADA, BOARD_ID, LOOP, decision(cycle_id, "accepted", version=1))
+        service.decide(
+            ADA, BOARD_ID, loop_id=LOOP, payload=decision(cycle_id, "accepted", version=1)
+        )
     assert state.qa_cycles[cycle_id].status == "in_progress"
     assert state.loops[LOOP].completed_at is None
 
@@ -733,7 +743,7 @@ def test_a_qa_decision_on_a_version_the_loop_no_longer_has_is_refused(tmp_path: 
 def test_a_qa_decision_on_a_cycle_the_loop_does_not_have_is_refused(tmp_path: Path) -> None:
     service, state, cycle_id = _ready(tmp_path, [{"scenario_id": "S1", "status": "passed"}])
     with pytest.raises(NotFound) as refused:
-        service.decide(ADA, BOARD_ID, LOOP, decision("cycle-elsewhere", "accepted"))
+        service.decide(ADA, BOARD_ID, loop_id=LOOP, payload=decision("cycle-elsewhere", "accepted"))
     assert refused.value.code == "qa_incomplete"
     assert state.qa_cycles[cycle_id].status == "in_progress"
 
@@ -745,12 +755,12 @@ def test_a_qa_decision_on_an_accepted_cycle_of_an_open_loop_answers_its_history(
         tmp_path,
         [{"scenario_id": "S1", "status": "passed"}, {"scenario_id": "S2", "status": "passed"}],
     )
-    record = service.decide(ADA, BOARD_ID, LOOP, decision(cycle_id, "accepted"))
+    record = service.decide(ADA, BOARD_ID, loop_id=LOOP, payload=decision(cycle_id, "accepted"))
     loop = state.loops[LOOP].__replace__(stage="qa", completed_at=None)
     state.loops[LOOP] = loop
     approvals = len(state.approvals)
     again = service.decide(
-        ADA, BOARD_ID, LOOP, decision(cycle_id, "accepted", version=loop.version)
+        ADA, BOARD_ID, loop_id=LOOP, payload=decision(cycle_id, "accepted", version=loop.version)
     )
     assert again["id"] == record["id"]
     assert len(state.approvals) == approvals
@@ -761,9 +771,9 @@ def test_revised_instructions_invalidate_earlier_results(tmp_path: Path) -> None
         tmp_path,
         [{"scenario_id": "S1", "status": "passed"}, {"scenario_id": "S2", "status": "passed"}],
     )
-    service.submit_instructions(ADA, BOARD_ID, LOOP, INSTRUCTIONS)
+    service.submit_instructions(ADA, BOARD_ID, loop_id=LOOP, payload=INSTRUCTIONS)
     with pytest.raises(Conflict) as refused:
-        service.decide(ADA, BOARD_ID, LOOP, decision(cycle_id, "accepted"))
+        service.decide(ADA, BOARD_ID, loop_id=LOOP, payload=decision(cycle_id, "accepted"))
     assert refused.value.details == {
         "blockers": [
             {"scenario_id": "S1", "reason": "instructions_revised"},
@@ -907,7 +917,7 @@ def test_closing_a_loop_without_a_plan_is_a_persons_decision_on_its_version(
     service, state, _, store = make_without_plan(tmp_path, open_ticket=True)
     payload = ImplementationAcceptance(version=1, accept_unfinished=True, unfinished_ids=["u-2"])
     with pytest.raises(Forbidden) as refused:
-        service.accept_implementation(BOT, BOARD_ID, LOOP, payload)
+        service.accept_implementation(BOT, BOARD_ID, loop_id=LOOP, payload=payload)
     assert refused.value.code == "human_action_required"
     with pytest.raises(VersionConflict):
         accept(service, version=3, accept_unfinished=True, unfinished_ids=["u-2"])
@@ -997,7 +1007,7 @@ def test_a_qa_decision_that_answers_a_question_names_the_key(tmp_path: Path, out
         ],
     )
     state.activity.append(question_row("q-1", "qa", ("loop", LOOP), at=NOW))
-    service.decide(ADA, BOARD_ID, LOOP, decision(cycle_id, outcome))
+    service.decide(ADA, BOARD_ID, loop_id=LOOP, payload=decision(cycle_id, outcome))
     assert _logged(state, f"loop.qa_{outcome}")["asked_through"] == through(LAPTOP)
     if outcome == "accepted":
         qa = state.approvals[-1]
@@ -1013,7 +1023,7 @@ def test_a_qa_decision_nobody_asked_for_is_recorded_as_before(tmp_path: Path) ->
             {"scenario_id": "S2", "status": "passed"},
         ],
     )
-    service.decide(ADA, BOARD_ID, LOOP, decision(cycle_id, "rejected"))
+    service.decide(ADA, BOARD_ID, loop_id=LOOP, payload=decision(cycle_id, "rejected"))
     assert _logged(state, "loop.qa_rejected") == {"cycle_id": cycle_id}
 
 
@@ -1081,8 +1091,8 @@ def test_fasttrack_verified_closes_a_planned_loop_in_one_step_without_attestatio
         service.accept_implementation(
             ADA,
             BOARD_ID,
-            LOOP,
-            ImplementationAcceptance(version=loop.version, qa_status="fasttrack_verified"),
+            loop_id=LOOP,
+            payload=ImplementationAcceptance(version=loop.version, qa_status="fasttrack_verified"),
         )
     assert refused.value.code == "loop_read_only"
 
@@ -1210,8 +1220,8 @@ def test_a_close_through_a_fasttrack_key_names_the_poc_decisions_it_accepts(
         service.accept_implementation(
             _fasttrack_key_actor(),
             BOARD_ID,
-            LOOP,
-            ImplementationAcceptance(
+            loop_id=LOOP,
+            payload=ImplementationAcceptance(
                 version=1, qa_status="fasttrack_verified", accept_open_poc_decisions=True
             ),
         )
@@ -1242,8 +1252,8 @@ def test_fasttrack_key_closes_fasttrack_loop_with_honest_taken_through_audit(
     record = service.accept_implementation(
         ft_actor,
         BOARD_ID,
-        LOOP,
-        ImplementationAcceptance(
+        loop_id=LOOP,
+        payload=ImplementationAcceptance(
             version=1,
             qa_status="fasttrack_verified",
             accept_open_poc_decisions=True,
@@ -1265,7 +1275,7 @@ def test_fasttrack_key_is_refused_on_strict_boards_and_for_formal_qa(tmp_path: P
     strict_service, strict_state, _ = make(tmp_path, workflow_mode="strict")
     with pytest.raises(Forbidden) as strict_refused:
         strict_service.accept_implementation(
-            ft_actor, BOARD_ID, LOOP, ImplementationAcceptance(version=1)
+            ft_actor, BOARD_ID, loop_id=LOOP, payload=ImplementationAcceptance(version=1)
         )
     assert strict_refused.value.code == "human_action_required"
     assert strict_state.history == {}
@@ -1275,8 +1285,8 @@ def test_fasttrack_key_is_refused_on_strict_boards_and_for_formal_qa(tmp_path: P
         ft_service.accept_implementation(
             ft_actor,
             BOARD_ID,
-            LOOP,
-            ImplementationAcceptance(
+            loop_id=LOOP,
+            payload=ImplementationAcceptance(
                 version=1,
                 qa_status="passed",
                 attestation={"scope": "all", "results": "ok"},

@@ -275,7 +275,7 @@ def _entries(args: ToolArguments) -> list[tuple[str, str]]:
 
 
 def _write_one(
-    services: SummaryWriting, actor: ActorContext, board_id: str, card_id: str, summary: str
+    services: SummaryWriting, actor: ActorContext, board_id: str, *, card_id: str, summary: str
 ) -> ToolResult:
     """Write one summary as a versioned edit, reading the version itself and retrying once when
     someone else changed the Ticket in between."""
@@ -312,7 +312,7 @@ def write_ticket_summaries(
     results: list[ToolResult] = []
     for card_id, summary in _entries(args):
         try:
-            results.append(_write_one(services, actor, board_id, card_id, summary))
+            results.append(_write_one(services, actor, board_id, card_id=card_id, summary=summary))
         except ApiError as refusal:
             if not isinstance(refusal, _PER_TICKET_REFUSALS) and refusal.code != "loop_read_only":
                 raise

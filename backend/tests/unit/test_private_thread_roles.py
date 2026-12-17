@@ -47,8 +47,8 @@ def test_a_key_that_takes_part_writes_no_role_answer_and_its_words_are_known_nam
     w.discussions.add_message(
         CODEX,
         GLOBAL,
-        thread_id,
-        DiscussionMessageCreate(
+        discussion_id=thread_id,
+        payload=DiscussionMessageCreate(
             content="Shop owns loopQuestions.",
             human_content="Shop owns the question list.",
         ),
@@ -72,8 +72,8 @@ def test_a_round_in_a_private_thread_asks_its_agents_and_keeps_an_entry_for_one_
     w.discussions.add_message(
         CODEX,
         GLOBAL,
-        thread_id,
-        DiscussionMessageCreate(
+        discussion_id=thread_id,
+        payload=DiscussionMessageCreate(
             content="Shop owns loopQuestions.",
             human_content="Shop owns the question list.",
         ),
@@ -83,10 +83,10 @@ def test_a_round_in_a_private_thread_asks_its_agents_and_keeps_an_entry_for_one_
         LEAD: [answer("Shop renames it.", recommendation="Shop renames loopQuestions.")]
     }
 
-    w.runs.start(OPENER, GLOBAL, thread_id, rounds=1, background=False)
+    w.runs.start(OPENER, GLOBAL, discussion_id=thread_id, rounds=1, background=False)
 
     assert w.scripted.calls == [LEAD, COORDINATOR]
-    detail = w.discussions.get(GLOBAL, thread_id, reader=ADA)
+    detail = w.discussions.get(GLOBAL, discussion_id=thread_id, reader=ADA)
     rows = [(m["author_name"], m["status"], m["content"]) for m in items(detail.get("messages"))]
     assert rows[-2:] == [
         ("Lead", "posted", "Shop renames it."),

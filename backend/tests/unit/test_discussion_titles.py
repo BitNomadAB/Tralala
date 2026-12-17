@@ -167,14 +167,22 @@ def test_an_edit_holds_a_new_title_to_the_rule_on_the_board_and_its_length_on_a_
     created = w.discussions.create(ADA, BOARD_ID, on_the_board("Pick a licence"))
     board_thread = str(created["id"])
     with pytest.raises(TitleRefusal):
-        w.discussions.edit(ADA, BOARD_ID, board_thread, DiscussionUpdate(title="Two `x`"))
+        w.discussions.edit(
+            ADA, BOARD_ID, discussion_id=board_thread, payload=DiscussionUpdate(title="Two `x`")
+        )
     assert w.state.discussions[board_thread].title == "Pick a licence"
-    edited = w.discussions.edit(ADA, BOARD_ID, board_thread, DiscussionUpdate(title="New name"))
+    edited = w.discussions.edit(
+        ADA, BOARD_ID, discussion_id=board_thread, payload=DiscussionUpdate(title="New name")
+    )
     assert edited["title"] == "New name"
-    on_ticket = w.discussions.edit(ADA, BOARD_ID, THREAD, DiscussionUpdate(title="Read `x`"))
+    on_ticket = w.discussions.edit(
+        ADA, BOARD_ID, discussion_id=THREAD, payload=DiscussionUpdate(title="Read `x`")
+    )
     assert on_ticket["title"] == "Read `x`"
     with pytest.raises(TitleRefusal):
-        w.discussions.edit(ADA, BOARD_ID, THREAD, DiscussionUpdate(title="x" * 81))
+        w.discussions.edit(
+            ADA, BOARD_ID, discussion_id=THREAD, payload=DiscussionUpdate(title="x" * 81)
+        )
 
 
 # --- who opened it --------------------------------------------------------------------------------

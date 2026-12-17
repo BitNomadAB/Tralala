@@ -237,7 +237,7 @@ def _system_actor(run_row: LoopGenerationRunsRow) -> ActorContext:
 
 
 def record_trace(
-    board_id: str, run_id: str, trace_json: str, *, store: BoardUnitOfWork
+    board_id: str, *, run_id: str, trace_json: str, store: BoardUnitOfWork
 ) -> str | None:
     """Write the run's steps so far and answer its status; best effort, like ``record_phase``."""
     try:
@@ -248,7 +248,7 @@ def record_trace(
         return None
 
 
-def record_phase(board_id: str, run_id: str, phase: str, *, store: BoardUnitOfWork) -> None:
+def record_phase(board_id: str, *, run_id: str, phase: str, store: BoardUnitOfWork) -> None:
     """Record which step a run is on, so a watcher sees progress and a failure names its step.
 
     A run must never fail because its progress could not be written down, so this is best
@@ -263,10 +263,10 @@ def record_phase(board_id: str, run_id: str, phase: str, *, store: BoardUnitOfWo
 
 def attach_repositories(
     board_id: str,
+    *,
     loop_id: str,
     run_id: str,
     captured: JsonObject,
-    *,
     store: BoardUnitOfWork,
     read: Callable[[int], Sequence[Mapping[str, JsonValue]]],
     budget_chars: int,
@@ -328,17 +328,19 @@ def attach_repositories(
         note(trace, "repository", summary[1], summary[0])
     if not entries:
         note(trace, "repository", "No enabled repository is linked to this board; no code was read")
-    write_input(board_id, loop_id, run_id, captured, sources, store=store)
+    write_input(
+        board_id, loop_id=loop_id, run_id=run_id, captured=captured, sources=sources, store=store
+    )
     return captured
 
 
 def write_input(
     board_id: str,
+    *,
     loop_id: str,
     run_id: str,
     captured: JsonObject,
     sources: JsonObject,
-    *,
     store: BoardUnitOfWork,
 ) -> None:
     """Write the context as the model receives it, and its sources, back to the run.
@@ -382,11 +384,11 @@ def with_unread_notice(payload: AnalysisPayload, captured: JsonObject) -> Analys
 
 def promote(
     board_id: str,
+    *,
     loop_id: str,
     run_id: str,
     captured: JsonObject,
     result: Produced,
-    *,
     store: BoardUnitOfWork,
     documents: LoopDocumentService,
     links: LoopWorkflowLinks,
@@ -402,9 +404,9 @@ def promote(
             repos,
             row,
             board_id,
-            loop_id,
-            captured,
-            result,
+            loop_id=loop_id,
+            captured=captured,
+            result=result,
             documents=documents,
             links=links,
             timestamp=timestamp,
@@ -417,10 +419,10 @@ def _promote_run(
     repos: BoardRepositories,
     row: LoopGenerationRunsRow,
     board_id: str,
+    *,
     loop_id: str,
     captured: JsonObject,
     result: Produced,
-    *,
     documents: LoopDocumentService,
     links: LoopWorkflowLinks,
     timestamp: Clock,
@@ -505,8 +507,8 @@ def _promote_run(
 
 def finish(
     board_id: str,
-    run_id: str,
     *,
+    run_id: str,
     status: str,
     error_code: str | None = None,
     error_message: str | None = None,

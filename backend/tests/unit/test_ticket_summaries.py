@@ -125,9 +125,11 @@ def test_a_planned_tickets_summary_is_editable_because_it_is_not_the_work_defini
 ) -> None:
     service, state = world(settings)
     answer = service.update(
-        PERSON, BOARD_ID, loop_id=LOOP, card_id="t", payload=CardUpdate(
-            version=1, summary="Adds the columns."
-        )
+        PERSON,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id="t",
+        payload=CardUpdate(version=1, summary="Adds the columns."),
     )
     row = state.cards["t"]
     assert (row.summary, row.summary_source, row.version) == ("Adds the columns.", "person", 2)
@@ -155,15 +157,19 @@ def test_an_edited_description_makes_the_summary_stale_until_it_is_written_again
     )
     assert (edited["summary"], edited["summary_stale"]) == ("Keeps notes.", True)
     confirmed = service.update(
-        AGENT, BOARD_ID, loop_id=LOOP, card_id="m", payload=CardUpdate(
-            version=3, summary="Keeps notes."
-        )
+        AGENT,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id="m",
+        payload=CardUpdate(version=3, summary="Keeps notes."),
     )
     assert (confirmed["summary_stale"], confirmed["version"]) == (False, 4)
     unchanged = service.update(
-        AGENT, BOARD_ID, loop_id=LOOP, card_id="m", payload=CardUpdate(
-            version=4, summary="Keeps notes."
-        )
+        AGENT,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id="m",
+        payload=CardUpdate(version=4, summary="Keeps notes."),
     )
     assert unchanged["version"] == 4  # the same summary on an unchanged Ticket writes nothing
     removed = service.update(

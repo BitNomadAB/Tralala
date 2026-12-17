@@ -111,7 +111,7 @@ class AnswerFinding:
         return {"field": self.field, "rule": self.rule}
 
 
-def finding(field: str, rule: str, text: str) -> AnswerFinding:
+def finding(*, field: str, rule: str, text: str) -> AnswerFinding:
     """The finding whose line is ``field: text``."""
     return AnswerFinding(field, rule, f"{field}: {text}")
 
@@ -136,7 +136,7 @@ class AnswerShapeError(ValueError):
 
 def shape_error(field: str, rule: str, text: str) -> AnswerShapeError:
     """An ``AnswerShapeError`` of one finding."""
-    return AnswerShapeError([finding(field, rule, text)])
+    return AnswerShapeError([finding(field=field, rule=rule, text=text)])
 
 
 @dataclass(frozen=True, slots=True)
@@ -290,7 +290,7 @@ class _Reader:
         self.findings: list[AnswerFinding] = []
 
     def add(self, field: str, rule: str, text: str) -> None:
-        self.findings.append(finding(field, rule, text))
+        self.findings.append(finding(field=field, rule=rule, text=text))
 
     def plain(self, field: str, text: str) -> None:
         for rule, phrase in plain_rules(text, self.rules.known):

@@ -141,7 +141,9 @@ def board(w: World) -> None:
     w.state.discussions[THREAD] = w.state.discussions[THREAD].__replace__(
         last_activity_at="2026-11-01"
     )
-    w.discussions.add_message(CODEX, BOARD_ID, "api", DiscussionMessageCreate(content="Not me."))
+    w.discussions.add_message(
+        CODEX, BOARD_ID, discussion_id="api", payload=DiscussionMessageCreate(content="Not me.")
+    )
     w.state.discussions["api"] = w.state.discussions["api"].__replace__(
         last_activity_at="2026-11-04"
     )

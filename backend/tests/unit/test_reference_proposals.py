@@ -103,7 +103,7 @@ def test_a_persons_decision_removes_the_row(decision: str) -> None:
 
     revision_id = w.proposals.waiting(ADA)["items"][0]["revision_id"]
     decide = w.material.approve if decision == "approve" else w.material.reject
-    decide(ADA, BOARD_ID, revision_id)
+    decide(ADA, BOARD_ID, revision_id=revision_id)
 
     assert boards_waiting(w) == ["Memorial"]
 

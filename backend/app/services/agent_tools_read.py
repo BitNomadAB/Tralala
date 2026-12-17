@@ -129,12 +129,12 @@ def find_loop(services: LoopFinding, board_id: str, reference: str) -> LoopEntry
     )
 
 
-def _loop_lists(services: Services, board_id: str, loop_id: str) -> list[ListEntry]:
+def _loop_lists(services: Services, board_id: str, *, loop_id: str) -> list[ListEntry]:
     return services.list.list(board_id, loop_id=loop_id)
 
 
 def _ticket_location(
-    services: Services, board_id: str, card_id: str
+    services: Services, board_id: str, *, card_id: str
 ) -> tuple[str, CardEntry]:
     loop_id, _ = services.card.locate(board_id, card_id=card_id)
     return loop_id, services.card.get(board_id, loop_id=loop_id, card_id=card_id)
@@ -348,7 +348,7 @@ def search_tickets(
             if len(hits) >= limit:
                 truncated = True
                 break
-            page = services.search.board(board_id, current, q=query, limit=limit)
+            page = services.search.board(board_id, loop_id=current, q=query, limit=limit)
             hits += page["items"]
             engines.append(page["engine"])
             truncated = truncated or page["has_more"]
@@ -432,19 +432,19 @@ def _read_ticket(
     actor.require("cards:read")
     board_id = required_text(args, "board_id")
     card_id = required_text(args, "card_id")
-    loop_id, card = _ticket_location(services, board_id, card_id)
-    readiness = services.loop.readiness(board_id, loop_id)
+    loop_id, card = _ticket_location(services, board_id, card_id=card_id)
+    readiness = services.loop.readiness(board_id, loop_id=loop_id)
     column = next(
         (
             entry["name"]
-            for entry in _loop_lists(services, board_id, loop_id)
+            for entry in _loop_lists(services, board_id, loop_id=loop_id)
             if entry["id"] == card["list_id"]
         ),
         None,
     )
     # Empty for a person and for an actor without a credential, so their answer keeps its shape.
     unreported = unreported_besides(services.card.unreported(board_id, actor), card_id)
-    loop_read_only = services.loop.read_only(board_id, loop_id)
+    loop_read_only = services.loop.read_only(board_id, loop_id=loop_id)
     allowed = allowed_actions(
         card,
         execution_allowed=readiness["execution_allowed"],
@@ -452,14 +452,14 @@ def _read_ticket(
         others_unreported=bool(unreported),
     )
     public_url = services.settings.public_url
-    poc_decisions = services.poc_decisions.list(actor, board_id, loop_id, card_id=card_id)
+    poc_decisions = services.poc_decisions.list(actor, board_id, loop_id=loop_id, card_id=card_id)
     return {
         "ticket": {
             **ticket_task(card, readiness, column),
             **ticket_standing(
                 card, poc_decisions, loop_read_only=loop_read_only, public_url=public_url
             ),
-            **_ticket_records(services, actor, board_id, loop_id, card_id),
+            **_ticket_records(services, actor, board_id, loop_id=loop_id, card_id=card_id),
         },
         "loop": {
             "id": loop_id,
@@ -474,24 +474,24 @@ def _read_ticket(
 
 
 def _ticket_records(
-    services: Services, actor: ActorContext, board_id: str, loop_id: str, card_id: str
+    services: Services, actor: ActorContext, board_id: str, *, loop_id: str, card_id: str
 ) -> ToolResult:
     """What is kept on the Ticket beside its task, as ``read_ticket`` shows it: its checklists,
     its comments with the text for the AI and for a person, a person's notes and its files."""
     return {
-        "checklists": services.checklist.list(board_id, card_id),
+        "checklists": services.checklist.list(board_id, card_id=card_id),
         "comments": [
             {
                 **comment,
                 "for_ai": comment["content"],
                 "for_you": comment["human_content"],
             }
-            for comment in services.comment.list(board_id, card_id)
+            for comment in services.comment.list(board_id, card_id=card_id)
         ],
         "person_notes": person_notes(
             services.card_note.list(actor, board_id, loop_id=loop_id, card_id=card_id)
         ),
-        **ticket_attachments(services.attachment.for_ticket(board_id, card_id)),
+        **ticket_attachments(services.attachment.for_ticket(board_id, card_id=card_id)),
     }
 
 

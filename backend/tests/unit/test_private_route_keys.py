@@ -40,7 +40,9 @@ def route_keys(entry: DiscussionEntry) -> list[tuple[object, object, object]]:
 
 
 def routed(w: Private, *boards: str) -> None:
-    w.discussions.set_route(ADA, GLOBAL, w.question, DiscussionRouteSet(boards=list(boards)))
+    w.discussions.set_route(
+        ADA, GLOBAL, discussion_id=w.question, payload=DiscussionRouteSet(boards=list(boards))
+    )
 
 
 def test_a_person_reads_the_keys_that_worked_with_a_routed_board(settings: Settings) -> None:
@@ -50,7 +52,7 @@ def test_a_person_reads_the_keys_that_worked_with_a_routed_board(settings: Setti
     worked(w, BOTH, PROJECT, "2026-12-01T09:00:00Z")
     routed(w, "Shop", "Billing")
 
-    entry = w.discussions.get(GLOBAL, w.question, reader=ADA)
+    entry = w.discussions.get(GLOBAL, discussion_id=w.question, reader=ADA)
 
     assert route_keys(entry) == [
         (BOTH, "Both boards", ["Shop", "Billing"]),
@@ -62,17 +64,18 @@ def test_a_key_reads_no_route_keys(settings: Settings) -> None:
     w = private_world(settings)
     routed(w, "Shop")
 
-    assert w.discussions.get(GLOBAL, w.question, reader=CODEX).get("route_keys") == []
-    assert w.discussions.get(GLOBAL, w.question, reader=SHOP_KEY).get("route_keys") == []
+    assert w.discussions.get(GLOBAL, discussion_id=w.question, reader=CODEX).get("route_keys") == []
+    shop = w.discussions.get(GLOBAL, discussion_id=w.question, reader=SHOP_KEY)
+    assert shop.get("route_keys") == []
 
 
 def test_a_question_without_a_valid_route_reaches_no_key(settings: Settings) -> None:
     w = private_world(settings)
 
-    assert w.discussions.get(GLOBAL, w.question, reader=ADA).get("route_keys") == []
+    assert w.discussions.get(GLOBAL, discussion_id=w.question, reader=ADA).get("route_keys") == []
     routed(w, "Billing")
     # Billing is routed, but no key worked with it.
-    assert w.discussions.get(GLOBAL, w.question, reader=ADA).get("route_keys") == []
+    assert w.discussions.get(GLOBAL, discussion_id=w.question, reader=ADA).get("route_keys") == []
 
 
 def test_a_key_that_is_disabled_or_worked_before_the_window_is_not_listed(
@@ -85,7 +88,7 @@ def test_a_key_that_is_disabled_or_worked_before_the_window_is_not_listed(
         repos.actors.disable(GONE, now="2026-12-02T08:30:00Z")
     routed(w, "Shop")
 
-    entry = w.discussions.get(GLOBAL, w.question, reader=ADA)
+    entry = w.discussions.get(GLOBAL, discussion_id=w.question, reader=ADA)
 
     assert route_keys(entry) == [(SHOP_KEY.actor_id, "Shop agent", ["Shop"])]
 
@@ -95,4 +98,5 @@ def test_a_private_thread_lists_no_route_keys(settings: Settings) -> None:
     routed(w, "Shop")
     thread = open_private(w, ADA, (("key", CODEX.actor_id),))
 
-    assert w.discussions.get(GLOBAL, str(thread["id"]), reader=ADA).get("route_keys") == []
+    private = w.discussions.get(GLOBAL, discussion_id=str(thread["id"]), reader=ADA)
+    assert private.get("route_keys") == []

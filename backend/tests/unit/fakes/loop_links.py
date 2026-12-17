@@ -35,7 +35,7 @@ class WorkflowCalls:
     briefs: list[Call] = field(default_factory=list[Call])
 
     def start_generation(
-        self, actor: ActorContext, board_id: str, loop_id: str, request: GenerationRequest, /
+        self, actor: ActorContext, board_id: str, /, *, loop_id: str, request: GenerationRequest
     ) -> object:
         self.generations.append((actor.actor_id, board_id, loop_id, request.purpose))
         return None
@@ -55,7 +55,7 @@ class WorkflowCalls:
         return None
 
     def start_human_view(
-        self, actor: ActorContext, board_id: str, loop_id: str, kind: str, /
+        self, actor: ActorContext, board_id: str, /, *, loop_id: str, kind: str
     ) -> HumanViewStart:
         self.briefs.append((actor.actor_id, board_id, loop_id, kind))
         return {"status": "skipped", "run_id": None, "reason": RECORDED}

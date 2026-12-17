@@ -107,7 +107,7 @@ def args(purpose: str) -> dict[str, JsonValue]:
 @pytest.mark.parametrize("purpose", INSTRUCTION_PURPOSES)
 def test_the_instructions_are_what_the_loops_agent_works_under(purpose: str) -> None:
     w = make()
-    view = w.service.instructions(ADA, BOARD_ID, LOOP, purpose)
+    view = w.service.instructions(ADA, BOARD_ID, loop_id=LOOP, purpose=purpose)
     assert (view["purpose"], view["agent"], view["role_source"]) == (
         purpose,
         {"id": "alpha", "name": "Alpha"},
@@ -120,7 +120,9 @@ def test_the_instructions_are_the_system_prompt_a_run_stores() -> None:
     w = make()
     start(w)
     stored = json.loads(w.run().role_snapshot_json)["system_prompt"]
-    assert w.service.instructions(ADA, BOARD_ID, LOOP, "analysis")["instructions"] == stored
+    assert w.service.instructions(ADA, BOARD_ID, loop_id=LOOP, purpose="analysis")[
+        "instructions"
+    ] == stored
 
 
 def test_a_brief_comes_from_the_agent_the_loop_prefers_for_its_document() -> None:
@@ -131,7 +133,7 @@ def test_a_brief_comes_from_the_agent_the_loop_prefers_for_its_document() -> Non
         ("roadmap", "alpha"),
         ("roadmap_human", "alpha"),
     ):
-        view = w.service.instructions(ADA, BOARD_ID, LOOP, purpose)
+        view = w.service.instructions(ADA, BOARD_ID, loop_id=LOOP, purpose=purpose)
         assert view["agent"] is not None
         assert view["agent"]["id"] == agent
         assert view["instructions"].startswith(f"You are {agent}.\n\n")
@@ -139,7 +141,7 @@ def test_a_brief_comes_from_the_agent_the_loop_prefers_for_its_document() -> Non
 
 def test_without_a_usable_agent_the_rules_and_the_schema_still_stand() -> None:
     w = make(agents=("off", "org", "legacy"))
-    view = w.service.instructions(ADA, BOARD_ID, LOOP, "analysis")
+    view = w.service.instructions(ADA, BOARD_ID, loop_id=LOOP, purpose="analysis")
     assert (view["agent"], view["role_source"]) == (None, None)
     assert view["instructions"] == compose_system_prompt("analysis", "")
 
@@ -147,43 +149,53 @@ def test_without_a_usable_agent_the_rules_and_the_schema_still_stand() -> None:
 def test_a_roadmap_shows_the_faces_the_owner_approved_last() -> None:
     w = make()
     board_with_approvals(w.state)
-    examples = w.service.instructions(ADA, BOARD_ID, LOOP, "roadmap")["examples"]
+    examples = w.service.instructions(ADA, BOARD_ID, loop_id=LOOP, purpose="roadmap")["examples"]
     assert examples is not None
     assert examples.startswith(FACE_EXAMPLES_HEADING)
     assert examples.index("Show the early button") < examples.index("Show the late column")
     for purpose in ("analysis", "analysis_human", "roadmap_human"):
-        assert w.service.instructions(ADA, BOARD_ID, LOOP, purpose)["examples"] is None
+        assert w.service.instructions(ADA, BOARD_ID, loop_id=LOOP, purpose=purpose)[
+            "examples"
+        ] is None
     # A board without an approved face has no example to show.
-    assert make().service.instructions(ADA, BOARD_ID, LOOP, "roadmap")["examples"] is None
+    assert make().service.instructions(ADA, BOARD_ID, loop_id=LOOP, purpose="roadmap")[
+        "examples"
+    ] is None
 
 
 def test_an_unknown_purpose_a_missing_loop_and_a_reader_are_refused() -> None:
     w = make()
     with pytest.raises(ValidationFailure) as unknown:
-        w.service.instructions(ADA, BOARD_ID, LOOP, "qa")
+        w.service.instructions(ADA, BOARD_ID, loop_id=LOOP, purpose="qa")
     assert unknown.value.details == {"argument": "purpose", "allowed": list(INSTRUCTION_PURPOSES)}
     with pytest.raises(NotFound) as missing:
-        w.service.instructions(ADA, BOARD_ID, "ghost", "analysis")
+        w.service.instructions(ADA, BOARD_ID, loop_id="ghost", purpose="analysis")
     assert missing.value.code == "loop_not_found"
     with pytest.raises(Forbidden):
-        w.service.instructions(READER, BOARD_ID, LOOP, "analysis")
+        w.service.instructions(READER, BOARD_ID, loop_id=LOOP, purpose="analysis")
 
 
 def test_a_document_comes_with_its_briefs_instructions_and_a_brief_with_none() -> None:
     w = make()
     for document, brief in BRIEF_PURPOSES.items():
-        view = w.service.instructions(ADA, BOARD_ID, LOOP, document)
+        view = w.service.instructions(ADA, BOARD_ID, loop_id=LOOP, purpose=document)
         assert view["brief_instructions"] == compose_system_prompt(brief, "You are alpha.")
-        assert w.service.instructions(ADA, BOARD_ID, LOOP, brief)["brief_instructions"] is None
+        assert w.service.instructions(ADA, BOARD_ID, loop_id=LOOP, purpose=brief)[
+            "brief_instructions"
+        ] is None
     # Without a usable agent the brief's rules and schema still stand, without a role.
-    bare = make(agents=("off",)).service.instructions(ADA, BOARD_ID, LOOP, "roadmap")
+    bare = make(agents=("off",)).service.instructions(
+        ADA, BOARD_ID, loop_id=LOOP, purpose="roadmap"
+    )
     assert bare["brief_instructions"] == compose_system_prompt("roadmap_human", "")
 
 
 def test_a_document_lists_the_repositories_a_board_agent_reads_and_a_brief_none() -> None:
     linked = Linked(LINKED)
     w = make(linked=linked)
-    assert w.service.instructions(ADA, BOARD_ID, LOOP, "analysis")["repositories"] == [
+    assert w.service.instructions(ADA, BOARD_ID, loop_id=LOOP, purpose="analysis")[
+        "repositories"
+    ] == [
         {
             "name": "tralala",
             "url": "https://git.example/tralala.git",
@@ -203,10 +215,13 @@ def test_a_document_lists_the_repositories_a_board_agent_reads_and_a_brief_none(
     ]
     assert linked.asked == [BOARD_ID]
     for brief in BRIEF_PURPOSES.values():
-        assert w.service.instructions(ADA, BOARD_ID, LOOP, brief)["repositories"] is None
+        assert w.service.instructions(ADA, BOARD_ID, loop_id=LOOP, purpose=brief)[
+            "repositories"
+        ] is None
     assert linked.asked == [BOARD_ID]
     # Without the repository service (generation tests), a document lists none.
-    assert make().service.instructions(ADA, BOARD_ID, LOOP, "roadmap")["repositories"] == []
+    alone = make().service.instructions(ADA, BOARD_ID, loop_id=LOOP, purpose="roadmap")
+    assert alone["repositories"] == []
 
 
 # --- the id that holds a worker's document to them -----------------------------------------------
@@ -217,7 +232,9 @@ def test_the_id_follows_what_was_handed_out_and_nothing_else() -> None:
     w = make(linked=linked)
 
     def current(purpose: str = "analysis") -> str:
-        return w.service.instructions(ADA, BOARD_ID, LOOP, purpose)["instructions_id"]
+        return w.service.instructions(ADA, BOARD_ID, loop_id=LOOP, purpose=purpose)[
+            "instructions_id"
+        ]
 
     first = current()
     assert current() == first
@@ -235,7 +252,9 @@ def test_the_id_follows_what_was_handed_out_and_nothing_else() -> None:
     assert current() != first
     # Another agent's role is other instructions.
     other = make(linked=Linked(LINKED), preferences={"analysis": "beta"})
-    assert other.service.instructions(ADA, BOARD_ID, LOOP, "analysis")["instructions_id"] != first
+    assert other.service.instructions(ADA, BOARD_ID, loop_id=LOOP, purpose="analysis")[
+        "instructions_id"
+    ] != first
 
 
 def test_the_id_is_a_fingerprint_of_its_parts() -> None:
@@ -253,20 +272,30 @@ def test_the_id_is_a_fingerprint_of_its_parts() -> None:
 
 def test_a_worker_hands_in_the_current_id_or_its_document_is_refused() -> None:
     w = make(linked=Linked(LINKED))
-    current = w.service.instructions(ADA, BOARD_ID, LOOP, "roadmap")["instructions_id"]
-    assert w.service.require_instructions(ADA, BOARD_ID, LOOP, "roadmap", current) == current
+    current = w.service.instructions(ADA, BOARD_ID, loop_id=LOOP, purpose="roadmap")[
+        "instructions_id"
+    ]
+    assert w.service.require_instructions(
+        ADA, BOARD_ID, loop_id=LOOP, purpose="roadmap", given=current
+    ) == current
     with pytest.raises(ValidationFailure) as missing:
-        w.service.require_instructions(ADA, BOARD_ID, LOOP, "roadmap", None)
+        w.service.require_instructions(ADA, BOARD_ID, loop_id=LOOP, purpose="roadmap", given=None)
     assert missing.value.code == INSTRUCTIONS_REQUIRED
     assert missing.value.details == {"argument": "instructions_id", "purpose": "roadmap"}
     assert "read_instructions with purpose roadmap" in missing.value.message
     with pytest.raises(Conflict) as changed:
-        w.service.require_instructions(ADA, BOARD_ID, LOOP, "roadmap", "0123456789abcdef")
+        w.service.require_instructions(
+            ADA, BOARD_ID, loop_id=LOOP, purpose="roadmap", given="0123456789abcdef"
+        )
     assert changed.value.code == INSTRUCTIONS_CHANGED
     # The analysis's id is not the RoadMap's.
-    analysis = w.service.instructions(ADA, BOARD_ID, LOOP, "analysis")["instructions_id"]
+    analysis = w.service.instructions(ADA, BOARD_ID, loop_id=LOOP, purpose="analysis")[
+        "instructions_id"
+    ]
     with pytest.raises(Conflict):
-        w.service.require_instructions(ADA, BOARD_ID, LOOP, "roadmap", analysis)
+        w.service.require_instructions(
+            ADA, BOARD_ID, loop_id=LOOP, purpose="roadmap", given=analysis
+        )
 
 
 # --- the tool ------------------------------------------------------------------------------------
@@ -279,7 +308,9 @@ def test_read_instructions_answers_them_with_how_to_use_them_and_where_they_go()
     assert (answer["how_to_use"], answer["hand_in"]) == (INSTRUCTIONS_NOTE, HAND_IN["roadmap"])
     assert "brief_instructions" in str(answer["hand_in"])
     assert "instructions_id" in INSTRUCTIONS_NOTE
-    assert answer["instructions_id"] == w.service.instructions(ADA, BOARD_ID, LOOP, "roadmap")[
+    assert answer["instructions_id"] == w.service.instructions(
+        ADA, BOARD_ID, loop_id=LOOP, purpose="roadmap"
+    )[
         "instructions_id"
     ]
     assert set(HAND_IN) == set(INSTRUCTION_PURPOSES)
@@ -292,7 +323,7 @@ def test_a_document_starts_with_the_repositories_to_check_and_a_brief_reads_none
     answer = read_instructions(Composition(w.service), ADA, args("analysis"))
     assert list(answer)[:2] == ["check_first", "repositories"]
     assert answer["check_first"] == CHECK_FIRST
-    listed = w.service.instructions(ADA, BOARD_ID, LOOP, "analysis")["repositories"]
+    listed = w.service.instructions(ADA, BOARD_ID, loop_id=LOOP, purpose="analysis")["repositories"]
     assert answer["repositories"] == listed
     assert listed is not None
     assert [repository["name"] for repository in listed] == ["tralala", "site"]

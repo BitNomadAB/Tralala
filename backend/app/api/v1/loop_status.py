@@ -28,7 +28,7 @@ def get_plan(
     request: Request,
 ) -> dict[str, object]:
     ctx.actor.require("loops:read")
-    return ok(request, ctx.services.loop.plan(board_id, loop_id))
+    return ok(request, ctx.services.loop.plan(board_id, loop_id=loop_id))
 
 
 @router.get(
@@ -41,7 +41,7 @@ def get_readiness(
     request: Request,
 ) -> dict[str, object]:
     ctx.actor.require("loops:read")
-    return ok(request, ctx.services.loop.readiness(board_id, loop_id))
+    return ok(request, ctx.services.loop.readiness(board_id, loop_id=loop_id))
 
 
 @router.get(
@@ -54,7 +54,7 @@ def get_loop_overview(
     request: Request,
 ) -> dict[str, object]:
     """One Loop as ``read_loop`` gives it a worker, so a person's session reads the same shape."""
-    return ok(request, loop_overview(ctx.services, ctx.actor, board_id, loop_id))
+    return ok(request, loop_overview(ctx.services, ctx.actor, board_id, loop_id=loop_id))
 
 
 @router.get("/boards/{board_id}/loop-summaries", response_model=Envelope[LoopSummariesOut])
@@ -91,6 +91,6 @@ def get_context_resource(
     request: Request,
 ) -> dict[str, object]:
     ctx.actor.require("loops:read")
-    return ok(request, ctx.services.loop_document.context(board_id, loop_id))
+    return ok(request, ctx.services.loop_document.context(board_id, loop_id=loop_id))
 
 __all__ = ["router"]

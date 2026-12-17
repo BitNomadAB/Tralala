@@ -61,20 +61,22 @@ def make(roster: Roster | None = None) -> tuple[LoopAgentService, BoardState, Fa
 
 def test_a_loop_without_preferences_answers_none_for_every_purpose() -> None:
     service, _, _ = make()
-    assert service.get(BOARD_ID, LOOP) == {"analysis": None, "roadmap": None, "qa": None}
+    assert service.get(BOARD_ID, loop_id=LOOP) == {"analysis": None, "roadmap": None, "qa": None}
 
 
 def test_an_unknown_loop_is_not_found() -> None:
     service, _, _ = make()
     with pytest.raises(NotFound):
-        service.get(BOARD_ID, "missing")
+        service.get(BOARD_ID, loop_id="missing")
     with pytest.raises(NotFound):
-        service.set(WRITER, BOARD_ID, "missing", {"analysis": "agent-1"})
+        service.set(WRITER, BOARD_ID, loop_id="missing", assignments={"analysis": "agent-1"})
 
 
 def test_set_stores_the_agents_and_answers_every_purpose() -> None:
     service, state, store = make()
-    stored = service.set(WRITER, BOARD_ID, LOOP, {"analysis": "agent-1", "qa": "agent-2"})
+    stored = service.set(
+        WRITER, BOARD_ID, loop_id=LOOP, assignments={"analysis": "agent-1", "qa": "agent-2"}
+    )
     assert stored == {"analysis": "agent-1", "roadmap": None, "qa": "agent-2"}
     assert state.loop_agents[(LOOP, "analysis")].updated_at == NOW
     assert store.commits == 1
@@ -82,23 +84,27 @@ def test_set_stores_the_agents_and_answers_every_purpose() -> None:
 
 def test_none_clears_one_purpose_and_keeps_the_others() -> None:
     service, _, _ = make()
-    service.set(WRITER, BOARD_ID, LOOP, {"analysis": "agent-1", "roadmap": "agent-2"})
-    stored = service.set(WRITER, BOARD_ID, LOOP, {"analysis": None})
+    service.set(
+        WRITER, BOARD_ID, loop_id=LOOP, assignments={"analysis": "agent-1", "roadmap": "agent-2"}
+    )
+    stored = service.set(WRITER, BOARD_ID, loop_id=LOOP, assignments={"analysis": None})
     assert stored == {"analysis": None, "roadmap": "agent-2", "qa": None}
 
 
 def test_two_people_who_change_different_purposes_meanwhile_keep_both_choices() -> None:
     # Both read the same choices; each sends only the purpose it changed, as the dialog does.
     service, _, _ = make()
-    service.set(WRITER, BOARD_ID, LOOP, {"analysis": "agent-1", "qa": "agent-1"})
-    service.set(WRITER, BOARD_ID, LOOP, {"analysis": "agent-2"})
-    stored = service.set(WRITER, BOARD_ID, LOOP, {"qa": "agent-3"})
+    service.set(
+        WRITER, BOARD_ID, loop_id=LOOP, assignments={"analysis": "agent-1", "qa": "agent-1"}
+    )
+    service.set(WRITER, BOARD_ID, loop_id=LOOP, assignments={"analysis": "agent-2"})
+    stored = service.set(WRITER, BOARD_ID, loop_id=LOOP, assignments={"qa": "agent-3"})
     assert stored == {"analysis": "agent-2", "roadmap": None, "qa": "agent-3"}
 
 
 def test_set_writes_one_activity_entry_with_the_assignments() -> None:
     service, state, _ = make()
-    service.set(WRITER, BOARD_ID, LOOP, {"qa": "agent-3"})
+    service.set(WRITER, BOARD_ID, loop_id=LOOP, assignments={"qa": "agent-3"})
     (entry,) = state.activity
     assert (entry.id, entry.action, entry.entity_type, entry.entity_id) == (
         "activity-1",
@@ -113,14 +119,14 @@ def test_set_writes_one_activity_entry_with_the_assignments() -> None:
 def test_set_needs_the_board_write_scope() -> None:
     service, state, _ = make()
     with pytest.raises(Forbidden):
-        service.set(READER, BOARD_ID, LOOP, {"analysis": "agent-1"})
+        service.set(READER, BOARD_ID, loop_id=LOOP, assignments={"analysis": "agent-1"})
     assert state.loop_agents == {}
 
 
 def test_an_unknown_agent_is_refused_before_anything_is_written() -> None:
     service, state, store = make()
     with pytest.raises(ValidationFailure):
-        service.set(WRITER, BOARD_ID, LOOP, {"analysis": "nobody"})
+        service.set(WRITER, BOARD_ID, loop_id=LOOP, assignments={"analysis": "nobody"})
     assert state.loop_agents == {}
     assert store.commits == 0
 
@@ -128,7 +134,9 @@ def test_an_unknown_agent_is_refused_before_anything_is_written() -> None:
 def test_an_agent_the_board_does_not_list_is_refused_with_its_purpose() -> None:
     service, state, _ = make(Roster(on_board=["agent-1"]))
     with pytest.raises(ValidationFailure) as refused:
-        service.set(WRITER, BOARD_ID, LOOP, {"analysis": "agent-1", "qa": "agent-2"})
+        service.set(
+            WRITER, BOARD_ID, loop_id=LOOP, assignments={"analysis": "agent-1", "qa": "agent-2"}
+        )
     assert refused.value.code == "agent_not_on_board"
     assert refused.value.details == {"purpose": "qa", "agent_id": "agent-2"}
     assert state.loop_agents == {}
@@ -136,11 +144,13 @@ def test_an_agent_the_board_does_not_list_is_refused_with_its_purpose() -> None:
 
 def test_a_board_that_lists_no_agents_accepts_any_known_agent() -> None:
     service, _, _ = make(Roster(on_board=[]))
-    assert service.set(WRITER, BOARD_ID, LOOP, {"roadmap": "agent-3"})["roadmap"] == "agent-3"
+    assert service.set(WRITER, BOARD_ID, loop_id=LOOP, assignments={"roadmap": "agent-3"})[
+        "roadmap"
+    ] == "agent-3"
 
 
 def test_resolve_answers_the_stored_agent_or_none() -> None:
     service, _, _ = make()
-    service.set(WRITER, BOARD_ID, LOOP, {"roadmap": "agent-2"})
-    assert service.resolve(BOARD_ID, LOOP, "roadmap") == "agent-2"
-    assert service.resolve(BOARD_ID, LOOP, "qa") is None
+    service.set(WRITER, BOARD_ID, loop_id=LOOP, assignments={"roadmap": "agent-2"})
+    assert service.resolve(BOARD_ID, loop_id=LOOP, purpose="roadmap") == "agent-2"
+    assert service.resolve(BOARD_ID, loop_id=LOOP, purpose="qa") is None

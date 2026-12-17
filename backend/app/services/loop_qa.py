@@ -130,6 +130,7 @@ class LoopQaService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         payload: ImplementationAcceptance,
     ) -> Entry:
@@ -193,7 +194,7 @@ class LoopQaService:
             if payload.qa_status in CLOSING_QA_STATUSES:
                 return close_with_plan(repos, self.history, accepting, settled, approval_id)
             hand_to_qa(repos, accepting, approval_id)
-        self._request_instructions(actor, board_id, loop_id)
+        self._request_instructions(actor, board_id, loop_id=loop_id)
         with self.store.reader(board_id) as repos:
             loop = require_loop(repos, loop_id)
             # The cycle as the QA route answers it, and what the acceptance adds to it.
@@ -202,7 +203,7 @@ class LoopQaService:
             result["stage"] = loop.stage
         return with_settled(result, settled, payload)
 
-    def _request_instructions(self, actor: ActorContext, board_id: str, loop_id: str) -> None:
+    def _request_instructions(self, actor: ActorContext, board_id: str, *, loop_id: str) -> None:
         """Start QA instruction generation; no agent or a run already active never blocks
         acceptance."""
         start = self.links.start_generation
@@ -210,8 +211,8 @@ class LoopQaService:
             start(
                 actor,
                 board_id,
-                loop_id,
-                GenerationRequest(purpose="qa"),
+                loop_id=loop_id,
+                request=GenerationRequest(purpose="qa"),
             )
         except ApiError:
             # No agent or an active run is not an acceptance failure; the Task shows the state.
@@ -241,7 +242,7 @@ class LoopQaService:
         return read_qa_instructions(cycle)
 
     def submit_instructions(
-        self, actor: ActorContext, board_id: str, loop_id: str, payload: QaInstructions
+        self, actor: ActorContext, board_id: str, *, loop_id: str, payload: QaInstructions
     ) -> QaCycleEntry:
         """A human or an external agent may supply the scenario set without a provider."""
         actor.require("loops:generate")
@@ -262,12 +263,13 @@ class LoopQaService:
                     "agent_name": actor.actor_name,
                 },
             )
-        return self.cycle(board_id, loop_id)
+        return self.cycle(board_id, loop_id=loop_id)
 
     def submit_results(
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         payload: QaResultSubmission,
     ) -> QaCycleEntry:
@@ -317,15 +319,15 @@ class LoopQaService:
                 {"cycle_id": cycle.id, "scenarios": len(payload.results)},
                 now,
             )
-        return self.cycle(board_id, loop_id)
+        return self.cycle(board_id, loop_id=loop_id)
 
     def decide(
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         payload: QaDecision,
-        *,
         idempotency_key: str | None = None,
     ) -> Mapping[str, object]:
         actor.require_human("Accepting QA")
@@ -350,7 +352,7 @@ class LoopQaService:
                 loop, cycle_by_id(repos.qa.cycles(loop_id), payload.cycle_id), payload.version
             )
             if cycle is None:
-                return self.history.existing(board_id, loop_id)
+                return self.history.existing(board_id, loop_id=loop_id)
             now = self._now()
             # A coding session's open question about QA is answered by this decision, either way.
             through = open_questions(repos, loop_id=loop_id, decision="qa", card_id=None, now=now)
@@ -391,7 +393,7 @@ class LoopQaService:
     ) -> list[dict[str, str | None]]:
         return qa_acceptance_blockers(repos, cycle, approved_not_applicable)
 
-    def cycle(self, board_id: str, loop_id: str) -> QaCycleEntry:
+    def cycle(self, board_id: str, *, loop_id: str) -> QaCycleEntry:
         with self.store.reader(board_id) as repos:
             require_loop(repos, loop_id)
             return latest_cycle_entry(repos, loop_id)

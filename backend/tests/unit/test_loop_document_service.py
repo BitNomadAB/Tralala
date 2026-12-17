@@ -169,18 +169,21 @@ def info(w: World, content: str = "Users must confirm.", actor: ActorContext = H
     """Info saved by ``actor`` over the revision it read, as the Plan tab sends it."""
     read = w.repos.documents.current(LOOP, "info")
     write = InfoRevisionWrite(content=content, expected_revision_id=read.id if read else None)
-    w.service.save_info(actor, BOARD_ID, LOOP, write)
+    w.service.save_info(actor, BOARD_ID, loop_id=LOOP, payload=write)
 
 
 def analysis(w: World, payload: AnalysisPayload = ANALYSIS) -> None:
     w.service.submit_candidate(
-        HUMAN, BOARD_ID, LOOP, CandidateSubmission(kind="analysis", analysis=payload)
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        payload=CandidateSubmission(kind="analysis", analysis=payload),
     )
 
 
 def roadmap(w: World, payload: PlanPayload = PLAN) -> None:
     w.service.submit_candidate(
-        HUMAN, BOARD_ID, LOOP, CandidateSubmission(kind="roadmap", plan=payload)
+        HUMAN, BOARD_ID, loop_id=LOOP, payload=CandidateSubmission(kind="roadmap", plan=payload)
     )
 
 
@@ -202,7 +205,7 @@ def review(w: World, scope: str, decision: str = "approved", **extra: object) ->
     request = ApprovalRequest.model_validate(
         {"decision": decision, "version": w.loop.version, **extra}
     )
-    return w.service.review(HUMAN, BOARD_ID, LOOP, scope, request)
+    return w.service.review(HUMAN, BOARD_ID, loop_id=LOOP, scope=scope, payload=request)
 
 
 def approved_analysis(w: World) -> None:
@@ -222,7 +225,7 @@ def current(w: World, kind: str) -> str:
 
 def test_an_empty_loop_shows_five_empty_documents_and_no_approvals() -> None:
     w = world()
-    view = w.service.documents(BOARD_ID, LOOP)
+    view = w.service.documents(BOARD_ID, loop_id=LOOP)
     assert (view["loop_id"], view["loop_version"], view["approvals"]) == (LOOP, 1, {})
     assert list(view["documents"]) == ["info", "analysis_ai", "analysis", "roadmap_ai", "roadmap"]
     empty = view["documents"]["info"]
@@ -239,7 +242,7 @@ def test_an_empty_loop_shows_five_empty_documents_and_no_approvals() -> None:
 def test_the_documents_view_shows_current_approved_sources_and_the_newest_revisions() -> None:
     w = world()
     approved_analysis(w)
-    view = w.service.documents(BOARD_ID, LOOP)
+    view = w.service.documents(BOARD_ID, loop_id=LOOP)
     technical = view["documents"]["analysis_ai"]
     assert technical["state"] == "approved"
     assert technical["current_revision_id"] == technical["approved_revision_id"]
@@ -268,13 +271,13 @@ def test_the_documents_view_lists_the_twenty_newest_revisions() -> None:
     w = world()
     for number in range(22):
         info(w, f"Revision {number}")
-    revisions = w.service.documents(BOARD_ID, LOOP)["documents"]["info"]["revisions"]
+    revisions = w.service.documents(BOARD_ID, loop_id=LOOP)["documents"]["info"]["revisions"]
     assert [entry["revision_number"] for entry in revisions] == list(range(22, 2, -1))
 
 
 def test_an_unknown_loop_is_not_found() -> None:
     with pytest.raises(NotFound) as caught:
-        world().service.documents(BOARD_ID, "nope")
+        world().service.documents(BOARD_ID, loop_id="nope")
     assert caught.value.code == "loop_not_found"
 
 
@@ -283,7 +286,9 @@ def test_the_history_pages_newest_first_and_parses_each_payload() -> None:
     info(w)
     analysis(w)
     analysis(w)
-    items, total = w.service.revision_history(BOARD_ID, LOOP, "analysis_ai", limit=1, offset=1)
+    items, total = w.service.revision_history(
+        BOARD_ID, loop_id=LOOP, kind="analysis_ai", limit=1, offset=1
+    )
     assert total == 2
     (entry,) = items
     assert entry["revision_number"] == 1
@@ -294,7 +299,7 @@ def test_the_history_pages_newest_first_and_parses_each_payload() -> None:
 
 def test_the_history_refuses_an_unknown_kind() -> None:
     with pytest.raises(ValidationFailure) as caught:
-        world().service.revision_history(BOARD_ID, LOOP, "notes")
+        world().service.revision_history(BOARD_ID, loop_id=LOOP, kind="notes")
     assert caught.value.details == {
         "allowed": ["info", "analysis_ai", "analysis", "roadmap_ai", "roadmap"]
     }
@@ -303,7 +308,7 @@ def test_the_history_refuses_an_unknown_kind() -> None:
 def test_the_context_carries_documents_the_plan_and_the_schemas() -> None:
     w = world()
     info(w, "Intent")
-    context = w.service.context(BOARD_ID, LOOP)
+    context = w.service.context(BOARD_ID, loop_id=LOOP)
     assert list(context) == [
         "loop_id",
         "loop_key",
@@ -377,19 +382,27 @@ def test_info_edited_from_an_older_revision_is_refused() -> None:
     first = current(w, "info")
     with pytest.raises(VersionConflict) as caught:
         w.service.save_info(
-            HUMAN, BOARD_ID, LOOP, InfoRevisionWrite(content="x", expected_revision_id="old")
+            HUMAN,
+            BOARD_ID,
+            loop_id=LOOP,
+            payload=InfoRevisionWrite(content="x", expected_revision_id="old"),
         )
     assert caught.value.code == "document_stale"
     assert caught.value.details == {"expected_revision_id": "old", "current_revision_id": first}
     w.service.save_info(
-        HUMAN, BOARD_ID, LOOP, InfoRevisionWrite(content="y", expected_revision_id=first)
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        payload=InfoRevisionWrite(content="y", expected_revision_id=first),
     )
     assert w.repos.documents.current(LOOP, "info") is not None
 
 
 def test_a_persons_first_info_needs_no_revision_to_start_from() -> None:
     w = world()
-    w.service.save_info(HUMAN, BOARD_ID, LOOP, InfoRevisionWrite(content="First intent"))
+    w.service.save_info(
+        HUMAN, BOARD_ID, loop_id=LOOP, payload=InfoRevisionWrite(content="First intent")
+    )
     saved = w.repos.documents.current(LOOP, "info")
     assert saved is not None
     assert saved.content == "First intent"
@@ -400,7 +413,9 @@ def test_a_persons_save_that_names_no_revision_is_refused_once_info_has_one() ->
     info(w)
     first = current(w, "info")
     with pytest.raises(VersionConflict) as caught:
-        w.service.save_info(HUMAN, BOARD_ID, LOOP, InfoRevisionWrite(content="Unseen"))
+        w.service.save_info(
+            HUMAN, BOARD_ID, loop_id=LOOP, payload=InfoRevisionWrite(content="Unseen")
+        )
     assert caught.value.code == "document_stale"
     assert caught.value.details == {"expected_revision_id": None, "current_revision_id": first}
     assert current(w, "info") == first
@@ -418,12 +433,17 @@ def test_a_key_may_still_save_info_without_naming_a_revision(key: ActorContext) 
     w = world()
     info(w)
     first = current(w, "info")
-    w.service.save_info(key, BOARD_ID, LOOP, InfoRevisionWrite(content="From the key"))
+    w.service.save_info(
+        key, BOARD_ID, loop_id=LOOP, payload=InfoRevisionWrite(content="From the key")
+    )
     assert current(w, "info") != first
     # The check it names is still made.
     with pytest.raises(VersionConflict) as caught:
         w.service.save_info(
-            key, BOARD_ID, LOOP, InfoRevisionWrite(content="x", expected_revision_id=first)
+            key,
+            BOARD_ID,
+            loop_id=LOOP,
+            payload=InfoRevisionWrite(content="x", expected_revision_id=first),
         )
     assert caught.value.code == "document_stale"
 
@@ -432,7 +452,10 @@ def test_a_save_naming_a_revision_before_info_has_any_is_refused() -> None:
     w = world()
     with pytest.raises(VersionConflict) as caught:
         w.service.save_info(
-            HUMAN, BOARD_ID, LOOP, InfoRevisionWrite(content="x", expected_revision_id="old")
+            HUMAN,
+            BOARD_ID,
+            loop_id=LOOP,
+            payload=InfoRevisionWrite(content="x", expected_revision_id="old"),
         )
     assert caught.value.details == {"expected_revision_id": "old", "current_revision_id": None}
     assert w.state.documents == []
@@ -487,8 +510,8 @@ def test_an_analysis_candidate_writes_both_revisions_and_logs_them() -> None:
     w.service.submit_candidate(
         HUMAN,
         BOARD_ID,
-        LOOP,
-        CandidateSubmission(kind="analysis", analysis=ANALYSIS, provenance={"tool": "cli"}),
+        loop_id=LOOP,
+        payload=CandidateSubmission(kind="analysis", analysis=ANALYSIS, provenance={"tool": "cli"}),
     )
     technical = w.repos.documents.current(LOOP, "analysis_ai")
     human = w.repos.documents.current(LOOP, "analysis")
@@ -518,13 +541,18 @@ def test_a_candidate_needs_its_payload_and_the_generate_scope() -> None:
     info(w)
     for kind in ("analysis", "roadmap"):
         with pytest.raises(ValidationFailure):
-            w.service.submit_candidate(HUMAN, BOARD_ID, LOOP, CandidateSubmission(kind=kind))
+            w.service.submit_candidate(
+                HUMAN, BOARD_ID, loop_id=LOOP, payload=CandidateSubmission(kind=kind)
+            )
     writer = ActorContext(
         actor_id="w", actor_type="user", actor_name="W", scopes=frozenset({"loops:write"})
     )
     with pytest.raises(Forbidden):
         w.service.submit_candidate(
-            writer, BOARD_ID, LOOP, CandidateSubmission(kind="analysis", analysis=ANALYSIS)
+            writer,
+            BOARD_ID,
+            loop_id=LOOP,
+            payload=CandidateSubmission(kind="analysis", analysis=ANALYSIS),
         )
 
 
@@ -566,8 +594,8 @@ def test_an_analysis_needs_current_info_or_a_named_info_revision() -> None:
     w.service.submit_candidate(
         HUMAN,
         BOARD_ID,
-        LOOP,
-        CandidateSubmission(
+        loop_id=LOOP,
+        payload=CandidateSubmission(
             kind="analysis", analysis=ANALYSIS, source_info_revision_id="old-info"
         ),
     )
@@ -590,8 +618,10 @@ def test_an_analysis_refuses_a_named_info_revision_the_loop_does_not_hold(named:
         w.service.submit_candidate(
             HUMAN,
             BOARD_ID,
-            LOOP,
-            CandidateSubmission(kind="analysis", analysis=ANALYSIS, source_info_revision_id=named),
+            loop_id=LOOP,
+            payload=CandidateSubmission(
+                kind="analysis", analysis=ANALYSIS, source_info_revision_id=named
+            ),
         )
     assert (caught.value.code, caught.value.details) == (
         "document_stale",
@@ -645,7 +675,7 @@ def _as_agent(w: World, kind: str) -> None:
         if kind == "analysis"
         else CandidateSubmission(kind="roadmap", plan=PLAN)
     )
-    w.service.submit_candidate(AGENT, BOARD_ID, LOOP, submission)
+    w.service.submit_candidate(AGENT, BOARD_ID, loop_id=LOOP, payload=submission)
 
 
 def test_a_worker_never_replaces_an_approved_analysis_until_a_person_reopens_it() -> None:
@@ -665,7 +695,13 @@ def test_a_worker_never_replaces_an_approved_analysis_until_a_person_reopens_it(
     assert len(w.state.documents) == before + 2
     # So does a reset of an approved one.
     review(w, "analysis")
-    w.service.reset(HUMAN, BOARD_ID, LOOP, "analysis", ScopeResetRequest(version=w.loop.version))
+    w.service.reset(
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        scope="analysis",
+        payload=ScopeResetRequest(version=w.loop.version),
+    )
     _as_agent(w, "analysis")
     technical = w.repos.documents.current(LOOP, "analysis_ai")
     assert technical is not None
@@ -710,8 +746,8 @@ def test_a_candidate_written_from_an_older_revision_is_refused_as_stale() -> Non
         w.service.submit_candidate(
             AGENT,
             BOARD_ID,
-            LOOP,
-            CandidateSubmission(
+            loop_id=LOOP,
+            payload=CandidateSubmission(
                 kind="analysis", analysis=ANALYSIS, expected_info_revision_id=first_info
             ),
         )
@@ -726,8 +762,8 @@ def test_a_candidate_written_from_an_older_revision_is_refused_as_stale() -> Non
     w.service.submit_candidate(
         AGENT,
         BOARD_ID,
-        LOOP,
-        CandidateSubmission(
+        loop_id=LOOP,
+        payload=CandidateSubmission(
             kind="analysis", analysis=ANALYSIS, expected_info_revision_id=current(w, "info")
         ),
     )
@@ -736,8 +772,10 @@ def test_a_candidate_written_from_an_older_revision_is_refused_as_stale() -> Non
         w.service.submit_candidate(
             AGENT,
             BOARD_ID,
-            LOOP,
-            CandidateSubmission(kind="roadmap", plan=PLAN, expected_analysis_revision_id="old"),
+            loop_id=LOOP,
+            payload=CandidateSubmission(
+                kind="roadmap", plan=PLAN, expected_analysis_revision_id="old"
+            ),
         )
     assert planned.value.details == {
         "kind": "analysis_ai",
@@ -755,13 +793,13 @@ def test_a_review_is_a_persons_decision_and_needs_the_review_scope() -> None:
     approved_analysis(w)
     request = ApprovalRequest(decision="approved", version=w.loop.version)
     with pytest.raises(Forbidden) as caught:
-        w.service.review(AGENT, BOARD_ID, LOOP, "analysis", request)
+        w.service.review(AGENT, BOARD_ID, loop_id=LOOP, scope="analysis", payload=request)
     assert caught.value.code == "human_action_required"
     writer = ActorContext(actor_id="w", actor_type="user", actor_name="W", scopes=frozenset())
     with pytest.raises(Forbidden):
-        w.service.review(writer, BOARD_ID, LOOP, "analysis", request)
+        w.service.review(writer, BOARD_ID, loop_id=LOOP, scope="analysis", payload=request)
     with pytest.raises(ValidationFailure):
-        w.service.review(HUMAN, BOARD_ID, LOOP, "qa", request)
+        w.service.review(HUMAN, BOARD_ID, loop_id=LOOP, scope="qa", payload=request)
 
 
 def test_the_right_to_decide_in_the_editor_does_not_let_a_key_review() -> None:
@@ -772,7 +810,7 @@ def test_the_right_to_decide_in_the_editor_does_not_let_a_key_review() -> None:
     request = ApprovalRequest(decision="approved", version=w.loop.version)
     for scope in ("analysis", "roadmap"):
         with pytest.raises(Forbidden) as caught:
-            w.service.review(key, BOARD_ID, LOOP, scope, request)
+            w.service.review(key, BOARD_ID, loop_id=LOOP, scope=scope, payload=request)
         assert caught.value.code == "human_action_required"
 
 
@@ -782,7 +820,11 @@ def test_a_review_of_an_older_loop_version_is_refused() -> None:
     analysis(w)
     with pytest.raises(VersionConflict) as caught:
         w.service.review(
-            HUMAN, BOARD_ID, LOOP, "analysis", ApprovalRequest(decision="approved", version=9)
+            HUMAN,
+            BOARD_ID,
+            loop_id=LOOP,
+            scope="analysis",
+            payload=ApprovalRequest(decision="approved", version=9),
         )
     assert caught.value.details == {"expected_version": 9, "current_version": 1}
 
@@ -910,7 +952,7 @@ def test_requested_changes_keep_the_text_and_mark_it() -> None:
     assert statuses["analysis_ai"] == ("changes_requested", 0)
     assert statuses["info"] == ("ready_for_review", 0)
     assert w.loop.analysis_approval_id is None
-    view = w.service.documents(BOARD_ID, LOOP)
+    view = w.service.documents(BOARD_ID, loop_id=LOOP)
     assert view["documents"]["analysis"]["state"] == "changes_requested"
 
 
@@ -918,7 +960,13 @@ def test_nothing_empty_can_be_approved() -> None:
     w = world()
     info(w)
     analysis(w)
-    w.service.reset(HUMAN, BOARD_ID, LOOP, "analysis", ScopeResetRequest(version=w.loop.version))
+    w.service.reset(
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        scope="analysis",
+        payload=ScopeResetRequest(version=w.loop.version),
+    )
     with pytest.raises(Conflict) as caught:
         review(w, "analysis")
     assert (caught.value.code, caught.value.details) == ("document_empty", {"kind": "analysis_ai"})
@@ -1032,7 +1080,10 @@ def test_a_candidate_without_a_brief_is_handed_on_to_be_written_for_people() -> 
     info(w)
     views = w.views
     view = w.service.submit_candidate(
-        HUMAN, BOARD_ID, LOOP, CandidateSubmission(kind="analysis", analysis=ANALYSIS)
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        payload=CandidateSubmission(kind="analysis", analysis=ANALYSIS),
     )
     assert view.get("human_view") == {"status": "queued", "run_id": "run-9"}
     assert views.calls == [("actor-1", BOARD_ID, LOOP, "analysis")]
@@ -1042,7 +1093,7 @@ def test_a_candidate_without_a_brief_is_handed_on_to_be_written_for_people() -> 
     review(w, "analysis")
     roadmap(w)
     assert views.calls[1:] == [("actor-1", BOARD_ID, LOOP, "roadmap")]
-    rendered = w.service.documents(BOARD_ID, LOOP)["documents"]["roadmap"]
+    rendered = w.service.documents(BOARD_ID, loop_id=LOOP)["documents"]["roadmap"]
     assert rendered["current_provenance"].get("rendered") is True
 
 
@@ -1061,7 +1112,7 @@ def test_a_candidate_with_its_brief_stores_it_and_asks_no_board_agent() -> None:
     submission = CandidateSubmission(
         kind="analysis", analysis=ANALYSIS, analysis_brief=BRIEF, provenance={"through": "mcp"}
     )
-    view = w.service.submit_candidate(AGENT, BOARD_ID, LOOP, submission)
+    view = w.service.submit_candidate(AGENT, BOARD_ID, loop_id=LOOP, payload=submission)
     assert views.calls == []
     assert "human_view" not in view
     human = w.repos.documents.current(LOOP, "analysis")
@@ -1085,8 +1136,8 @@ def test_a_candidates_brief_that_breaks_a_rule_stores_nothing() -> None:
         w.service.submit_candidate(
             AGENT,
             BOARD_ID,
-            LOOP,
-            CandidateSubmission(kind="analysis", analysis=ANALYSIS, analysis_brief=noisy),
+            loop_id=LOOP,
+            payload=CandidateSubmission(kind="analysis", analysis=ANALYSIS, analysis_brief=noisy),
         )
     assert refused.value.code == "brief_rejected"
     assert refused.value.details is not None
@@ -1095,8 +1146,10 @@ def test_a_candidates_brief_that_breaks_a_rule_stores_nothing() -> None:
         w.service.submit_candidate(
             AGENT,
             BOARD_ID,
-            LOOP,
-            CandidateSubmission(kind="analysis", analysis=ANALYSIS, roadmap_brief=ROADMAP_BRIEF),
+            loop_id=LOOP,
+            payload=CandidateSubmission(
+                kind="analysis", analysis=ANALYSIS, roadmap_brief=ROADMAP_BRIEF
+            ),
         )
 
 
@@ -1104,7 +1157,7 @@ def test_a_roadmap_candidate_with_its_brief_stores_the_goal_and_the_number_of_ti
     w = world()
     approved_analysis(w)
     submission = CandidateSubmission(kind="roadmap", plan=PLAN, roadmap_brief=ROADMAP_BRIEF)
-    w.service.submit_candidate(AGENT, BOARD_ID, LOOP, submission)
+    w.service.submit_candidate(AGENT, BOARD_ID, loop_id=LOOP, payload=submission)
     human = w.repos.documents.current(LOOP, "roadmap")
     assert human is not None
     (plan,) = w.state.plans.values()
@@ -1117,8 +1170,8 @@ def test_a_roadmap_candidate_with_its_brief_stores_the_goal_and_the_number_of_ti
         w.service.submit_candidate(
             AGENT,
             BOARD_ID,
-            LOOP,
-            CandidateSubmission(kind="roadmap", plan=PLAN, roadmap_brief=long),
+            loop_id=LOOP,
+            payload=CandidateSubmission(kind="roadmap", plan=PLAN, roadmap_brief=long),
         )
     assert refused.value.code == "brief_rejected"
     assert refused.value.details is not None
@@ -1131,7 +1184,9 @@ def test_write_brief_rewrites_the_brief_of_the_current_technical_revision() -> N
     analysis(w)
     technical = current(w, "analysis_ai")
     view = w.service.write_brief(
-        AGENT, BOARD_ID, LOOP, brief_for("analysis", expected_revision_id=technical), through="mcp"
+        AGENT, BOARD_ID, loop_id=LOOP, write=brief_for(
+            "analysis", expected_revision_id=technical
+        ), through="mcp"
     )
     written = view["documents"]["analysis"]
     assert written["current_provenance"] == {
@@ -1145,15 +1200,17 @@ def test_write_brief_rewrites_the_brief_of_the_current_technical_revision() -> N
     assert w.state.activity[-1].action == "loop.analysis_brief_written"
     with pytest.raises(VersionConflict) as stale:
         w.service.write_brief(
-            AGENT, BOARD_ID, LOOP, brief_for("analysis", expected_revision_id="old"), through="mcp"
+            AGENT, BOARD_ID, loop_id=LOOP, write=brief_for(
+                "analysis", expected_revision_id="old"
+            ), through="mcp"
         )
     assert stale.value.code == "document_stale"
     with pytest.raises(ValidationFailure, match="analysis brief schema"):
         w.service.write_brief(
             AGENT,
             BOARD_ID,
-            LOOP,
-            BriefWrite(kind="analysis", brief=ROADMAP_BRIEF),
+            loop_id=LOOP,
+            write=BriefWrite(kind="analysis", brief=ROADMAP_BRIEF),
             through="mcp",
         )
 
@@ -1162,23 +1219,29 @@ def test_a_brief_needs_a_technical_revision_and_the_generate_scope() -> None:
     w = world()
     info(w)
     with pytest.raises(Conflict) as empty:
-        w.service.write_brief(HUMAN, BOARD_ID, LOOP, brief_for("roadmap"), through="api")
+        w.service.write_brief(
+            HUMAN, BOARD_ID, loop_id=LOOP, write=brief_for("roadmap"), through="api"
+        )
     assert (empty.value.code, empty.value.details) == ("document_empty", {"kind": "roadmap_ai"})
     reader = ActorContext(
         actor_id="r", actor_type="agent", actor_name="R", scopes=frozenset({"loops:read"})
     )
     with pytest.raises(Forbidden):
-        w.service.write_brief(reader, BOARD_ID, LOOP, brief_for("analysis"), through="mcp")
+        w.service.write_brief(
+            reader, BOARD_ID, loop_id=LOOP, write=brief_for("analysis"), through="mcp"
+        )
 
 
 def test_over_an_approval_a_token_is_refused_and_a_person_is_not() -> None:
     w = world()
     approved_analysis(w)
     with pytest.raises(Forbidden) as refused:
-        w.service.write_brief(AGENT, BOARD_ID, LOOP, brief_for("analysis"), through="mcp")
+        w.service.write_brief(
+            AGENT, BOARD_ID, loop_id=LOOP, write=brief_for("analysis"), through="mcp"
+        )
     assert refused.value.code == "human_action_required"
-    w.service.write_brief(HUMAN, BOARD_ID, LOOP, brief_for("analysis"), through="api")
-    view = w.service.documents(BOARD_ID, LOOP)["documents"]["analysis"]
+    w.service.write_brief(HUMAN, BOARD_ID, loop_id=LOOP, write=brief_for("analysis"), through="api")
+    view = w.service.documents(BOARD_ID, loop_id=LOOP)["documents"]["analysis"]
     # Writing a brief is not approving it: the person reviews the new pair again.
     assert view["current_provenance"]["through"] == "api"
     assert w.loop.analysis_approval_id is None
@@ -1202,7 +1265,7 @@ def test_a_written_brief_becomes_the_current_view_from_the_current_sources() -> 
         current(w, "info"),
     )
     assert json.loads(human.provenance_json) == {"model": "m", "written": True}
-    state = w.service.documents(BOARD_ID, LOOP)["documents"]["analysis"]
+    state = w.service.documents(BOARD_ID, loop_id=LOOP)["documents"]["analysis"]
     assert state["state"] == "ready_for_review"
 
 
@@ -1250,13 +1313,15 @@ def test_a_reset_is_a_persons_decision_for_a_known_scope() -> None:
     approved_analysis(w)
     request = ScopeResetRequest(version=w.loop.version)
     with pytest.raises(Forbidden) as caught:
-        w.service.reset(AGENT, BOARD_ID, LOOP, "analysis", request)
+        w.service.reset(AGENT, BOARD_ID, loop_id=LOOP, scope="analysis", payload=request)
     assert caught.value.code == "human_action_required"
     with pytest.raises(ValidationFailure) as unknown:
-        w.service.reset(HUMAN, BOARD_ID, LOOP, "info", request)
+        w.service.reset(HUMAN, BOARD_ID, loop_id=LOOP, scope="info", payload=request)
     assert unknown.value.details == {"allowed": ["analysis", "roadmap"]}
     with pytest.raises(VersionConflict):
-        w.service.reset(HUMAN, BOARD_ID, LOOP, "analysis", ScopeResetRequest(version=99))
+        w.service.reset(
+            HUMAN, BOARD_ID, loop_id=LOOP, scope="analysis", payload=ScopeResetRequest(version=99)
+        )
 
 
 @pytest.mark.parametrize("closed", ["completed", "cancelled"])
@@ -1275,7 +1340,11 @@ def test_a_completed_or_cancelled_loop_takes_no_review_and_no_reset(closed: str)
     assert reviewing.value.code == "loop_read_only"
     with pytest.raises(Conflict) as resetting:
         w.service.reset(
-            HUMAN, BOARD_ID, LOOP, "analysis", ScopeResetRequest(version=w.loop.version)
+            HUMAN,
+            BOARD_ID,
+            loop_id=LOOP,
+            scope="analysis",
+            payload=ScopeResetRequest(version=w.loop.version),
         )
     assert resetting.value.code == "loop_read_only"
     assert len(w.state.approvals) == approvals
@@ -1287,7 +1356,11 @@ def test_a_reset_needs_the_review_scope() -> None:
     writer = HUMAN.__replace__(scopes=frozenset({"loops:write"}))
     with pytest.raises(Forbidden) as caught:
         w.service.reset(
-            writer, BOARD_ID, LOOP, "analysis", ScopeResetRequest(version=w.loop.version)
+            writer,
+            BOARD_ID,
+            loop_id=LOOP,
+            scope="analysis",
+            payload=ScopeResetRequest(version=w.loop.version),
         )
     assert caught.value.details == {"required_scope": "loops:review"}
 
@@ -1296,7 +1369,9 @@ def test_there_must_be_text_or_an_approval_to_reset() -> None:
     w = world()
     info(w)
     with pytest.raises(Conflict) as caught:
-        w.service.reset(HUMAN, BOARD_ID, LOOP, "roadmap", ScopeResetRequest(version=1))
+        w.service.reset(
+            HUMAN, BOARD_ID, loop_id=LOOP, scope="roadmap", payload=ScopeResetRequest(version=1)
+        )
     assert (caught.value.code, caught.value.details) == ("nothing_to_reset", {"scope": "roadmap"})
 
 
@@ -1306,7 +1381,7 @@ def test_a_reset_supersedes_the_approval_and_leaves_an_empty_chained_draft() -> 
     approval_id = w.loop.analysis_approval_id
     version = w.loop.version
     result = w.service.reset(
-        HUMAN, BOARD_ID, LOOP, "analysis", ScopeResetRequest(version=version)
+        HUMAN, BOARD_ID, loop_id=LOOP, scope="analysis", payload=ScopeResetRequest(version=version)
     )
     assert result == {
         "scope": "analysis",
@@ -1341,7 +1416,11 @@ def test_a_draft_that_was_never_approved_can_be_reset() -> None:
     approved_analysis(w)
     roadmap(w)
     result = w.service.reset(
-        HUMAN, BOARD_ID, LOOP, "roadmap", ScopeResetRequest(version=w.loop.version)
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        scope="roadmap",
+        payload=ScopeResetRequest(version=w.loop.version),
     )
     assert result["approval_id"] is None
     technical = w.repos.documents.current(LOOP, "roadmap_ai")
@@ -1363,7 +1442,13 @@ def test_a_roadmap_reset_takes_the_plans_tickets_off_the_kanban() -> None:
     # Somebody started T1; T2 is untouched.
     state.cards[T1] = state.cards[T1].__replace__(version=2)
     keys = [state.cards[card_id].ticket_key for card_id in (T1, T2)]
-    w.service.reset(HUMAN, BOARD_ID, LOOP, "roadmap", ScopeResetRequest(version=w.loop.version))
+    w.service.reset(
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        scope="roadmap",
+        payload=ScopeResetRequest(version=w.loop.version),
+    )
     assert T2 not in state.cards
     assert state.cards[T1].archived_at == STAMP
     assert w.repos.plans.active(LOOP) is None
@@ -1385,18 +1470,34 @@ def test_a_plan_left_in_force_by_an_earlier_reset_can_still_be_reset() -> None:
     plan_id = w.loop.current_plan_id
     assert plan_id is not None
     tickets = {card_id: state.cards[card_id] for card_id in (T1, T2)}
-    w.service.reset(HUMAN, BOARD_ID, LOOP, "roadmap", ScopeResetRequest(version=w.loop.version))
+    w.service.reset(
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        scope="roadmap",
+        payload=ScopeResetRequest(version=w.loop.version),
+    )
     # A reset made before this rule emptied the RoadMap and left its plan and Tickets in force.
     state.plans[plan_id] = state.plans[plan_id].__replace__(status="active", superseded_at=None)
     state.cards.update(tickets)
     state.loops[LOOP] = w.loop.__replace__(current_plan_id=plan_id)
-    w.service.reset(HUMAN, BOARD_ID, LOOP, "roadmap", ScopeResetRequest(version=w.loop.version))
+    w.service.reset(
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        scope="roadmap",
+        payload=ScopeResetRequest(version=w.loop.version),
+    )
     assert T1 not in state.cards and T2 not in state.cards
     assert w.repos.plans.active(LOOP) is None
     # With no text, no approval and no plan in force, nothing is left to reset.
     with pytest.raises(Conflict) as caught:
         w.service.reset(
-            HUMAN, BOARD_ID, LOOP, "roadmap", ScopeResetRequest(version=w.loop.version)
+            HUMAN,
+            BOARD_ID,
+            loop_id=LOOP,
+            scope="roadmap",
+            payload=ScopeResetRequest(version=w.loop.version),
         )
     assert caught.value.code == "nothing_to_reset"
 
@@ -1640,7 +1741,7 @@ def test_fasttrack_analysis_gate_auto_publishes_validated_roadmap_after_approved
     assert analysis_approval_id is not None
 
     view = w.service.submit_candidate(
-        AGENT, BOARD_ID, LOOP, CandidateSubmission(kind="roadmap", plan=PLAN)
+        AGENT, BOARD_ID, loop_id=LOOP, payload=CandidateSubmission(kind="roadmap", plan=PLAN)
     )
     assert view["documents"]["roadmap"]["state"] == "approved"
     assert "human_view" not in view
@@ -1672,7 +1773,7 @@ def test_fasttrack_autopilot_publishes_roadmap_without_manual_analysis_approval(
     analysis(w)
     # No manual analysis approval; autopilot submits & auto-publishes directly.
     w.service.submit_candidate(
-        AGENT, BOARD_ID, LOOP, CandidateSubmission(kind="roadmap", plan=PLAN)
+        AGENT, BOARD_ID, loop_id=LOOP, payload=CandidateSubmission(kind="roadmap", plan=PLAN)
     )
     loop = w.state.loops[LOOP]
     assert loop.stage == "ready"
@@ -1706,7 +1807,10 @@ def test_fasttrack_never_publishes_an_invalid_roadmap() -> None:
     )
     with pytest.raises(ValidationFailure) as exc:
         w.service.submit_candidate(
-            AGENT, BOARD_ID, LOOP, CandidateSubmission(kind="roadmap", plan=bad_face)
+            AGENT,
+            BOARD_ID,
+            loop_id=LOOP,
+            payload=CandidateSubmission(kind="roadmap", plan=bad_face),
         )
     assert exc.value.code == "face_invalid"
     assert w.state.cards == {}

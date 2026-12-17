@@ -287,7 +287,7 @@ class TemplateService:
             repos.board_templates.delete(template_id)
 
     def create_from_loop(
-        self, actor: ActorContext, board_id: str, loop_id: str, payload: TemplateFromBoard
+        self, actor: ActorContext, board_id: str, *, loop_id: str, payload: TemplateFromBoard
     ) -> TemplateEntry:
         """A layout snapshot comes from one Loop, never from merged Board-wide columns."""
         actor.require("boards:write")

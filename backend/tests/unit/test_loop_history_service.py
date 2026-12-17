@@ -214,19 +214,23 @@ def test_a_comment_written_after_completion_leaves_the_snapshot_and_its_hash_alo
     )
     later = "Superseded by L-7, which replaced this work."
     writer = ADA.__replace__(scopes=frozenset({"comments:write"}))
-    comments.create(writer, BOARD_ID, "card-1", CommentCreate(content=later))
-    comments.update(writer, BOARD_ID, "older", CommentCreate(content="Reviewed; see L-7."))
+    comments.create(writer, BOARD_ID, card_id="card-1", payload=CommentCreate(content=later))
+    comments.update(
+        writer, BOARD_ID, comment_id="older", payload=CommentCreate(content="Reviewed; see L-7.")
+    )
     assert (stored.envelope_json, stored.content_hash, stored.search_text) == sealed
     assert state.history[stored.id] == stored
     assert stored.content_hash == hashlib.sha256(stored.envelope_json.encode()).hexdigest()
     # The history view is the record: it holds the comments as they were at completion and not
     # the later one. The live Ticket holds them all and marks what was written after completion.
-    envelope = service.existing(BOARD_ID, LOOP)["envelope"]
+    envelope = service.existing(BOARD_ID, loop_id=LOOP)["envelope"]
     assert envelope == record["envelope"]
-    assert envelope == service.detail(BOARD_ID, stored.id)["envelope"]
+    assert envelope == service.detail(BOARD_ID, history_id=stored.id)["envelope"]
     kept = json.loads(stored.envelope_json)["delivery"]["comments"]
     assert [c["content"] for c in kept] == ["Built as planned.", "Needs a review."]
-    marks = [(c["id"], c["after_loop_completed"]) for c in comments.list(BOARD_ID, "card-1")]
+    marks = [
+        (c["id"], c["after_loop_completed"]) for c in comments.list(BOARD_ID, card_id="card-1")
+    ]
     assert marks == [("early", False), ("older", True), ("later", True)]
 
 
@@ -272,12 +276,12 @@ def test_evidence_is_embedded_only_when_its_bytes_match_and_the_manifest_says_so
 def test_existing_and_detail_read_the_stored_snapshot(tmp_path: Path) -> None:
     service, _, store = make(tmp_path)
     with pytest.raises(NotFound):
-        service.existing(BOARD_ID, LOOP)
+        service.existing(BOARD_ID, loop_id=LOOP)
     record = finalize(service, store)
-    assert service.existing(BOARD_ID, LOOP)["id"] == record["id"]
-    assert service.detail(BOARD_ID, str(record["id"]))["artifacts"] == []
+    assert service.existing(BOARD_ID, loop_id=LOOP)["id"] == record["id"]
+    assert service.detail(BOARD_ID, history_id=str(record["id"]))["artifacts"] == []
     with pytest.raises(NotFound):
-        service.detail(BOARD_ID, "missing")
+        service.detail(BOARD_ID, history_id="missing")
 
 
 def test_search_finds_by_text_and_filters_by_source(tmp_path: Path) -> None:
@@ -543,7 +547,7 @@ def test_a_snapshot_written_with_open_is_read_and_finalized_again_as_it_is(
     assert older != stored.envelope_json
     digest = hashlib.sha256(older.encode()).hexdigest()
     state.history[stored.id] = stored.__replace__(envelope_json=older, content_hash=digest)
-    for record in (service.detail(BOARD_ID, stored.id), finalize(service, store)):
+    for record in (service.detail(BOARD_ID, history_id=stored.id), finalize(service, store)):
         envelope = TypeAdapter(dict[str, object]).validate_python(record["envelope"])
         delivery = TypeAdapter(dict[str, list[dict[str, object]]]).validate_python(
             envelope["delivery"]
@@ -561,7 +565,7 @@ def test_every_record_says_whether_its_loop_ran_without_a_plan(tmp_path: Path) -
         ADA, BOARD_ID, LegacyImportRequest(loop_name="Old", raw_text="notes")
     )
     assert (closed["without_plan"], imported["without_plan"]) == (True, False)
-    assert service.detail(BOARD_ID, str(closed["id"]))["without_plan"] is True
+    assert service.detail(BOARD_ID, history_id=str(closed["id"]))["without_plan"] is True
     page = service.search(BOARD_ID, HistoryFilters(), limit=50, offset=0)
     listed = TypeAdapter(list[HistorySummary]).validate_python(page["items"])
     assert {item.id: item.without_plan for item in listed} == {

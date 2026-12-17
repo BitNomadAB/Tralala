@@ -78,7 +78,7 @@ def answered(w: World) -> None:
     w.runs.start(
         ActorContext(actor_id="actor-1", actor_type="user", actor_name="Ada", scopes=WORKER.scopes),
         BOARD_ID,
-        THREAD,
+        discussion_id=THREAD,
         rounds=1,
         background=False,
     )
@@ -426,9 +426,12 @@ def test_read_discussion_marks_the_thread_read_and_answers_its_state_and_message
     ada = ActorContext(
         actor_id="actor-1", actor_type="user", actor_name="Ada", scopes=WORKER.scopes
     )
-    w.discussions.close(ada, BOARD_ID, THREAD)
+    w.discussions.close(ada, BOARD_ID, discussion_id=THREAD)
     w.discussions.add_message(
-        ada, BOARD_ID, THREAD, DiscussionMessageCreate(content="Late word.", ticket=CARD)
+        ada,
+        BOARD_ID,
+        discussion_id=THREAD,
+        payload=DiscussionMessageCreate(content="Late word.", ticket=CARD),
     )
     listed = w.discussions.list(BOARD_ID, DiscussionFilters(), limit=50, reader=WORKER)
     assert listed[0]["unread"] is True
@@ -457,7 +460,9 @@ def test_a_tool_that_hands_the_thread_to_the_caller_marks_it_read(settings: Sett
     ada = ActorContext(
         actor_id="actor-1", actor_type="user", actor_name="Ada", scopes=WORKER.scopes
     )
-    w.discussions.add_message(ada, BOARD_ID, THREAD, DiscussionMessageCreate(content="Any news?"))
+    w.discussions.add_message(
+        ada, BOARD_ID, discussion_id=THREAD, payload=DiscussionMessageCreate(content="Any news?")
+    )
     listed = w.discussions.list(BOARD_ID, DiscussionFilters(), limit=50, reader=WORKER)
     assert listed[0]["unread"] is True
     reply_discussion(

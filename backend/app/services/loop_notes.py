@@ -89,9 +89,9 @@ class LoopNoteService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         content: str,
-        *,
         human_content: str | None = None,
     ) -> tuple[NoteEntry, bool]:
         """The new note and False, or the same actor's identical note of a moment ago and True."""
@@ -148,8 +148,8 @@ class LoopNoteService:
         self,
         actor: ActorContext,
         board_id: str,
-        loop_id: str,
         *,
+        loop_id: str,
         limit: int = NOTE_PAGE_DEFAULT,
         before: str | None = None,
     ) -> NotePage:

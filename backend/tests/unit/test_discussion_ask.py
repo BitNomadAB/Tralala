@@ -266,11 +266,13 @@ UNCLEAR_ADVICE = (
 
 
 def test_only_a_position_without_its_item_is_the_rule_that_never_costs_the_sign() -> None:
-    unclear = finding("open_questions", "missing", "missing; unclear needs at least one")
-    conditional = finding(
-        "conditions", "missing", "missing; yes_with_conditions needs at least one"
+    unclear = finding(
+        field="open_questions", rule="missing", text="missing; unclear needs at least one"
     )
-    other = finding("recommendation", "words", "25 words; at most 20")
+    conditional = finding(
+        field="conditions", rule="missing", text="missing; yes_with_conditions needs at least one"
+    )
+    other = finding(field="recommendation", rule="words", text="25 words; at most 20")
     assert only_position_items(AnswerShapeError([unclear, conditional])) is True
     assert only_position_items(AnswerShapeError([unclear, other])) is False
     assert only_position_items(AnswerShapeError([])) is False
@@ -279,8 +281,14 @@ def test_only_a_position_without_its_item_is_the_rule_that_never_costs_the_sign(
 def test_the_repair_says_in_plain_words_what_the_position_needs() -> None:
     problem = AnswerShapeError(
         [
-            finding("conditions", "missing", "missing; yes_with_conditions needs at least one"),
-            finding("open_questions", "missing", "missing; unclear needs at least one"),
+            finding(
+                field="conditions",
+                rule="missing",
+                text="missing; yes_with_conditions needs at least one",
+            ),
+            finding(
+                field="open_questions", rule="missing", text="missing; unclear needs at least one"
+            ),
         ]
     )
     assert repair_message(problem) == (
@@ -383,7 +391,9 @@ def test_an_organisation_role_keeps_its_guidance_and_route_when_kept() -> None:
         "Ask on the project board first.",
         ["Shop"],
     )
-    other = AnswerShapeError([finding("recommendation", "words", "25 words; at most 20")])
+    other = AnswerShapeError(
+        [finding(field="recommendation", rule="words", text="25 words; at most 20")]
+    )
     assert kept_answer(STANDARD, BROKEN, other, STRICT) is None
 
 

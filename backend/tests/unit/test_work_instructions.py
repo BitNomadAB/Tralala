@@ -191,10 +191,14 @@ def test_a_loop_keeps_its_copy_when_the_saved_instruction_changes_or_goes() -> N
         FakeBoardChecks(), FakeBoardUnitOfWork(board), clock=lambda: NOW
     )
     person = ADA.__replace__(scopes=frozenset({"loops:read", "loops:write"}))
-    loops.write(person, BOARD_ID, "loop-a", "custom", name=saved["name"], text=saved["text"])
+    loops.write(
+        person, BOARD_ID, loop_id="loop-a", mode="custom", name=saved["name"], text=saved["text"]
+    )
     service.update(ADA, saved["id"], name="Renamed", text="Deploy at once.")
     service.delete(ADA, saved["id"])
-    assert loops.read(BOB.__replace__(scopes=frozenset({"loops:read"})), BOARD_ID, "loop-a") == {
+    assert loops.read(
+        BOB.__replace__(scopes=frozenset({"loops:read"})), BOARD_ID, loop_id="loop-a"
+    ) == {
         "mode": "custom",
         "name": "Merge",
         "text": MERGE,

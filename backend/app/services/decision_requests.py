@@ -408,10 +408,10 @@ class DecisionRequestService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         decision: AskedDecision,
         card_id: str | None,
-        *,
         via: str = VIA_LINK,
     ) -> bool:
         """Record the key's question unless it already has one open, with how the person is
@@ -429,6 +429,7 @@ class DecisionRequestService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         decision: AskedDecision,
         card_id: str | None,

@@ -62,7 +62,7 @@ def asked_and_answered(settings: Settings, *, coordinator: bool) -> tuple[World,
     if coordinator:
         scripts["agent-coord"] = [answer("Billing owns it.", "yes", guidance="Ask billing.")]
     w.agents.scripts = scripts
-    w.runs.start(OPENER, GLOBAL, thread_id, rounds=1, background=False)
+    w.runs.start(OPENER, GLOBAL, discussion_id=thread_id, rounds=1, background=False)
     return w, thread_id
 
 
@@ -95,7 +95,7 @@ def test_a_role_that_could_not_answer_is_a_message_and_news_but_no_answer(
 
     # The question, the Architect's answer and the Coordinator's entry; one answer.
     assert counts(row(w, thread_id)) == (3, 1, {"name": "Architect", "type": "agent"}, True, "idle")
-    detail = w.discussions.get(GLOBAL, thread_id, reader=ADA)
+    detail = w.discussions.get(GLOBAL, discussion_id=thread_id, reader=ADA)
     assert (detail["reply_count"], detail["last_reply_by"]) == (
         1,
         {"name": "Architect", "type": "agent"},
@@ -104,14 +104,14 @@ def test_a_role_that_could_not_answer_is_a_message_and_news_but_no_answer(
 
 def test_a_key_s_reply_counts_as_an_answer_and_is_new_for_a_person(settings: Settings) -> None:
     w, thread_id = asked_and_answered(settings, coordinator=True)
-    w.discussions.mark_read(ADA, GLOBAL, thread_id)
+    w.discussions.mark_read(ADA, GLOBAL, discussion_id=thread_id)
     assert row(w, thread_id)["unread"] is False
 
     w.discussions.add_message(
         CODEX,
         GLOBAL,
-        thread_id,
-        DiscussionMessageCreate(
+        discussion_id=thread_id,
+        payload=DiscussionMessageCreate(
             content="Shop owns the refund call.",
             human_content="Shop owns the refund call.",
         ),

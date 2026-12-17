@@ -97,6 +97,6 @@ def test_both_replays_answer_an_old_agent_failed_with_its_class() -> None:
         service.record(repos, discussion_id=THREAD, type=AGENT_FAILED, payload={"error": WORDS})
         service.record_card(repos, card_id=CARD, type=AGENT_FAILED, payload={"error": WORDS})
     ada = ActorContext(actor_id="actor-1", actor_type="user", actor_name="Ada")
-    [thread_event] = service.replay(BOARD_ID, THREAD, reader=ada)
-    [card_event] = service.replay_card(BOARD_ID, CARD)
+    [thread_event] = service.replay(BOARD_ID, discussion_id=THREAD, reader=ada)
+    [card_event] = service.replay_card(BOARD_ID, card_id=CARD)
     assert thread_event["payload"] == card_event["payload"] == {"error": "error_status"}

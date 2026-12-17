@@ -59,6 +59,7 @@ def edit_message(
     host: DiscussionHost,
     actor: ActorContext,
     board_id: str,
+    *,
     discussion_id: str,
     message_id: str,
     payload: DiscussionMessageUpdate,
@@ -79,8 +80,8 @@ def edit_message(
         recorded = update_message(
             repos,
             actor,
-            discussion_id,
-            message_id,
+            discussion_id=discussion_id,
+            message_id=message_id,
             content=payload.content,
             human_content=human_content,
             keep_human_content=False,
@@ -89,13 +90,14 @@ def edit_message(
             events=host.events,
         )
     publish(host, board_id, *recorded)
-    return host.get(board_id, discussion_id, reader=actor)
+    return host.get(board_id, discussion_id=discussion_id, reader=actor)
 
 
 def delete_message(
     host: DiscussionHost,
     actor: ActorContext,
     board_id: str,
+    *,
     discussion_id: str,
     message_id: str,
 ) -> DiscussionEntry:
@@ -107,14 +109,14 @@ def delete_message(
         recorded = soft_delete_message(
             repos,
             actor,
-            discussion_id,
-            message_id,
+            discussion_id=discussion_id,
+            message_id=message_id,
             now=iso_utc(host.clock()),
             new_id=host.new_id,
             events=host.events,
         )
     publish(host, board_id, *recorded)
-    return host.get(board_id, discussion_id, reader=actor)
+    return host.get(board_id, discussion_id=discussion_id, reader=actor)
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +145,7 @@ def add_message(
     host: DiscussionHost,
     actor: ActorContext,
     board_id: str,
+    *,
     discussion_id: str,
     payload: DiscussionMessageCreate,
 ) -> DiscussionEntry:
@@ -173,10 +176,16 @@ def add_message(
         "thread_closed"
         if posted.closed
         else _auto_run(
-            host, actor, board_id, discussion_id, thread.mode, payload.content, participants
+            host,
+            actor,
+            board_id,
+            discussion_id=discussion_id,
+            mode=thread.mode,
+            content=payload.content,
+            participants=participants,
         )
     )
-    detail = host.get(board_id, discussion_id, reader=actor)
+    detail = host.get(board_id, discussion_id=discussion_id, reader=actor)
     detail["auto_run"] = auto_run
     return detail
 
@@ -270,6 +279,7 @@ def _auto_run(
     host: DiscussionHost,
     actor: ActorContext,
     board_id: str,
+    *,
     discussion_id: str,
     mode: str,
     content: str,
@@ -288,7 +298,14 @@ def _auto_run(
     if mode not in AUTO_RUN_MODES and not requests_agent_reply(content, participants):
         return None
     try:
-        host.runs.start(actor, board_id, discussion_id, rounds=1, autonomous=False, background=True)
+        host.runs.start(
+            actor,
+            board_id,
+            discussion_id=discussion_id,
+            rounds=1,
+            autonomous=False,
+            background=True,
+        )
     except Conflict as exc:
         details: Mapping[str, object] = exc.details or {}
         return "already_running" if details.get("run_id") else "thread_closed"

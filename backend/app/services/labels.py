@@ -64,7 +64,7 @@ class LabelService(BoardParts):
         return label_entry(row)
 
     def update(
-        self, actor: ActorContext, board_id: str, label_id: str, payload: LabelUpdate
+        self, actor: ActorContext, board_id: str, *, label_id: str, payload: LabelUpdate
     ) -> LabelEntry:
         actor.require("cards:write")
         self.boards.ensure_active(board_id)
@@ -93,7 +93,7 @@ class LabelService(BoardParts):
                 )
         return label_entry(existing.__replace__(**changes))
 
-    def delete(self, actor: ActorContext, board_id: str, label_id: str) -> None:
+    def delete(self, actor: ActorContext, board_id: str, *, label_id: str) -> None:
         actor.require("cards:write")
         self.boards.ensure_active(board_id)
         with self.store.writer(board_id) as repos:

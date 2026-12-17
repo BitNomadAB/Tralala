@@ -916,10 +916,14 @@ def test_each_loop_row_counts_its_poc_decisions_read_for_the_whole_board(
         }
     )
     for payload in (built, gone, answered):
-        world.poc_decisions.record(writer, BOARD_ID, uid(1), payload)
+        world.poc_decisions.record(writer, BOARD_ID, loop_id=uid(1), payload=payload)
     last = world.state.poc_decisions[-1].id
     world.poc_decisions.answer(
-        writer, BOARD_ID, uid(1), last, PocDecisionAnswerCreate(answer="ok")
+        writer,
+        BOARD_ID,
+        loop_id=uid(1),
+        decision_id=last,
+        payload=PocDecisionAnswerCreate(answer="ok"),
     )
     summaries = rows(loop_summaries(world, READER, ask()))
     by_key = {row["key"]: row["poc_decisions"] for row in summaries}
@@ -982,7 +986,7 @@ def test_a_summary_reads_the_poc_decisions_of_the_loops_it_shows_only(
         }
     )
     for loop_id in (uid(1), uid(2)):
-        world.poc_decisions.record(writer, BOARD_ID, loop_id, payload)
+        world.poc_decisions.record(writer, BOARD_ID, loop_id=loop_id, payload=payload)
     # The second Loop is completed afterwards, its record kept.
     world.state.loops[uid(2)] = loop(uid(2), "completed", 2)
     service = world.poc_decisions

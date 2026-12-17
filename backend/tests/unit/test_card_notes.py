@@ -143,7 +143,7 @@ def drained(listener: Subscriber) -> list[tuple[object, object]]:
 
 def test_a_person_adds_a_note_with_their_name_and_time_and_the_log_holds_no_text() -> None:
     world = note_world()
-    listener = world.events.subscribe_card(BOARD_ID, CARD)
+    listener = world.events.subscribe_card(BOARD_ID, card_id=CARD)
     note = world.notes.add(
         ADA, BOARD_ID, loop_id=LOOP, card_id=CARD, payload=CardNoteCreate(text="  Ask Bea first  ")
     )
@@ -213,12 +213,15 @@ def test_a_ticket_of_another_loop_is_a_loop_mismatch_and_a_missing_one_not_found
 def test_the_author_edits_the_version_they_read() -> None:
     world = note_world()
     note_id = add(world, "draft")
-    listener = world.events.subscribe_card(BOARD_ID, CARD)
+    listener = world.events.subscribe_card(BOARD_ID, card_id=CARD)
     world.clock.advance(3)
     edited = world.notes.edit(
-        ADA, BOARD_ID, loop_id=LOOP, card_id=CARD, note_id=note_id, payload=CardNoteUpdate(
-            text="final", version=1
-        )
+        ADA,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id=CARD,
+        note_id=note_id,
+        payload=CardNoteUpdate(text="final", version=1),
     )
     assert (edited["text"], edited["version"]) == ("final", 2)
     assert (edited["written_at"], edited["updated_at"]) == (
@@ -251,9 +254,12 @@ def test_a_stale_version_is_refused_and_changes_nothing() -> None:
     )
     with pytest.raises(VersionConflict) as stale:
         world.notes.edit(
-            ADA, BOARD_ID, loop_id=LOOP, card_id=CARD, note_id=note_id, payload=CardNoteUpdate(
-                text="third", version=1
-            )
+            ADA,
+            BOARD_ID,
+            loop_id=LOOP,
+            card_id=CARD,
+            note_id=note_id,
+            payload=CardNoteUpdate(text="third", version=1),
         )
     assert stale.value.code == "version_conflict"
     assert stale.value.status_code == 409
@@ -267,9 +273,12 @@ def test_another_person_may_neither_edit_nor_delete_a_note() -> None:
     note_id = add(world, "Ada's word")
     with pytest.raises(Forbidden) as edit:
         world.notes.edit(
-            BEA, BOARD_ID, loop_id=LOOP, card_id=CARD, note_id=note_id, payload=CardNoteUpdate(
-                text="Bea's word", version=1
-            )
+            BEA,
+            BOARD_ID,
+            loop_id=LOOP,
+            card_id=CARD,
+            note_id=note_id,
+            payload=CardNoteUpdate(text="Bea's word", version=1),
         )
     assert edit.value.code == "note_author_only"
     with pytest.raises(Forbidden) as delete:
@@ -286,7 +295,7 @@ def test_the_author_deletes_a_note() -> None:
     world = note_world()
     keep = add(world, "keep")
     gone = add(world, "gone")
-    listener = world.events.subscribe_card(BOARD_ID, CARD)
+    listener = world.events.subscribe_card(BOARD_ID, card_id=CARD)
     world.notes.delete(ADA, BOARD_ID, loop_id=LOOP, card_id=CARD, note_id=gone)
     assert [n["id"] for n in world.notes.list(VIEWER, BOARD_ID, loop_id=LOOP, card_id=CARD)] == [
         keep
@@ -350,9 +359,12 @@ def test_a_completed_cancelled_or_archived_loop_refuses_every_write(ended: Loops
         add(world, "after the end")
     with pytest.raises(Conflict) as edited:
         world.notes.edit(
-            ADA, BOARD_ID, loop_id=LOOP, card_id=CARD, note_id=note_id, payload=CardNoteUpdate(
-                text="changed", version=1
-            )
+            ADA,
+            BOARD_ID,
+            loop_id=LOOP,
+            card_id=CARD,
+            note_id=note_id,
+            payload=CardNoteUpdate(text="changed", version=1),
         )
     with pytest.raises(Conflict) as deleted:
         world.notes.delete(ADA, BOARD_ID, loop_id=LOOP, card_id=CARD, note_id=note_id)
@@ -371,9 +383,12 @@ def test_an_archived_board_refuses_every_write_and_still_lists() -> None:
     for attempt in (
         lambda: add(archived, "after"),
         lambda: archived.notes.edit(
-            ADA, BOARD_ID, loop_id=LOOP, card_id=CARD, note_id=note_id, payload=CardNoteUpdate(
-                text="changed", version=1
-            )
+            ADA,
+            BOARD_ID,
+            loop_id=LOOP,
+            card_id=CARD,
+            note_id=note_id,
+            payload=CardNoteUpdate(text="changed", version=1),
         ),
         lambda: archived.notes.delete(ADA, BOARD_ID, loop_id=LOOP, card_id=CARD, note_id=note_id),
     ):

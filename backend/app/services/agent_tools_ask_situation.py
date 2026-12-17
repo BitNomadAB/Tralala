@@ -175,7 +175,7 @@ def _loop_situation(
     """A decision taken on the Loop: pending while it is the Loop's next decision."""
     key = entry["key"]
     name = _NAMES[request.decision]
-    readiness = services.loop.readiness(request.board_id, entry["id"])
+    readiness = services.loop.readiness(request.board_id, loop_id=entry["id"])
     counts = ticket_counts(readiness)
     if next_decision(entry, readiness, counts) != request.decision:
         sentence, _ = next_step(entry, readiness, counts)
@@ -261,7 +261,7 @@ def _ticket_situation(
 
 
 def read_situation(services: DecisionAsking, request: AskRequest) -> AskSituation:
-    entry = services.loop.get(request.board_id, request.loop_id)
+    entry = services.loop.get(request.board_id, loop_id=request.loop_id)
     closed = _read_only(entry)
     if closed is not None:
         why = (

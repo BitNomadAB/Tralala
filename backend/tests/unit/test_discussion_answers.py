@@ -255,7 +255,9 @@ def test_every_finding_is_collected_before_the_answer_is_refused() -> None:
 
 
 def test_the_lines_of_a_refusal_stop_at_the_bound_and_say_how_many_more() -> None:
-    error = AnswerShapeError([finding(f"pros[{n}]", "chars", "long") for n in range(25)])
+    error = AnswerShapeError(
+        [finding(field=f"pros[{n}]", rule="chars", text="long") for n in range(25)]
+    )
     lines = error.lines().splitlines()
     assert len(lines) == MAX_FINDINGS + 1
     assert lines[-1] == "(and 5 more)"

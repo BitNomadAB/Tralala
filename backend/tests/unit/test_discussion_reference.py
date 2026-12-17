@@ -57,7 +57,7 @@ def round_in(w: World, thread_id: str, number: int) -> RoundOutcome:
         w.state.runs[run_id] = run_row(run_id).__replace__(discussion_id=thread_id)
     w.agents.scripts.setdefault("alpha", []).append(answer(f"Answer {number}."))
     return w.engine.run_round(
-        BOARD_ID, thread_id, run_id=run_id, round_number=number, token_budget=None
+        BOARD_ID, discussion_id=thread_id, run_id=run_id, round_number=number, token_budget=None
     )
 
 
@@ -95,7 +95,7 @@ def test_a_revision_approved_after_the_thread_opened_does_not_change_its_prompt(
     service.write(PERSON, BOARD_ID, GUIDANCE)
     thread_id = opened(w)
     proposal = service.write(KEY, BOARD_ID, "Answer at length.")["written"]
-    service.approve(PERSON, BOARD_ID, proposal["id"])
+    service.approve(PERSON, BOARD_ID, revision_id=proposal["id"])
     round_in(w, thread_id, 1)
     (prompt,) = prompts(w)
     assert GUIDANCE in prompt

@@ -272,12 +272,12 @@ def blocked_round(detail: Mapping[str, object]) -> str | None:
 
 
 def seen(
-    services: DiscussionReading, actor: ActorContext, board_id: str, discussion_id: str
+    services: DiscussionReading, actor: ActorContext, board_id: str, *, discussion_id: str
 ) -> None:
     """The caller was just handed the thread, so what it holds now is no longer new for them: an
     answer that came with the tool's own answer never comes back in ``notices``. A key without
     ``discussions:read`` keeps no marker (``DiscussionService.handed_over``)."""
-    services.discussion.handed_over(actor, board_id, discussion_id)
+    services.discussion.handed_over(actor, board_id, discussion_id=discussion_id)
 
 
 def read_discussion(
@@ -287,9 +287,9 @@ def read_discussion(
     board_id = required_text(args, "board_id")
     discussion_id = required_text(args, "discussion_id")
     include_prose = _include_prose(args)
-    thread = services.discussion.get(board_id, discussion_id, reader=actor)
+    thread = services.discussion.get(board_id, discussion_id=discussion_id, reader=actor)
     # Read means read: what is in the thread now is no longer new for the caller.
-    services.discussion.mark_read(actor, board_id, discussion_id)
+    services.discussion.mark_read(actor, board_id, discussion_id=discussion_id)
     return thread_view(thread, include_prose=include_prose)
 
 
@@ -314,7 +314,9 @@ def reply_discussion(
         },
         {"content": "for_ai", "human_content": "for_you"},
     )
-    detail = services.discussion.add_message(actor, board_id, discussion_id, message)
+    detail = services.discussion.add_message(
+        actor, board_id, discussion_id=discussion_id, payload=message
+    )
     blocked = blocked_round(detail)
     # A round by default only on a Ticket whose thread can take one: between keys on the board a
     # status answer costs no round.
@@ -323,13 +325,18 @@ def reply_discussion(
     if wanted and blocked is None:
         try:
             run = services.run.start(
-                actor, board_id, discussion_id, rounds=1, autonomous=False, background=background
+                actor,
+                board_id,
+                discussion_id=discussion_id,
+                rounds=1,
+                autonomous=False,
+                background=background,
             )
         except Conflict as error:
             # A run already active is not a failure: the message is posted and the caller can poll.
             run = {"status": "running", "stop_reason": error.code}
-    thread = services.discussion.get(board_id, discussion_id, reader=actor)
-    seen(services, actor, board_id, discussion_id)
+    thread = services.discussion.get(board_id, discussion_id=discussion_id, reader=actor)
+    seen(services, actor, board_id, discussion_id=discussion_id)
     view = thread_view(thread, include_prose=include_prose)
     view["run"] = run_view(run)
     if wanted and blocked is not None:
@@ -390,8 +397,10 @@ def ask_agents(services: DiscussionAsking, actor: ActorContext, args: ToolArgume
     ]
     for existing in recent:
         if _same_thread(existing, actor, card_id=card_id, title=title, question=for_ai):
-            thread = services.discussion.get(board_id, str(existing["id"]), reader=actor)
-            seen(services, actor, board_id, str(existing["id"]))
+            thread = services.discussion.get(
+                board_id, discussion_id=str(existing["id"]), reader=actor
+            )
+            seen(services, actor, board_id, discussion_id=str(existing["id"]))
             view = thread_view(thread, include_prose=include_prose)
             view["deduplicated"] = True
             return view
@@ -412,12 +421,17 @@ def ask_agents(services: DiscussionAsking, actor: ActorContext, args: ToolArgume
     created = services.discussion.create(actor, board_id, payload, start_roles=False)
     discussion_id = str(created["id"])
     run = services.run.start(
-        actor, board_id, discussion_id, rounds=1, autonomous=False, background=background
+        actor,
+        board_id,
+        discussion_id=discussion_id,
+        rounds=1,
+        autonomous=False,
+        background=background,
     )
-    thread = services.discussion.get(board_id, discussion_id, reader=actor)
+    thread = services.discussion.get(board_id, discussion_id=discussion_id, reader=actor)
     # The answers of an inline round come with this answer; those of a round in the background
     # come later and are news then.
-    seen(services, actor, board_id, discussion_id)
+    seen(services, actor, board_id, discussion_id=discussion_id)
     view = thread_view(thread, include_prose=include_prose)
     view["run"] = run_view(run)
     if background:

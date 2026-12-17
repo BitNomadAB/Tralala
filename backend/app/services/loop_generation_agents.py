@@ -25,7 +25,7 @@ class RoleSource(Protocol):
 class PreferredAgents(Protocol):
     """``LoopAgentService.resolve``: the Loop's stored agent for one purpose."""
 
-    def resolve(self, board_id: str, loop_id: str, purpose: str) -> str | None: ...
+    def resolve(self, board_id: str, *, loop_id: str, purpose: str) -> str | None: ...
 
 
 class RolePrompt(TypedDict):
@@ -36,11 +36,11 @@ class RolePrompt(TypedDict):
 
 
 def preferred_agent(
-    board_id: str, loop_id: str, purpose: str, *, loop_agents: PreferredAgents | None
+    board_id: str, *, loop_id: str, purpose: str, loop_agents: PreferredAgents | None
 ) -> str | None:
     """The Loop's stored choice for this purpose, or None when it has no preference."""
     return (
-        loop_agents.resolve(board_id, loop_id, purpose)
+        loop_agents.resolve(board_id, loop_id=loop_id, purpose=purpose)
         if loop_agents is not None
         else None
     )
@@ -49,9 +49,9 @@ def preferred_agent(
 def resolve_agent(
     agent_id: str | None,
     board_id: str,
+    *,
     loop_id: str,
     purpose: str,
-    *,
     store: RegistryUnitOfWork,
     loop_agents: PreferredAgents | None,
 ) -> AgentsRow:
@@ -63,8 +63,12 @@ def resolve_agent(
     """
     requested = agent_id
     if not agent_id:
-        agent_id = preferred_agent(board_id, loop_id, purpose, loop_agents=loop_agents)
-    row = agent_row(agent_id, board_id, strict=bool(requested), store=store) if agent_id else None
+        agent_id = preferred_agent(
+            board_id, loop_id=loop_id, purpose=purpose, loop_agents=loop_agents
+        )
+    row = agent_row(
+        agent_id=agent_id, board_id=board_id, strict=bool(requested), store=store
+    ) if agent_id else None
     if row is None:
         row = default_agent_row(board_id, store=store)
     if row is None:
@@ -87,7 +91,8 @@ def resolve_agent(
 
 
 def agent_row(
-    agent_id: str, board_id: str, *, strict: bool, store: RegistryUnitOfWork
+    *,
+    agent_id: str, board_id: str, strict: bool, store: RegistryUnitOfWork
 ) -> AgentsRow | None:
     """An agent a run may use, or None when it is unusable and the caller is not strict."""
     with store.reader() as registry:

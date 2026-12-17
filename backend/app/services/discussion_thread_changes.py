@@ -54,8 +54,8 @@ def review(
     host: DiscussionHost,
     actor: ActorContext,
     board_id: str,
-    discussion_id: str,
     *,
+    discussion_id: str,
     decision: str,
     reason: str,
 ) -> DiscussionEntry:
@@ -128,13 +128,14 @@ def review(
             actor,
         )
     publish(host, board_id, review_event, status_event)
-    return host.get(board_id, discussion_id, reader=actor)
+    return host.get(board_id, discussion_id=discussion_id, reader=actor)
 
 
 def set_route(
     host: DiscussionHost,
     actor: ActorContext,
     board_id: str,
+    *,
     discussion_id: str,
     payload: DiscussionRouteSet,
 ) -> DiscussionEntry:
@@ -198,13 +199,14 @@ def set_route(
             actor,
         )
     publish(host, board_id, event)
-    return host.get(board_id, discussion_id, reader=actor)
+    return host.get(board_id, discussion_id=discussion_id, reader=actor)
 
 
 def edit(
     host: DiscussionHost,
     actor: ActorContext,
     board_id: str,
+    *,
     discussion_id: str,
     payload: DiscussionUpdate,
 ) -> DiscussionEntry:
@@ -262,4 +264,4 @@ def edit(
             events=host.events,
         )
     publish(host, board_id, *recorded)
-    return host.get(board_id, discussion_id, reader=actor)
+    return host.get(board_id, discussion_id=discussion_id, reader=actor)

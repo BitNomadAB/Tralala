@@ -169,7 +169,7 @@ class LoopService:
         """Whether the board is in use (``active``), the only status a decision is taken in."""
         return board_status(self.boards.require_row(board_id)) == "active"
 
-    def get(self, board_id: str, loop_id: str) -> LoopEntry:
+    def get(self, board_id: str, *, loop_id: str) -> LoopEntry:
         self.boards.require_row(board_id)
         with self.store.reader(board_id) as repos:
             return self.serialize(repos, board_id, require_loop(repos, loop_id))
@@ -178,19 +178,19 @@ class LoopService:
     def serialize(repos: BoardRepositories, board_id: str, loop: LoopsRow) -> LoopEntry:
         return loop_entry(board_id, loop, loop_facts(repos, loop.id))
 
-    def plan(self, board_id: str, loop_id: str) -> PlanView:
+    def plan(self, board_id: str, *, loop_id: str) -> PlanView:
         self.boards.require_row(board_id)
         with self.store.reader(board_id) as repos:
             return self.plans.plan_view(repos, require_loop(repos, loop_id))
 
-    def read_only(self, board_id: str, loop_id: str) -> bool:
+    def read_only(self, board_id: str, *, loop_id: str) -> bool:
         """Whether the Loop is completed, archived or cancelled: it takes no writes then but
         comments on its Tickets (AGENTS.md rule 11b)."""
         self.boards.require_row(board_id)
         with self.store.reader(board_id) as repos:
             return is_read_only(require_loop(repos, loop_id))
 
-    def readiness(self, board_id: str, loop_id: str) -> LoopReadiness:
+    def readiness(self, board_id: str, *, loop_id: str) -> LoopReadiness:
         self.boards.require_row(board_id)
         with self.store.reader(board_id) as repos:
             loop = require_loop(repos, loop_id)
@@ -260,7 +260,7 @@ class LoopService:
         return loop, False
 
     def update(
-        self, actor: ActorContext, board_id: str, loop_id: str, payload: LoopUpdate
+        self, actor: ActorContext, board_id: str, *, loop_id: str, payload: LoopUpdate
     ) -> LoopEntry:
         actor.require("loops:write")
         self.boards.ensure_active(board_id)
@@ -297,7 +297,7 @@ class LoopService:
             return self.serialize(repos, board_id, require_loop(repos, loop_id))
 
     def cancel(
-        self, actor: ActorContext, board_id: str, loop_id: str, payload: LoopCancel
+        self, actor: ActorContext, board_id: str, *, loop_id: str, payload: LoopCancel
     ) -> LoopEntry:
         actor.require_human("Cancelling a Loop")
         actor.require("loops:write")
@@ -310,7 +310,7 @@ class LoopService:
             self._log(repos, actor, "loop.cancelled", "loop", loop_id, {"reason": payload.reason})
             return self.serialize(repos, board_id, require_loop(repos, loop_id))
 
-    def archive(self, actor: ActorContext, board_id: str, loop_id: str) -> LoopEntry:
+    def archive(self, actor: ActorContext, board_id: str, *, loop_id: str) -> LoopEntry:
         actor.require("loops:write")
         self.boards.ensure_active(board_id)
         with self.store.writer(board_id) as repos:
@@ -324,6 +324,7 @@ class LoopService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         card_id: str,
         payload: HumanConfirmation,
@@ -372,6 +373,7 @@ class LoopService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         payload: BulkHumanConfirmation | None = None,
     ) -> dict[str, object]:

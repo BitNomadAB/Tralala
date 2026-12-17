@@ -217,9 +217,11 @@ def test_renaming_to_done_and_keeping_the_mark_is_refused_whole() -> None:
 
     with pytest.raises(Conflict) as refused:
         world.service.update(
-            PERSON, BOARD_ID, loop_id=LOOP, list_id="review", payload=ListUpdate(
-                name="Done", is_review=True
-            )
+            PERSON,
+            BOARD_ID,
+            loop_id=LOOP,
+            list_id="review",
+            payload=ListUpdate(name="Done", is_review=True),
         )
 
     assert refused.value.code == REVIEW_COLUMN_INVALID
@@ -232,9 +234,11 @@ def test_a_rename_and_a_mark_in_one_request() -> None:
     world = board()
 
     entry = world.service.update(
-        PERSON, BOARD_ID, loop_id=LOOP, list_id="doing", payload=ListUpdate(
-            name="Check", is_review=True
-        )
+        PERSON,
+        BOARD_ID,
+        loop_id=LOOP,
+        list_id="doing",
+        payload=ListUpdate(name="Check", is_review=True),
     )
 
     assert (entry["name"], entry["is_review"]) == ("Check", True)

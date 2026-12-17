@@ -46,7 +46,7 @@ def unread_for(
 
 
 def mark_read(
-    host: DiscussionHost, actor: ActorContext, board_id: str, discussion_id: str
+    host: DiscussionHost, actor: ActorContext, board_id: str, *, discussion_id: str
 ) -> ReadMarker:
     """``DiscussionService.mark_read`` once the actor's scope is checked: the actor's marker on
     the thread moves to now."""
@@ -59,12 +59,12 @@ def mark_read(
 
 
 def handed_over(
-    host: DiscussionHost, actor: ActorContext, board_id: str, discussion_id: str
+    host: DiscussionHost, actor: ActorContext, board_id: str, *, discussion_id: str
 ) -> None:
     """``DiscussionService.handed_over``: the marker moves only for an actor who may read
     discussions."""
     if actor.has_scope("discussions:read"):
-        mark_read(host, actor, board_id, discussion_id)
+        mark_read(host, actor, board_id, discussion_id=discussion_id)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

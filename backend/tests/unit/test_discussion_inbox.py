@@ -459,8 +459,10 @@ def test_a_decision_carries_the_deciders_name_on_the_thread() -> None:
     state = board_state()
     thread(state, "wait")
     discussions = service(state)
-    assert discussions.get(BOARD_ID, "wait", reader=READER)["decided_by_name"] is None
-    decided = discussions.review(ADA, BOARD_ID, "wait", decision="veto", reason="Too early.")
+    assert discussions.get(BOARD_ID, discussion_id="wait", reader=READER)["decided_by_name"] is None
+    decided = discussions.review(
+        ADA, BOARD_ID, discussion_id="wait", decision="veto", reason="Too early."
+    )
     assert decided["decided_by_name"] == "Ada"
     assert json.loads(state.outcomes[-1].payload_json)["actor_name"] == "Ada"
     on_card = DiscussionFilters(card_id="card-1")
@@ -642,7 +644,7 @@ def test_the_list_and_the_detail_carry_unread_and_opened_by_me_for_the_reader(
     ]
     # One read for the page, never one per row.
     assert calls == [["mine", "theirs", "quiet"]]
-    detail = discussions.get(BOARD_ID, "mine", reader=READER)
+    detail = discussions.get(BOARD_ID, discussion_id="mine", reader=READER)
     assert (detail["unread"], detail["opened_by_me"]) == (True, True)
     assert len(calls) == 2
 
@@ -652,35 +654,39 @@ def test_marking_a_thread_read_moves_the_marker_and_reading_never_does() -> None
     discussions = service(state)
     before = dict(state.discussion_reads)
     discussions.list(BOARD_ID, DiscussionFilters(), limit=50, reader=READER)
-    discussions.get(BOARD_ID, "mine", reader=READER)
+    discussions.get(BOARD_ID, discussion_id="mine", reader=READER)
     discussions.inbox(READER)
     assert state.discussion_reads == before
-    marker = discussions.mark_read(READER, BOARD_ID, "mine")
+    marker = discussions.mark_read(READER, BOARD_ID, discussion_id="mine")
     assert marker == {"discussion_id": "mine", "actor_id": READER.actor_id, "last_read_at": NOW}
     assert state.discussion_reads[("mine", READER.actor_id)].last_read_at == NOW
-    assert discussions.get(BOARD_ID, "mine", reader=READER)["unread"] is False
+    assert discussions.get(BOARD_ID, discussion_id="mine", reader=READER)["unread"] is False
     # A thread without a marker gets one.
-    discussions.mark_read(READER, BOARD_ID, "quiet")
+    discussions.mark_read(READER, BOARD_ID, discussion_id="quiet")
     assert state.discussion_reads[("quiet", READER.actor_id)].last_read_at == NOW
 
 
 def test_marking_read_needs_the_read_scope_and_a_thread_on_the_board() -> None:
     discussions = service(read_state())
     with pytest.raises(Forbidden):
-        discussions.mark_read(READER.__replace__(scopes=frozenset()), BOARD_ID, "mine")
+        discussions.mark_read(
+            READER.__replace__(scopes=frozenset()), BOARD_ID, discussion_id="mine"
+        )
     with pytest.raises(NotFound):
-        discussions.mark_read(READER, BOARD_ID, "missing")
+        discussions.mark_read(READER, BOARD_ID, discussion_id="missing")
 
 
 def test_the_readers_own_message_never_makes_a_thread_new_for_them() -> None:
     state = read_state()
     discussions = service(state)
     writer = ADA.__replace__(scopes=ADA.scopes | {"discussions:read"})
-    discussions.mark_read(writer, BOARD_ID, "theirs")
-    discussions.add_message(writer, BOARD_ID, "theirs", DiscussionMessageCreate(content="Mine."))
-    assert discussions.get(BOARD_ID, "theirs", reader=writer)["unread"] is False
+    discussions.mark_read(writer, BOARD_ID, discussion_id="theirs")
+    discussions.add_message(
+        writer, BOARD_ID, discussion_id="theirs", payload=DiscussionMessageCreate(content="Mine.")
+    )
+    assert discussions.get(BOARD_ID, discussion_id="theirs", reader=writer)["unread"] is False
     other = READER.__replace__(actor_id="actor-2")
-    assert discussions.get(BOARD_ID, "theirs", reader=other)["unread"] is True
+    assert discussions.get(BOARD_ID, discussion_id="theirs", reader=other)["unread"] is True
 
 
 def test_a_reply_in_the_same_second_as_the_marker_is_new_for_the_reader() -> None:
@@ -688,14 +694,18 @@ def test_a_reply_in_the_same_second_as_the_marker_is_new_for_the_reader() -> Non
     state = read_state()
     discussions = service(state)
     writer = ADA.__replace__(actor_id="actor-2", scopes=ADA.scopes | {"discussions:read"})
-    discussions.add_message(writer, BOARD_ID, "theirs", DiscussionMessageCreate(content="One."))
-    discussions.mark_read(READER, BOARD_ID, "theirs")
-    assert discussions.get(BOARD_ID, "theirs", reader=READER)["unread"] is False
+    discussions.add_message(
+        writer, BOARD_ID, discussion_id="theirs", payload=DiscussionMessageCreate(content="One.")
+    )
+    discussions.mark_read(READER, BOARD_ID, discussion_id="theirs")
+    assert discussions.get(BOARD_ID, discussion_id="theirs", reader=READER)["unread"] is False
 
-    discussions.add_message(writer, BOARD_ID, "theirs", DiscussionMessageCreate(content="Two."))
+    discussions.add_message(
+        writer, BOARD_ID, discussion_id="theirs", payload=DiscussionMessageCreate(content="Two.")
+    )
 
-    assert discussions.get(BOARD_ID, "theirs", reader=READER)["unread"] is True
+    assert discussions.get(BOARD_ID, discussion_id="theirs", reader=READER)["unread"] is True
     (row,) = [r for r in discussions.inbox(READER)["items"] if r["discussion_id"] == "theirs"]
     assert row["unread"] is True
-    discussions.mark_read(READER, BOARD_ID, "theirs")
-    assert discussions.get(BOARD_ID, "theirs", reader=READER)["unread"] is False
+    discussions.mark_read(READER, BOARD_ID, discussion_id="theirs")
+    assert discussions.get(BOARD_ID, discussion_id="theirs", reader=READER)["unread"] is False

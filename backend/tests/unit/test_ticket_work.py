@@ -453,9 +453,11 @@ def test_the_stop_a_wait_names_is_matched_by_its_text_only(
 def test_the_workplace_describes_the_work_so_a_token_may_change_it(settings: Settings) -> None:
     w = world(settings)
     entry = w.ticket_work.set_workplace(
-        WORKER, BOARD_ID, loop_id=LOOP, card_id="t", payload=TicketWorkplaceUpdate(
-            version=1, workplace="codebase"
-        )
+        WORKER,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id="t",
+        payload=TicketWorkplaceUpdate(version=1, workplace="codebase"),
     )
     assert (entry["workplace"], entry["version"]) == ("codebase", 2)
     with pytest.raises(ValidationError):
@@ -481,9 +483,11 @@ def test_every_write_is_version_checked_and_refused_where_it_cannot_apply(
     w.state.loops[LOOP] = w.state.loops[LOOP].__replace__(stage="completed", completed_at=STAMP)
     with pytest.raises(Conflict) as read_only:
         w.ticket_work.set_workplace(
-            WORKER, BOARD_ID, loop_id=LOOP, card_id="t", payload=TicketWorkplaceUpdate(
-                version=1, workplace="outside"
-            )
+            WORKER,
+            BOARD_ID,
+            loop_id=LOOP,
+            card_id="t",
+            payload=TicketWorkplaceUpdate(version=1, workplace="outside"),
         )
     assert read_only.value.code == "loop_read_only"
     for malformed in (
@@ -524,7 +528,11 @@ def test_a_ticket_with_an_open_wait_is_not_completed_until_a_person_clears_it(
     assert "comment_id" in refused.value.details  # the summary is kept as a comment
     with pytest.raises(Conflict) as confirmation:
         w.loop.confirm_human_ticket(
-            PERSON, BOARD_ID, LOOP, "h", HumanConfirmation(version=1, note="Done")
+            PERSON,
+            BOARD_ID,
+            loop_id=LOOP,
+            card_id="h",
+            payload=HumanConfirmation(version=1, note="Done"),
         )
     assert confirmation.value.code == "ticket_waiting"
     w.ticket_work.clear_wait(

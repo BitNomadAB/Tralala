@@ -143,8 +143,8 @@ def say(s: Scene, actor: ActorContext, discussion_id: str, content: str = "Billi
     s.discussions.add_message(
         actor,
         GLOBAL,
-        discussion_id,
-        DiscussionMessageCreate(content=content, human_content=content),
+        discussion_id=discussion_id,
+        payload=DiscussionMessageCreate(content=content, human_content=content),
     )
 
 
@@ -222,7 +222,9 @@ def test_get_answers_a_key_that_takes_no_part_as_for_a_thread_that_does_not_exis
 ) -> None:
     s = scene(settings)
 
-    same_as_missing(lambda thread: s.discussions.get(GLOBAL, thread, reader=SHOP_KEY), s.private)
+    same_as_missing(
+        lambda thread: s.discussions.get(GLOBAL, discussion_id=thread, reader=SHOP_KEY), s.private
+    )
     same_as_missing(
         lambda thread: read_discussion(
             s.tools, SHOP_KEY, {"board_id": GLOBAL, "discussion_id": thread}
@@ -230,9 +232,9 @@ def test_get_answers_a_key_that_takes_no_part_as_for_a_thread_that_does_not_exis
         s.private,
     )
 
-    assert s.discussions.get(GLOBAL, s.private, reader=CODEX)["id"] == s.private
+    assert s.discussions.get(GLOBAL, discussion_id=s.private, reader=CODEX)["id"] == s.private
     assert read_discussion(s.tools, CODEX, {"board_id": GLOBAL, "discussion_id": s.private})
-    assert s.discussions.get(GLOBAL, s.private, reader=BO)["visibility"] == "private"
+    assert s.discussions.get(GLOBAL, discussion_id=s.private, reader=BO)["visibility"] == "private"
 
 
 # --- the read marker ------------------------------------------------------------------------------
@@ -241,10 +243,16 @@ def test_get_answers_a_key_that_takes_no_part_as_for_a_thread_that_does_not_exis
 def test_the_read_marker_refuses_a_key_that_takes_no_part(settings: Settings) -> None:
     s = scene(settings)
 
-    same_as_missing(lambda thread: s.discussions.mark_read(SHOP_KEY, GLOBAL, thread), s.private)
+    same_as_missing(
+        lambda thread: s.discussions.mark_read(SHOP_KEY, GLOBAL, discussion_id=thread), s.private
+    )
 
-    assert s.discussions.mark_read(CODEX, GLOBAL, s.private)["discussion_id"] == s.private
-    assert s.discussions.mark_read(BO, GLOBAL, s.private)["discussion_id"] == s.private
+    assert s.discussions.mark_read(CODEX, GLOBAL, discussion_id=s.private)[
+        "discussion_id"
+    ] == s.private
+    assert s.discussions.mark_read(BO, GLOBAL, discussion_id=s.private)[
+        "discussion_id"
+    ] == s.private
     markers = s.w.global_state().discussion_reads
     assert (s.private, SHOP_KEY.actor_id) not in markers
 
@@ -353,16 +361,26 @@ def test_the_runs_refuse_a_key_that_takes_no_part(settings: Settings) -> None:
     s = scene(settings)
     s.w.global_state().runs["run-1"] = run(s.private)
 
-    same_as_missing(lambda thread: s.runs.list(GLOBAL, thread, reader=SHOP_KEY), s.private)
-    same_as_missing(lambda thread: s.runs.get(GLOBAL, thread, "run-1", reader=SHOP_KEY), s.private)
+    same_as_missing(
+        lambda thread: s.runs.list(GLOBAL, discussion_id=thread, reader=SHOP_KEY), s.private
+    )
+    same_as_missing(
+        lambda thread: s.runs.get(GLOBAL, discussion_id=thread, run_id="run-1", reader=SHOP_KEY),
+        s.private,
+    )
     for write in (s.runs.pause, s.runs.resume, s.runs.stop):
         same_as_missing(
-            lambda thread, write=write: write(SHOP_KEY, GLOBAL, thread, "run-1"), s.private
+            lambda thread,
+            write=write: write(SHOP_KEY, GLOBAL, discussion_id=thread, run_id="run-1"),
+            s.private,
         )
-    same_as_missing(lambda thread: s.runs.start(SHOP_KEY, GLOBAL, thread, rounds=1), s.private)
+    same_as_missing(
+        lambda thread: s.runs.start(SHOP_KEY, GLOBAL, discussion_id=thread, rounds=1), s.private
+    )
 
-    assert [entry["id"] for entry in s.runs.list(GLOBAL, s.private, reader=CODEX)] == ["run-1"]
-    assert s.runs.get(GLOBAL, s.private, "run-1", reader=BO)["id"] == "run-1"
+    listed = s.runs.list(GLOBAL, discussion_id=s.private, reader=CODEX)
+    assert [entry["id"] for entry in listed] == ["run-1"]
+    assert s.runs.get(GLOBAL, discussion_id=s.private, run_id="run-1", reader=BO)["id"] == "run-1"
 
 
 # --- the event history and the stream (ensure_discussion) -----------------------------------------
@@ -372,15 +390,19 @@ def test_the_events_refuse_a_key_that_takes_no_part(settings: Settings) -> None:
     s = scene(settings)
     say(s, CODEX, s.private, "Shop changes it.")
 
-    same_as_missing(lambda thread: s.w.events.replay(GLOBAL, thread, reader=SHOP_KEY), s.private)
     same_as_missing(
-        lambda thread: s.w.events.ensure_discussion(GLOBAL, thread, SHOP_KEY), s.private
+        lambda thread: s.w.events.replay(GLOBAL, discussion_id=thread, reader=SHOP_KEY), s.private
+    )
+    same_as_missing(
+        lambda thread: s.w.events.ensure_discussion(
+            GLOBAL, discussion_id=thread, reader=SHOP_KEY
+        ), s.private
     )
 
-    history = s.w.events.replay(GLOBAL, s.private, reader=CODEX)
+    history = s.w.events.replay(GLOBAL, discussion_id=s.private, reader=CODEX)
     assert [event["type"] for event in history] == ["message_created"]
-    s.w.events.ensure_discussion(GLOBAL, s.private, CODEX)
-    assert len(s.w.events.replay(GLOBAL, s.private, reader=BO)) == 1
+    s.w.events.ensure_discussion(GLOBAL, discussion_id=s.private, reader=CODEX)
+    assert len(s.w.events.replay(GLOBAL, discussion_id=s.private, reader=BO)) == 1
 
 
 # --- add_message and reply_discussion -------------------------------------------------------------
@@ -426,15 +448,21 @@ def test_every_other_write_answers_a_key_that_takes_no_part_as_for_no_thread(
         }
     )
 
-    same_as_missing(lambda thread: s.discussions.close(SHOP_KEY, GLOBAL, thread), s.private)
-    same_as_missing(lambda thread: s.discussions.reopen(SHOP_KEY, GLOBAL, thread), s.private)
     same_as_missing(
-        lambda thread: s.discussions.review(BOS_KEY, GLOBAL, thread, decision="approve"),
+        lambda thread: s.discussions.close(SHOP_KEY, GLOBAL, discussion_id=thread), s.private
+    )
+    same_as_missing(
+        lambda thread: s.discussions.reopen(SHOP_KEY, GLOBAL, discussion_id=thread), s.private
+    )
+    same_as_missing(
+        lambda thread: s.discussions.review(
+            BOS_KEY, GLOBAL, discussion_id=thread, decision="approve"
+        ),
         s.private,
     )
     same_as_missing(
         lambda thread: s.discussions.set_route(
-            SHOP_KEY, GLOBAL, thread, DiscussionRouteSet(boards=["Shop"])
+            SHOP_KEY, GLOBAL, discussion_id=thread, payload=DiscussionRouteSet(boards=["Shop"])
         ),
         s.private,
     )
@@ -447,7 +475,7 @@ def test_every_other_write_answers_a_key_that_takes_no_part_as_for_no_thread(
         s.discussions.create_private(CODEX, GLOBAL, s.private, question)
     assert nested.value.code == PARENT_PRIVATE
     # A person closes it.
-    assert s.discussions.close(BO, GLOBAL, s.private)["state"] == "closed"
+    assert s.discussions.close(BO, GLOBAL, discussion_id=s.private)["state"] == "closed"
 
 
 # --- the duplicate check of ask_agents ------------------------------------------------------------
@@ -563,18 +591,22 @@ def test_a_question_lists_only_the_private_threads_the_reader_reads(settings: Se
     s = scene(settings)
 
     def listed(actor: ActorContext) -> list[str]:
-        found = s.discussions.private_threads(GLOBAL, s.w.question, reader=actor)
+        found = s.discussions.private_threads(GLOBAL, discussion_id=s.w.question, reader=actor)
         return [thread["discussion_id"] for thread in found]
 
     def in_detail(actor: ActorContext) -> object:
-        return s.discussions.get(GLOBAL, s.w.question, reader=actor).get("private_threads")
+        return s.discussions.get(GLOBAL, discussion_id=s.w.question, reader=actor).get(
+            "private_threads"
+        )
 
     assert listed(SHOP_KEY) == []
     assert in_detail(SHOP_KEY) == []
     assert listed(CODEX) == [s.private]
     assert listed(BO) == [s.private]
     same_as_missing(
-        lambda thread: s.discussions.private_threads(GLOBAL, thread, reader=SHOP_KEY), s.private
+        lambda thread: s.discussions.private_threads(
+            GLOBAL, discussion_id=thread, reader=SHOP_KEY
+        ), s.private
     )
 
 
@@ -587,7 +619,9 @@ def test_in_a_private_thread_the_participants_decide_and_no_route_applies(
     s = scene(settings)
     # The question is routed to Shop, where Shop's key works and Codex does not; even a route on
     # the private thread itself (a role's round may write one) decides nothing there.
-    s.discussions.set_route(BO, GLOBAL, s.w.question, DiscussionRouteSet(boards=["Shop"]))
+    s.discussions.set_route(
+        BO, GLOBAL, discussion_id=s.w.question, payload=DiscussionRouteSet(boards=["Shop"])
+    )
     state = s.w.global_state()
     route = state.discussions[s.w.question].route_json
     state.discussions[s.private] = state.discussions[s.private].__replace__(route_json=route)
@@ -605,7 +639,10 @@ def test_a_thread_that_is_not_private_is_read_by_every_key_as_before(settings: S
     s = scene(settings)
     on_shop = s.discussions.create(ADA, PROJECT, asking(), start_roles=False)
 
-    assert s.discussions.get(PROJECT, str(on_shop["id"]), reader=SHOP_KEY)["id"] == on_shop["id"]
-    assert s.discussions.get(GLOBAL, s.w.question, reader=SHOP_KEY)["visibility"] == "open"
+    shop = s.discussions.get(PROJECT, discussion_id=str(on_shop["id"]), reader=SHOP_KEY)
+    assert shop["id"] == on_shop["id"]
+    assert s.discussions.get(GLOBAL, discussion_id=s.w.question, reader=SHOP_KEY)[
+        "visibility"
+    ] == "open"
     with pytest.raises(NotFound):
-        s.discussions.get(GLOBAL, MISSING, reader=BO)
+        s.discussions.get(GLOBAL, discussion_id=MISSING, reader=BO)

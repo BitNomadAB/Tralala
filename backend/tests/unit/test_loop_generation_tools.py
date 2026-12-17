@@ -298,7 +298,7 @@ def make(
 
 def start(w: World) -> None:
     request = GenerationRequest.model_validate({"purpose": "analysis", "agent_id": "reader"})
-    w.service.start(ADA, BOARD_ID, LOOP, request)
+    w.service.start(ADA, BOARD_ID, loop_id=LOOP, request=request)
 
 
 def stages(w: World) -> list[str]:
@@ -527,7 +527,7 @@ def test_a_face_repair_inside_the_conversation_is_logged_with_the_run(
     ]
     request = GenerationRequest.model_validate({"purpose": "roadmap", "agent_id": "reader"})
     with caplog.at_level(logging.INFO, logger="tralala.loop_generation"):
-        w.service.start(ADA, BOARD_ID, LOOP, request)
+        w.service.start(ADA, BOARD_ID, loop_id=LOOP, request=request)
     assert w.run().status == "completed"
     assert w.provider.seen[-1].messages[-1]["content"].startswith(f"{TOO_MANY_STEPS}\n")
     (repair,) = [step for step in w.steps() if step["kind"] == "repair"]

@@ -121,8 +121,8 @@ class PocDecisionService:
         self,
         actor: ActorContext,
         board_id: str,
-        loop_id: str,
         *,
+        loop_id: str,
         card_id: str | None = None,
         status: str | None = None,
     ) -> PocDecisionList:
@@ -162,7 +162,7 @@ class PocDecisionService:
         return grouped
 
     def record(
-        self, actor: ActorContext, board_id: str, loop_id: str, payload: PocDecisionCreate
+        self, actor: ActorContext, board_id: str, *, loop_id: str, payload: PocDecisionCreate
     ) -> PocDecisionRecorded:
         """Record a POC decision or something missing, and go on."""
         actor.require("cards:write")
@@ -226,6 +226,7 @@ class PocDecisionService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         decision_id: str,
         payload: PocDecisionAnswerCreate,
@@ -290,8 +291,8 @@ class PocDecisionService:
         self,
         actor: ActorContext,
         board_id: str,
-        loop_id: str,
         *,
+        loop_id: str,
         include_missing: bool = False,
         only: Sequence[str] | None = None,
     ) -> PocDecisionBulkResult:

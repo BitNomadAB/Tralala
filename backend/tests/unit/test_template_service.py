@@ -272,7 +272,9 @@ def test_writing_needs_boards_write(templates: Templates) -> None:
     with pytest.raises(Forbidden):
         templates.service.update(READER, "scrum", TemplateUpdate(name="T"))
     with pytest.raises(Forbidden):
-        templates.service.create_from_loop(READER, BOARD_ID, LOOP, TemplateFromBoard(name="T"))
+        templates.service.create_from_loop(
+            READER, BOARD_ID, loop_id=LOOP, payload=TemplateFromBoard(name="T")
+        )
 
 
 # --- a Loop's layout -----------------------------------------------------------------------------
@@ -282,7 +284,10 @@ def test_a_loop_snapshot_takes_its_open_lists_in_order_once_and_every_board_labe
     templates: Templates,
 ) -> None:
     entry = templates.service.create_from_loop(
-        WRITER, BOARD_ID, LOOP, TemplateFromBoard(name="From loop", description="Snapshot")
+        WRITER,
+        BOARD_ID,
+        loop_id=LOOP,
+        payload=TemplateFromBoard(name="From loop", description="Snapshot"),
     )
     assert (entry["name"], entry["description"]) == ("From loop", "Snapshot")
     assert entry["lists"] == ["Todo", "Done"]
@@ -302,24 +307,32 @@ def test_lists_on_one_position_are_taken_in_the_order_they_were_made(
         ),
         "early": list_row("early", LOOP, 1024, name="Early"),
     }
-    entry = templates.service.create_from_loop(WRITER, BOARD_ID, LOOP, TemplateFromBoard(name="T"))
+    entry = templates.service.create_from_loop(
+        WRITER, BOARD_ID, loop_id=LOOP, payload=TemplateFromBoard(name="T")
+    )
     assert entry["lists"] == ["Early", "Late"]
 
 
 def test_a_snapshot_needs_a_registered_board_and_a_loop_of_it(templates: Templates) -> None:
     with pytest.raises(NotFound) as loop:
-        templates.service.create_from_loop(WRITER, BOARD_ID, "nothing", TemplateFromBoard(name="T"))
+        templates.service.create_from_loop(
+            WRITER, BOARD_ID, loop_id="nothing", payload=TemplateFromBoard(name="T")
+        )
     assert loop.value.code == "loop_not_found"
     templates.checks.unregistered = frozenset({BOARD_ID})
     with pytest.raises(NotFound, match="Board not found"):
-        templates.service.create_from_loop(WRITER, BOARD_ID, LOOP, TemplateFromBoard(name="T"))
+        templates.service.create_from_loop(
+            WRITER, BOARD_ID, loop_id=LOOP, payload=TemplateFromBoard(name="T")
+        )
     assert templates.registry.board_templates.keys() == {"scrum"}
 
 
 def test_a_template_never_comes_from_the_global_board(templates: Templates) -> None:
     templates.checks.global_boards = frozenset({BOARD_ID})
     with pytest.raises(Conflict) as refused:
-        templates.service.create_from_loop(WRITER, BOARD_ID, LOOP, TemplateFromBoard(name="T"))
+        templates.service.create_from_loop(
+            WRITER, BOARD_ID, loop_id=LOOP, payload=TemplateFromBoard(name="T")
+        )
     assert (refused.value.status_code, refused.value.code, refused.value.details) == (
         409,
         "global_board_reserved",
@@ -331,5 +344,5 @@ def test_a_template_never_comes_from_the_global_board(templates: Templates) -> N
 def test_a_snapshot_under_a_taken_name_is_refused(templates: Templates) -> None:
     with pytest.raises(Conflict):
         templates.service.create_from_loop(
-            WRITER, BOARD_ID, LOOP, TemplateFromBoard(name="scrum")
+            WRITER, BOARD_ID, loop_id=LOOP, payload=TemplateFromBoard(name="scrum")
         )

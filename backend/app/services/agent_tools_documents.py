@@ -134,24 +134,24 @@ def read_loop(services: LoopReading, actor: ActorContext, args: ToolArguments) -
         )
     board_id = required_text(args, "board_id")
     loop_id = loop_id_of(services, args)
-    return dict(loop_overview(services, actor, board_id, loop_id))
+    return dict(loop_overview(services, actor, board_id, loop_id=loop_id))
 
 
 def loop_overview(
-    services: LoopReading, actor: ActorContext, board_id: str, loop_id: str
+    services: LoopReading, actor: ActorContext, board_id: str, *, loop_id: str
 ) -> LoopOverview:
     """One Loop as an overview, as the tool and the Loop's overview route answer it: never a
     line of its documents and never one Ticket. A Loop the board does not hold is ``NotFound``."""
     actor.require("loops:read")
-    context = services.loop_document.context(board_id, loop_id)
-    documents = services.loop_document.documents(board_id, loop_id)["documents"]
-    readiness = services.loop.readiness(board_id, loop_id)
-    notes = services.loop_notes.list(actor, board_id, loop_id, limit=OVERVIEW_NOTES)
+    context = services.loop_document.context(board_id, loop_id=loop_id)
+    documents = services.loop_document.documents(board_id, loop_id=loop_id)["documents"]
+    readiness = services.loop.readiness(board_id, loop_id=loop_id)
+    notes = services.loop_notes.list(actor, board_id, loop_id=loop_id, limit=OVERVIEW_NOTES)
     columns = services.list.list(board_id, loop_id=loop_id)
     # The Loop as loop_summaries reads it, so both answer the same decision.
-    entry = services.loop.get(board_id, loop_id)
-    stops = services.loop_stops.read(actor, board_id, loop_id)
-    work_instruction = services.loop_work_instruction.read(actor, board_id, loop_id)
+    entry = services.loop.get(board_id, loop_id=loop_id)
+    stops = services.loop_stops.read(actor, board_id, loop_id=loop_id)
+    work_instruction = services.loop_work_instruction.read(actor, board_id, loop_id=loop_id)
     marks = services.poc_decisions.board_marks(actor, board_id, [loop_id]).get(loop_id, [])
     workflow_mode, default_execution_policy = services.loop.board_policy(board_id)
     return {
@@ -336,7 +336,7 @@ def read_document(
         raise ValidationFailure(
             "view must be text or structured", details={"argument": "view", "allowed": list(VIEWS)}
         )
-    document = services.loop_document.documents(board_id, loop_id)["documents"][kind]
+    document = services.loop_document.documents(board_id, loop_id=loop_id)["documents"][kind]
     answer: ToolResult = {
         "kind": kind,
         "view": view,

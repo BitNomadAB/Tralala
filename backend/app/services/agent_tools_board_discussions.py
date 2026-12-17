@@ -227,7 +227,7 @@ def close_discussion(
     actor.require("discussions:write")
     board_id = required_text(args, "board_id")
     discussion_id = required_text(args, "discussion_id")
-    return thread_view(services.discussion.close(actor, board_id, discussion_id))
+    return thread_view(services.discussion.close(actor, board_id, discussion_id=discussion_id))
 
 
 def reopen_discussion(
@@ -236,7 +236,7 @@ def reopen_discussion(
     actor.require("discussions:write")
     board_id = required_text(args, "board_id")
     discussion_id = required_text(args, "discussion_id")
-    return thread_view(services.discussion.reopen(actor, board_id, discussion_id))
+    return thread_view(services.discussion.reopen(actor, board_id, discussion_id=discussion_id))
 
 
 def edit_discussion(
@@ -253,7 +253,9 @@ def edit_discussion(
     if args.get("for_you") is not None:
         fields["human_goal"] = args["for_you"]
     payload = validated(DiscussionUpdate, fields, {"goal": "for_ai", "human_goal": "for_you"})
-    return thread_view(services.discussion.edit(actor, board_id, discussion_id, payload))
+    return thread_view(
+        services.discussion.edit(actor, board_id, discussion_id=discussion_id, payload=payload)
+    )
 
 
 def delete_discussion(
@@ -262,7 +264,7 @@ def delete_discussion(
     actor.require("discussions:write")
     board_id = required_text(args, "board_id")
     discussion_id = required_text(args, "discussion_id")
-    return services.discussion.delete(actor, board_id, discussion_id)
+    return services.discussion.delete(actor, board_id, discussion_id=discussion_id)
 
 
 ROUTE_ARGUMENTS: Final = ("boards", "repositories", "agents")
@@ -279,7 +281,9 @@ def route_discussion(
         {key: args[key] for key in ROUTE_ARGUMENTS if args.get(key) is not None},
         {},
     )
-    return thread_view(services.discussion.set_route(actor, board_id, discussion_id, payload))
+    return thread_view(
+        services.discussion.set_route(actor, board_id, discussion_id=discussion_id, payload=payload)
+    )
 
 
 def _names_argument(description: str) -> ArgumentSchema:

@@ -38,7 +38,9 @@ def accept_implementation(
 ) -> dict[str, object]:
     return ok(
         request,
-        ctx.services.loop_qa.accept_implementation(ctx.actor, board_id, loop_id, payload),
+        ctx.services.loop_qa.accept_implementation(
+            ctx.actor, board_id, loop_id=loop_id, payload=payload
+        ),
     )
 
 
@@ -50,7 +52,7 @@ def get_qa_cycle(
     request: Request,
 ) -> dict[str, object]:
     ctx.actor.require("loops:read")
-    return ok(request, ctx.services.loop_qa.cycle(board_id, loop_id))
+    return ok(request, ctx.services.loop_qa.cycle(board_id, loop_id=loop_id))
 
 
 @router.put(
@@ -66,7 +68,9 @@ def submit_qa_instructions(
 ) -> dict[str, object]:
     return ok(
         request,
-        ctx.services.loop_qa.submit_instructions(ctx.actor, board_id, loop_id, payload),
+        ctx.services.loop_qa.submit_instructions(
+            ctx.actor, board_id, loop_id=loop_id, payload=payload
+        ),
     )
 
 
@@ -83,7 +87,8 @@ def submit_qa_results(
     request: Request,
 ) -> dict[str, object]:
     return ok(
-        request, ctx.services.loop_qa.submit_results(ctx.actor, board_id, loop_id, payload)
+        request,
+        ctx.services.loop_qa.submit_results(ctx.actor, board_id, loop_id=loop_id, payload=payload),
     )
 
 
@@ -101,7 +106,7 @@ def decide_qa(
     return ok(
         request,
         ctx.services.loop_qa.decide(
-            ctx.actor, board_id, loop_id, payload, idempotency_key=key
+            ctx.actor, board_id, loop_id=loop_id, payload=payload, idempotency_key=key
         ),
     )
 
@@ -120,7 +125,9 @@ def confirm_all_human_tickets(
     """Atomically confirm every ready, unblocked human-only Ticket in the Loop."""
     return ok(
         request,
-        ctx.services.loop.confirm_all_ready_human_tickets(ctx.actor, board_id, loop_id, payload),
+        ctx.services.loop.confirm_all_ready_human_tickets(
+            ctx.actor, board_id, loop_id=loop_id, payload=payload
+        ),
     )
 
 
@@ -140,7 +147,7 @@ def confirm_human_ticket(
     return ok(
         request,
         ctx.services.loop.confirm_human_ticket(
-            ctx.actor, board_id, loop_id, card_id, payload
+            ctx.actor, board_id, loop_id=loop_id, card_id=card_id, payload=payload
         ),
     )
 

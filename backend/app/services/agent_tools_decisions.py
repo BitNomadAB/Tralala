@@ -155,9 +155,9 @@ def _ask(
     services.decision_request.asked(
         actor,
         request.board_id,
-        situation.loop_id,
-        request.decision,
-        situation.card_id,
+        loop_id=situation.loop_id,
+        decision=request.decision,
+        card_id=situation.card_id,
         via=VIA_LINK,
     )
     if given.url and services.settings.public_url:
@@ -198,8 +198,8 @@ def _retry(
         return _form_retry(services, actor, request, situation, opened, given)
     taken = services.decision_outcome.taken(
         request.board_id,
-        situation.loop_id,
-        request.decision,
+        loop_id=situation.loop_id,
+        decision=request.decision,
         card_id=situation.card_id,
         subject=opened.subject,
         since=iso_utc(opened.issued_at),
@@ -231,7 +231,12 @@ def _withdrawn(
         status = "declined" if action == "decline" else "cancelled"
         # The person turned the question down: a later decision does not answer it.
         services.decision_request.withdrawn(
-            actor, request.board_id, situation.loop_id, request.decision, situation.card_id, status
+            actor,
+            request.board_id,
+            loop_id=situation.loop_id,
+            decision=request.decision,
+            card_id=situation.card_id,
+            reason=status,
         )
         return {
             "status": status,
@@ -254,9 +259,9 @@ def _ask_in_form(
     services.decision_request.asked(
         actor,
         request.board_id,
-        situation.loop_id,
-        request.decision,
-        situation.card_id,
+        loop_id=situation.loop_id,
+        decision=request.decision,
+        card_id=situation.card_id,
         via=VIA_FORM,
     )
     subject: dict[str, JsonValue] = {**situation.subject, "mode": VIA_FORM}
@@ -289,8 +294,8 @@ def _form_retry(
     person = services.auth.editor_decision_actor(actor)
     taken = services.decision_outcome.taken(
         request.board_id,
-        situation.loop_id,
-        request.decision,
+        loop_id=situation.loop_id,
+        decision=request.decision,
         card_id=situation.card_id,
         subject=opened.subject,
         since=iso_utc(opened.issued_at),
@@ -315,7 +320,12 @@ def _form_retry(
     chosen, feedback = answer
     if no_decision(decision, chosen):
         services.decision_request.withdrawn(
-            actor, request.board_id, situation.loop_id, request.decision, situation.card_id, "kept"
+            actor,
+            request.board_id,
+            loop_id=situation.loop_id,
+            decision=request.decision,
+            card_id=situation.card_id,
+            reason="kept",
         )
         return {
             "status": "not_decided",
@@ -341,8 +351,8 @@ def _form_retry(
         }
     found = services.decision_outcome.taken(
         request.board_id,
-        situation.loop_id,
-        request.decision,
+        loop_id=situation.loop_id,
+        decision=request.decision,
         card_id=situation.card_id,
         subject=opened.subject,
         since=iso_utc(opened.issued_at),
@@ -377,7 +387,9 @@ def _take_in_form(
             revisions=revision_ids(opened.subject),
             feedback=feedback,
         )
-        services.loop_document.review(person, board_id, loop_id, decision, review)
+        services.loop_document.review(
+            person, board_id, loop_id=loop_id, scope=decision, payload=review
+        )
     elif decision == "wait" and card_id is not None:
         clear = TicketWaitClear(version=situation.version)
         services.ticket_work.clear_wait(
@@ -385,10 +397,12 @@ def _take_in_form(
         )
     elif decision == "confirmation" and card_id is not None:
         confirm = HumanConfirmation(version=situation.version, note=feedback)
-        services.loop.confirm_human_ticket(person, board_id, loop_id, card_id, confirm)
+        services.loop.confirm_human_ticket(
+            person, board_id, loop_id=loop_id, card_id=card_id, payload=confirm
+        )
     elif decision == "implementation":
         accept = ImplementationAcceptance(version=situation.version, note=feedback)
-        services.loop_qa.accept_implementation(person, board_id, loop_id, accept)
+        services.loop_qa.accept_implementation(person, board_id, loop_id=loop_id, payload=accept)
 
 
 def ask_person_with_input(

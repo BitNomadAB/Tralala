@@ -111,9 +111,9 @@ def reads_with_tools(agent: AgentsRow) -> bool:
     return bool(agent.supports_tools) and agent.connection_type != "a2a"
 
 
-def execute_run(context: RunContext, board_id: str, loop_id: str, run_id: str) -> None:
+def execute_run(context: RunContext, board_id: str, *, loop_id: str, run_id: str) -> None:
     def write(trace_json: str) -> str | None:
-        return record_trace(board_id, run_id, trace_json, store=context.store)
+        return record_trace(board_id, run_id=run_id, trace_json=trace_json, store=context.store)
 
     run = _Run(context, board_id, loop_id, run_id, RunTrace(write, context.timestamp))
     try:
@@ -201,10 +201,10 @@ class _Run:
         brief for people next."""
         ended = promote(
             self.board_id,
-            self.loop_id,
-            self.run_id,
-            captured,
-            result,
+            loop_id=self.loop_id,
+            run_id=self.run_id,
+            captured=captured,
+            result=result,
             store=self.context.store,
             documents=self.context.documents,
             links=self.context.links,
@@ -219,7 +219,9 @@ class _Run:
         """A promoted analysis or RoadMap gets its brief for people next, from a run of its own;
         the person who asked for the analysis or RoadMap asked for that too."""
         actor = ActorContext(actor_id=actor_id, actor_type=actor_type, actor_name="")
-        started = self.context.documents.after_technical(actor, self.board_id, self.loop_id, kind)
+        started = self.context.documents.after_technical(
+            actor, self.board_id, loop_id=self.loop_id, kind=kind
+        )
         if started["run_id"] is not None:
             self.trace.add("saving", "note", "A board agent writes the brief for people next")
 
@@ -242,7 +244,12 @@ class _Run:
             quiet = None if self.fetched else self.trace
             return self.snapshot(captured, NO_TOOLS, fetch=False, trace=quiet), None
         captured = attach_workspace(
-            self.board_id, self.loop_id, self.run_id, captured, entries, store=self.context.store
+            self.board_id,
+            loop_id=self.loop_id,
+            run_id=self.run_id,
+            captured=captured,
+            entries=entries,
+            store=self.context.store,
         )
         return captured, workspace
 
@@ -268,9 +275,9 @@ class _Run:
 
         return attach_repositories(
             self.board_id,
-            self.loop_id,
-            self.run_id,
-            captured,
+            loop_id=self.loop_id,
+            run_id=self.run_id,
+            captured=captured,
             store=self.context.store,
             read=read,
             budget_chars=self.context.limits.context_chars,
@@ -336,7 +343,7 @@ class _Run:
 
     def phase(self, phase: str) -> None:
         """Record which step a run is on; best effort, it never fails the run."""
-        record_phase(self.board_id, self.run_id, phase, store=self.context.store)
+        record_phase(self.board_id, run_id=self.run_id, phase=phase, store=self.context.store)
 
     def finish(self, result: Failed) -> None:
         """End the run without a result, and say so as the tree's last step."""
@@ -344,7 +351,7 @@ class _Run:
         self.trace.add("saving", "error", f"Nothing was saved: {message}")
         finish(
             self.board_id,
-            self.run_id,
+            run_id=self.run_id,
             status="failed",
             error_code=result.error_code,
             error_message=result.error_message,

@@ -187,7 +187,7 @@ def test_a_key_records_a_decision_keyed_in_its_loop_and_the_log_says_so(
     settings: Settings,
 ) -> None:
     world = poc_world(settings)
-    recorded = world.service.record(KEY, BOARD_ID, LOOP, decision(card_id=CARD))
+    recorded = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision(card_id=CARD))
     assert recorded == {
         "id": "id-1",
         "key": "WE012-POC-001",
@@ -236,9 +236,13 @@ def test_a_key_records_a_decision_keyed_in_its_loop_and_the_log_says_so(
 
 def test_the_keys_follow_each_other_and_a_record_needs_no_ticket(settings: Settings) -> None:
     world = poc_world(settings)
-    first = world.service.record(KEY, BOARD_ID, LOOP, decision())
-    second = world.service.record(ADA, BOARD_ID, LOOP, missing(alternative="Ask for one."))
-    third = world.service.record(KEY, BOARD_ID, LOOP, decision(title="Another choice"))
+    first = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision())
+    second = world.service.record(
+        ADA, BOARD_ID, loop_id=LOOP, payload=missing(alternative="Ask for one.")
+    )
+    third = world.service.record(
+        KEY, BOARD_ID, loop_id=LOOP, payload=decision(title="Another choice")
+    )
     assert [first["key"], second["key"], third["key"]] == [
         "WE012-POC-001",
         "WE012-POC-002",
@@ -254,16 +258,22 @@ def test_the_keys_follow_each_other_and_a_record_needs_no_ticket(settings: Setti
 
 def test_the_same_open_record_again_answers_the_first_one(settings: Settings) -> None:
     world = poc_world(settings)
-    first = world.service.record(KEY, BOARD_ID, LOOP, decision())
+    first = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision())
     again = world.service.record(
-        KEY, BOARD_ID, LOOP, decision(title="store the list  in the browser")
+        KEY, BOARD_ID, loop_id=LOOP, payload=decision(title="store the list  in the browser")
     )
     assert (again["id"], again["key"], again["deduplicated"]) == (first["id"], first["key"], True)
     assert len(world.state.poc_decisions) == 1
     assert actions(world) == ["loop.poc_decision_recorded"]
     # Once it is answered, the same words are a new record.
-    world.service.answer(ADA, BOARD_ID, LOOP, first["id"], PocDecisionAnswerCreate(answer="ok"))
-    later = world.service.record(KEY, BOARD_ID, LOOP, decision())
+    world.service.answer(
+        ADA,
+        BOARD_ID,
+        loop_id=LOOP,
+        decision_id=first["id"],
+        payload=PocDecisionAnswerCreate(answer="ok"),
+    )
+    later = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision())
     assert (later["key"], later["deduplicated"]) == ("WE012-POC-002", False)
 
 
@@ -272,7 +282,9 @@ def test_a_record_breaking_the_rules_is_refused_whole_and_nothing_is_stored(
 ) -> None:
     world = poc_world(settings)
     with pytest.raises(PocDecisionRefusal) as caught:
-        world.service.record(KEY, BOARD_ID, LOOP, decision(alternative="", reason="See `x`."))
+        world.service.record(
+            KEY, BOARD_ID, loop_id=LOOP, payload=decision(alternative="", reason="See `x`.")
+        )
     assert caught.value.code == "poc_decision_invalid"
     assert caught.value.details is not None
     assert caught.value.details["fields"] == [
@@ -287,12 +299,12 @@ def test_recording_needs_cards_write_a_writable_loop_and_a_ticket_of_that_loop(
 ) -> None:
     world = poc_world(settings)
     with pytest.raises(Forbidden):
-        world.service.record(VIEWER, BOARD_ID, LOOP, decision())
+        world.service.record(VIEWER, BOARD_ID, loop_id=LOOP, payload=decision())
     with pytest.raises(Conflict) as mismatch:
-        world.service.record(KEY, BOARD_ID, LOOP, decision(card_id=ELSEWHERE))
+        world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision(card_id=ELSEWHERE))
     assert mismatch.value.code == "loop_mismatch"
     with pytest.raises(NotFound):
-        world.service.record(KEY, BOARD_ID, LOOP, decision(card_id="no-such-card"))
+        world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision(card_id="no-such-card"))
     for closed in (
         loop_row(LOOP, stage="completed", completed_at=STAMP),
         loop_row(LOOP, stage="cancelled", cancelled_at=STAMP),
@@ -300,7 +312,7 @@ def test_recording_needs_cards_write_a_writable_loop_and_a_ticket_of_that_loop(
     ):
         world = poc_world(settings, loop=closed)
         with pytest.raises(Conflict) as read_only:
-            world.service.record(KEY, BOARD_ID, LOOP, decision())
+            world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision())
         assert read_only.value.code == "loop_read_only"
 
 
@@ -313,7 +325,7 @@ def test_recording_works_in_every_stage_a_loop_takes_writes_with_or_without_a_pl
     for plan in (None, "plan-1"):
         loop = loop_row(LOOP, stage=stage).__replace__(key="WE012", current_plan_id=plan)
         world = poc_world(settings, loop=loop)
-        recorded = world.service.record(KEY, BOARD_ID, LOOP, decision(card_id=CARD))
+        recorded = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision(card_id=CARD))
         assert recorded["key"] == "WE012-POC-001"
 
 
@@ -323,9 +335,9 @@ def test_a_waiting_blocked_or_completed_ticket_never_refuses_a_record(settings: 
     world.state.cards[CARD] = world.state.cards[CARD].__replace__(
         waiting_for="decision", waiting_reason="Which store?", waiting_set_at=STAMP
     )
-    waiting = world.service.record(KEY, BOARD_ID, LOOP, decision(card_id=CARD))
+    waiting = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision(card_id=CARD))
     world.state.cards[CARD] = world.state.cards[CARD].__replace__(completed_at=STAMP)
-    done = world.service.record(KEY, BOARD_ID, LOOP, missing(card_id=CARD))
+    done = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=missing(card_id=CARD))
     assert [waiting["key"], done["key"]] == ["WE012-POC-001", "WE012-POC-002"]
 
 
@@ -334,12 +346,20 @@ def test_a_waiting_blocked_or_completed_ticket_never_refuses_a_record(settings: 
 
 def test_the_list_is_in_review_order_with_counts_over_the_whole_loop(settings: Settings) -> None:
     world = poc_world(settings)
-    plain = world.service.record(KEY, BOARD_ID, LOOP, decision(title="Plain"))
-    gone = world.service.record(KEY, BOARD_ID, LOOP, decision(title="Missing"))
-    world.service.record(KEY, BOARD_ID, LOOP, missing(card_id=CARD))
-    world.service.record(KEY, BOARD_ID, LOOP, decision(title="Base", builds_on="The export."))
-    world.service.answer(ADA, BOARD_ID, LOOP, gone["id"], PocDecisionAnswerCreate(answer="ok"))
-    listed = world.service.list(VIEWER, BOARD_ID, LOOP)
+    plain = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision(title="Plain"))
+    gone = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision(title="Missing"))
+    world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=missing(card_id=CARD))
+    world.service.record(
+        KEY, BOARD_ID, loop_id=LOOP, payload=decision(title="Base", builds_on="The export.")
+    )
+    world.service.answer(
+        ADA,
+        BOARD_ID,
+        loop_id=LOOP,
+        decision_id=gone["id"],
+        payload=PocDecisionAnswerCreate(answer="ok"),
+    )
+    listed = world.service.list(VIEWER, BOARD_ID, loop_id=LOOP)
     assert [item["key"] for item in listed["items"]] == [
         "WE012-POC-004",
         "WE012-POC-003",
@@ -353,24 +373,24 @@ def test_the_list_is_in_review_order_with_counts_over_the_whole_loop(settings: S
         "due": 0,
         "answered": 1,
     }
-    only_card = world.service.list(VIEWER, BOARD_ID, LOOP, card_id=CARD)
+    only_card = world.service.list(VIEWER, BOARD_ID, loop_id=LOOP, card_id=CARD)
     assert [item["key"] for item in only_card["items"]] == ["WE012-POC-003"]
     assert only_card["counts"] == listed["counts"]
-    answered = world.service.list(VIEWER, BOARD_ID, LOOP, status="ok")
+    answered = world.service.list(VIEWER, BOARD_ID, loop_id=LOOP, status="ok")
     assert [item["id"] for item in answered["items"]] == [gone["id"]]
     assert plain["id"] in {item["id"] for item in listed["items"]}
     with pytest.raises(Forbidden):
-        world.service.list(KEY.__replace__(scopes=frozenset()), BOARD_ID, LOOP)
+        world.service.list(KEY.__replace__(scopes=frozenset()), BOARD_ID, loop_id=LOOP)
 
 
 def test_every_open_record_is_due_once_every_ticket_of_the_loop_is_completed(
     settings: Settings,
 ) -> None:
     world = poc_world(settings)
-    world.service.record(KEY, BOARD_ID, LOOP, decision())
-    assert world.service.list(VIEWER, BOARD_ID, LOOP)["counts"]["due"] == 0
+    world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision())
+    assert world.service.list(VIEWER, BOARD_ID, loop_id=LOOP)["counts"]["due"] == 0
     world.state.cards[CARD] = world.state.cards[CARD].__replace__(completed_at=STAMP)
-    listed = world.service.list(VIEWER, BOARD_ID, LOOP)
+    listed = world.service.list(VIEWER, BOARD_ID, loop_id=LOOP)
     assert [item["due"] for item in listed["items"]] == [True]
     assert listed["counts"]["due"] == 1
 
@@ -404,12 +424,21 @@ def test_a_record_other_work_builds_on_is_due_once_the_phase_of_its_ticket_is_co
         phases=[phase("phase-1", 1, "complete"), phase("phase-2", 2, "in_progress")],
     )
     world.state.cards["card-2"] = card_row("card-2", "todo", LOOP)
-    built = world.service.record(KEY, BOARD_ID, LOOP, decision(card_id=CARD, builds_on="Phase 2."))
-    plain = world.service.record(KEY, BOARD_ID, LOOP, decision(card_id=CARD, title="Plain"))
-    waiting = world.service.record(
-        KEY, BOARD_ID, LOOP, decision(card_id="card-2", title="Later", builds_on="The end.")
+    built = world.service.record(
+        KEY, BOARD_ID, loop_id=LOOP, payload=decision(card_id=CARD, builds_on="Phase 2.")
     )
-    by_key = {item["key"]: item for item in world.service.list(VIEWER, BOARD_ID, LOOP)["items"]}
+    plain = world.service.record(
+        KEY, BOARD_ID, loop_id=LOOP, payload=decision(card_id=CARD, title="Plain")
+    )
+    waiting = world.service.record(
+        KEY,
+        BOARD_ID,
+        loop_id=LOOP,
+        payload=decision(card_id="card-2", title="Later", builds_on="The end."),
+    )
+    by_key = {
+        item["key"]: item for item in world.service.list(VIEWER, BOARD_ID, loop_id=LOOP)["items"]
+    }
     assert (by_key[built["key"]]["phase_number"], by_key[built["key"]]["phase_complete"]) == (
         1,
         True,
@@ -424,7 +453,7 @@ def test_a_record_other_work_builds_on_is_due_once_the_phase_of_its_ticket_is_co
 
 def test_the_board_marks_feed_the_loop_summary_in_one_read(settings: Settings) -> None:
     world = poc_world(settings)
-    world.service.record(KEY, BOARD_ID, LOOP, missing())
+    world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=missing())
     marks = world.service.board_marks(KEY, BOARD_ID, [LOOP])
     assert list(marks) == [LOOP]
     assert [(mark.kind, mark.status, mark.built_on) for mark in marks[LOOP]] == [
@@ -435,8 +464,8 @@ def test_the_board_marks_feed_the_loop_summary_in_one_read(settings: Settings) -
 def test_the_board_marks_read_only_the_loops_asked_for(settings: Settings) -> None:
     # A summary of the open Loops never reads the records of the others, however many there are.
     world = poc_world(settings)
-    world.service.record(KEY, BOARD_ID, LOOP, missing())
-    world.service.record(KEY, BOARD_ID, OTHER_LOOP, missing())
+    world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=missing())
+    world.service.record(KEY, BOARD_ID, loop_id=OTHER_LOOP, payload=missing())
     assert list(world.service.board_marks(KEY, BOARD_ID, [OTHER_LOOP])) == [OTHER_LOOP]
     assert list(world.service.board_marks(KEY, BOARD_ID, [LOOP, OTHER_LOOP])) == [
         LOOP,
@@ -452,12 +481,16 @@ def test_a_key_never_answers_not_even_one_that_may_decide_in_the_editor(
     settings: Settings,
 ) -> None:
     world = poc_world(settings)
-    recorded = world.service.record(KEY, BOARD_ID, LOOP, decision())
+    recorded = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision())
     EDITOR.require_person_or_editor_decision("Clearing a Ticket's wait")
     for actor in (KEY, EDITOR):
         with pytest.raises(Forbidden) as refused:
             world.service.answer(
-                actor, BOARD_ID, LOOP, recorded["id"], PocDecisionAnswerCreate(answer="ok")
+                actor,
+                BOARD_ID,
+                loop_id=LOOP,
+                decision_id=recorded["id"],
+                payload=PocDecisionAnswerCreate(answer="ok"),
             )
         assert refused.value.code == "human_action_required"
     assert world.state.poc_decisions[0].status == "open"
@@ -465,9 +498,13 @@ def test_a_key_never_answers_not_even_one_that_may_decide_in_the_editor(
 
 def test_a_person_answers_ok_and_the_log_says_so(settings: Settings) -> None:
     world = poc_world(settings)
-    recorded = world.service.record(KEY, BOARD_ID, LOOP, decision())
+    recorded = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision())
     answered = world.service.answer(
-        ADA, BOARD_ID, LOOP, recorded["id"], PocDecisionAnswerCreate(answer="ok")
+        ADA,
+        BOARD_ID,
+        loop_id=LOOP,
+        decision_id=recorded["id"],
+        payload=PocDecisionAnswerCreate(answer="ok"),
     )
     assert (answered["status"], answered["answered_at"], answered["answered_by_name"]) == (
         "ok",
@@ -482,7 +519,13 @@ def test_a_person_answers_ok_and_the_log_says_so(settings: Settings) -> None:
         "before": "open",
     }
     # OK again changes nothing.
-    world.service.answer(ADA, BOARD_ID, LOOP, recorded["id"], PocDecisionAnswerCreate(answer="ok"))
+    world.service.answer(
+        ADA,
+        BOARD_ID,
+        loop_id=LOOP,
+        decision_id=recorded["id"],
+        payload=PocDecisionAnswerCreate(answer="ok"),
+    )
     assert actions(world) == ["loop.poc_decision_recorded", "loop.poc_decision_answered"]
 
 
@@ -491,15 +534,26 @@ def test_feedback_creates_a_ticket_in_the_first_column_with_the_decision_as_its_
 ) -> None:
     world = poc_world(settings)
     recorded = world.service.record(
-        KEY, BOARD_ID, LOOP, decision(card_id=CARD, details="The list sits in the cards module.")
+        KEY,
+        BOARD_ID,
+        loop_id=LOOP,
+        payload=decision(card_id=CARD, details="The list sits in the cards module."),
     )
-    world.service.answer(ADA, BOARD_ID, LOOP, recorded["id"], PocDecisionAnswerCreate(answer="ok"))
+    world.service.answer(
+        ADA,
+        BOARD_ID,
+        loop_id=LOOP,
+        decision_id=recorded["id"],
+        payload=PocDecisionAnswerCreate(answer="ok"),
+    )
     answered = world.service.answer(
         ADA,
         BOARD_ID,
-        LOOP,
-        recorded["id"],
-        PocDecisionAnswerCreate(answer="feedback", feedback="Keep it on the server instead."),
+        loop_id=LOOP,
+        decision_id=recorded["id"],
+        payload=PocDecisionAnswerCreate(
+            answer="feedback", feedback="Keep it on the server instead."
+        ),
     )
     assert (answered["status"], answered["feedback"]) == (
         "feedback",
@@ -530,14 +584,16 @@ def test_a_feedback_ticket_puts_a_loop_without_a_plan_or_tickets_under_way(
 ) -> None:
     world = poc_world(settings, loop=loop_row(LOOP, stage="draft").__replace__(key="WE012"))
     del world.state.cards[CARD]
-    recorded = world.service.record(KEY, BOARD_ID, LOOP, decision())
+    recorded = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision())
     assert world.state.loops[LOOP].stage == "draft"
     world.service.answer(
         ADA,
         BOARD_ID,
-        LOOP,
-        recorded["id"],
-        PocDecisionAnswerCreate(answer="feedback", feedback="Keep it on the server instead."),
+        loop_id=LOOP,
+        decision_id=recorded["id"],
+        payload=PocDecisionAnswerCreate(
+            answer="feedback", feedback="Keep it on the server instead."
+        ),
     )
     # Its first Ticket came through the feedback, so the Loop is no longer a draft.
     assert world.state.loops[LOOP].stage == "ready"
@@ -547,13 +603,15 @@ def test_a_decision_answered_with_feedback_is_answered_and_nothing_more_is_store
     settings: Settings,
 ) -> None:
     world = poc_world(settings)
-    recorded = world.service.record(KEY, BOARD_ID, LOOP, decision())
+    recorded = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision())
     feedback = PocDecisionAnswerCreate(answer="feedback", feedback="No.")
-    world.service.answer(ADA, BOARD_ID, LOOP, recorded["id"], feedback)
+    world.service.answer(ADA, BOARD_ID, loop_id=LOOP, decision_id=recorded["id"], payload=feedback)
     cards = len(world.state.cards)
     for again in (feedback, PocDecisionAnswerCreate(answer="ok")):
         with pytest.raises(Conflict) as twice:
-            world.service.answer(ADA, BOARD_ID, LOOP, recorded["id"], again)
+            world.service.answer(
+                ADA, BOARD_ID, loop_id=LOOP, decision_id=recorded["id"], payload=again
+            )
         assert twice.value.code == "poc_decision_answered"
     assert len(world.state.cards) == cards
 
@@ -565,15 +623,15 @@ def test_a_loop_that_takes_no_new_ticket_refuses_the_feedback_and_stores_nothing
         key="WE012", current_plan_id="plan-1"
     )
     world = poc_world(settings, loop=loop)
-    recorded = world.service.record(KEY, BOARD_ID, LOOP, decision())
+    recorded = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision())
     cards = dict(world.state.cards)
     with pytest.raises(Conflict) as refused:
         world.service.answer(
             ADA,
             BOARD_ID,
-            LOOP,
-            recorded["id"],
-            PocDecisionAnswerCreate(answer="feedback", feedback="Do it differently."),
+            loop_id=LOOP,
+            decision_id=recorded["id"],
+            payload=PocDecisionAnswerCreate(answer="feedback", feedback="Do it differently."),
         )
     assert refused.value.code == "plan_change_required"
     assert world.state.cards == cards
@@ -583,29 +641,37 @@ def test_a_loop_that_takes_no_new_ticket_refuses_the_feedback_and_stores_nothing
 
 def test_answering_needs_a_record_of_that_loop_and_a_writable_loop(settings: Settings) -> None:
     world = poc_world(settings)
-    recorded = world.service.record(KEY, BOARD_ID, LOOP, decision())
+    recorded = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision())
     with pytest.raises(NotFound) as unknown:
         world.service.answer(
-            ADA, BOARD_ID, OTHER_LOOP, recorded["id"], PocDecisionAnswerCreate(answer="ok")
+            ADA,
+            BOARD_ID,
+            loop_id=OTHER_LOOP,
+            decision_id=recorded["id"],
+            payload=PocDecisionAnswerCreate(answer="ok"),
         )
     assert unknown.value.code == "poc_decision_not_found"
     world.state.loops[LOOP] = world.state.loops[LOOP].__replace__(archived_at=STAMP)
     with pytest.raises(Conflict) as read_only:
         world.service.answer(
-            ADA, BOARD_ID, LOOP, recorded["id"], PocDecisionAnswerCreate(answer="ok")
+            ADA,
+            BOARD_ID,
+            loop_id=LOOP,
+            decision_id=recorded["id"],
+            payload=PocDecisionAnswerCreate(answer="ok"),
         )
     assert read_only.value.code == "loop_read_only"
 
 
 def test_a_decision_outlives_the_tickets_it_names(settings: Settings) -> None:
     world = poc_world(settings)
-    recorded = world.service.record(KEY, BOARD_ID, LOOP, decision(card_id=CARD))
+    recorded = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision(card_id=CARD))
     answered = world.service.answer(
         ADA,
         BOARD_ID,
-        LOOP,
-        recorded["id"],
-        PocDecisionAnswerCreate(answer="feedback", feedback="Again."),
+        loop_id=LOOP,
+        decision_id=recorded["id"],
+        payload=PocDecisionAnswerCreate(answer="feedback", feedback="Again."),
     )
     ticket = answered["feedback_ticket"]
     assert ticket is not None
@@ -646,10 +712,10 @@ def test_answer_all_open_marks_only_open_decisions_by_default_and_is_idempotent(
     settings: Settings,
 ) -> None:
     world = poc_world(settings)
-    d1 = world.service.record(KEY, BOARD_ID, LOOP, decision(title="First choice"))
-    d2 = world.service.record(KEY, BOARD_ID, LOOP, decision(title="Second choice"))
-    m1 = world.service.record(KEY, BOARD_ID, LOOP, missing(title="Missing key"))
-    result = world.service.answer_all_open(ADA, BOARD_ID, LOOP)
+    d1 = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision(title="First choice"))
+    d2 = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision(title="Second choice"))
+    m1 = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=missing(title="Missing key"))
+    result = world.service.answer_all_open(ADA, BOARD_ID, loop_id=LOOP)
     validated = PocDecisionBulkAnswerOut.model_validate(result)
     assert validated.answered_count == 2
     assert validated.answered_keys == [d1["key"], d2["key"]]
@@ -665,11 +731,11 @@ def test_answer_all_open_marks_only_open_decisions_by_default_and_is_idempotent(
     assert actions(world)[-1] == "loop.poc_decisions_bulk_answered"
     # Second call with no open decisions left is idempotent with 0 changes and no extra log row.
     before_activity = len(world.state.activity)
-    again = world.service.answer_all_open(ADA, BOARD_ID, LOOP)
+    again = world.service.answer_all_open(ADA, BOARD_ID, loop_id=LOOP)
     assert (again["answered_count"], again["answered_keys"]) == (0, [])
     assert len(world.state.activity) == before_activity
     # Opting into include_missing marks the missing record as OK as well.
-    with_missing = world.service.answer_all_open(ADA, BOARD_ID, LOOP, include_missing=True)
+    with_missing = world.service.answer_all_open(ADA, BOARD_ID, loop_id=LOOP, include_missing=True)
     assert with_missing["answered_count"] == 1
     assert with_missing["answered_keys"] == [m1["key"]]
     assert with_missing["counts"]["open"] == 0
@@ -680,25 +746,25 @@ def test_answer_all_open_with_the_ids_shown_answers_those_and_leaves_the_rest(
     settings: Settings,
 ) -> None:
     world = poc_world(settings)
-    d1 = world.service.record(KEY, BOARD_ID, LOOP, decision(title="First choice"))
-    d2 = world.service.record(KEY, BOARD_ID, LOOP, decision(title="Second choice"))
-    m1 = world.service.record(KEY, BOARD_ID, LOOP, missing(title="Missing key"))
-    result = world.service.answer_all_open(ADA, BOARD_ID, LOOP, only=[d1["id"]])
+    d1 = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision(title="First choice"))
+    d2 = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision(title="Second choice"))
+    m1 = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=missing(title="Missing key"))
+    result = world.service.answer_all_open(ADA, BOARD_ID, loop_id=LOOP, only=[d1["id"]])
     assert (result["answered_keys"], result["left_open_keys"]) == ([d1["key"]], [d2["key"]])
     assert PocDecisionBulkAnswerOut.model_validate(result).left_open_keys == [d2["key"]]
     # A missing record is answered only with include_missing; named without it, the call refuses.
     with pytest.raises(Conflict) as missing_named:
-        world.service.answer_all_open(ADA, BOARD_ID, LOOP, only=[m1["id"]])
+        world.service.answer_all_open(ADA, BOARD_ID, loop_id=LOOP, only=[m1["id"]])
     assert missing_named.value.code == "poc_decisions_changed"
     assert (missing_named.value.details or {}).get("not_open") == [m1["id"]]
     both = world.service.answer_all_open(
-        ADA, BOARD_ID, LOOP, include_missing=True, only=[d2["id"], m1["id"]]
+        ADA, BOARD_ID, loop_id=LOOP, include_missing=True, only=[d2["id"], m1["id"]]
     )
     assert (both["answered_keys"], both["left_open_keys"]) == ([d2["key"], m1["key"]], [])
     # A record answered since it was shown refuses the whole call and writes nothing.
     before = len(world.state.activity)
     with pytest.raises(Conflict) as answered:
-        world.service.answer_all_open(ADA, BOARD_ID, LOOP, only=[d1["id"]])
+        world.service.answer_all_open(ADA, BOARD_ID, loop_id=LOOP, only=[d1["id"]])
     assert answered.value.code == "poc_decisions_changed"
     assert len(world.state.activity) == before
 
@@ -707,22 +773,22 @@ def test_answer_all_open_refuses_keys_archived_boards_and_read_only_loops(
     settings: Settings,
 ) -> None:
     world = poc_world(settings)
-    world.service.record(KEY, BOARD_ID, LOOP, decision())
+    world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision())
     for actor in (KEY, EDITOR):
         with pytest.raises(Forbidden) as refused:
-            world.service.answer_all_open(actor, BOARD_ID, LOOP)
+            world.service.answer_all_open(actor, BOARD_ID, loop_id=LOOP)
         assert refused.value.code == "human_action_required"
     assert world.state.poc_decisions[0].status == "open"
 
     world.checks.archived = frozenset({BOARD_ID})
     with pytest.raises(Conflict) as archived:
-        world.service.answer_all_open(ADA, BOARD_ID, LOOP)
+        world.service.answer_all_open(ADA, BOARD_ID, loop_id=LOOP)
     assert archived.value.code == "board_archived"
 
     world.checks.archived = frozenset()
     world.state.loops[LOOP] = world.state.loops[LOOP].__replace__(completed_at=STAMP)
     with pytest.raises(Conflict) as read_only:
-        world.service.answer_all_open(ADA, BOARD_ID, LOOP)
+        world.service.answer_all_open(ADA, BOARD_ID, loop_id=LOOP)
     assert read_only.value.code == "loop_read_only"
 
 
@@ -740,36 +806,44 @@ def test_fasttrack_key_can_answer_ok_on_fasttrack_board_but_never_on_strict_or_w
         ),
     )
     world = poc_world(settings)
-    d1 = world.service.record(KEY, BOARD_ID, LOOP, decision(title="First"))
-    d2 = world.service.record(KEY, BOARD_ID, LOOP, decision(title="Second"))
+    d1 = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision(title="First"))
+    d2 = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision(title="Second"))
 
     # Refused on Strict boards for both single and bulk answers.
     with pytest.raises(Forbidden) as strict_single:
         world.service.answer(
-            fasttrack_actor, BOARD_ID, LOOP, d1["id"], PocDecisionAnswerCreate(answer="ok")
+            fasttrack_actor,
+            BOARD_ID,
+            loop_id=LOOP,
+            decision_id=d1["id"],
+            payload=PocDecisionAnswerCreate(answer="ok"),
         )
     assert strict_single.value.code == "human_action_required"
     with pytest.raises(Forbidden) as strict_bulk:
-        world.service.answer_all_open(fasttrack_actor, BOARD_ID, LOOP)
+        world.service.answer_all_open(fasttrack_actor, BOARD_ID, loop_id=LOOP)
     assert strict_bulk.value.code == "human_action_required"
 
     # Switch to Fasttrack: editor_form key is still refused; fasttrack_key may answer OK only.
     world.checks.workflow_modes = {BOARD_ID: "fasttrack"}
     with pytest.raises(Forbidden) as form_refused:
-        world.service.answer_all_open(EDITOR, BOARD_ID, LOOP)
+        world.service.answer_all_open(EDITOR, BOARD_ID, loop_id=LOOP)
     assert form_refused.value.code == "human_action_required"
     with pytest.raises(Forbidden) as feedback_refused:
         world.service.answer(
             fasttrack_actor,
             BOARD_ID,
-            LOOP,
-            d1["id"],
-            PocDecisionAnswerCreate(answer="feedback", feedback="Change it."),
+            loop_id=LOOP,
+            decision_id=d1["id"],
+            payload=PocDecisionAnswerCreate(answer="feedback", feedback="Change it."),
         )
     assert feedback_refused.value.code == "human_action_required"
 
     answered = world.service.answer(
-        fasttrack_actor, BOARD_ID, LOOP, d1["id"], PocDecisionAnswerCreate(answer="ok")
+        fasttrack_actor,
+        BOARD_ID,
+        loop_id=LOOP,
+        decision_id=d1["id"],
+        payload=PocDecisionAnswerCreate(answer="ok"),
     )
     assert answered["status"] == "ok"
     single_changes = json.loads(world.state.activity[-1].changes_json)
@@ -781,9 +855,9 @@ def test_fasttrack_key_can_answer_ok_on_fasttrack_board_but_never_on_strict_or_w
 
     # Through a Fasttrack key the bulk names the records the person was shown.
     with pytest.raises(ValidationFailure) as unnamed:
-        world.service.answer_all_open(fasttrack_actor, BOARD_ID, LOOP)
+        world.service.answer_all_open(fasttrack_actor, BOARD_ID, loop_id=LOOP)
     assert unnamed.value.details == {"field": "decision_ids"}
-    bulk = world.service.answer_all_open(fasttrack_actor, BOARD_ID, LOOP, only=[d2["id"]])
+    bulk = world.service.answer_all_open(fasttrack_actor, BOARD_ID, loop_id=LOOP, only=[d2["id"]])
     assert bulk["answered_keys"] == [d2["key"]]
     bulk_changes = json.loads(world.state.activity[-1].changes_json)
     assert bulk_changes["taken_through"] == {
@@ -812,28 +886,38 @@ def test_an_ok_through_a_key_says_so_on_the_record_and_a_persons_does_not(
 ) -> None:
     world = poc_world(settings)
     world.checks.workflow_modes = {BOARD_ID: "fasttrack"}
-    by_key = world.service.record(KEY, BOARD_ID, LOOP, decision(title="First"))
-    by_person = world.service.record(KEY, BOARD_ID, LOOP, decision(title="Second"))
+    by_key = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision(title="First"))
+    by_person = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision(title="Second"))
     assert by_key["taken_through"] is None
 
     keyed = world.service.answer(
-        FASTTRACK_DESKTOP, BOARD_ID, LOOP, by_key["id"], PocDecisionAnswerCreate(answer="ok")
+        FASTTRACK_DESKTOP,
+        BOARD_ID,
+        loop_id=LOOP,
+        decision_id=by_key["id"],
+        payload=PocDecisionAnswerCreate(answer="ok"),
     )
     assert keyed["answered_by_name"] == "Ada"
     assert keyed["taken_through"] == {"key_name": "Desktop", "channel": "fasttrack_key"}
     personal = world.service.answer(
-        ADA, BOARD_ID, LOOP, by_person["id"], PocDecisionAnswerCreate(answer="ok")
+        ADA,
+        BOARD_ID,
+        loop_id=LOOP,
+        decision_id=by_person["id"],
+        payload=PocDecisionAnswerCreate(answer="ok"),
     )
     assert personal["answered_by_name"] == "Ada"
     assert personal["taken_through"] is None
 
     # The mark is on the row, so every later read says it, a worker's list included.
-    listed = {item["key"]: item for item in world.service.list(ADA, BOARD_ID, LOOP)["items"]}
+    listed = {
+        item["key"]: item for item in world.service.list(ADA, BOARD_ID, loop_id=LOOP)["items"]
+    }
     assert listed[by_key["key"]]["taken_through"] == keyed["taken_through"]
     assert listed[by_person["key"]]["taken_through"] is None
     worker = {
         item["key"]: listed_item(item, include_details=False)
-        for item in world.service.list(KEY, BOARD_ID, LOOP)["items"]
+        for item in world.service.list(KEY, BOARD_ID, loop_id=LOOP)["items"]
     }
     assert worker[by_key["key"]]["taken_through"] == {
         "key_name": "Desktop",
@@ -845,16 +929,20 @@ def test_an_ok_through_a_key_says_so_on_the_record_and_a_persons_does_not(
 def test_a_persons_feedback_after_a_keys_ok_drops_the_mark(settings: Settings) -> None:
     world = poc_world(settings)
     world.checks.workflow_modes = {BOARD_ID: "fasttrack"}
-    recorded = world.service.record(KEY, BOARD_ID, LOOP, decision())
+    recorded = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision())
     world.service.answer(
-        FASTTRACK_DESKTOP, BOARD_ID, LOOP, recorded["id"], PocDecisionAnswerCreate(answer="ok")
+        FASTTRACK_DESKTOP,
+        BOARD_ID,
+        loop_id=LOOP,
+        decision_id=recorded["id"],
+        payload=PocDecisionAnswerCreate(answer="ok"),
     )
     feedback = world.service.answer(
         ADA,
         BOARD_ID,
-        LOOP,
-        recorded["id"],
-        PocDecisionAnswerCreate(answer="feedback", feedback="Keep it on the server."),
+        loop_id=LOOP,
+        decision_id=recorded["id"],
+        payload=PocDecisionAnswerCreate(answer="feedback", feedback="Keep it on the server."),
     )
     assert feedback["status"] == "feedback"
     assert feedback["taken_through"] is None
@@ -863,10 +951,10 @@ def test_a_persons_feedback_after_a_keys_ok_drops_the_mark(settings: Settings) -
 def test_the_bulk_ok_through_a_key_marks_every_record_it_answers(settings: Settings) -> None:
     world = poc_world(settings)
     world.checks.workflow_modes = {BOARD_ID: "fasttrack"}
-    first = world.service.record(KEY, BOARD_ID, LOOP, decision(title="First"))
-    second = world.service.record(KEY, BOARD_ID, LOOP, decision(title="Second"))
+    first = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision(title="First"))
+    second = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision(title="Second"))
     world.service.answer_all_open(
-        FASTTRACK_DESKTOP, BOARD_ID, LOOP, only=[first["id"], second["id"]]
+        FASTTRACK_DESKTOP, BOARD_ID, loop_id=LOOP, only=[first["id"], second["id"]]
     )
     rows = {row.id: row for row in world.state.poc_decisions}
     for recorded in (first, second):
@@ -875,11 +963,11 @@ def test_the_bulk_ok_through_a_key_marks_every_record_it_answers(settings: Setti
             "fasttrack_key",
             "Desktop",
         )
-    third = world.service.record(KEY, BOARD_ID, LOOP, decision(title="Third"))
-    world.service.answer_all_open(ADA, BOARD_ID, LOOP)
+    third = world.service.record(KEY, BOARD_ID, loop_id=LOOP, payload=decision(title="Third"))
+    world.service.answer_all_open(ADA, BOARD_ID, loop_id=LOOP)
     entry = next(
         item
-        for item in world.service.list(ADA, BOARD_ID, LOOP)["items"]
+        for item in world.service.list(ADA, BOARD_ID, loop_id=LOOP)["items"]
         if item["id"] == third["id"]
     )
     assert entry["status"] == "ok" and entry["taken_through"] is None

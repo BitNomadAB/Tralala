@@ -299,7 +299,9 @@ class LoopHistoryService:
         history_id = self._new_id()
         # The evidence is judged first, so the manifest says what was embedded before the one
         # INSERT writes the snapshot and its hash: the row is never changed afterwards (rule 11b).
-        artifacts = self._artifacts(repos, history_id, board_id, loop_id, manifest)
+        artifacts = self._artifacts(
+            repos, history_id=history_id, board_id=board_id, loop_id=loop_id, manifest=manifest
+        )
         blob = canonical(envelope)
         repos.history.add_native(
             {
@@ -338,6 +340,7 @@ class LoopHistoryService:
     def _artifacts(
         self,
         repos: BoardRepositories,
+        *,
         history_id: str,
         board_id: str,
         loop_id: str,
@@ -378,7 +381,7 @@ class LoopHistoryService:
                     entry["inclusion"] = "included" if included else "excluded"
         return rows
 
-    def existing(self, board_id: str, loop_id: str) -> HistoryEntry:
+    def existing(self, board_id: str, *, loop_id: str) -> HistoryEntry:
         """Return the committed snapshot for a Loop; repeated finalization reuses it."""
         with self.store.reader(board_id) as repos:
             record = repos.history.native_for(board_id, loop_id)
@@ -386,7 +389,7 @@ class LoopHistoryService:
             raise NotFound("This Loop has no completed history record", code="qa_incomplete")
         return _finalized(record)
 
-    def detail(self, board_id: str, history_id: str) -> HistoryDetailEntry:
+    def detail(self, board_id: str, *, history_id: str) -> HistoryDetailEntry:
         with self.store.reader(board_id) as repos:
             record = repos.history.get(history_id)
             if record is None:
@@ -427,7 +430,7 @@ class LoopHistoryService:
         fingerprint = import_fingerprint(board_id, payload)
         earlier = self._earlier_import(actor, board_id, payload.idempotency_key, fingerprint)
         if earlier is not None:
-            return self.detail(board_id, earlier), True
+            return self.detail(board_id, history_id=earlier), True
         now = iso_utc(self._clock())
         history_id = self._new_id()
         warnings = legacy_warnings(payload)
@@ -457,7 +460,7 @@ class LoopHistoryService:
                     timestamp=now,
                 )
             )
-        return self.detail(board_id, history_id), False
+        return self.detail(board_id, history_id=history_id), False
 
     def _earlier_import(
         self, actor: ActorContext, board_id: str, idempotency_key: str | None, fingerprint: str

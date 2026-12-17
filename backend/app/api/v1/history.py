@@ -73,7 +73,7 @@ def get_history_record(
     request: Request,
 ) -> dict[str, object]:
     ctx.actor.require("history:read")
-    return ok(request, ctx.services.loop_history.detail(board_id, history_id))
+    return ok(request, ctx.services.loop_history.detail(board_id, history_id=history_id))
 
 
 @router.post(

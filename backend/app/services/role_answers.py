@@ -117,23 +117,34 @@ def _guidance(
                 f"missing; say in at most {GUIDANCE_WORDS} words where the question belongs",
             )
         )
-        findings.append(finding("guidance", rule, text))
+        findings.append(finding(field="guidance", rule=rule, text=text))
         return ""
     text = value.strip()
     words = word_count(text)
     if words > GUIDANCE_WORDS:
-        findings.append(finding("guidance", "words", f"{words} words; at most {GUIDANCE_WORDS}"))
+        findings.append(
+            finding(field="guidance", rule="words", text=f"{words} words; at most {GUIDANCE_WORDS}")
+        )
     elif len(text) > GUIDANCE_CHARS:
         findings.append(
-            finding("guidance", "chars", f"{len(text)} characters; at most {GUIDANCE_CHARS}")
+            finding(
+                field="guidance",
+                rule="chars",
+                text=f"{len(text)} characters; at most {GUIDANCE_CHARS}",
+            )
         )
     sentences = sentence_count(text)
     if sentences > GUIDANCE_SENTENCES:
         findings.append(
-            finding("guidance", "sentences", f"{sentences} sentences; at most {GUIDANCE_SENTENCES}")
+            finding(
+                field="guidance",
+                rule="sentences",
+                text=f"{sentences} sentences; at most {GUIDANCE_SENTENCES}",
+            )
         )
     findings.extend(
-        finding("guidance", rule, phrase) for rule, phrase in plain_rules(text, rules.known)
+        finding(field="guidance", rule=rule, text=phrase)
+        for rule, phrase in plain_rules(text, rules.known)
     )
     return text
 
@@ -143,22 +154,24 @@ def _names(kind: str, value: JsonValue, findings: list[AnswerFinding]) -> list[s
     if value is None:
         return []
     if not isinstance(value, list):
-        findings.append(finding(field, "type", "must be a list of names"))
+        findings.append(finding(field=field, rule="type", text="must be a list of names"))
         return []
     names: list[str] = []
     for index, entry in enumerate(value):
         if not isinstance(entry, str):
-            findings.append(finding(field, "type", "must be a list of names"))
+            findings.append(finding(field=field, rule="type", text="must be a list of names"))
             return []
         name = entry.strip()
         if not name:
             continue
         if len(name) > NAME_CHARS:
             at_most = f"{len(name)} characters; at most {NAME_CHARS}"
-            findings.append(finding(f"{field}[{index}]", "chars", at_most))
+            findings.append(finding(field=f"{field}[{index}]", rule="chars", text=at_most))
         names.append(name)
     if len(names) > ROUTE_ITEMS:
-        findings.append(finding(field, "too_many", f"{len(names)} names; at most {ROUTE_ITEMS}"))
+        findings.append(
+            finding(field=field, rule="too_many", text=f"{len(names)} names; at most {ROUTE_ITEMS}")
+        )
     return names
 
 
@@ -167,7 +180,9 @@ def _route(payload: dict[str, JsonValue], findings: list[AnswerFinding]) -> Rout
     if value is None:
         return {"boards": [], "repositories": [], "agents": []}
     if not _is_object(value):
-        findings.append(finding("route", "type", "must be an object of names by kind"))
+        findings.append(
+            finding(field="route", rule="type", text="must be an object of names by kind")
+        )
         return {"boards": [], "repositories": [], "agents": []}
     return {
         "boards": _names("boards", value.get("boards"), findings),

@@ -129,12 +129,13 @@ class LoopPlanService(PlanViews):
                 superseded_at=None,
             )
         )
-        self._project(repos, loop.id, plan_id, canonical, actor)
+        self._project(repos, loop_id=loop.id, plan_id=plan_id, canonical=canonical, actor=actor)
         return {"plan_id": plan_id, "revision_number": revision, "payload": canonical}
 
     def _project(
         self,
         repos: BoardRepositories,
+        *,
         loop_id: str,
         plan_id: str,
         canonical: CanonicalPlan,

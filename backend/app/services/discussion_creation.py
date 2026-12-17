@@ -117,8 +117,10 @@ def create_thread(
         )
     refused: RolesView | None = None
     if on_global and start_roles:
-        refused = _start_roles(host, actor, board_id, discussion_id, roles=len(snapshots))
-    entry = host.get(board_id, discussion_id, reader=actor)
+        refused = _start_roles(
+            host, actor, board_id, discussion_id=discussion_id, roles=len(snapshots)
+        )
+    entry = host.get(board_id, discussion_id=discussion_id, reader=actor)
     if refused is not None:
         entry["roles"] = refused
     return entry
@@ -207,11 +209,11 @@ def create_private_thread(
             },
             now,
         )
-    return host.get(board_id, discussion_id, reader=actor)
+    return host.get(board_id, discussion_id=discussion_id, reader=actor)
 
 
 def _start_roles(
-    host: DiscussionHost, actor: ActorContext, board_id: str, discussion_id: str, *, roles: int
+    host: DiscussionHost, actor: ActorContext, board_id: str, *, discussion_id: str, roles: int
 ) -> RolesView | None:
     """Start the round of a new thread on the global board in the background, with the
     organisation roles that take part. The run keeps the round's budgets and refuses a second
@@ -225,7 +227,12 @@ def _start_roles(
         return None
     try:
         host.runs.start(
-            actor, board_id, discussion_id, rounds=1, autonomous=False, background=True
+            actor,
+            board_id,
+            discussion_id=discussion_id,
+            rounds=1,
+            autonomous=False,
+            background=True,
         )
     except Exception as error:  # noqa: BLE001 - the question is open whatever the round does
         reason = error.code if isinstance(error, ApiError) else type(error).__name__

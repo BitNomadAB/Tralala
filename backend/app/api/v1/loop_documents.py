@@ -34,7 +34,7 @@ def get_documents(
     request: Request,
 ) -> dict[str, object]:
     ctx.actor.require("loops:read")
-    return ok(request, ctx.services.loop_document.documents(board_id, loop_id))
+    return ok(request, ctx.services.loop_document.documents(board_id, loop_id=loop_id))
 
 
 @router.get("/boards/{board_id}/loops/{loop_id}/documents/{kind}/revisions", response_model=dict)
@@ -49,7 +49,7 @@ def list_document_revisions(
 ) -> dict[str, object]:
     ctx.actor.require("loops:read")
     items, total = ctx.services.loop_document.revision_history(
-        board_id, loop_id, kind, limit=limit, offset=offset
+        board_id, loop_id=loop_id, kind=kind, limit=limit, offset=offset
     )
     return ok(
         request,
@@ -75,7 +75,8 @@ def save_info(
     request: Request,
 ) -> dict[str, object]:
     return ok(
-        request, ctx.services.loop_document.save_info(ctx.actor, board_id, loop_id, payload)
+        request,
+        ctx.services.loop_document.save_info(ctx.actor, board_id, loop_id=loop_id, payload=payload),
     )
 
 
@@ -93,7 +94,9 @@ def submit_candidate(
 ) -> dict[str, object]:
     return ok(
         request,
-        ctx.services.loop_document.submit_candidate(ctx.actor, board_id, loop_id, payload),
+        ctx.services.loop_document.submit_candidate(
+            ctx.actor, board_id, loop_id=loop_id, payload=payload
+        ),
     )
 
 
@@ -113,7 +116,7 @@ def write_brief(
     return ok(
         request,
         ctx.services.loop_document.write_brief(
-            ctx.actor, board_id, loop_id, payload, through="api"
+            ctx.actor, board_id, loop_id=loop_id, write=payload, through="api"
         ),
     )
 
@@ -133,7 +136,9 @@ def review_scope(
 ) -> dict[str, object]:
     return ok(
         request,
-        ctx.services.loop_document.review(ctx.actor, board_id, loop_id, scope, payload),
+        ctx.services.loop_document.review(
+            ctx.actor, board_id, loop_id=loop_id, scope=scope, payload=payload
+        ),
     )
 
 
@@ -152,7 +157,9 @@ def reset_scope(
     """Clears a scope's documents and drops any approval behind them. Human only."""
     return ok(
         request,
-        ctx.services.loop_document.reset(ctx.actor, board_id, loop_id, scope, payload),
+        ctx.services.loop_document.reset(
+            ctx.actor, board_id, loop_id=loop_id, scope=scope, payload=payload
+        ),
     )
 
 __all__ = ["router"]

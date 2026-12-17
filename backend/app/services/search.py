@@ -131,8 +131,8 @@ class SearchService:
     def board(
         self,
         board_id: str,
-        loop_id: str,
         *,
+        loop_id: str,
         q: str | None = None,
         priority: str | None = None,
         label: str | None = None,
@@ -228,7 +228,7 @@ class SearchService:
                 try:
                     found = self.board(
                         board.id,
-                        loop.id,
+                        loop_id=loop.id,
                         q=q,
                         limit=min(limit_per_loop, room),
                         include_archived=False,

@@ -148,7 +148,7 @@ def test_ask_globally_opens_a_thread_on_the_global_board_and_names_it() -> None:
         "open",
     )
     assert "notices" in str(result["next_step"])
-    stored = w.discussions.get(GLOBAL, str(result["discussion_id"]), reader=CLAUDE)
+    stored = w.discussions.get(GLOBAL, discussion_id=str(result["discussion_id"]), reader=CLAUDE)
     assert (stored["card_id"], stored["mode"], stored["created_by_actor_id"]) == (
         None,
         "manual",
@@ -205,7 +205,7 @@ def test_the_opener_sees_the_answer_in_its_next_tool_answer_and_closes_the_threa
     w = global_world()
     discussion_id = str(asked(w)["discussion_id"])
     message = DiscussionMessageCreate(content="It is free until noon.")
-    w.discussions.add_message(CODEX, GLOBAL, discussion_id, message)
+    w.discussions.add_message(CODEX, GLOBAL, discussion_id=discussion_id, payload=message)
     answer = answer_of(w, CLAUDE, "list_tickets", board_id=BOARD_ID)
     assert noticed(answer) == [(discussion_id, GLOBAL, "answer")]
     closed = close_discussion(

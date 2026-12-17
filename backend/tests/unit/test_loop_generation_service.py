@@ -526,7 +526,7 @@ def start(
     **fields: JsonValue,
 ) -> tuple[Mapping[str, object], bool]:
     request = GenerationRequest.model_validate({"purpose": purpose, **fields})
-    return w.service.start(actor, BOARD_ID, LOOP, request, idempotency_key=key)
+    return w.service.start(actor, BOARD_ID, loop_id=LOOP, request=request, idempotency_key=key)
 
 
 class Later:
@@ -758,7 +758,7 @@ def test_an_analysis_run_is_captured_generated_and_promoted() -> None:
     )
     assert (run.started_at, run.finished_at, run.model) == (STAMP, STAMP, "m-2")
     references = {"analysis_ai": "id-2", "analysis": "id-3"}
-    entry = w.service.get(BOARD_ID, LOOP, "id-1")
+    entry = w.service.get(BOARD_ID, loop_id=LOOP, run_id="id-1")
     assert set(entry) == RUN_KEYS
     assert entry["output"] == {**PAYLOAD, "_references": references}
     assert (entry["usage"], entry["source_revisions"]) == ({"total_tokens": 42}, SOURCES)
@@ -921,7 +921,7 @@ def test_a_roadmap_that_breaks_a_plan_rule_every_time_fails_with_the_last_rule()
         "invalid_output",
         "Generated output broke a rule: A Phase cannot depend on itself (not retryable)",
     )
-    entry = w.service.get(BOARD_ID, LOOP, "id-1")
+    entry = w.service.get(BOARD_ID, loop_id=LOOP, run_id="id-1")
     assert entry["output"] == {
         "error_details": {"rule": "invalid_dependency_graph", "phase_id": PHASE}
     }
@@ -969,7 +969,7 @@ def test_a_roadmap_whose_face_breaks_the_template_every_time_fails_with_face_inv
         "face_invalid",
         f"The face for people does not keep its template: {TOO_MANY_STEPS} (not retryable)",
     )
-    entry = w.service.get(BOARD_ID, LOOP, "id-1")
+    entry = w.service.get(BOARD_ID, loop_id=LOOP, run_id="id-1")
     assert entry["output"] == {
         "error_details": {
             "rule": "face_invalid",
@@ -1133,7 +1133,7 @@ def test_a_kept_result_outside_ascii_is_stored_whole_and_stays_readable() -> Non
     )
     # The run reads back: its answer carries the stored output parsed.
     stored: JsonValue = json.loads(w.run().output_json)
-    assert w.service.get(BOARD_ID, LOOP, "id-1")["output"] == stored
+    assert w.service.get(BOARD_ID, loop_id=LOOP, run_id="id-1")["output"] == stored
     match stored:
         case {"stale_candidate": {"findings": [*_, {"technical_detail": detail}]}}:
             assert detail == "å" * 40_000
@@ -1171,7 +1171,7 @@ def test_a_run_cancelled_while_the_model_works_is_not_promoted() -> None:
     w = make()
 
     def cancel() -> None:
-        w.service.cancel(ADA, BOARD_ID, LOOP, "id-1")
+        w.service.cancel(ADA, BOARD_ID, loop_id=LOOP, run_id="id-1")
 
     w.provider.before = cancel
     start(w)
@@ -1239,28 +1239,28 @@ def test_an_active_run_of_another_purpose_does_not_block() -> None:
 
 def test_cancel_closes_an_open_run_and_answers_a_finished_one_unchanged() -> None:
     w = make(runs=[run_row("run-0", status="queued"), run_row("run-1", status="completed")])
-    cancelled = w.service.cancel(ADA, BOARD_ID, LOOP, "run-0")
+    cancelled = w.service.cancel(ADA, BOARD_ID, loop_id=LOOP, run_id="run-0")
     assert (cancelled["status"], cancelled["finished_at"]) == ("cancelled", STAMP)
     assert w.run("run-0").status == "cancelled"
     finished = w.run("run-1")
-    assert w.service.cancel(ADA, BOARD_ID, LOOP, "run-1")["status"] == "completed"
+    assert w.service.cancel(ADA, BOARD_ID, loop_id=LOOP, run_id="run-1")["status"] == "completed"
     assert w.run("run-1") is finished
     with pytest.raises(NotFound):
-        w.service.cancel(ADA, BOARD_ID, OTHER, "run-0")
+        w.service.cancel(ADA, BOARD_ID, loop_id=OTHER, run_id="run-0")
 
 
 @pytest.mark.parametrize("status", ["queued", "running"])
 def test_retry_is_refused_while_the_run_is_active(status: str) -> None:
     w = make(runs=[run_row("run-0", status=status)])
     with pytest.raises(Conflict) as refused:
-        w.service.retry(ADA, BOARD_ID, LOOP, "run-0")
+        w.service.retry(ADA, BOARD_ID, loop_id=LOOP, run_id="run-0")
     assert refused.value.code == "generation_in_progress"
     assert list(w.state.generation_runs) == ["run-0"]
 
 
 def test_retry_starts_a_fresh_run_with_the_same_purpose_and_agent() -> None:
     w = make(runs=[run_row("run-0", status="failed", agent_id="beta")])
-    result, replayed = w.service.retry(ADA, BOARD_ID, LOOP, "run-0")
+    result, replayed = w.service.retry(ADA, BOARD_ID, loop_id=LOOP, run_id="run-0")
     assert (result["id"], result["purpose"], result["agent_id"], replayed) == (
         "id-1",
         "analysis",
@@ -1296,16 +1296,18 @@ def test_runs_are_listed_newest_first_and_read_only_within_their_loop() -> None:
             run_row("elsewhere", status="completed", loop_id=OTHER),
         ]
     )
-    listed = w.service.list_runs(BOARD_ID, LOOP)
+    listed = w.service.list_runs(BOARD_ID, loop_id=LOOP)
     assert [entry["id"] for entry in listed] == ["new", "mid", "old"]
     assert all(set(entry) == RUN_KEYS for entry in listed)
-    assert [entry["id"] for entry in w.service.list_runs(BOARD_ID, LOOP, limit=1)] == ["new"]
-    assert w.service.get(BOARD_ID, OTHER, "elsewhere")["loop_id"] == OTHER
+    assert [entry["id"] for entry in w.service.list_runs(BOARD_ID, loop_id=LOOP, limit=1)] == [
+        "new"
+    ]
+    assert w.service.get(BOARD_ID, loop_id=OTHER, run_id="elsewhere")["loop_id"] == OTHER
     with pytest.raises(NotFound) as missing:
-        w.service.get(BOARD_ID, LOOP, "elsewhere")
+        w.service.get(BOARD_ID, loop_id=LOOP, run_id="elsewhere")
     assert missing.value.message == "Generation run not found"
     with pytest.raises(NotFound) as no_loop:
-        w.service.get(BOARD_ID, "loop-x", "old")
+        w.service.get(BOARD_ID, loop_id="loop-x", run_id="old")
     assert no_loop.value.code == "loop_not_found"
 
 
@@ -1354,7 +1356,7 @@ def test_a_repository_snapshot_reaches_the_model_but_its_paths_stay_in_the_run()
     assert run.input_hash != captured["context_hash"]
     assert run.status == "completed"
     # The answer names each repository and its commit, never a path or a content.
-    entry = w.service.get(BOARD_ID, LOOP, "id-1")
+    entry = w.service.get(BOARD_ID, loop_id=LOOP, run_id="id-1")
     assert entry["source_revisions"] == {
         **SOURCES,
         "repositories": [
@@ -1400,7 +1402,7 @@ def test_the_manifest_reaches_the_model_but_never_the_runs_sources_or_its_answer
     (recorded,) = json.loads(run.source_revisions_json)["repositories"]
     assert "manifest" not in recorded and "manifest_omitted" not in recorded
     assert recorded["files"] == ["src/app.py"]
-    answer = json.dumps(w.service.get(BOARD_ID, LOOP, "id-1"))
+    answer = json.dumps(w.service.get(BOARD_ID, loop_id=LOOP, run_id="id-1"))
     assert "manifest" not in answer and "Onboarding.md" not in answer and "src/app.py" not in answer
 
 
@@ -1503,7 +1505,7 @@ def test_the_run_names_each_repositorys_budget_and_what_it_used() -> None:
     assert isinstance(entry, dict)
     w = make(repositories=[{**entry, "budget_chars": 1_000}])
     start(w)
-    sources = w.service.get(BOARD_ID, LOOP, "id-1")["source_revisions"]
+    sources = w.service.get(BOARD_ID, loop_id=LOOP, run_id="id-1")["source_revisions"]
     assert isinstance(sources, dict)
     assert sources["repositories"] == [
         {
@@ -1549,7 +1551,7 @@ def test_a_mirrored_repository_says_how_it_was_read_and_that_its_mirror_was_stal
     # The run's own record keeps the file paths beside it; the answer names the repository only.
     recorded = json.loads(w.run().source_revisions_json)["repositories"]
     assert recorded == [{**named, "files": ["src/app.py"]}]
-    sources = w.service.get(BOARD_ID, LOOP, "id-1")["source_revisions"]
+    sources = w.service.get(BOARD_ID, loop_id=LOOP, run_id="id-1")["source_revisions"]
     assert isinstance(sources, dict)
     assert sources["repositories"] == [named]
 
@@ -1646,7 +1648,7 @@ def submit_analysis(w: World) -> DocumentsView:
     candidate = CandidateSubmission(
         kind="analysis", analysis=AnalysisPayload.model_validate(ANALYSIS)
     )
-    return w.service.documents.submit_candidate(ADA, BOARD_ID, LOOP, candidate)
+    return w.service.documents.submit_candidate(ADA, BOARD_ID, loop_id=LOOP, payload=candidate)
 
 
 def test_the_brief_is_written_for_people_and_stored_as_the_human_view() -> None:
@@ -1831,7 +1833,7 @@ def test_without_an_agent_the_rendered_view_stays_and_the_skip_is_logged(
 def test_a_view_already_being_written_is_not_started_twice() -> None:
     w = make(runs=[run_row("busy", status="running", purpose="analysis_human")])
     with_technical_analysis(w)
-    started = w.service.start_human_view(ADA, BOARD_ID, LOOP)
+    started = w.service.start_human_view(ADA, BOARD_ID, loop_id=LOOP)
     assert started == {"status": "skipped", "run_id": None, "reason": "generation_in_progress"}
     assert list(w.state.generation_runs) == ["busy"]
 

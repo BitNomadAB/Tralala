@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from ..core.context import ActorContext
 from ..db.generated.board import DiscussionOutcomesRow, DiscussionRoundsRow, DiscussionRunsRow
@@ -28,13 +29,19 @@ from .global_roles import FAILED_REASONS, PARTLY_FAILED
 from .orchestrator_round import Failure, RoundOutcome
 from .runs_views import ACTIVE_RUN_STATUSES, require_run
 
+# The statuses a round or a decision ends a run with, or leaves it paused in.
+type RunEnding = Literal[
+    "completed", "paused", "stopped", "failed", "budget_exhausted", "no_progress"
+]
 
-def classify(run: DiscussionRunsRow, outcome: RoundOutcome) -> tuple[str, str | None]:
+
+def classify(run: DiscussionRunsRow, outcome: RoundOutcome) -> tuple[RunEnding, str | None]:
     """How a round ends the run, if it does: the run status and the reason. A participant that
     could not answer fails the run after its round (``participant_failed``), so whoever started
     it hears of it, while the other participants' answers stand."""
-    if outcome["interrupted"] in {"stopped", "paused"}:
-        return str(outcome["interrupted"]), str(outcome["interrupted"])
+    interrupted = outcome["interrupted"]
+    if interrupted == "stopped" or interrupted == "paused":
+        return interrupted, interrupted
     if outcome["answers"] == 0 and len(outcome["failures"]) >= outcome["participants"]:
         return "failed", "all_participants_failed"
     if outcome["failures"]:
@@ -75,6 +82,16 @@ def time_exhausted(run: DiscussionRunsRow) -> bool:
     return run.elapsed_ms > budget * 1000
 
 
+def ended_before_round(run: DiscussionRunsRow) -> tuple[RunEnding, str] | None:
+    """How the run ends before its next round, if it does: its rounds are all answered, or its
+    time is spent."""
+    if run.rounds_completed >= run.rounds_requested:
+        return "completed", "rounds_completed"
+    if time_exhausted(run):
+        return "budget_exhausted", "time_budget"
+    return None
+
+
 def started_by(run: DiscussionRunsRow) -> ActorContext:
     return ActorContext(
         actor_id=run.started_by_actor_id,
@@ -87,6 +104,7 @@ def started_by(run: DiscussionRunsRow) -> ActorContext:
 def record_event(  # noqa: PLR0913 - passes EventService.record its keywords, with the actor
     events: EventService | None,
     repos: BoardRepositories,
+    *,
     discussion_id: str,
     type: str,
     payload: Mapping[str, object],
@@ -184,7 +202,9 @@ def record_round(
 def _round_standing(repos: BoardRepositories, finished: FinishedRound) -> _RoundStanding:
     discussion_id, run = finished.discussion_id, finished.run
     outcome = finished.outcome
-    live = require_run(repos, discussion_id, run.id).status in ACTIVE_RUN_STATUSES
+    live = require_run(
+        repos, discussion_id=discussion_id, run_id=run.id
+    ).status in ACTIVE_RUN_STATUSES
     proposed = live and outcome["unanimous"]
     thread = repos.threads.get(discussion_id)
     thread_status = "consensus_proposed" if outcome["unanimous"] else "discussing"
@@ -256,9 +276,9 @@ def _round_events(
     round_event = record_event(
         events,
         repos,
-        discussion_id,
-        ROUND_COMPLETED,
-        {
+        discussion_id=discussion_id,
+        type=ROUND_COMPLETED,
+        payload={
             "run_id": run.id,
             "round_number": outcome["round_number"],
             "status": status,
@@ -274,9 +294,9 @@ def _round_events(
         record_event(
             events,
             repos,
-            discussion_id,
-            STATUS_CHANGED,
-            {
+            discussion_id=discussion_id,
+            type=STATUS_CHANGED,
+            payload={
                 "status": standing.thread_status,
                 "run_state": "running",
                 "run_id": run.id,
@@ -290,9 +310,9 @@ def _round_events(
         record_event(
             events,
             repos,
-            discussion_id,
-            CONSENSUS_PROPOSED,
-            {"run_id": run.id, "round_number": outcome["round_number"]},
+            discussion_id=discussion_id,
+            type=CONSENSUS_PROPOSED,
+            payload={"run_id": run.id, "round_number": outcome["round_number"]},
         )
         if standing.proposed
         else None
@@ -329,11 +349,11 @@ def _log_round(
 
 def finish_run(  # noqa: PLR0913 - the ending RunService decided, and what it writes with
     repos: BoardRepositories,
+    *,
     discussion_id: str,
     run_id: str,
-    status: str,
+    status: RunEnding,
     reason: str | None,
-    *,
     now: str,
     new_id: Callable[[], str],
     events: EventService | None,
@@ -349,7 +369,7 @@ def finish_run(  # noqa: PLR0913 - the ending RunService decided, and what it wr
     # round was still being answered, and nobody would be running it. Any other ending ends the
     # run, also one that was paused after the round's last look at it: an agreement, a failed
     # participant or a used-up budget is not undone by a pause that came too late to stop it.
-    run = require_run(repos, discussion_id, run_id)
+    run = require_run(repos, discussion_id=discussion_id, run_id=run_id)
     if status == "paused":
         if run.status != "paused":
             return ()
@@ -357,15 +377,15 @@ def finish_run(  # noqa: PLR0913 - the ending RunService decided, and what it wr
         if run.status not in ACTIVE_RUN_STATUSES:
             return ()
         repos.runs.end(run_id, status=status, reason=reason, now=now, error=error)
-        run = require_run(repos, discussion_id, run_id)
+        run = require_run(repos, discussion_id=discussion_id, run_id=run_id)
     run_state = run_states.get(run.status, "idle")
     repos.threads.set_run_state(discussion_id, run_state, now=now)
     finished_event = record_event(
         events,
         repos,
-        discussion_id,
-        RUN_FINISHED,
-        {
+        discussion_id=discussion_id,
+        type=RUN_FINISHED,
+        payload={
             "run_id": run_id,
             "run_status": run.status,
             "stop_reason": run.stop_reason,
@@ -379,9 +399,9 @@ def finish_run(  # noqa: PLR0913 - the ending RunService decided, and what it wr
     status_event = record_event(
         events,
         repos,
-        discussion_id,
-        STATUS_CHANGED,
-        {
+        discussion_id=discussion_id,
+        type=STATUS_CHANGED,
+        payload={
             "run_state": run_state,
             "run_id": run_id,
             "status": thread.status if thread is not None else None,
@@ -422,9 +442,9 @@ def fail_run(
         failed_event = record_event(
             events,
             repos,
-            discussion_id,
-            RUN_FINISHED,
-            {
+            discussion_id=discussion_id,
+            type=RUN_FINISHED,
+            payload={
                 "run_id": run_id,
                 "run_status": "failed",
                 "stop_reason": "error",

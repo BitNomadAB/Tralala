@@ -277,7 +277,7 @@ class LoopWorkInstructionService:
         self._clock = clock
         self._new_id = new_id
 
-    def read(self, actor: ActorContext, board_id: str, loop_id: str) -> WorkInstructionView:
+    def read(self, actor: ActorContext, board_id: str, *, loop_id: str) -> WorkInstructionView:
         actor.require("loops:read")
         self.boards.require_row(board_id)
         with self.store.reader(board_id) as repos:
@@ -287,9 +287,9 @@ class LoopWorkInstructionService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         mode: str,
-        *,
         name: str | None = None,
         text: str | None = None,
     ) -> WorkInstructionView:

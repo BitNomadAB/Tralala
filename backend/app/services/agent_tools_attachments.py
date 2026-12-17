@@ -37,7 +37,7 @@ class AttachmentReading(Protocol):
     def attachment(self) -> AttachmentService: ...
 
 
-def download_path(board_id: str, attachment_id: str) -> str:
+def download_path(board_id: str, *, attachment_id: str) -> str:
     """The REST route that answers a file's bytes, for the same key."""
     return f"/api/v1/boards/{board_id}/attachments/{attachment_id}/download"
 
@@ -49,7 +49,9 @@ def list_attachments(
     board_id = required_text(args, "board_id")
     card_id = required_text(args, "card_id")
     rows = [
-        attachment_summary(entry) for entry in services.attachment.for_ticket(board_id, card_id)
+        attachment_summary(entry) for entry in services.attachment.for_ticket(
+            board_id, card_id=card_id
+        )
     ]
     return {
         "board_id": board_id,
@@ -61,7 +63,7 @@ def list_attachments(
             if not rows
             else (
                 "Read a file whose text is true with read_attachment; any other file is fetched "
-                f"over GET {download_path(board_id, '{id}')} with the same key."
+                f"over GET {download_path(board_id, attachment_id='{id}')} with the same key."
             )
         ),
     }
@@ -73,10 +75,10 @@ def read_attachment(
     actor.require("cards:read")
     board_id = required_text(args, "board_id")
     attachment_id = required_text(args, "attachment_id")
-    entry = services.attachment.get(board_id, attachment_id)
+    entry = services.attachment.get(board_id, attachment_id=attachment_id)
     answer: ToolResult = {"attachment": attachment_summary(entry), "card_id": entry["card_id"]}
     if not is_text(entry):
-        download = download_path(board_id, entry["id"])
+        download = download_path(board_id, attachment_id=entry["id"])
         return answer | {
             "download": download,
             "next_step": (
@@ -85,7 +87,7 @@ def read_attachment(
             ),
         }
     start = whole_number(args, "start_line", default=1, maximum=MAX_START_LINE)
-    _, content = services.attachment.read_text(board_id, entry["id"])
+    _, content = services.attachment.read_text(board_id, attachment_id=entry["id"])
     page = text_page(content, start)
     rest = page["continue_from"]
     return (

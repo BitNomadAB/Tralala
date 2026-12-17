@@ -58,7 +58,7 @@ def get_loop(
     request: Request,
 ) -> dict[str, object]:
     ctx.actor.require("loops:read")
-    return ok(request, ctx.services.loop.get(board_id, loop_id))
+    return ok(request, ctx.services.loop.get(board_id, loop_id=loop_id))
 
 
 @router.patch("/boards/{board_id}/loops/{loop_id}", response_model=Envelope[LoopOut])
@@ -69,7 +69,9 @@ def update_loop(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(request, ctx.services.loop.update(ctx.actor, board_id, loop_id, payload))
+    return ok(
+        request, ctx.services.loop.update(ctx.actor, board_id, loop_id=loop_id, payload=payload)
+    )
 
 
 @router.post("/boards/{board_id}/loops/{loop_id}/cancel", response_model=Envelope[LoopOut])
@@ -80,7 +82,9 @@ def cancel_loop(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(request, ctx.services.loop.cancel(ctx.actor, board_id, loop_id, payload))
+    return ok(
+        request, ctx.services.loop.cancel(ctx.actor, board_id, loop_id=loop_id, payload=payload)
+    )
 
 
 @router.post("/boards/{board_id}/loops/{loop_id}/archive", response_model=Envelope[LoopOut])
@@ -90,6 +94,6 @@ def archive_loop(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(request, ctx.services.loop.archive(ctx.actor, board_id, loop_id))
+    return ok(request, ctx.services.loop.archive(ctx.actor, board_id, loop_id=loop_id))
 
 __all__ = ["router"]

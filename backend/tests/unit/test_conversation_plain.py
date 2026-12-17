@@ -138,11 +138,17 @@ def test_discussion_service_enforces_for_you_for_keys_and_allows_single_text_for
 
     # Human reply needs only plain content; human editing goal clears stale AI human_goal.
     replied = w.discussions.add_message(
-        HUMAN, BOARD_ID, thread_id, DiscussionMessageCreate(content="Sounds good to me.")
+        HUMAN,
+        BOARD_ID,
+        discussion_id=thread_id,
+        payload=DiscussionMessageCreate(content="Sounds good to me."),
     )
     assert replied["human_goal"] is not None
     edited = w.discussions.edit(
-        HUMAN, BOARD_ID, thread_id, DiscussionUpdate(goal="Let us keep it simple.")
+        HUMAN,
+        BOARD_ID,
+        discussion_id=thread_id,
+        payload=DiscussionUpdate(goal="Let us keep it simple."),
     )
     assert edited["goal"] == "Let us keep it simple."
     assert edited["human_goal"] is None
@@ -178,21 +184,25 @@ def test_comment_and_loop_note_services_enforce_for_you_for_keys_only() -> None:
     sw = subresource_world()
     sw.registry.actors["key-1"] = actor_row("key-1", type_="agent", name="Key One")
     with pytest.raises(ValidationFailure) as missing_comment:
-        sw.comments.create(AI_KEY, BOARD_ID, "c1", CommentCreate(content="Updated app/main.py"))
+        sw.comments.create(
+            AI_KEY, BOARD_ID, card_id="c1", payload=CommentCreate(content="Updated app/main.py")
+        )
     assert missing_comment.value.code == FOR_YOU_REQUIRED
     with pytest.raises(ValidationFailure) as bad_comment:
         sw.comments.create(
             AI_KEY,
             BOARD_ID,
-            "c1",
-            CommentCreate(content="Updated app/main.py", human_content="Fixed `app/main.py`."),
+            card_id="c1",
+            payload=CommentCreate(
+                content="Updated app/main.py", human_content="Fixed `app/main.py`."
+            ),
         )
     assert bad_comment.value.code == FOR_YOU_INVALID
     saved = sw.comments.create(
         AI_KEY,
         BOARD_ID,
-        "c1",
-        CommentCreate(
+        card_id="c1",
+        payload=CommentCreate(
             content="Updated app/main.py and tests.",
             human_content="Updated the startup setup and added tests.",
         ),
@@ -200,25 +210,28 @@ def test_comment_and_loop_note_services_enforce_for_you_for_keys_only() -> None:
     assert saved["human_content"] == "Updated the startup setup and added tests."
     # Human editing the AI comment clears stale human_content so the human edit shows.
     human_edit = sw.comments.update(
-        HUMAN, BOARD_ID, saved["id"], CommentCreate(content="Human clarification.")
+        HUMAN,
+        BOARD_ID,
+        comment_id=saved["id"],
+        payload=CommentCreate(content="Human clarification."),
     )
     assert human_edit["content"] == "Human clarification."
     assert human_edit["human_content"] is None
 
     nw = note_world()
     with pytest.raises(ValidationFailure) as missing_note:
-        nw.loop_notes.add(AI_KEY, BOARD_ID, LOOP, "Baseline: commit abc123")
+        nw.loop_notes.add(AI_KEY, BOARD_ID, loop_id=LOOP, content="Baseline: commit abc123")
     assert missing_note.value.code == FOR_YOU_REQUIRED
     note, _ = nw.loop_notes.add(
         AI_KEY,
         BOARD_ID,
-        LOOP,
-        "Baseline: commit abc123 on feat/example",
+        loop_id=LOOP,
+        content="Baseline: commit abc123 on feat/example",
         human_content="Recorded the starting point before changes begin.",
     )
     assert note["human_content"] == "Recorded the starting point before changes begin."
     # Human note requires only content and keeps human_content as None.
-    human_note, _ = nw.loop_notes.add(HUMAN, BOARD_ID, LOOP, "Release looks ready.")
+    human_note, _ = nw.loop_notes.add(HUMAN, BOARD_ID, loop_id=LOOP, content="Release looks ready.")
     assert human_note["human_content"] is None
 
 

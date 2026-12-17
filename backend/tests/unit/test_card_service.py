@@ -602,9 +602,10 @@ def test_a_planned_loops_stage_does_not_follow_its_manual_tickets(settings: Sett
         HUMAN, BOARD_ID, loop_id=LOOP, payload=CardCreate(list_id="todo", title="Extra")
     )
     w.service.bulk_create(
-        HUMAN, BOARD_ID, loop_id=LOOP, payload=BulkCardCreate(
-            cards=[CardCreate(list_id="todo", title="More")]
-        )
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        payload=BulkCardCreate(cards=[CardCreate(list_id="todo", title="More")]),
     )
     w.service.archive(HUMAN, BOARD_ID, loop_id=LOOP, card_id=str(entry["id"]))
     w.service.restore(HUMAN, BOARD_ID, loop_id=LOOP, card_id=str(entry["id"]))
@@ -779,9 +780,11 @@ def test_the_approved_work_definition_is_not_edited_through_a_card(settings: Set
         assert refused.value.code == "plan_change_required"
         assert refused.value.details == {"field": field, "ticket_key": "K-1"}
     w.service.update(
-        HUMAN, BOARD_ID, loop_id=LOOP, card_id="t", payload=CardUpdate(
-            version=1, title="Card t", priority="low"
-        )
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id="t",
+        payload=CardUpdate(version=1, title="Card t", priority="low"),
     )
     assert w.card("t").priority == "low"
 
@@ -1067,9 +1070,11 @@ def test_a_disabled_or_unknown_assignee_is_refused(
     put(w, card_row("c", "todo", LOOP))
     with pytest.raises(ValidationFailure) as refused:
         w.service.update(
-            HUMAN, BOARD_ID, loop_id=LOOP, card_id="c", payload=CardUpdate(
-                version=1, assignee_actor_id=assignee
-            )
+            HUMAN,
+            BOARD_ID,
+            loop_id=LOOP,
+            card_id="c",
+            payload=CardUpdate(version=1, assignee_actor_id=assignee),
         )
     assert (refused.value.message, refused.value.details) == (
         message,
@@ -1087,9 +1092,11 @@ def test_a_move_places_the_card_and_renumbers_when_no_gap_is_left(settings: Sett
     put(w, card_row("b", "todo", LOOP).__replace__(position=2))
     put(w, card_row("m", "doing", LOOP))
     entry = w.service.move(
-        HUMAN, BOARD_ID, loop_id=LOOP, card_id="m", payload=CardMove(
-            version=1, list_id="todo", position=1
-        )
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id="m",
+        payload=CardMove(version=1, list_id="todo", position=1),
     )
     positions = {card.id: (card.list_id, card.position) for card in w.state.cards.values()}
     assert positions == {"a": ("todo", 1024), "b": ("todo", 2048), "m": ("todo", 1536)}
@@ -1131,17 +1138,21 @@ def test_a_move_stays_inside_its_loop_and_checks_the_version(settings: Settings)
     put(w, card_row("c", "todo", LOOP))
     with pytest.raises(Conflict) as other:
         w.service.move(
-            HUMAN, BOARD_ID, loop_id=LOOP, card_id="c", payload=CardMove(
-                version=1, list_id="elsewhere", position=0
-            )
+            HUMAN,
+            BOARD_ID,
+            loop_id=LOOP,
+            card_id="c",
+            payload=CardMove(version=1, list_id="elsewhere", position=0),
         )
     assert (other.value.code, other.value.details) == ("loop_mismatch", {"target_loop_id": OTHER})
     for list_id in ("shelf", "missing"):
         with pytest.raises(ValidationFailure):
             w.service.move(
-                HUMAN, BOARD_ID, loop_id=LOOP, card_id="c", payload=CardMove(
-                    version=1, list_id=list_id, position=0
-                )
+                HUMAN,
+                BOARD_ID,
+                loop_id=LOOP,
+                card_id="c",
+                payload=CardMove(version=1, list_id=list_id, position=0),
             )
     with pytest.raises(VersionConflict):
         w.service.move(

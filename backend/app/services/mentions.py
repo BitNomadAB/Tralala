@@ -146,10 +146,10 @@ class MentionService:
             failed = repos.mention_jobs.fail_running(now=now)
             queued = repos.mention_jobs.queued_ids()
         for job_id in queued:
-            self._submit(board_id, job_id)
+            self._submit(board_id, job_id=job_id)
         return failed + len(queued)
 
-    def list(self, board_id: str, card_id: str) -> list[MentionJobEntry]:
+    def list(self, board_id: str, *, card_id: str) -> list[MentionJobEntry]:
         self.board_service.require_row(board_id)
         with self.store.reader(board_id) as repos:
             if repos.cards.get(card_id) is None:
@@ -157,7 +157,7 @@ class MentionService:
             jobs = repos.mention_jobs.for_card(card_id)
         return [serialize_job(job) for job in jobs]
 
-    def _read(self, board_id: str, card_id: str, job_id: str) -> CommentMentionJobsRow:
+    def _read(self, board_id: str, *, card_id: str, job_id: str) -> CommentMentionJobsRow:
         with self.store.reader(board_id) as repos:
             job = repos.mention_jobs.get(job_id)
         if job is None or job.card_id != card_id:
@@ -168,6 +168,7 @@ class MentionService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         card_id: str,
         comment_id: str,
         content: str,
@@ -230,11 +231,11 @@ class MentionService:
                     now,
                 )
         for job_id in created:
-            self._submit(board_id, job_id)
+            self._submit(board_id, job_id=job_id)
         return created
 
     def retry(
-        self, actor: ActorContext, board_id: str, card_id: str, job_id: str
+        self, actor: ActorContext, board_id: str, *, card_id: str, job_id: str
     ) -> MentionJobEntry:
         actor.require("comments:write")
         self.board_service.ensure_active(board_id)
@@ -260,28 +261,28 @@ class MentionService:
                 {"job_id": job_id, "agent_id": job.agent_id},
                 now,
             )
-        self._submit(board_id, job_id)
-        return serialize_job(self._read(board_id, card_id, job_id))
+        self._submit(board_id, job_id=job_id)
+        return serialize_job(self._read(board_id, card_id=card_id, job_id=job_id))
 
-    def _submit(self, board_id: str, job_id: str) -> None:
+    def _submit(self, board_id: str, *, job_id: str) -> None:
         if not self._background:
-            self._worker(board_id, job_id)
+            self._worker(board_id, job_id=job_id)
             return
         with self._executor_lock:
             executor = self._executor
         if executor is None:
             return
-        executor.submit(carry_request_id(self._worker), board_id, job_id)
+        executor.submit(carry_request_id(self._worker), board_id, job_id=job_id)
 
-    def _worker(self, board_id: str, job_id: str) -> None:
+    def _worker(self, board_id: str, *, job_id: str) -> None:
         try:
-            self._execute(board_id, job_id)
+            self._execute(board_id, job_id=job_id)
         except Exception as exc:  # noqa: BLE001 - a crashed worker must never take the process down
             logger.error(
                 "mention_job_crashed",
                 extra={"job_id": job_id, "error_type": type(exc).__name__},
             )
-            self._fail(board_id, job_id, WORKER_CRASHED)
+            self._fail(board_id, job_id=job_id, error=WORKER_CRASHED)
 
     def _job_lock(self, job_id: str) -> Lock:
         with self._job_locks_guard:
@@ -291,21 +292,21 @@ class MentionService:
                 self._job_locks[job_id] = lock
             return lock
 
-    def _execute(self, board_id: str, job_id: str) -> None:
+    def _execute(self, board_id: str, *, job_id: str) -> None:
         with self._job_lock(job_id):
-            job = self._claim(board_id, job_id)
+            job = self._claim(board_id, job_id=job_id)
             if job is None:
                 return
             with self.registry.reader() as registry:
                 agent = registry.agents.get(job.agent_id)
             if agent is None or not agent.enabled:
-                self._fail(board_id, job_id, AGENT_MISSING)
+                self._fail(board_id, job_id=job_id, error=AGENT_MISSING)
                 return
             started = self._monotonic()
             with self.store.reader(board_id) as repos:
                 messages = self._messages(repos, job, board_id)
             if messages is None:
-                self._fail(board_id, job_id, COMMENT_DELETED)
+                self._fail(board_id, job_id=job_id, error=COMMENT_DELETED)
                 return
             result = self._call_agent(
                 self.settings,
@@ -315,11 +316,13 @@ class MentionService:
             )
             duration_ms = int((self._monotonic() - started) * 1000)
             if not result.get("ok"):
-                self._fail(board_id, job_id, str(result.get("error")), duration_ms=duration_ms)
+                self._fail(
+                    board_id, job_id=job_id, error=str(result.get("error")), duration_ms=duration_ms
+                )
                 return
             answer = comment_answer(result.get("text"))
             if answer is None:
-                self._fail(board_id, job_id, EMPTY_ANSWER, duration_ms=duration_ms)
+                self._fail(board_id, job_id=job_id, error=EMPTY_ANSWER, duration_ms=duration_ms)
                 return
             model = result.get("model")
             self._complete(
@@ -331,7 +334,7 @@ class MentionService:
                 model=model if isinstance(model, str) else None,
             )
 
-    def _claim(self, board_id: str, job_id: str) -> CommentMentionJobsRow | None:
+    def _claim(self, board_id: str, *, job_id: str) -> CommentMentionJobsRow | None:
         now = iso_utc(self._clock())
         with self.store.writer(board_id) as repos:
             job = repos.mention_jobs.get(job_id)
@@ -423,7 +426,7 @@ class MentionService:
             )
         self._publish(board_id, event)
 
-    def _fail(self, board_id: str, job_id: str, error: str, *, duration_ms: int = 0) -> None:
+    def _fail(self, board_id: str, *, job_id: str, error: str, duration_ms: int = 0) -> None:
         """Fail the job with the class of ``error`` (``reader_kind``): the job's row, its activity
         entry and its ``agent_failed`` event carry the class, and the call's own error goes to the
         server's log alone (:data:`MENTION_FAILED`)."""

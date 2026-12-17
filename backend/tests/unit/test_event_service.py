@@ -107,7 +107,7 @@ def test_replay_answers_events_after_a_sequence_number_in_order_and_limited() ->
     with store.writer(BOARD_ID) as repos:
         for n in range(5):
             service.record(repos, discussion_id=THREAD, type=MESSAGE_CREATED, payload={"n": n})
-    replayed = service.replay(BOARD_ID, THREAD, after=2, limit=2, reader=ADA)
+    replayed = service.replay(BOARD_ID, discussion_id=THREAD, after=2, limit=2, reader=ADA)
     assert [event["seq"] for event in replayed] == [3, 4]
     assert [event["payload"] for event in replayed] == [{"n": 2}, {"n": 3}]
     assert list(replayed[0]) == [
@@ -128,14 +128,14 @@ def test_replay_of_a_ticket_reads_only_that_tickets_events() -> None:
     with store.writer(BOARD_ID) as repos:
         service.record_card(repos, card_id=CARD, type=MESSAGE_CREATED)
         service.record(repos, discussion_id=THREAD, type=MESSAGE_CREATED)
-    assert [event.get("card_id") for event in service.replay_card(BOARD_ID, CARD)] == [CARD]
+    assert [event.get("card_id") for event in service.replay_card(BOARD_ID, card_id=CARD)] == [CARD]
 
 
 def test_a_tickets_event_keeps_the_order_of_a_threads_with_its_own_scope() -> None:
     service, _, store, _ = make()
     with store.writer(BOARD_ID) as repos:
         live = service.record_card(repos, card_id=CARD, type=MESSAGE_CREATED, payload={"n": 1})
-    (replayed,) = service.replay_card(BOARD_ID, CARD)
+    (replayed,) = service.replay_card(BOARD_ID, card_id=CARD)
     assert list(live) == [
         "seq",
         "id",
@@ -171,17 +171,17 @@ def test_an_event_names_one_scope_beside_the_fields_every_event_has() -> None:
 def test_replay_checks_the_board_row_and_the_scope() -> None:
     service, _, _, checks = make()
     with pytest.raises(NotFound):
-        service.replay(BOARD_ID, "missing", reader=ADA)
+        service.replay(BOARD_ID, discussion_id="missing", reader=ADA)
     with pytest.raises(NotFound):
-        service.replay_card(BOARD_ID, "missing")
+        service.replay_card(BOARD_ID, card_id="missing")
     assert checks.calls == [("require_row", BOARD_ID), ("require_row", BOARD_ID)]
 
 
 def test_publish_reaches_only_the_subscribers_of_that_thread() -> None:
     service, _, store, _ = make()
-    listening = service.subscribe(BOARD_ID, THREAD)
-    other = service.subscribe(BOARD_ID, "thread-2")
-    ticket = service.subscribe_card(BOARD_ID, CARD)
+    listening = service.subscribe(BOARD_ID, discussion_id=THREAD)
+    other = service.subscribe(BOARD_ID, discussion_id="thread-2")
+    ticket = service.subscribe_card(BOARD_ID, card_id=CARD)
     with store.writer(BOARD_ID) as repos:
         event = service.record(repos, discussion_id=THREAD, type=MESSAGE_CREATED)
     service.publish(BOARD_ID, event)
@@ -192,18 +192,18 @@ def test_publish_reaches_only_the_subscribers_of_that_thread() -> None:
 
 def test_publish_reaches_subscribers_whatever_spelling_of_the_board_id_either_used() -> None:
     service, _, store, _ = make()
-    thread = service.subscribe(BOARD_ID.upper(), THREAD)
-    ticket = service.subscribe_card(BOARD_ID, CARD)
+    thread = service.subscribe(BOARD_ID.upper(), discussion_id=THREAD)
+    ticket = service.subscribe_card(BOARD_ID, card_id=CARD)
     with store.writer(BOARD_ID) as repos:
         message = service.record(repos, discussion_id=THREAD, type=MESSAGE_CREATED)
         mention = service.record_card(repos, card_id=CARD, type=AGENT_STARTED)
     service.publish(BOARD_ID, message)
     service.publish(BOARD_ID.upper(), mention)
     assert (thread.get_nowait(), ticket.get_nowait()) == (message, mention)
-    assert service.subscriber_count(BOARD_ID, THREAD) == 1
-    service.unsubscribe(BOARD_ID, THREAD, thread)
-    service.unsubscribe_card(BOARD_ID.upper(), CARD, ticket)
-    assert service.subscriber_count(BOARD_ID.upper(), THREAD) == 0
+    assert service.subscriber_count(BOARD_ID, discussion_id=THREAD) == 1
+    service.unsubscribe(BOARD_ID, discussion_id=THREAD, target=thread)
+    service.unsubscribe_card(BOARD_ID.upper(), card_id=CARD, target=ticket)
+    assert service.subscriber_count(BOARD_ID.upper(), discussion_id=THREAD) == 0
 
 
 def numbered(seq: int) -> Event:
@@ -223,7 +223,7 @@ def numbered(seq: int) -> Event:
 
 def test_a_full_subscriber_drops_its_oldest_event_for_the_newest() -> None:
     service, _, _, _ = make()
-    listening = service.subscribe(BOARD_ID, THREAD)
+    listening = service.subscribe(BOARD_ID, discussion_id=THREAD)
     for n in range(SUBSCRIBER_QUEUE_SIZE + 1):
         service.publish(BOARD_ID, numbered(n))
     first = listening.get_nowait()
@@ -233,11 +233,11 @@ def test_a_full_subscriber_drops_its_oldest_event_for_the_newest() -> None:
 
 def test_unsubscribe_forgets_the_subscriber_and_the_empty_scope() -> None:
     service, _, _, _ = make()
-    listening = service.subscribe(BOARD_ID, THREAD)
-    assert service.subscriber_count(BOARD_ID, THREAD) == 1
-    service.unsubscribe(BOARD_ID, THREAD, listening)
-    assert service.subscriber_count(BOARD_ID, THREAD) == 0
-    service.unsubscribe(BOARD_ID, THREAD, listening)
+    listening = service.subscribe(BOARD_ID, discussion_id=THREAD)
+    assert service.subscriber_count(BOARD_ID, discussion_id=THREAD) == 1
+    service.unsubscribe(BOARD_ID, discussion_id=THREAD, target=listening)
+    assert service.subscriber_count(BOARD_ID, discussion_id=THREAD) == 0
+    service.unsubscribe(BOARD_ID, discussion_id=THREAD, target=listening)
 
 
 def test_serialize_event_parses_the_payload_and_tolerates_a_broken_one() -> None:

@@ -111,17 +111,17 @@ def recent_runs(
 ACTIVE_RUN_STATUSES = ("running", "paused")
 
 
-def require_run(repos: BoardRepositories, discussion_id: str, run_id: str) -> DiscussionRunsRow:
+def require_run(repos: BoardRepositories, *, discussion_id: str, run_id: str) -> DiscussionRunsRow:
     run = repos.runs.get(run_id)
     if run is None or run.discussion_id != discussion_id:
         raise NotFound("Discussion run not found")
     return run
 
 
-def run_summary(repos: BoardRepositories, discussion_id: str, run_id: str) -> RunSummary:
+def run_summary(repos: BoardRepositories, *, discussion_id: str, run_id: str) -> RunSummary:
     """Where the run stands after a command on it, as the thread and the run stand in ``repos``."""
     thread = repos.threads.get(discussion_id)
-    run = require_run(repos, discussion_id, run_id)
+    run = require_run(repos, discussion_id=discussion_id, run_id=run_id)
     last_round = repos.rounds.last_for_run(run_id)
     latest: dict[str, dict[str, object]] = {}
     for vote in repos.votes.newest_first(discussion_id):

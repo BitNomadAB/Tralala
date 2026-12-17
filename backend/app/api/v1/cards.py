@@ -177,9 +177,9 @@ def get_card(
     card = ctx.services.card.get(board_id, loop_id=loop_id, card_id=card_id)
     requested = {part.strip() for part in (include or "").split(",") if part.strip()}
     if "checklists" in requested:
-        card["checklists"] = ctx.services.checklist.list(board_id, card_id)
+        card["checklists"] = ctx.services.checklist.list(board_id, card_id=card_id)
     if "comments" in requested:
-        card["comments"] = ctx.services.comment.list(board_id, card_id)
+        card["comments"] = ctx.services.comment.list(board_id, card_id=card_id)
     return ok(request, card)
 
 
@@ -323,7 +323,7 @@ def list_comments(
 ) -> dict[str, object]:
     ctx.actor.require("cards:read")
     ctx.services.card.require_membership(board_id, loop_id=loop_id, card_id=card_id)
-    return ok(request, ctx.services.comment.list(board_id, card_id))
+    return ok(request, ctx.services.comment.list(board_id, card_id=card_id))
 
 
 @router.post(
@@ -343,7 +343,7 @@ def add_comment(
     """A comment; with an ``Idempotency-Key`` the same key and text answer the first one."""
     ctx.services.card.require_membership(board_id, loop_id=loop_id, card_id=card_id)
     comment, replayed = ctx.services.comment.create_once(
-        ctx.actor, board_id, card_id, payload, idempotency_key=key
+        ctx.actor, board_id, card_id=card_id, payload=payload, idempotency_key=key
     )
     if replayed:
         request.state.replayed = True
@@ -362,7 +362,7 @@ def list_mentions(
 ) -> dict[str, object]:
     ctx.actor.require("cards:read")
     ctx.services.card.require_membership(board_id, loop_id=loop_id, card_id=card_id)
-    return ok(request, ctx.services.mention.list(board_id, card_id))
+    return ok(request, ctx.services.mention.list(board_id, card_id=card_id))
 
 
 @router.post(
@@ -379,7 +379,9 @@ def retry_mention(
     request: Request,
 ) -> dict[str, object]:
     ctx.services.card.require_membership(board_id, loop_id=loop_id, card_id=card_id)
-    return ok(request, ctx.services.mention.retry(ctx.actor, board_id, card_id, job_id))
+    return ok(
+        request, ctx.services.mention.retry(ctx.actor, board_id, card_id=card_id, job_id=job_id)
+    )
 
 
 @router.get(
@@ -396,7 +398,7 @@ def card_event_history(
 ) -> dict[str, object]:
     ctx.actor.require("cards:read")
     ctx.services.card.require_membership(board_id, loop_id=loop_id, card_id=card_id)
-    items = ctx.services.event.replay_card(board_id, card_id, after=after, limit=limit)
+    items = ctx.services.event.replay_card(board_id, card_id=card_id, after=after, limit=limit)
     return ok(request, {"items": items, "total": len(items)})
 
 
@@ -422,7 +424,7 @@ def card_event_stream(
     ctx.actor.require("cards:read")
     ctx.services.card.require_membership(board_id, loop_id=loop_id, card_id=card_id)
     events = ctx.services.event
-    events.ensure_card(board_id, card_id)
+    events.ensure_card(board_id, card_id=card_id)
     header_id = request.headers.get("last-event-id", "").strip()
     if header_id.isdigit():
         after = max(after, int(header_id))
@@ -430,9 +432,11 @@ def card_event_stream(
         event_stream(
             request,
             after=after,
-            subscribe=lambda: events.subscribe_card(board_id, card_id),
-            unsubscribe=lambda listener: events.unsubscribe_card(board_id, card_id, listener),
-            replay=lambda: events.replay_card(board_id, card_id, after=after),
+            subscribe=lambda: events.subscribe_card(board_id, card_id=card_id),
+            unsubscribe=lambda listener: events.unsubscribe_card(
+                board_id, card_id=card_id, target=listener
+            ),
+            replay=lambda: events.replay_card(board_id, card_id=card_id, after=after),
         ),
         media_type="text/event-stream",
         headers=STREAM_HEADERS,
@@ -449,7 +453,7 @@ def list_checklists(
 ) -> dict[str, object]:
     ctx.actor.require("cards:read")
     ctx.services.card.require_membership(board_id, loop_id=loop_id, card_id=card_id)
-    return ok(request, ctx.services.checklist.list(board_id, card_id))
+    return ok(request, ctx.services.checklist.list(board_id, card_id=card_id))
 
 
 @router.post(
@@ -466,7 +470,10 @@ def create_checklist(
     request: Request,
 ) -> dict[str, object]:
     ctx.services.card.require_membership(board_id, loop_id=loop_id, card_id=card_id)
-    return ok(request, ctx.services.checklist.create(ctx.actor, board_id, card_id, payload))
+    return ok(
+        request,
+        ctx.services.checklist.create(ctx.actor, board_id, card_id=card_id, payload=payload),
+    )
 
 
 __all__ = ["router"]

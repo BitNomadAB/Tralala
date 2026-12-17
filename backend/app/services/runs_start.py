@@ -122,16 +122,16 @@ def write_start(
     started_event = record_event(
         events,
         repos,
-        discussion_id,
-        RUN_STARTED,
-        {
+        discussion_id=discussion_id,
+        type=RUN_STARTED,
+        payload={
             "run_id": run_id,
             "rounds_requested": requested,
             "autonomous": bool(autonomous),
             "token_budget": token_budget,
             "time_budget_seconds": time_budget_seconds,
         },
-        actor,
+        actor=actor,
     )
     log_run_activity(
         repos,

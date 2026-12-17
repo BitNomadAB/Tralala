@@ -105,7 +105,7 @@ def test_a_later_approval_never_rewrites_what_an_earlier_run_was_given() -> None
     first = service.write(PERSON, BOARD_ID, GUIDANCE)["written"]
     start(w)
     proposal = service.write(KEY, BOARD_ID, "Use decimals.")["written"]
-    service.approve(PERSON, BOARD_ID, proposal["id"])
+    service.approve(PERSON, BOARD_ID, revision_id=proposal["id"])
     kept = captured(w, "id-1")
     material = kept["reference_material"]
     assert isinstance(material, dict)
@@ -160,7 +160,9 @@ def test_a_mention_prompt_holds_no_material(tmp_path: Path) -> None:
     )
     comment(w, "c-1", "@Alpha what now?")
     w.calls.answers = [ok("Next.")]
-    w.service.queue(MENTION_ADA, BOARD_ID, CARD, "c-1", "@Alpha what now?")
+    w.service.queue(
+        MENTION_ADA, BOARD_ID, card_id=CARD, comment_id="c-1", content="@Alpha what now?"
+    )
     (prompt,) = w.calls.prompts
     assert GUIDANCE not in prompt
     assert MATERIAL_HEADER not in prompt

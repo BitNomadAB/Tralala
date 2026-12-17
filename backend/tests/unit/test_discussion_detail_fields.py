@@ -45,7 +45,7 @@ def _participants(entry: Mapping[str, object]) -> list[Mapping[str, object]]:
 @pytest.mark.parametrize("reader", [MEMBER, KEY], ids=["member", "key"])
 def test_a_thread_detail_never_carries_a_participants_role_text(reader: ActorContext) -> None:
     w = world("alpha", "beta")
-    detail = w.discussions.get(BOARD_ID, THREAD, reader=reader)
+    detail = w.discussions.get(BOARD_ID, discussion_id=THREAD, reader=reader)
     participants = _participants(detail)
     assert len(participants) == 2
     for participant in participants:
@@ -72,7 +72,7 @@ def test_a_participant_model_drops_an_undeclared_field() -> None:
 
 
 def test_a_thread_model_answers_only_what_it_declares() -> None:
-    detail = world("alpha").discussions.get(BOARD_ID, THREAD, reader=MEMBER)
+    detail = world("alpha").discussions.get(BOARD_ID, discussion_id=THREAD, reader=MEMBER)
     answered = DiscussionOut.model_validate({**detail, "undeclared": "kept out"}).model_dump()
     assert "undeclared" not in answered
     assert set(answered) == set(DiscussionOut.model_fields)

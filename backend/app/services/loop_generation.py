@@ -191,7 +191,7 @@ class LoopGenerationService:
     def _now(self) -> str:
         return iso_utc(self._clock())
 
-    def _run_row(self, board_id: str, loop_id: str, run_id: str) -> LoopGenerationRunsRow:
+    def _run_row(self, board_id: str, *, loop_id: str, run_id: str) -> LoopGenerationRunsRow:
         with self.store.reader(board_id) as repos:
             require_loop(repos, loop_id)
             row = repos.generation_runs.get_in_loop(loop_id, run_id)
@@ -199,11 +199,11 @@ class LoopGenerationService:
             raise NotFound("Generation run not found")
         return row
 
-    def get(self, board_id: str, loop_id: str, run_id: str) -> GenerationRunEntry:
-        return serialize_run(self._run_row(board_id, loop_id, run_id))
+    def get(self, board_id: str, *, loop_id: str, run_id: str) -> GenerationRunEntry:
+        return serialize_run(self._run_row(board_id, loop_id=loop_id, run_id=run_id))
 
     def list_runs(
-        self, board_id: str, loop_id: str, *, limit: int = 20
+        self, board_id: str, *, loop_id: str, limit: int = 20
     ) -> list[GenerationRunEntry]:
         with self.store.reader(board_id) as repos:
             require_loop(repos, loop_id)
@@ -211,14 +211,14 @@ class LoopGenerationService:
         return [serialize_run(row) for row in records]
 
     def _resolve_agent(
-        self, agent_id: str | None, board_id: str, loop_id: str, purpose: str
+        self, agent_id: str | None, board_id: str, *, loop_id: str, purpose: str
     ) -> AgentsRow:
         """Explicit choice, then the Loop's stored preference, then a board agent."""
         return resolve_agent(
             agent_id,
             board_id,
-            loop_id,
-            AGENT_PURPOSE.get(purpose, purpose),
+            loop_id=loop_id,
+            purpose=AGENT_PURPOSE.get(purpose, purpose),
             store=self.registry,
             loop_agents=self.loop_agents,
         )
@@ -227,16 +227,18 @@ class LoopGenerationService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         request: GenerationRequest,
-        *,
         idempotency_key: str | None = None,
     ) -> tuple[Mapping[str, object], bool]:
         actor.require("loops:generate")
-        return self._start(actor, board_id, loop_id, request, idempotency_key=idempotency_key)
+        return self._start(
+            actor, board_id, loop_id=loop_id, request=request, idempotency_key=idempotency_key
+        )
 
     def start_human_view(
-        self, actor: ActorContext, board_id: str, loop_id: str, kind: str = "analysis"
+        self, actor: ActorContext, board_id: str, *, loop_id: str, kind: str = "analysis"
     ) -> HumanViewStart:
         """After a new technical analysis or RoadMap (``kind``), have the Loop's analysis or
         RoadMap agent write its brief for people.
@@ -248,7 +250,7 @@ class LoopGenerationService:
             purpose="roadmap_human" if kind == "roadmap" else "analysis_human"
         )
         try:
-            run, _ = self._start(actor, board_id, loop_id, request)
+            run, _ = self._start(actor, board_id, loop_id=loop_id, request=request)
         except ApiError as exc:
             logger.info(
                 "human_view_skipped",
@@ -261,11 +263,11 @@ class LoopGenerationService:
             )
             return {"status": "skipped", "run_id": None, "reason": exc.code}
         # Inline (a unit test) the run has already ended; read where it stands now.
-        current = self.get(board_id, loop_id, str(run["id"]))
+        current = self.get(board_id, loop_id=loop_id, run_id=str(run["id"]))
         return {"status": str(current["status"]), "run_id": str(current["id"])}
 
     def instructions(
-        self, actor: ActorContext, board_id: str, loop_id: str, purpose: str
+        self, actor: ActorContext, board_id: str, *, loop_id: str, purpose: str
     ) -> WritingInstructions:
         """The instructions a board agent works under for ``purpose`` in this Loop, word for word:
         the role of the agent a run would use with the purpose's rules and schema, composed as a
@@ -297,7 +299,9 @@ class LoopGenerationService:
             )
         brief = BRIEF_PURPOSES.get(purpose)
         try:
-            agent: AgentsRow | None = self._resolve_agent(None, board_id, loop_id, purpose)
+            agent: AgentsRow | None = self._resolve_agent(
+                None, board_id, loop_id=loop_id, purpose=purpose
+            )
         except ServiceUnavailable:
             agent = None
         who: InstructionAgent | None = None
@@ -340,6 +344,7 @@ class LoopGenerationService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         purpose: str,
         given: str | None,
@@ -347,7 +352,9 @@ class LoopGenerationService:
         """A worker's document for ``purpose`` is written to the current instructions: the id it
         hands in is the one ``instructions`` answers now, or it is refused
         (``check_instructions``). Answers that id."""
-        current = self.instructions(actor, board_id, loop_id, purpose)["instructions_id"]
+        current = self.instructions(actor, board_id, loop_id=loop_id, purpose=purpose)[
+            "instructions_id"
+        ]
         check_instructions(current, given, purpose)
         return current
 
@@ -355,9 +362,9 @@ class LoopGenerationService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         request: GenerationRequest,
-        *,
         idempotency_key: str | None = None,
     ) -> tuple[Mapping[str, object], bool]:
         self.board_service.ensure_active(board_id)
@@ -369,7 +376,9 @@ class LoopGenerationService:
                 "payload": request.model_dump(),
             }
         )
-        agent = self._resolve_agent(request.agent_id, board_id, loop_id, request.purpose)
+        agent = self._resolve_agent(
+            request.agent_id, board_id, loop_id=loop_id, purpose=request.purpose
+        )
         run_id = self._new_id()
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
@@ -419,30 +428,32 @@ class LoopGenerationService:
                     now=self._clock(),
                     ttl_seconds=self.idempotency_ttl_seconds,
                 )
-        self._submit(board_id, loop_id, run_id)
+        self._submit(board_id, loop_id=loop_id, run_id=run_id)
         return result, False
 
-    def _submit(self, board_id: str, loop_id: str, run_id: str) -> None:
+    def _submit(self, board_id: str, *, loop_id: str, run_id: str) -> None:
         if self._executor is None:
-            self._run(board_id, loop_id, run_id)
+            self._run(board_id, loop_id=loop_id, run_id=run_id)
             return
-        future = self._executor.submit(carry_request_id(self._run), board_id, loop_id, run_id)
+        future = self._executor.submit(
+            carry_request_id(self._run), board_id, loop_id=loop_id, run_id=run_id
+        )
         self._futures.add(future)
         future.add_done_callback(self._futures.discard)
 
     def retry(
-        self, actor: ActorContext, board_id: str, loop_id: str, run_id: str
+        self, actor: ActorContext, board_id: str, *, loop_id: str, run_id: str
     ) -> tuple[Mapping[str, object], bool]:
-        existing = self._run_row(board_id, loop_id, run_id)
+        existing = self._run_row(board_id, loop_id=loop_id, run_id=run_id)
         if existing.status in {"queued", "running"}:
             raise Conflict("The run is still active", code="generation_in_progress")
         request = GenerationRequest.model_validate(
             {"purpose": existing.purpose, "agent_id": existing.agent_id}
         )
-        return self.start(actor, board_id, loop_id, request)
+        return self.start(actor, board_id, loop_id=loop_id, request=request)
 
     def cancel(
-        self, actor: ActorContext, board_id: str, loop_id: str, run_id: str
+        self, actor: ActorContext, board_id: str, *, loop_id: str, run_id: str
     ) -> GenerationRunEntry:
         actor.require("loops:generate")
         self.board_service.ensure_active(board_id)
@@ -491,9 +502,9 @@ class LoopGenerationService:
             monotonic=self._monotonic,
         )
 
-    def _run(self, board_id: str, loop_id: str, run_id: str) -> None:
+    def _run(self, board_id: str, *, loop_id: str, run_id: str) -> None:
         """Execute a queued run (``loop_generation_execute``); it never raises."""
-        execute_run(self._run_context(), board_id, loop_id, run_id)
+        execute_run(self._run_context(), board_id, loop_id=loop_id, run_id=run_id)
 
     def recover(self, board_id: str) -> int:
         """Interrupted runs are marked failed and retryable; they are never replayed blindly."""

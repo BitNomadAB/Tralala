@@ -128,7 +128,7 @@ def _answer(
     card: CardEntry,
     comment: CommentEntry | None,
 ) -> ToolResult:
-    loop = services.loop.get(board_id, card["loop_id"])
+    loop = services.loop.get(board_id, loop_id=card["loop_id"])
     answer: ToolResult = {
         "ticket": {
             "id": card["id"],
@@ -159,10 +159,10 @@ def awaiting_message(card: CardEntry) -> str:
 
 
 def _recent(
-    services: TicketCommenting, actor: ActorContext, board_id: str, card_id: str, content: str
+    services: TicketCommenting, actor: ActorContext, board_id: str, *, card_id: str, content: str
 ) -> CommentEntry | None:
     """The same comment by the same actor within the dedupe window: this call is a retry."""
-    for comment in services.comment.list(board_id, card_id):
+    for comment in services.comment.list(board_id, card_id=card_id):
         if (
             comment["actor_id"] == actor.actor_id
             and comment["content"] == content
@@ -212,7 +212,7 @@ def comment_ticket(
     for_you = required_text(args, "for_you")
     # Resolving the Ticket proves it belongs to this board before anything is written.
     services.card.locate(board_id, card_id=card_id)
-    existing = _recent(services, actor, board_id, card_id, for_ai)
+    existing = _recent(services, actor, board_id, card_id=card_id, content=for_ai)
     if existing is not None:
         return {
             "id": existing["id"],
@@ -224,7 +224,10 @@ def comment_ticket(
             "deduplicated": True,
         }
     created = services.comment.create(
-        actor, board_id, card_id, CommentCreate(content=for_ai, human_content=for_you)
+        actor,
+        board_id,
+        card_id=card_id,
+        payload=CommentCreate(content=for_ai, human_content=for_you),
     )
     return {
         "id": created["id"],
@@ -281,7 +284,7 @@ def _follow_up_origin(
     return services.card.get(board_id, loop_id=origin_loop, card_id=origin_id)
 
 
-def _loop_columns(services: TicketCreating, board_id: str, loop_id: str) -> list[ListEntry]:
+def _loop_columns(services: TicketCreating, board_id: str, *, loop_id: str) -> list[ListEntry]:
     """The Loop's columns; a new Ticket goes into the first one, and a Loop without any is
     refused."""
     columns = services.list.list(board_id, loop_id=loop_id)
@@ -329,14 +332,14 @@ def _created_answer(card: CardEntry, column: str) -> ToolResult:
 
 
 def _note_follow_up(
-    services: TicketCreating, actor: ActorContext, board_id: str, origin_id: str, note: str
+    services: TicketCreating, actor: ActorContext, board_id: str, *, origin_id: str, note: str
 ) -> CommentEntry:
     """The comment on the Ticket a follow-up came from that points at the new one."""
     return services.comment.create(
         actor,
         board_id,
-        origin_id,
-        CommentCreate(
+        card_id=origin_id,
+        payload=CommentCreate(
             content=note,
             human_content="A follow-up Ticket was created for this work.",
         ),
@@ -358,7 +361,7 @@ def create_ticket(
     origin = _follow_up_origin(services, board_id, origin_id)
     if origin is not None:
         description = f"Follow-up of {origin['ticket_key'] or origin['title']}: {description}"
-    columns = _loop_columns(services, board_id, loop_id)
+    columns = _loop_columns(services, board_id, loop_id=loop_id)
     work = _work_arguments(args)
     labels = _labels(args)
     face = _face_arguments(args)
@@ -388,9 +391,9 @@ def create_ticket(
     answer = _created_answer(card, columns[0]["name"])
     if origin is not None:
         note = f"Follow-up: {card['ticket_key'] or card['title']} - {card['title']}"
-        kept = _recent(services, actor, board_id, origin["id"], note)
+        kept = _recent(services, actor, board_id, card_id=origin["id"], content=note)
         if kept is None and not replayed:
-            kept = _note_follow_up(services, actor, board_id, origin["id"], note)
+            kept = _note_follow_up(services, actor, board_id, origin_id=origin["id"], note=note)
         answer["follow_up_of"] = {
             "id": origin["id"],
             "key": origin["ticket_key"],
@@ -412,18 +415,21 @@ def complete_ticket(
     for_you = required_text(args, "for_you")
     content = completion_comment(for_ai, _evidence(args))
     loop_id, _ = services.card.locate(board_id, card_id=card_id)
-    if services.loop.read_only(board_id, loop_id):
+    if services.loop.read_only(board_id, loop_id=loop_id):
         # Such a Loop takes a comment but no completion, so the summary is not kept either.
         raise Conflict(
             "This Loop is read-only", code="loop_read_only", details={"card_id": card_id}
         )
-    earlier = _recent(services, actor, board_id, card_id, content)
+    earlier = _recent(services, actor, board_id, card_id=card_id, content=content)
 
     def comment() -> CommentEntry:
         if earlier is not None:
             return earlier
         return services.comment.create(
-            actor, board_id, card_id, CommentCreate(content=content, human_content=for_you)
+            actor,
+            board_id,
+            card_id=card_id,
+            payload=CommentCreate(content=content, human_content=for_you),
         )
 
     for attempt in range(2):

@@ -362,9 +362,11 @@ def test_completing_the_ticket_again_resolves_its_open_return(settings: Settings
     send_back(w)
     assert w.state.returns[0].resolved_at is None
     w.cards.update(
-        HUMAN, BOARD_ID, loop_id=LOOP, card_id="c", payload=CardUpdate(
-            version=w.card("c").version, completed=True
-        )
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id="c",
+        payload=CardUpdate(version=w.card("c").version, completed=True),
     )
     assert w.state.returns[0].resolved_at == STAMP
     assert FakeBoardRepositories(w.state).returns.open_for("c") is None

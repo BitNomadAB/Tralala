@@ -54,7 +54,7 @@ class MentionQueue(Protocol):
     """Where a comment that mentions an agent asks for an answer (``MentionService``)."""
 
     def queue(
-        self, actor: ActorContext, board_id: str, card_id: str, comment_id: str, content: str
+        self, actor: ActorContext, board_id: str, *, card_id: str, comment_id: str, content: str
     ) -> object: ...
 
 
@@ -123,7 +123,7 @@ class CommentService(BoardParts):
             raise Forbidden("Agents may only modify their own comments")
         return comment, ensure_ticket_commentable(repos, comment.card_id)
 
-    def list(self, board_id: str, card_id: str) -> list[CommentEntry]:
+    def list(self, board_id: str, *, card_id: str) -> list[CommentEntry]:
         self.boards.require_row(board_id)
         with self.store.reader(board_id) as repos:
             comments = repos.comments.for_card(card_id)
@@ -131,9 +131,9 @@ class CommentService(BoardParts):
         return self._decorate(comments, loop)
 
     def create(
-        self, actor: ActorContext, board_id: str, card_id: str, payload: CommentCreate
+        self, actor: ActorContext, board_id: str, *, card_id: str, payload: CommentCreate
     ) -> CommentEntry:
-        return self.create_once(actor, board_id, card_id, payload)[0]
+        return self.create_once(actor, board_id, card_id=card_id, payload=payload)[0]
 
     def _installation_names(self) -> list[str]:
         with self.accounts.reader() as registry:
@@ -157,9 +157,9 @@ class CommentService(BoardParts):
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         card_id: str,
         payload: CommentCreate,
-        *,
         idempotency_key: str | None = None,
     ) -> tuple[CommentEntry, bool]:
         """The new comment and False, or, for a key this actor already wrote a comment with, that
@@ -217,7 +217,9 @@ class CommentService(BoardParts):
             return self._decorate([row], loop)[0], True
         if "@" in payload.content:
             try:
-                self.mentions.queue(actor, board_id, card_id, row.id, payload.content)
+                self.mentions.queue(
+                    actor, board_id, card_id=card_id, comment_id=row.id, content=payload.content
+                )
             except Exception:  # the comment is saved; mentions are best effort
                 logger.exception("comment_mentions_not_queued", extra={"comment_id": row.id})
         return self._decorate([row], loop)[0], False
@@ -273,7 +275,7 @@ class CommentService(BoardParts):
         return first
 
     def update(
-        self, actor: ActorContext, board_id: str, comment_id: str, payload: CommentCreate
+        self, actor: ActorContext, board_id: str, *, comment_id: str, payload: CommentCreate
     ) -> CommentEntry:
         actor.require("comments:write")
         board = self.boards.ensure_active(board_id)
@@ -308,7 +310,7 @@ class CommentService(BoardParts):
         )
         return self._decorate([edited], loop)[0]
 
-    def delete(self, actor: ActorContext, board_id: str, comment_id: str) -> None:
+    def delete(self, actor: ActorContext, board_id: str, *, comment_id: str) -> None:
         actor.require("comments:write")
         self.boards.ensure_active(board_id)
         with self.store.writer(board_id) as repos:

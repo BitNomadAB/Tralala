@@ -102,7 +102,7 @@ class BoardWorkService:
             if self._written.get(key) == now:
                 del self._written[key]
 
-    def record(self, actor_id: str, board_id: str) -> bool:
+    def record(self, *, actor_id: str, board_id: str) -> bool:
         """The key's actor worked with the board now; whether a row was written. Nothing is
         written within a minute of the pair's last write, for the global board or for a board
         the registry does not know. A failure to write raises, and the next call tries again."""

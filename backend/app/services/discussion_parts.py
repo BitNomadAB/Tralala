@@ -39,8 +39,8 @@ class RoundStarts(Protocol):
         self,
         actor: ActorContext,
         board_id: str,
-        discussion_id: str,
         *,
+        discussion_id: str,
         rounds: int | None = None,
         autonomous: bool = False,
         background: bool | None = None,
@@ -78,7 +78,7 @@ class DiscussionHost(Protocol):
     def new_id(self) -> Callable[[], str]: ...
 
     def get(
-        self, board_id: str, discussion_id: str, *, reader: ActorContext
+        self, board_id: str, *, discussion_id: str, reader: ActorContext
     ) -> DiscussionEntry: ...
 
     def write_reach(self, actor: ActorContext, board_id: str) -> BoardReach | None: ...

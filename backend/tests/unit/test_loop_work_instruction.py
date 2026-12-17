@@ -194,14 +194,14 @@ def test_a_checked_instruction_is_trimmed_and_a_breach_names_each_field_and_rule
 
 def test_a_loop_nobody_chose_for_reads_the_default_with_loops_read() -> None:
     service, _ = world()
-    assert service.read(KEY, BOARD_ID, LOOP) == DEFAULT_VIEW
+    assert service.read(KEY, BOARD_ID, loop_id=LOOP) == DEFAULT_VIEW
     with pytest.raises(Forbidden):
-        service.read(KEY.__replace__(scopes=frozenset()), BOARD_ID, LOOP)
+        service.read(KEY.__replace__(scopes=frozenset()), BOARD_ID, loop_id=LOOP)
 
 
 def test_a_person_chooses_each_mode_and_the_loop_holds_a_copy() -> None:
     service, state = world()
-    custom = service.write(ADA, BOARD_ID, LOOP, "custom", name=" Merge ", text=MERGE)
+    custom = service.write(ADA, BOARD_ID, loop_id=LOOP, mode="custom", name=" Merge ", text=MERGE)
     assert custom == {
         "mode": "custom",
         "name": "Merge",
@@ -214,8 +214,8 @@ def test_a_person_chooses_each_mode_and_the_loop_holds_a_copy() -> None:
     assert json.loads(stored) == {"mode": "custom", "name": "Merge", "text": MERGE}
     assert (state.loops[LOOP].version, state.loops[LOOP].updated_at) == (1, STAMP)
     # Another reader, a key among them, reads the text the Loop holds.
-    assert service.read(KEY, BOARD_ID, LOOP) == custom
-    temporary = service.write(ADA, BOARD_ID, LOOP, "temporary", text="Only a spike.")
+    assert service.read(KEY, BOARD_ID, loop_id=LOOP) == custom
+    temporary = service.write(ADA, BOARD_ID, loop_id=LOOP, mode="temporary", text="Only a spike.")
     assert temporary == {
         "mode": "temporary",
         "name": None,
@@ -223,7 +223,7 @@ def test_a_person_chooses_each_mode_and_the_loop_holds_a_copy() -> None:
         "is_default": False,
         "default_text": DEFAULT_WORK_INSTRUCTION,
     }
-    assert service.write(ADA, BOARD_ID, LOOP, "default") == DEFAULT_VIEW
+    assert service.write(ADA, BOARD_ID, loop_id=LOOP, mode="default") == DEFAULT_VIEW
     assert state.loops[LOOP].work_instruction_json is None
 
 
@@ -235,17 +235,19 @@ def test_the_answer_carries_the_default_text_whatever_the_loop_holds(
     mode: str, name: str | None, text: str | None
 ) -> None:
     service, _ = world()
-    written = service.write(ADA, BOARD_ID, LOOP, mode, name=name, text=text)
-    read = service.read(KEY, BOARD_ID, LOOP)
+    written = service.write(ADA, BOARD_ID, loop_id=LOOP, mode=mode, name=name, text=text)
+    read = service.read(KEY, BOARD_ID, loop_id=LOOP)
     assert written["default_text"] == read["default_text"] == DEFAULT_WORK_INSTRUCTION
     assert (written["mode"], read["mode"]) == (mode, mode)
     # Choosing what the Loop already holds answers the same view.
-    assert service.write(ADA, BOARD_ID, LOOP, mode, name=name, text=text) == written == read
+    assert service.write(
+        ADA, BOARD_ID, loop_id=LOOP, mode=mode, name=name, text=text
+    ) == written == read
 
 
 def test_the_activity_entry_names_the_mode_and_never_the_text() -> None:
     service, state = world()
-    service.write(ADA, BOARD_ID, LOOP, "custom", name="Merge", text=MERGE)
+    service.write(ADA, BOARD_ID, loop_id=LOOP, mode="custom", name="Merge", text=MERGE)
     (entry,) = state.activity
     assert (entry.action, entry.entity_type, entry.entity_id, entry.actor_id) == (
         "loop.work_instruction_changed",
@@ -257,10 +259,10 @@ def test_the_activity_entry_names_the_mode_and_never_the_text() -> None:
     assert MERGE not in entry.changes_json
     assert "Merge" not in entry.changes_json
     # The same choice again changes nothing, and neither does the default on a default Loop.
-    service.write(ADA, BOARD_ID, LOOP, "custom", name="Merge", text=MERGE)
+    service.write(ADA, BOARD_ID, loop_id=LOOP, mode="custom", name="Merge", text=MERGE)
     assert len(state.activity) == 1
     fresh, fresh_state = world()
-    fresh.write(ADA, BOARD_ID, LOOP, "default")
+    fresh.write(ADA, BOARD_ID, loop_id=LOOP, mode="default")
     assert fresh_state.activity == []
 
 
@@ -269,18 +271,25 @@ def test_a_person_chooses_at_every_stage_and_a_key_never_does(stage: str) -> Non
     service, state = world(loop_row(LOOP, stage=stage))
     for actor in (KEY, EDITOR):
         with pytest.raises(Forbidden) as refused:
-            service.write(actor, BOARD_ID, LOOP, "temporary", text="Push it.")
+            service.write(actor, BOARD_ID, loop_id=LOOP, mode="temporary", text="Push it.")
         assert refused.value.code == "human_action_required"
     assert state.loops[LOOP].work_instruction_json is None
-    assert service.write(ADA, BOARD_ID, LOOP, "temporary", text="Push it.")["mode"] == "temporary"
+    assert service.write(ADA, BOARD_ID, loop_id=LOOP, mode="temporary", text="Push it.")[
+        "mode"
+    ] == "temporary"
 
 
 def test_writing_needs_loops_write_a_writable_loop_and_a_valid_choice() -> None:
     service, state = world()
     with pytest.raises(Forbidden):
-        service.write(ADA.__replace__(scopes=frozenset({"loops:read"})), BOARD_ID, LOOP, "default")
+        service.write(
+            ADA.__replace__(scopes=frozenset({"loops:read"})),
+            BOARD_ID,
+            loop_id=LOOP,
+            mode="default",
+        )
     with pytest.raises(ValidationFailure) as invalid:
-        service.write(ADA, BOARD_ID, LOOP, "temporary", name="Merge", text="")
+        service.write(ADA, BOARD_ID, loop_id=LOOP, mode="temporary", name="Merge", text="")
     assert invalid.value.code == "work_instruction_invalid"
     assert fields(invalid.value) == [
         {"field": "name", "rule": "not_allowed"},
@@ -294,7 +303,7 @@ def test_writing_needs_loops_write_a_writable_loop_and_a_valid_choice() -> None:
     ):
         closed, closed_state = world(loop)
         with pytest.raises(Conflict) as read_only:
-            closed.write(ADA, BOARD_ID, LOOP, "temporary", text="Push it.")
+            closed.write(ADA, BOARD_ID, loop_id=LOOP, mode="temporary", text="Push it.")
         assert read_only.value.code == "loop_read_only"
         assert closed_state.loops[LOOP].work_instruction_json is None
 

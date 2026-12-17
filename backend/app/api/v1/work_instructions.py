@@ -32,7 +32,7 @@ def read_work_instruction(
     request: Request,
 ) -> dict[str, object]:
     """The Loop's work instruction; is_default while no person has chosen one."""
-    found = ctx.services.loop_work_instruction.read(ctx.actor, board_id, loop_id)
+    found = ctx.services.loop_work_instruction.read(ctx.actor, board_id, loop_id=loop_id)
     return ok(request, found)
 
 
@@ -46,7 +46,12 @@ def write_work_instruction(
 ) -> dict[str, object]:
     """A person's choice (403 human_action_required for a key, 422 work_instruction_invalid)."""
     written = ctx.services.loop_work_instruction.write(
-        ctx.actor, board_id, loop_id, payload.mode, name=payload.name, text=payload.text
+        ctx.actor,
+        board_id,
+        loop_id=loop_id,
+        mode=payload.mode,
+        name=payload.name,
+        text=payload.text,
     )
     return ok(request, written)
 
