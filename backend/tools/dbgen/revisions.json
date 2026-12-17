@@ -38,6 +38,7 @@
   "board/versions/0037_card_value_checks.py": "7cd9327637e9ebc9ac31195cee1ac52c22867b6c7842156fdf240c782b69c71f",
   "board/versions/0038_card_search_trigger_on_text.py": "d5c6feeeaa816673d19c7ec79aaac3283c5214b97f6f19cb91636460a1f7be67",
   "board/versions/0039_sealed_loop_history.py": "11e07115dc130aa7a2e9519d64d7a1f6a6d0b4b4d4cb4103936145eb38e4aac4",
+  "board/versions/0041_mention_job_model.py": "fd2eefc7edc955c64d71048bd36d64844af246d849c759ed4b28bf07ec95073a",
   "registry/versions/0001_registry_initial.py": "97bb1be20ac402091698e9fa083880e865d8457f60af6d24364190cf047349dd",
   "registry/versions/0002_board_migration_state.py": "58742ab632c3ef90ad6f9d79bae2997f4ec79fc6c7a012c5fef083c794de5fe9",
   "registry/versions/0003_board_templates.py": "3ca8f46800bf437a9457670d6fd22aa684ddd98a639ef18ec459b789d1139798",

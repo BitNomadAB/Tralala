@@ -5,7 +5,7 @@ Adds nullable ``model`` to ``comment_mention_jobs``: the model the provider name
 completed, and for every job completed before this revision, whose model nobody recorded.
 
 Revision ID: 0041_mention_job_model
-Revises: 0035_discussion_message_edits
+Revises: 0039_sealed_loop_history
 Create Date: 2026-12-16
 """
 
@@ -17,7 +17,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0041_mention_job_model"
-down_revision: str | None = "0035_discussion_message_edits"
+down_revision: str | None = "0039_sealed_loop_history"
 branch_labels: Sequence[str] | None = None
 depends_on: Sequence[str] | None = None
 
