@@ -5,10 +5,23 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Placeholder, SkeletonCard, SkeletonLine } from "@/components/ui/placeholder";
 import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
+import { describeError } from "@/lib/describeError";
 import { renderMarkdown } from "@/lib/markdown";
 import { keys } from "@/lib/queries";
 import type { HistoryDetail } from "@/lib/types";
 import { HistoryAskedDecisions } from "./HistoryAskedDecisions";
+import { snapshotDocuments, snapshotNotes } from "./historySnapshot";
+
+/** What the dialog says in place of a text the snapshot does not hold. */
+const UNREADABLE = "This text could not be read from the snapshot.";
+
+function SnapshotText({ content }: { content: string | null }) {
+  return content === null ? (
+    <p className="text-[var(--muted-foreground)]">{UNREADABLE}</p>
+  ) : (
+    renderMarkdown(content, { headingLevel: 3 })
+  );
+}
 
 /** What a record of a Loop closed without a plan says in place of a QA result: it had no QA. */
 export function ClosedWithoutPlan() {
@@ -30,13 +43,8 @@ export function HistoryRecordDialog({
     queryFn: () => api.getHistoryRecord(boardId, historyId),
   });
   const record: HistoryDetail | undefined = detail.data;
-  const documents = (
-    (record?.envelope.documents as { kind: string; content: string }[] | undefined) ?? []
-  ).filter((document) => document.content);
-  // A record from before the Loop notes existed has none.
-  const notes =
-    (record?.envelope.notes as
-      { id: string; author_name: string; content: string }[] | undefined) ?? [];
+  const documents = record ? snapshotDocuments(record.envelope) : [];
+  const notes = record ? snapshotNotes(record.envelope) : [];
 
   return (
     <Dialog open onOpenChange={(open) => (!open ? onClose() : undefined)}>
@@ -60,7 +68,14 @@ export function HistoryRecordDialog({
             <SkeletonCard />
           </Placeholder>
         ) : !record ? (
-          <p className="text-sm text-[var(--destructive)]">Record unavailable.</p>
+          <div className="flex flex-col items-start gap-3">
+            <p role="alert" className="text-sm text-[var(--destructive)]">
+              The record could not be read: {describeError(detail.error)}
+            </p>
+            <Button disabled={detail.isFetching} onClick={() => void detail.refetch()}>
+              Try again
+            </Button>
+          </div>
         ) : (
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)]">
@@ -88,7 +103,7 @@ export function HistoryRecordDialog({
                   tabIndex={0}
                   className="max-h-64 overflow-y-auto rounded-lg border border-[var(--border)] p-2 text-sm scrollbar-thin"
                 >
-                  {renderMarkdown(document.content, { headingLevel: 3 })}
+                  <SnapshotText content={document.content} />
                 </div>
               </section>
             ))}
@@ -109,7 +124,7 @@ export function HistoryRecordDialog({
                         <span className="text-xs text-[var(--muted-foreground)]">
                           {note.author_name}
                         </span>
-                        {renderMarkdown(note.content, { headingLevel: 3 })}
+                        <SnapshotText content={note.content} />
                       </li>
                     ))}
                   </ol>
