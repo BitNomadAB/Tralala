@@ -47,8 +47,6 @@ OVERSIZED: frozenset[str] = frozenset(
         "app/services/agent_tools_plan.py",
         "app/services/agent_tools_read.py",
         "app/services/agents.py",
-        "app/services/auth.py",
-        "app/services/auth_tokens.py",
         "app/services/boards.py",
         "app/services/cards.py",
         "app/services/connections.py",

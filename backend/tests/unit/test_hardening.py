@@ -26,7 +26,7 @@ from app.core.security import (
     resolve_secret_key,
     verify_password,
 )
-from app.services.auth import check_password
+from app.services.auth_passwords import check_password
 from app.services.idempotency import request_fingerprint
 
 PASSWORD = "correct horse battery staple"

@@ -32,7 +32,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from .core.config import Settings, get_settings
 from .core.errors import ApiError
 from .services import account_recovery
-from .services.auth import AdminRecovered
+from .services.auth_passwords import AdminRecovered
 
 # How the command ends: done, refused (no installation, no such administrator, a registry that
 # cannot be read or written), or not confirmed.

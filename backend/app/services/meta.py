@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping
 
 from ..core.context import ActorContext
 from .attachments import AttachmentRules
-from .auth_tokens import GrantVocabulary
+from .auth_tokens_scopes import GrantVocabulary
 
 
 def meta_data(

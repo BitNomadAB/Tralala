@@ -8,9 +8,10 @@ what it needs, hashes outside any transaction, and then writes in one writer, so
 touches several rows (disabling a person and everything they issued) commits as a whole.
 
 This module is the public import path. ``AuthService`` keeps the first start, the accounts and the
-enrolment invitations here, and delegates sign-in, sessions and appearance preferences
-(``auth_sessions``) and API tokens (``auth_tokens``) to the modules beside it, whose names it
-re-exports.
+enrolment invitations here, holds passwords to the policy in ``auth_passwords`` and reads the
+account list through ``auth_users``. It delegates sign-in, sessions and appearance preferences
+(``auth_sessions``) and API tokens (``auth_tokens`` and the ``auth_tokens_*`` modules) to the
+modules beside it, whose names it re-exports.
 """
 
 from __future__ import annotations
@@ -44,70 +45,25 @@ from ..repositories.data_files import BootstrapPasswordFile
 from ..repositories.errors import ConstraintViolationError
 from ..repositories.registry import RegistryRepositories, RegistryUnitOfWork
 from ..schemas.auth import CredentialCreate, CredentialScopeUpdate, PreferencesUpdate
-from . import auth_sessions, auth_tokens
+from . import (
+    auth_sessions,
+    auth_tokens,
+    auth_tokens_access,
+    auth_tokens_decisions,
+    auth_tokens_scopes,
+    auth_users,
+)
+from .auth_passwords import AdminRecovered, PasswordChanged, PasswordReset, check_password
 from .auth_sessions import SESSION_TOUCH_INTERVAL_SECONDS, Preferences, SignedInActor, SignIn
-from .auth_tokens import CredentialEntry, CredentialIssued, stored_scopes
-from .auth_tokens import token_scopes as _token_scopes
+from .auth_tokens import CredentialEntry, CredentialIssued
+from .auth_tokens_scopes import stored_scopes
+from .auth_tokens_scopes import token_scopes as _token_scopes
+from .auth_users import CreatedUser, UpdatedUser, UserEntry
 
 # The first administrator's warning keeps the logger operators have always seen it under.
 logger = logging.getLogger("tralala.registry")
 
-# Reused placeholder passwords and a few obvious choices; the length rule does most of the work.
-WEAK_PASSWORDS = frozenset(
-    {"admin", "password", "changeme", "change-me", "secret", "letmein", "qwerty", "12345678"}
-)
-
 _HOUR = 60 * 60
-
-
-class PasswordChanged(TypedDict):
-    changed: bool
-    revoked_sessions: int
-
-
-class PasswordReset(TypedDict):
-    id: str
-    revoked_sessions: int
-
-
-class AdminRecovered(TypedDict):
-    """The administrator whose password the server's command line replaced."""
-
-    id: str
-    name: str
-    revoked_sessions: int
-
-
-class UserEntry(TypedDict):
-    """A person in the administration list, with the agent access they hold."""
-
-    id: str
-    name: str
-    created_at: str
-    disabled_at: str | None
-    role: str
-    updated_at: str
-    disabled: bool
-    agent_access_count: int
-    agent_access_last_used_at: str | None
-
-
-class CreatedUser(TypedDict):
-    id: str
-    name: str
-    role: str
-    created_at: str
-    disabled: bool
-
-
-class UpdatedUser(TypedDict):
-    id: str
-    name: str
-    role: str
-    created_at: str
-    disabled: bool
-    agent_access_count: int
-    agent_access_last_used_at: str | None
 
 
 class InviteIssued(TypedDict):
@@ -118,21 +74,6 @@ class InviteIssued(TypedDict):
     token: str
     path: str
     expires_at: str
-
-
-def check_password(password: str, *, minimum_length: int, username: str | None = None) -> None:
-    """The password policy: at least eight characters (or the configured minimum, if higher),
-    not a well-known password and not the username."""
-    minimum = max(8, int(minimum_length))
-    if len(password) < minimum:
-        raise ValidationFailure(
-            f"Password must be at least {minimum} characters",
-            details={"minimum_length": minimum},
-        )
-    if password.strip().lower() in WEAK_PASSWORDS:
-        raise ValidationFailure("Choose a stronger password")
-    if username and password.strip().casefold() == username.strip().casefold():
-        raise ValidationFailure("Password must not be the username")
 
 
 class AuthService:
@@ -249,7 +190,7 @@ class AuthService:
         )
 
     def actor_from_token(self, token: str) -> ActorContext:
-        return auth_tokens.actor_from_token(self.store, token, stamp=self._stamp)
+        return auth_tokens_access.actor_from_token(self.store, token, stamp=self._stamp)
 
     def preferences(self, actor: ActorContext) -> Preferences:
         """Per-account appearance. Agents and tokens have no personal preferences."""
@@ -287,31 +228,10 @@ class AuthService:
         self._forget_bootstrap_password(actor.actor_id, user.actor.name)
         return {"changed": True, "revoked_sessions": revoked}
 
+
     def list_users(self, actor: ActorContext) -> list[UserEntry]:
         """Accounts with how many live agent accesses each one holds."""
-        actor.require("users:admin")
-        with self.store.reader() as repos:
-            counts = repos.credentials.owner_counts()
-            users = repos.users.all()
-        entries: list[UserEntry] = []
-        for user in users:
-            owned = counts.get(user.actor.id)
-            entries.append(
-                {
-                    "id": user.actor.id,
-                    "name": user.actor.name,
-                    "created_at": user.actor.created_at,
-                    "disabled_at": user.actor.disabled_at,
-                    "role": user.credentials.role,
-                    "updated_at": user.credentials.updated_at,
-                    "disabled": user.actor.disabled_at is not None,
-                    "agent_access_count": owned.live if owned is not None else 0,
-                    "agent_access_last_used_at": (
-                        owned.last_used_at if owned is not None else None
-                    ),
-                }
-            )
-        return entries
+        return auth_users.list_users(self.store, actor)
 
     def _add_user(
         self, repos: RegistryRepositories, *, name: str, password_hash: str, role: str
@@ -385,9 +305,9 @@ class AuthService:
                 repos.sessions.revoke_for_actor(user_id, now=now)
                 # A person's agent access is an extension of their account: disabling the account
                 # must stop every agent acting on its behalf, or the disable is only half a switch.
-                self._revoke_issued_by(repos, user_id, now=now)
+                auth_users.revoke_issued_by(repos, user_id, now=now)
             elif disabled is False:
-                self._enable(repos, current)
+                auth_users.enable_user(repos, current)
             updated = repos.users.get(user_id)
             owned = repos.credentials.owner_counts().get(user_id)
         if updated is None:
@@ -402,26 +322,6 @@ class AuthService:
             "agent_access_last_used_at": owned.last_used_at if owned is not None else None,
         }
 
-    @staticmethod
-    def _enable(repos: RegistryRepositories, user: User) -> None:
-        """Enable the account, unless its user name went to another enabled account meanwhile:
-        two enabled accounts of one name would make sign-in a matter of which row comes first."""
-        try:
-            repos.actors.enable(user.actor.id)
-        except ConstraintViolationError as exc:
-            raise Conflict(
-                "Another enabled user has this name. Disable that account first.",
-                code="user_name_taken",
-                details={"name": user.actor.name},
-            ) from exc
-
-    @staticmethod
-    def _revoke_issued_by(repos: RegistryRepositories, owner_id: str, *, now: str) -> None:
-        """Revoke every live token the person owns and disable the agent actors behind them."""
-        agents = repos.credentials.live_actor_ids(owner_id)
-        repos.credentials.revoke_by_owner(owner_id, now=now)
-        for agent_id in agents:
-            repos.actors.disable(agent_id, now=now)
 
     def reset_password(
         self, actor: ActorContext, user_id: str, new_password: str
@@ -581,33 +481,33 @@ class AuthService:
             self.store, self.settings, actor, owner_id=owner_id, now=self._stamp()
         )
 
-    def current_key(self, actor: ActorContext) -> auth_tokens.KeyIdentity | None:
+    def current_key(self, actor: ActorContext) -> auth_tokens_access.KeyIdentity | None:
         """The key this request authenticated with, for its holder; None for a session cookie."""
-        return auth_tokens.current_key(self.store, actor, now=self._clock())
+        return auth_tokens_access.current_key(self.store, actor, now=self._clock())
 
-    def editor_decisions(self, actor: ActorContext) -> auth_tokens.EditorDecisions:
+    def editor_decisions(self, actor: ActorContext) -> auth_tokens_decisions.EditorDecisions:
         """Whether this installation allows deciding in the editor and the key holds the right."""
-        return auth_tokens.editor_decisions(self.settings, actor)
+        return auth_tokens_decisions.editor_decisions(self.settings, actor)
 
     def editor_decision_actor(self, key: ActorContext) -> ActorContext:
         """The owner's context a decision in the editor is taken in, checked again now."""
-        return auth_tokens.editor_decision_actor(self.store, self.settings, key)
+        return auth_tokens_decisions.editor_decision_actor(self.store, self.settings, key)
 
     def fasttrack_decision_actor(self, key: ActorContext, *, workflow_mode: str) -> ActorContext:
         """The owner's context a chat-driven Fasttrack decision is taken in, checked against all
         three gates (installation setting, Fasttrack board, key right and active owner)."""
-        return auth_tokens.fasttrack_decision_actor(
+        return auth_tokens_decisions.fasttrack_decision_actor(
             self.store, self.settings, key, workflow_mode=workflow_mode
         )
 
     def still_stands(self, actor: ActorContext, scope: str) -> bool:
         """Whether the actor would be let in again now and hold the scope, as the registry is
         now: for work that goes on after the request that started it."""
-        return auth_tokens.still_stands(self.store, actor, scope, stamp=self._stamp)
+        return auth_tokens_access.still_stands(self.store, actor, scope, stamp=self._stamp)
 
-    def grant_vocabulary(self) -> auth_tokens.GrantVocabulary:
+    def grant_vocabulary(self) -> auth_tokens_scopes.GrantVocabulary:
         """The scope lists and the editor-decisions setting, as ``/meta`` publishes them."""
-        return auth_tokens.grant_vocabulary(self.settings)
+        return auth_tokens_scopes.grant_vocabulary(self.settings)
 
     def revoke_credential(self, actor: ActorContext, credential_id: str) -> bool:
         """Revoke the token and disable the agent actor it acted as."""
@@ -616,20 +516,13 @@ class AuthService:
 
 __all__ = [
     "SESSION_TOUCH_INTERVAL_SECONDS",
-    "WEAK_PASSWORDS",
     "AuthService",
-    "CreatedUser",
     "CredentialEntry",
     "CredentialIssued",
     "InviteIssued",
-    "PasswordChanged",
-    "PasswordReset",
     "Preferences",
     "SignIn",
     "SignedInActor",
-    "UpdatedUser",
-    "UserEntry",
     "_token_scopes",
-    "check_password",
     "stored_scopes",
 ]
