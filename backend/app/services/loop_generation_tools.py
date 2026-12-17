@@ -43,7 +43,13 @@ from .loop_generation_ask import (
     give_up,
     repair_round,
 )
-from .loop_generation_prompts import JsonObject, context_labels, parse_output, user_message
+from .loop_generation_prompts import (
+    DEFAULT_CONTEXT_CHARS,
+    JsonObject,
+    context_labels,
+    parse_output,
+    user_message,
+)
 from .loop_generation_runs import (
     MIRROR_FIELDS,
     Cancelled,
@@ -110,6 +116,13 @@ class ReadingLimits:
     tool_steps: int
     tool_result_chars: int
     time_budget_seconds: int = DEFAULT_TIME_BUDGET_SECONDS
+
+
+DEFAULT_READING_LIMITS = ReadingLimits(
+    context_chars=DEFAULT_CONTEXT_CHARS,
+    tool_steps=DEFAULT_TOOL_STEPS,
+    tool_result_chars=DEFAULT_TOOL_RESULT_CHARS,
+)
 
 
 def workspace_tools() -> list[ToolDefinition]:

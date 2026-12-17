@@ -29,8 +29,10 @@ from app.services.loop_generation_ask import repair_step
 from app.services.loop_generation_prompts import DEFAULT_CONTEXT_CHARS, REPOSITORY_TOOLS
 from app.services.loop_generation_runs import serialize_run
 from app.services.loop_generation_tools import (
+    DEFAULT_TOOL_RESULT_CHARS,
     NO_MORE_CALLS,
     SET_ASIDE_MARK,
+    ReadingLimits,
     conversation_chars,
     set_aside_oldest,
     workspace_tools,
@@ -273,9 +275,12 @@ def make(
         None,
         repositories,
         idempotency_ttl_seconds=3600,
-        context_chars=context_chars,
-        tool_steps=tool_steps,
-        time_budget_seconds=time_budget_seconds,
+        limits=ReadingLimits(
+            context_chars=context_chars,
+            tool_steps=tool_steps,
+            tool_result_chars=DEFAULT_TOOL_RESULT_CHARS,
+            time_budget_seconds=time_budget_seconds,
+        ),
         monotonic=monotonic,
         call_completion=provider,
         clock=lambda: MOMENT,

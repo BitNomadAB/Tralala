@@ -38,6 +38,7 @@ from app.services.loop_generation_instructions import LinkedRepositories
 from app.services.loop_generation_prompts import DEFAULT_CONTEXT_CHARS
 from app.services.loop_generation_report import MAX_EXCEPTION_TEXT
 from app.services.loop_generation_runs import MAX_OUTPUT_CHARS, stored_output
+from app.services.loop_generation_tools import DEFAULT_READING_LIMITS
 from app.services.loop_generation_trace import parse_steps
 from app.services.loop_links import LoopWorkflowLinks
 from app.services.loop_plans import LoopPlanService
@@ -497,7 +498,7 @@ def make(
         None if preferences is None else Preferences(dict(preferences)),
         None if repositories is None else snapshots,
         idempotency_ttl_seconds=3600,
-        context_chars=context_chars,
+        limits=DEFAULT_READING_LIMITS.__replace__(context_chars=context_chars),
         call_completion=provider,
         clock=clock,
         new_id=ids,

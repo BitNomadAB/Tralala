@@ -64,7 +64,6 @@ from .loop_generation_instructions import (
 )
 from .loop_generation_preconditions import LoopState, require_precondition
 from .loop_generation_prompts import (
-    DEFAULT_CONTEXT_CHARS,
     FENCE,
     MAX_FACE_EXAMPLES,
     MAX_OUTPUT_CHARS,
@@ -92,12 +91,7 @@ from .loop_generation_start import (
     queued_run_row,
     role_snapshot_json,
 )
-from .loop_generation_tools import (
-    DEFAULT_TIME_BUDGET_SECONDS,
-    DEFAULT_TOOL_RESULT_CHARS,
-    DEFAULT_TOOL_STEPS,
-    ReadingLimits,
-)
+from .loop_generation_tools import DEFAULT_READING_LIMITS, ReadingLimits
 from .loop_links import LoopWorkflowLinks
 from .loops import (
     document_slots,
@@ -151,10 +145,7 @@ class LoopGenerationService:
         snapshots: RepositorySnapshots | None = None,
         *,
         idempotency_ttl_seconds: int,
-        context_chars: int = DEFAULT_CONTEXT_CHARS,
-        tool_steps: int = DEFAULT_TOOL_STEPS,
-        tool_result_chars: int = DEFAULT_TOOL_RESULT_CHARS,
-        time_budget_seconds: int = DEFAULT_TIME_BUDGET_SECONDS,
+        limits: ReadingLimits = DEFAULT_READING_LIMITS,
         call_completion: CompletionCall = runtime.call_completion,
         clock: Clock = utc_moment,
         monotonic: Callable[[], float] = time.monotonic,
@@ -184,13 +175,7 @@ class LoopGenerationService:
         # model that reads the repositories through tools, the whole conversation, with the tool
         # calls one run answers, the characters of one tool answer and the wall-clock time the
         # reading may take (TRALALA_GENERATION_TIME_BUDGET_SECONDS, measured on ``monotonic``).
-        self.context_chars = context_chars
-        self.limits = ReadingLimits(
-            context_chars=context_chars,
-            tool_steps=tool_steps,
-            tool_result_chars=tool_result_chars,
-            time_budget_seconds=time_budget_seconds,
-        )
+        self.limits = limits
         self._call_completion = call_completion
         self._clock = clock
         self._monotonic = monotonic
