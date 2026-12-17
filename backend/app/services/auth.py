@@ -18,16 +18,16 @@ from __future__ import annotations
 import logging
 import secrets
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from functools import cached_property
 from pathlib import Path
 from typing import TypedDict
-from uuid import uuid4
 
 from ..core.config import Settings
 from ..core.context import ROLE_ADMIN, ROLES, ActorContext
-from ..core.dates import iso_utc
+from ..core.dates import iso_utc, utc_moment
 from ..core.errors import Conflict, Forbidden, NotFound, Unauthorized, ValidationFailure
+from ..core.identifiers import new_uuid
 from ..core.security import (
     BOOTSTRAP_PASSWORD_FILE_NAME,
     INSECURE_BOOTSTRAP_PASSWORDS,
@@ -135,14 +135,6 @@ def check_password(password: str, *, minimum_length: int, username: str | None =
         raise ValidationFailure("Password must not be the username")
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
-def _new_id() -> str:
-    return str(uuid4())
-
-
 class AuthService:
     def __init__(
         self,
@@ -150,8 +142,8 @@ class AuthService:
         store: RegistryUnitOfWork,
         *,
         bootstrap_password_file: BootstrapPasswordFile,
-        clock: Callable[[], datetime] = _now,
-        new_id: Callable[[], str] = _new_id,
+        clock: Callable[[], datetime] = utc_moment,
+        new_id: Callable[[], str] = new_uuid,
         password_hasher: Callable[[str], str] = hash_password,
         password_verifier: Callable[[str, str], bool] = verify_password,
     ) -> None:

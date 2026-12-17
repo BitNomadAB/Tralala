@@ -16,11 +16,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from threading import Lock
 from typing import Final, TypedDict
 
-from ..core.dates import iso_utc
+from ..core.dates import iso_utc, utc_moment
 from ..db.generated.registry import BoardWorkRow
 from ..repositories.registry import RegistryUnitOfWork
 
@@ -68,10 +68,6 @@ class BoardReach:
     worked: frozenset[str]
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
 class BoardWorkService:
     """Records and answers which key has worked with which board."""
 
@@ -80,7 +76,7 @@ class BoardWorkService:
         store: RegistryUnitOfWork,
         *,
         window_days: int = DEFAULT_WINDOW_DAYS,
-        clock: Callable[[], datetime] = _now,
+        clock: Callable[[], datetime] = utc_moment,
     ) -> None:
         self.store = store
         self.window_days = window_days

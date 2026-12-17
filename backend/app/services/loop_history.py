@@ -14,13 +14,13 @@ import hashlib
 import json
 from collections.abc import Callable, Mapping
 from typing import Protocol, TypedDict
-from uuid import uuid4
 
 from pydantic import JsonValue
 
 from ..core.context import ActorContext
 from ..core.dates import utcnow
 from ..core.errors import Conflict, NotFound
+from ..core.identifiers import new_uuid
 from ..db.generated.board import (
     IdempotencyRecordsRow,
     LoopHistoryArtifactsRow,
@@ -163,10 +163,6 @@ def _finalized(record: LoopHistoryRow) -> HistoryEntry:
     return dict(record_entry(record))
 
 
-def _new_id() -> str:
-    return str(uuid4())
-
-
 class LoopHistoryService:
     def __init__(
         self,
@@ -176,7 +172,7 @@ class LoopHistoryService:
         index: FullTextIndex,
         *,
         clock: Callable[[], str] = utcnow,
-        new_id: Callable[[], str] = _new_id,
+        new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.board_service = board_service
         self.store = store

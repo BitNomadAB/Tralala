@@ -37,7 +37,6 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Callable
 from typing import TypedDict
-from uuid import uuid4
 
 from ..core.context import ActorContext
 from ..core.dates import utcnow
@@ -48,6 +47,7 @@ from ..core.errors import (
     ValidationFailure,
     VersionConflict,
 )
+from ..core.identifiers import new_uuid
 from ..db.generated.board import BoardReferenceRevisionsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.board_reference import ReferenceStatus
@@ -199,10 +199,6 @@ def _person(actor: ActorContext) -> bool:
     return actor.is_user and actor.credential_id is None
 
 
-def _new_id() -> str:
-    return str(uuid4())
-
-
 class BoardReferenceService:
     def __init__(
         self,
@@ -210,7 +206,7 @@ class BoardReferenceService:
         store: BoardUnitOfWork,
         *,
         clock: Callable[[], str] = utcnow,
-        new_id: Callable[[], str] = _new_id,
+        new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.boards = boards
         self.store = store

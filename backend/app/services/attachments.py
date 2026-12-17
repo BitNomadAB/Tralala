@@ -16,15 +16,15 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import TypedDict
-from uuid import uuid4
 
 from ..core.config import Settings
 from ..core.context import ActorContext
-from ..core.dates import iso_utc
+from ..core.dates import iso_utc, utc_moment
 from ..core.errors import NotFound, ValidationFailure
+from ..core.identifiers import new_uuid
 from ..core.platform import remove_file, replace_file
 from ..db.generated.board import AttachmentsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
@@ -172,14 +172,6 @@ def attachment_path(files: AttachmentFiles, board_id: str, stored_filename: str)
     return directory / sanitize_filename(stored_filename)
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
-def _new_id() -> str:
-    return str(uuid4())
-
-
 class AttachmentService:
     def __init__(
         self,
@@ -188,8 +180,8 @@ class AttachmentService:
         store: BoardUnitOfWork,
         files: AttachmentFiles,
         *,
-        clock: Callable[[], datetime] = _now,
-        new_id: Callable[[], str] = _new_id,
+        clock: Callable[[], datetime] = utc_moment,
+        new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.settings = settings
         self.boards = boards

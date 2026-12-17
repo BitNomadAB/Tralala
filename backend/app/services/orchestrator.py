@@ -32,11 +32,11 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol, TypedDict
-from uuid import uuid4
 
 from ..core.build import BUILD_UNKNOWN
 from ..core.dates import utcnow
 from ..core.errors import NotFound
+from ..core.identifiers import new_uuid
 from ..db.generated.board import (
     DiscussionParticipantsRow,
     DiscussionRunsRow,
@@ -259,10 +259,6 @@ def is_unanimous(
     )
 
 
-def _new_id() -> str:
-    return str(uuid4())
-
-
 @dataclass(frozen=True, slots=True)
 class RoundPlace:
     """What a round is about and, on the global board, the overview and the roles' ids."""
@@ -365,7 +361,7 @@ class Orchestrator:
         *,
         call_completion: AnswerCall = runtime.call_completion,
         clock: Callable[[], str] = utcnow,
-        new_id: Callable[[], str] = _new_id,
+        new_id: Callable[[], str] = new_uuid,
         monotonic: Callable[[], float] = time.monotonic,
         overview: Callable[[], OrganisationOverview] | None = None,
         role_snapshot: Callable[[str], RoleSnapshot] | None = None,

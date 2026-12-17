@@ -21,14 +21,14 @@ import logging
 import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Protocol
-from uuid import uuid4
 
 from ..core.build import BUILD_UNKNOWN
 from ..core.context import ActorContext
-from ..core.dates import iso_utc
+from ..core.dates import iso_utc, utc_moment
 from ..core.errors import ApiError, Conflict, NotFound, ServiceUnavailable, ValidationFailure
+from ..core.identifiers import new_uuid
 from ..core.logging import carry_request_id
 from ..db.generated.board import LoopGenerationRunsRow, LoopsRow
 from ..db.generated.registry import AgentsRow, BoardsRow
@@ -145,14 +145,6 @@ class BoardRows(Protocol):
     def require_row(self, board_id: str) -> BoardsRow: ...
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
-def _new_id() -> str:
-    return str(uuid4())
-
-
 class LoopGenerationService:
     def __init__(
         self,
@@ -172,9 +164,9 @@ class LoopGenerationService:
         tool_result_chars: int = DEFAULT_TOOL_RESULT_CHARS,
         time_budget_seconds: int = DEFAULT_TIME_BUDGET_SECONDS,
         call_completion: CompletionCall = runtime.call_completion,
-        clock: Callable[[], datetime] = _now,
+        clock: Callable[[], datetime] = utc_moment,
         monotonic: Callable[[], float] = time.monotonic,
-        new_id: Callable[[], str] = _new_id,
+        new_id: Callable[[], str] = new_uuid,
         background: bool = True,
         repositories: LinkedRepositories | None = None,
         build: str = BUILD_UNKNOWN,

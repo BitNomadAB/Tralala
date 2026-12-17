@@ -46,7 +46,7 @@ from pydantic import JsonValue
 
 from ..core.build import BUILD_UNKNOWN
 from ..core.context import ActorContext
-from ..core.dates import is_date, iso_utc, parse_moment_filter
+from ..core.dates import is_date, iso_utc, parse_moment_filter, utc_moment
 from ..core.errors import Forbidden, ValidationFailure
 from ..db.generated.registry import LogEntriesRow, LogSettingsRow
 from ..repositories.log_entries import LOG_SETTINGS_ID, LOG_SORTS, LogQuery
@@ -106,10 +106,6 @@ a signed-in member sent, and only a known pattern is known to hold nothing they 
 ERROR_TYPE_PATTERN: Final = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]{0,99}")
 """What a web row's ``error_type`` must be, whole, for the public form to keep it: an identifier,
 as an error class's name (``TypeError``) or the type of a thrown value (``string``) is."""
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
 
 
 class LogTraceFrame(TypedDict):
@@ -504,7 +500,7 @@ class PrivateLogService:
         default_keep_days: int,
         max_rows: int,
         installation: Installation,
-        clock: Callable[[], datetime] = _now,
+        clock: Callable[[], datetime] = utc_moment,
     ) -> None:
         self.store = store
         self.default_keep_days = default_keep_days

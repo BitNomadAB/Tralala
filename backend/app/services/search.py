@@ -9,10 +9,10 @@ passed in (the overdue filter), so every rule here runs in a unit test without a
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Final, NotRequired, TypedDict
 
-from ..core.dates import iso_utc
+from ..core.dates import iso_utc, utc_moment
 from ..core.errors import NotFound, ServiceUnavailable, ValidationFailure
 from ..db.generated.board import CardsRow, LabelsRow, LoopsRow
 from ..repositories.board import BoardUnitOfWork
@@ -111,10 +111,6 @@ def search_hit(
     }
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
 class SearchService:
     def __init__(
         self,
@@ -124,7 +120,7 @@ class SearchService:
         *,
         plans: PlanViews,
         index: FullTextIndex,
-        clock: Callable[[], datetime] = _now,
+        clock: Callable[[], datetime] = utc_moment,
     ) -> None:
         self.boards = boards
         self.store = store

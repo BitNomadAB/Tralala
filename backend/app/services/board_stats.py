@@ -12,7 +12,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 from ..core.config import Settings
-from ..core.dates import iso_utc
+from ..core.dates import iso_utc, utc_moment
 from ..core.errors import BoardUnreadable, NotFound, ServiceUnavailable
 from ..db.generated.registry import BoardStatsRow
 from ..repositories.board import BoardUnitOfWork
@@ -22,10 +22,6 @@ logger = logging.getLogger("tralala")
 
 type Counts = tuple[int, int, int]
 """Open Loops, unarchived lists and unarchived cards, in that order."""
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
 
 
 class BoardStatsCache:
@@ -51,7 +47,7 @@ class BoardStatsCache:
         store: RegistryUnitOfWork,
         boards: BoardUnitOfWork,
         *,
-        clock: Callable[[], datetime] = _now,
+        clock: Callable[[], datetime] = utc_moment,
     ) -> None:
         self.settings = settings
         self.store = store

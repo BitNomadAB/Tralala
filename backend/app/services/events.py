@@ -17,13 +17,13 @@ import queue
 from collections.abc import Callable, Mapping
 from threading import Lock
 from typing import Protocol, TypedDict
-from uuid import uuid4
 
 from pydantic import JsonValue
 
 from ..core.context import ActorContext
 from ..core.dates import utcnow
 from ..core.errors import NotFound
+from ..core.identifiers import new_uuid
 from ..db.generated.board import CardEventsRow, DiscussionEventsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.events import NewEvent
@@ -114,10 +114,6 @@ def _actor_fields(actor: ActorContext | None) -> _Actor:
     }
 
 
-def _new_id() -> str:
-    return str(uuid4())
-
-
 class EventService:
     """Records discussion and ticket events durably and streams them to live subscribers."""
 
@@ -127,7 +123,7 @@ class EventService:
         store: BoardUnitOfWork,
         *,
         clock: Callable[[], str] = utcnow,
-        new_id: Callable[[], str] = _new_id,
+        new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.board_service = board_service
         self.store = store

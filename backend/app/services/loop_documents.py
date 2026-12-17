@@ -21,12 +21,12 @@ and ``loop_documents_review`` (a person's approval, request for changes or reset
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from datetime import UTC, datetime
-from uuid import uuid4
+from datetime import datetime
 
 from ..core.context import ActorContext
-from ..core.dates import iso_utc
+from ..core.dates import iso_utc, utc_moment
 from ..core.errors import Forbidden, ValidationFailure, VersionConflict
+from ..core.identifiers import new_uuid
 from ..db.generated.board import LoopApprovalsRow, LoopDocumentsRow, LoopsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..schemas.briefs import BriefWrite, HumanBrief, HumanBriefWriter, RoadmapBrief
@@ -111,14 +111,6 @@ WORKER_INFO_STAGES = frozenset({"draft", "analysis_review"})
 type HumanViewStarter = Callable[[ActorContext, str, str, str], HumanViewStart]
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
-def _new_id() -> str:
-    return str(uuid4())
-
-
 def _marked(repos: BoardRepositories, approval: LoopApprovalsRow) -> ApprovalEntry:
     """The decision as the documents route shows it, with how it was asked for and taken."""
     entry = approval_entry(approval)
@@ -138,8 +130,8 @@ class LoopDocumentService:
         plans: LoopPlanService,
         *,
         human_view: HumanViewStarter,
-        clock: Callable[[], datetime] = _now,
-        new_id: Callable[[], str] = _new_id,
+        clock: Callable[[], datetime] = utc_moment,
+        new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.boards = boards
         self.store = store

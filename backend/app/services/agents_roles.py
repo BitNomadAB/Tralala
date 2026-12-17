@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from typing import TypedDict
-from uuid import uuid4
 
 from ..core.context import ActorContext
 from ..core.dates import utcnow
 from ..core.errors import Conflict, NotFound
+from ..core.identifiers import new_uuid
 from ..db.generated.registry import RoleTemplatesRow
 from ..repositories.agents import RoleTemplateChanges
 from ..repositories.errors import ConstraintViolationError
@@ -36,10 +36,6 @@ class RoleTemplateEntry(TypedDict):
     built_in: bool
     customized: bool
     agent_count: int
-
-
-def _new_id() -> str:
-    return str(uuid4())
 
 
 def _role_entry(row: RoleTemplatesRow, *, agent_count: int) -> RoleTemplateEntry:
@@ -66,7 +62,7 @@ class RoleTemplateService:
         store: RegistryUnitOfWork,
         *,
         clock: Callable[[], str] = utcnow,
-        new_id: Callable[[], str] = _new_id,
+        new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.store = store
         self._clock = clock

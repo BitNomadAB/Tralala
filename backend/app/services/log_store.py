@@ -38,10 +38,11 @@ import threading
 import time
 from collections import Counter, deque
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from threading import Event, Lock, Thread
 from typing import Final, TextIO, TypedDict
 
+from ..core.dates import utc_moment
 from ..core.logging import ROOT_LOGGER, JsonFormatter
 from ..repositories.log_entries import LogRepository, NewLogEntry
 from ..repositories.registry import RegistryUnitOfWork
@@ -69,10 +70,6 @@ DROPPED_WRITE_FAILED: Final = "write_failed"
 
 # WRITER_LOGGER, spelled out so the log guard sees a logger in the ``tralala`` tree.
 logger = logging.getLogger("tralala.log_store")
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
 
 
 class LogQueue:
@@ -173,7 +170,7 @@ class LogStore:
         max_rows: int = DEFAULT_MAX_ROWS,
         purge_batch: int = PURGE_BATCH,
         queue: LogQueue | None = None,
-        clock: Callable[[], datetime] = _now,
+        clock: Callable[[], datetime] = utc_moment,
         stream: TextIO | None = None,
     ) -> None:
         self.store = store

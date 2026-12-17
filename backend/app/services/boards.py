@@ -23,15 +23,14 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable, Mapping
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Protocol
-from uuid import uuid4
 
 from ..core.config import Settings
 from ..core.context import ActorContext
-from ..core.dates import iso_utc
+from ..core.dates import iso_utc, utc_moment
 from ..core.errors import Conflict, NotFound, ServiceUnavailable, ValidationFailure
-from ..core.identifiers import canonical_board_id
+from ..core.identifiers import canonical_board_id, new_uuid
 from ..core.platform import remove_tree
 from ..db.generated.board import BoardLoopDefaultsRow, LabelsRow
 from ..db.generated.registry import BoardRepositoriesRow, BoardsRow
@@ -129,14 +128,6 @@ class TemplateResolver(Protocol):
     def resolve(self, template_id: str) -> TemplateEntry: ...
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
-def _new_id() -> str:
-    return str(uuid4())
-
-
 class BoardService:
     def __init__(
         self,
@@ -151,8 +142,8 @@ class BoardService:
         agents: AgentSelection,
         repositories: RepositorySelection,
         templates: TemplateResolver,
-        clock: Callable[[], datetime] = _now,
-        new_id: Callable[[], str] = _new_id,
+        clock: Callable[[], datetime] = utc_moment,
+        new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.settings = settings
         self.store = store

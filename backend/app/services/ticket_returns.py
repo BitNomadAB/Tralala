@@ -29,12 +29,12 @@ test on the fakes.
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, datetime
-from uuid import uuid4
+from datetime import datetime
 
 from ..core.context import ActorContext
-from ..core.dates import iso_utc
+from ..core.dates import iso_utc, utc_moment
 from ..core.errors import Conflict, ValidationFailure
+from ..core.identifiers import new_uuid
 from ..db.generated.board import CardsRow, CommentsRow, ListsRow, TicketReturnsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..schemas.cards import CardUpdate
@@ -110,14 +110,6 @@ def review_column_of(repos: BoardRepositories, card: CardsRow) -> ListsRow:
     return review
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
-def _new_id() -> str:
-    return str(uuid4())
-
-
 class TicketReturnService:
     def __init__(
         self,
@@ -125,8 +117,8 @@ class TicketReturnService:
         store: BoardUnitOfWork,
         tickets: CardService,
         *,
-        clock: Callable[[], datetime] = _now,
-        new_id: Callable[[], str] = _new_id,
+        clock: Callable[[], datetime] = utc_moment,
+        new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.boards = boards
         self.store = store

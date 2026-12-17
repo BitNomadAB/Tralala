@@ -11,12 +11,12 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from typing import Protocol, TypedDict, TypeIs
-from uuid import uuid4
 
 from ..core.config import Settings
 from ..core.context import ActorContext
 from ..core.dates import utcnow
 from ..core.errors import Conflict, NotFound, ValidationFailure
+from ..core.identifiers import new_uuid
 from ..db.generated.registry import BoardTemplatesRow
 from ..repositories.board import BoardUnitOfWork
 from ..repositories.errors import ConstraintViolationError
@@ -62,10 +62,6 @@ class TemplateEntry(TypedDict):
     lists: list[str]
     labels: list[TemplateLabel]
     list_count: int
-
-
-def _new_id() -> str:
-    return str(uuid4())
 
 
 def _is_list(value: object) -> TypeIs[list[object]]:
@@ -176,7 +172,7 @@ class TemplateService:
         board_service: BoardLookup,
         *,
         clock: Callable[[], str] = utcnow,
-        new_id: Callable[[], str] = _new_id,
+        new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.store = store
         self.boards = boards

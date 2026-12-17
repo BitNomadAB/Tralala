@@ -21,11 +21,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from typing import Protocol, TypedDict
-from uuid import uuid4
 
 from ..core.context import ActorContext
 from ..core.dates import utcnow
 from ..core.errors import Conflict, NotFound, ValidationFailure
+from ..core.identifiers import new_uuid
 from ..db.generated.board import ListsRow, LoopsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.errors import ConstraintViolationError
@@ -64,10 +64,6 @@ class ListEntry(TypedDict):
 type ListEntries = list[ListEntry]
 
 
-def _new_id() -> str:
-    return str(uuid4())
-
-
 class ListService:
     def __init__(
         self,
@@ -75,7 +71,7 @@ class ListService:
         store: BoardUnitOfWork,
         *,
         clock: Callable[[], str] = utcnow,
-        new_id: Callable[[], str] = _new_id,
+        new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.boards = boards
         self.store = store

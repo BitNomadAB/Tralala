@@ -27,15 +27,15 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Final, TypedDict
-from uuid import uuid4
 
 from pydantic import JsonValue
 
 from ..core.context import ActorContext
-from ..core.dates import iso_utc
+from ..core.dates import iso_utc, utc_moment
 from ..core.errors import ValidationFailure
+from ..core.identifiers import new_uuid
 from ..db.generated.board import LoopsRow
 from ..repositories.board import BoardUnitOfWork
 from ..schemas.work_instructions import WORK_INSTRUCTION_MODES, WorkInstructionMode
@@ -270,22 +270,14 @@ def checked_work_instruction(mode: str, name: str | None, text: str | None) -> W
 # --- the service ---------------------------------------------------------------------------------
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
-def _new_id() -> str:
-    return str(uuid4())
-
-
 class LoopWorkInstructionService:
     def __init__(
         self,
         boards: BoardChecks,
         store: BoardUnitOfWork,
         *,
-        clock: Callable[[], datetime] = _now,
-        new_id: Callable[[], str] = _new_id,
+        clock: Callable[[], datetime] = utc_moment,
+        new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.boards = boards
         self.store = store

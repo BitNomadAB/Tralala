@@ -16,17 +16,17 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
-from uuid import uuid4
+from datetime import datetime
 
 from ..core.context import ActorContext
-from ..core.dates import iso_utc
+from ..core.dates import iso_utc, utc_moment
 from ..core.errors import (
     ApiError,
     Conflict,
     NotFound,
     ValidationFailure,
 )
+from ..core.identifiers import new_uuid
 from ..db.generated.board import LoopApprovalsRow, LoopQaCyclesRow, LoopQaResultsRow, LoopsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.poc_decisions import PocDecisionAnswer
@@ -79,14 +79,6 @@ from .plan_views import OpenDeliveryTicket, UnplannedTicket, open_delivery, unpl
 from .poc_decisions import named_open, through_channel, through_key_name
 
 UNFINISHED_CHANGED = "unfinished_changed"
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
-def _new_id() -> str:
-    return str(uuid4())
 
 
 def check_unfinished_seen(
@@ -181,8 +173,8 @@ class LoopQaService:
         links: LoopWorkflowLinks,
         *,
         idempotency_ttl_seconds: int,
-        clock: Callable[[], datetime] = _now,
-        new_id: Callable[[], str] = _new_id,
+        clock: Callable[[], datetime] = utc_moment,
+        new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.board_service = board_service
         self.store = store

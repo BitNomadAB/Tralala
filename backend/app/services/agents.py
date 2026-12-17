@@ -16,12 +16,12 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Callable, Mapping
 from typing import TypedDict
-from uuid import uuid4
 
 from ..core.config import Settings
 from ..core.context import ActorContext
 from ..core.dates import utcnow
 from ..core.errors import Conflict, NotFound, ValidationFailure
+from ..core.identifiers import new_uuid
 from ..db.generated.registry import AgentsRow, BoardAgentsRow, RoleTemplatesRow
 from ..repositories.agents import AgentChanges
 from ..repositories.errors import ConstraintViolationError
@@ -115,10 +115,6 @@ class RoleSnapshot(TypedDict):
     snapshot_at: str
 
 
-def _new_id() -> str:
-    return str(uuid4())
-
-
 def _agent_entry(row: AgentsRow, roles: Mapping[str, RoleTemplatesRow]) -> AgentEntry:
     role = roles.get(row.role_template_id or "")
     return {
@@ -162,7 +158,7 @@ class AgentService:
         store: RegistryUnitOfWork,
         *,
         clock: Callable[[], str] = utcnow,
-        new_id: Callable[[], str] = _new_id,
+        new_id: Callable[[], str] = new_uuid,
         endpoints: AgentEndpoints = connections,
     ) -> None:
         self.settings = settings

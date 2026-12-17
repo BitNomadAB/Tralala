@@ -5,6 +5,9 @@ that reaches a path. It is accepted only as a UUID and always written in its can
 client's ``X-Request-ID`` is echoed in the response and written to logs, so it is kept only when the
 whole value is a short token; ``fullmatch`` matters, because ``match`` with ``$`` also accepts a
 trailing newline.
+
+A new row's id is a random UUID as text (``new_uuid``): the default id source every service takes
+and a test replaces.
 """
 
 from __future__ import annotations
@@ -15,6 +18,11 @@ import uuid
 from .errors import NotFound
 
 REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9._-]{1,100}")
+
+
+def new_uuid() -> str:
+    """A new random UUID as text: the services' default id source."""
+    return str(uuid.uuid4())
 
 
 def canonical_board_id(board_id: object) -> str:

@@ -16,13 +16,13 @@ registry unit of work; the clock and the id source are passed in.
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Final, TypedDict
-from uuid import uuid4
 
 from ..core.context import ActorContext
-from ..core.dates import iso_utc
+from ..core.dates import iso_utc, utc_moment
 from ..core.errors import Conflict, NotFound
+from ..core.identifiers import new_uuid
 from ..db.generated.registry import WorkInstructionsRow
 from ..repositories.errors import ConstraintViolationError
 from ..repositories.registry import RegistryUnitOfWork
@@ -66,14 +66,6 @@ def checked_saved(name: str, text: str) -> tuple[str, str]:
     return name.strip(), text.strip()
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
-def _new_id() -> str:
-    return str(uuid4())
-
-
 def _name_taken(name: str) -> Conflict:
     return Conflict(
         "You already have a work instruction with this name",
@@ -87,8 +79,8 @@ class WorkInstructionService:
         self,
         store: RegistryUnitOfWork,
         *,
-        clock: Callable[[], datetime] = _now,
-        new_id: Callable[[], str] = _new_id,
+        clock: Callable[[], datetime] = utc_moment,
+        new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.store = store
         self._clock = clock

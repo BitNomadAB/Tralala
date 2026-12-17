@@ -26,13 +26,13 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from datetime import UTC, datetime
-from uuid import uuid4
+from datetime import datetime
 
 from ..core.config import Settings
 from ..core.context import ActorContext
-from ..core.dates import iso_utc, parse_due_filter
+from ..core.dates import iso_utc, parse_due_filter, utc_moment
 from ..core.errors import Conflict, NotFound, ValidationFailure
+from ..core.identifiers import new_uuid
 from ..db.generated.board import CardsRow, ListsRow, LoopsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.cards import CardQuery
@@ -106,14 +106,6 @@ def _owes_reports(actor: ActorContext) -> bool:
     return not actor.is_user and actor.credential_id is not None
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
-def _new_id() -> str:
-    return str(uuid4())
-
-
 class CardService:
     def __init__(
         self,
@@ -123,8 +115,8 @@ class CardService:
         accounts: RegistryUnitOfWork,
         *,
         plans: PlanViews,
-        clock: Callable[[], datetime] = _now,
-        new_id: Callable[[], str] = _new_id,
+        clock: Callable[[], datetime] = utc_moment,
+        new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.settings = settings
         self.boards = boards

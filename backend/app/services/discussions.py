@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from uuid import uuid4
 
 from ..core.context import ActorContext
 from ..core.dates import utcnow
 from ..core.errors import NotFound
+from ..core.identifiers import new_uuid
 from ..db.generated.board import DiscussionThreadsRow
 from ..repositories.board import BoardUnitOfWork
 from ..repositories.discussions import ThreadState
@@ -49,10 +49,6 @@ from .organisation_overview import OrganisationOverview
 from .runs import RunService
 
 
-def _new_id() -> str:
-    return str(uuid4())
-
-
 class DiscussionService:
     """Discussions on a Ticket or on the board itself. Participants keep an immutable role
     snapshot."""
@@ -69,7 +65,7 @@ class DiscussionService:
         overview: Callable[[], OrganisationOverview],
         reach: WriteReach,
         clock: Callable[[], str] = utcnow,
-        new_id: Callable[[], str] = _new_id,
+        new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.board_service = board_service
         self.agent = agent_service

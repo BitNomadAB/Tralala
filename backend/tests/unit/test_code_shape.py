@@ -15,6 +15,8 @@
    ``DeclaredOutModel``, which drops what it does not declare, and say so.
 5. Ruff's ``PLR0913`` refuses a function of more than five parameters. The modules
    ``pyproject.toml`` exempts by name each still hold such a function, so the list only shrinks.
+6. A service takes its default clock and id source from ``app.core.dates.utc_moment`` and
+   ``app.core.identifiers.new_uuid``; no service module defines its own ``_now`` or ``_new_id``.
 
 A route declared ``async def`` that blocks the event loop is refused by ``test_async_routes.py``
 (GCS-T14), and hand-built JSON log lines by the logging guard (GCS-T13).
@@ -412,3 +414,29 @@ def test_every_module_exempt_from_the_parameter_limit_still_needs_it() -> None:
 )
 def test_the_parameter_count_follows_ruff(source: str, expected: list[str]) -> None:
     assert many_parameter_functions(source) == expected
+
+
+OWN_DEFAULTS = frozenset({"_now", "_new_id"})
+
+
+def own_default_findings(source: str) -> list[str]:
+    """The module-level functions in ``source`` that redefine a shared default."""
+    return [
+        f"line {node.lineno}: {node.name}"
+        for node in ast.parse(source).body
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name in OWN_DEFAULTS
+    ]
+
+
+@pytest.mark.parametrize(
+    "path", sorted((APP / "services").rglob("*.py")), ids=_relative
+)
+def test_no_service_defines_its_own_clock_or_id_default(path: Path) -> None:
+    found = own_default_findings(path.read_text(encoding="utf-8"))
+    assert not found, f"{_relative(path)}: use app.core.dates / app.core.identifiers: {found}"
+
+
+def test_the_default_guard_flags_a_module_level_copy_only() -> None:
+    assert own_default_findings("def _now():\n    return datetime.now(UTC)\n")
+    assert own_default_findings("def _new_id():\n    return str(uuid4())\n")
+    assert not own_default_findings("class S:\n    def _now(self):\n        return 1\n")

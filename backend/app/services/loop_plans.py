@@ -18,15 +18,15 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Collection, Mapping
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import NotRequired, TypedDict
-from uuid import uuid4
 
 from pydantic import TypeAdapter
 
 from ..core.context import ActorContext
-from ..core.dates import iso_utc
+from ..core.dates import iso_utc, utc_moment
 from ..core.errors import Conflict, NotFound
+from ..core.identifiers import new_uuid
 from ..db.generated.board import (
     CardsRow,
     LoopDependenciesRow,
@@ -111,14 +111,6 @@ _STORED_PLAN = TypeAdapter(_StoredPlan)
 # --- the service ---------------------------------------------------------------------------------
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
-def _new_id() -> str:
-    return str(uuid4())
-
-
 class LoopPlanService(PlanViews):
     """Registers, publishes and reads a Loop's plans; subclasses ``PlanViews`` so pyright checks
     the two views against the Protocol the other services take (PEP 544)."""
@@ -126,8 +118,8 @@ class LoopPlanService(PlanViews):
     def __init__(
         self,
         *,
-        clock: Callable[[], datetime] = _now,
-        new_id: Callable[[], str] = _new_id,
+        clock: Callable[[], datetime] = utc_moment,
+        new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self._clock = clock
         self._new_id = new_id

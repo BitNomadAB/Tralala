@@ -44,12 +44,12 @@ import json
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Final, TypedDict
-from uuid import uuid4
 
 from pydantic import JsonValue
 
 from ..core.context import ActorContext
-from ..core.dates import iso_utc
+from ..core.dates import iso_utc, utc_moment
+from ..core.identifiers import new_uuid
 from ..db.generated.board import ActivityLogRow, CommentsRow, LoopApprovalsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.registry import RegistryUnitOfWork
@@ -333,14 +333,6 @@ def add_answer_comment(
     )
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
-def _new_id() -> str:
-    return str(uuid4())
-
-
 class DecisionRequestService:
     """Records that a key asked its person for a decision, and that the person declined or
     cancelled the question; it takes no decision."""
@@ -351,8 +343,8 @@ class DecisionRequestService:
         store: BoardUnitOfWork,
         accounts: RegistryUnitOfWork,
         *,
-        clock: Callable[[], datetime] = _now,
-        new_id: Callable[[], str] = _new_id,
+        clock: Callable[[], datetime] = utc_moment,
+        new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.boards = boards
         self.store = store

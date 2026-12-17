@@ -15,11 +15,11 @@ from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 from typing import ClassVar, Protocol
-from uuid import uuid4
 
 from ..core.context import ActorContext
 from ..core.dates import utcnow
 from ..core.errors import Conflict, Forbidden, NotFound, ValidationFailure
+from ..core.identifiers import new_uuid
 from ..core.logging import carry_request_id
 from ..db.generated.board import DiscussionRunsRow, DiscussionThreadsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
@@ -105,10 +105,6 @@ class RoundEngine(Protocol):
     ) -> RoundOutcome: ...
 
 
-def _new_id() -> str:
-    return str(uuid4())
-
-
 # The boards as a route reads them for a write by the actor on the board, read from the registry
 # (``DiscussionService.write_reach``): ``None`` when no route can narrow the actor there.
 ThreadWriteReach = Callable[[ActorContext, str], BoardReach | None]
@@ -137,7 +133,7 @@ class RunService:
         write_reach: ThreadWriteReach,
         standing: Standing,
         clock: Callable[[], str] = utcnow,
-        new_id: Callable[[], str] = _new_id,
+        new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.settings = settings
         self.board_service = board_service

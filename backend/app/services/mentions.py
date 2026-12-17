@@ -30,13 +30,13 @@ from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 from typing import Protocol, TypedDict, TypeGuard
-from uuid import uuid4
 from weakref import WeakValueDictionary
 
 from ..core.build import BUILD_UNKNOWN
 from ..core.context import ActorContext
 from ..core.dates import utcnow
 from ..core.errors import Conflict, NotFound
+from ..core.identifiers import new_uuid
 from ..core.logging import carry_request_id
 from ..db.generated.board import CommentMentionJobsRow, CommentsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
@@ -231,10 +231,6 @@ def agent_actor(agent_id: str, agent_name: str) -> ActorContext:
     )
 
 
-def _new_id() -> str:
-    return str(uuid4())
-
-
 class MentionService:
     """Queues and executes agent replies for mentions in ticket comments."""
 
@@ -250,7 +246,7 @@ class MentionService:
         *,
         call_agent: AgentCall = runtime.call_agent,
         clock: Callable[[], str] = utcnow,
-        new_id: Callable[[], str] = _new_id,
+        new_id: Callable[[], str] = new_uuid,
         monotonic: Callable[[], float] = time.monotonic,
         background: bool = True,
         build: str = BUILD_UNKNOWN,

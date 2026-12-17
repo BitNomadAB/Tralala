@@ -11,6 +11,11 @@ from datetime import UTC, datetime
 from .errors import ValidationFailure
 
 
+def utc_moment() -> datetime:
+    """The current moment, aware, in UTC: the services' default clock."""
+    return datetime.now(UTC)
+
+
 def utcnow() -> str:
     """ISO 8601 UTC timestamp with second precision, e.g. 2026-10-30T12:00:00Z."""
     return iso_utc(datetime.now(UTC))

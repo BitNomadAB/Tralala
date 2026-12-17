@@ -30,11 +30,12 @@ import logging
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from threading import Lock
 from typing import Final
 
 from ..core.context import ActorContext
+from ..core.dates import utc_moment
 from ..core.errors import Forbidden, RateLimited
 from ..repositories.log_entries import NewLogEntry
 from .log_rows import SOURCE_WEB, TEXT_COLUMN_CHARS, extra_json, outcome, timestamp
@@ -56,10 +57,6 @@ STACK_LINE_CHARS: Final = 160
 
 _TRACKED_SESSIONS: Final = 10_000
 """Past this many sessions in memory, those without a row in the window are forgotten."""
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -171,7 +168,7 @@ class WebErrorService:
         queue: LogQueue,
         *,
         per_minute: int = WEB_ERRORS_PER_MINUTE,
-        clock: Callable[[], datetime] = _now,
+        clock: Callable[[], datetime] = utc_moment,
     ) -> None:
         self.queue = queue
         self.limit = WebErrorLimit(per_minute, WEB_ERRORS_WINDOW)

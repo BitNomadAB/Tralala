@@ -10,11 +10,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from typing import Protocol
-from uuid import uuid4
 
 from ..core.context import ActorContext
 from ..core.dates import utcnow
 from ..core.errors import NotFound, ValidationFailure
+from ..core.identifiers import new_uuid
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from .activity import activity_entry
 
@@ -29,10 +29,6 @@ class BoardAgentRoster(Protocol):
     def agent_ids(self, board_id: str) -> list[str]: ...
 
 
-def _new_id() -> str:
-    return str(uuid4())
-
-
 class LoopAgentService:
     def __init__(
         self,
@@ -40,7 +36,7 @@ class LoopAgentService:
         agents: BoardAgentRoster,
         *,
         clock: Callable[[], str] = utcnow,
-        new_id: Callable[[], str] = _new_id,
+        new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.store = store
         self.agents = agents

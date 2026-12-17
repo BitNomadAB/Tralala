@@ -27,7 +27,6 @@ import logging
 from collections.abc import Callable, Mapping
 from typing import NotRequired, Protocol, TypedDict, TypeIs
 from urllib.parse import urlsplit
-from uuid import uuid4
 
 from pydantic import JsonValue
 
@@ -35,6 +34,7 @@ from ..core.config import Settings
 from ..core.context import ActorContext
 from ..core.dates import utcnow
 from ..core.errors import Conflict, NotFound, ValidationFailure
+from ..core.identifiers import new_uuid
 from ..core.secrets import (
     CredentialError,
     open_secret,
@@ -143,10 +143,6 @@ def _duplicate() -> Conflict:
     return Conflict("That repository is already in the list", code="repository_duplicate")
 
 
-def _new_id() -> str:
-    return str(uuid4())
-
-
 def _github_get(
     url: str, *, token: str | None, timeout: float = CHECK_TIMEOUT_SECONDS
 ) -> tuple[int, JsonObject | None]:
@@ -179,7 +175,7 @@ class RepositoryService:
         store: RegistryUnitOfWork,
         *,
         clock: Callable[[], str] = utcnow,
-        new_id: Callable[[], str] = _new_id,
+        new_id: Callable[[], str] = new_uuid,
         github_get: GitHubGet = _github_get,
         mirror: MirrorControl | None = None,
     ) -> None:
