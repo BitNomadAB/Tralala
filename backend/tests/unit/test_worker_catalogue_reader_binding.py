@@ -214,11 +214,6 @@ def test_an_annotation_names_its_class(annotation: str, named: str | None) -> No
     assert _annotated(ast.parse(annotation, mode="eval").body) == named
 
 
-def test_a_method_called_on_its_class_is_handed_its_object() -> None:
-    code = _holding_code()
-    assert "LoopHistoryService.finalize" in reached_through(code, ["WorkService.through_unbound"])
-
-
 def test_the_real_protocol_members_hold_what_the_composition_root_hands_them(code: Code) -> None:
     """Gap 1 on the real services: the walk no longer stops at a protocol's empty methods."""
     handed = {

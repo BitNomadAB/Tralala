@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-from tests.unit.worker_surface.catalogue import CATALOGUE
 from tests.unit.worker_surface.fixture_members import (
     HOLDING_WORK,
     _changed,
@@ -49,12 +48,10 @@ def test_a_handler_that_reaches_services_by_a_computed_name_is_a_problem(
     assert all(problem.endswith(ending) for problem in problems)
 
 
-def test_no_real_service_or_handler_reaches_a_service_by_a_computed_name(code: Code) -> None:
-    """Gap 5 on the real services."""
+def test_no_real_service_reaches_a_service_by_a_computed_name(code: Code) -> None:
+    """Gap 5 on the real services. A handler that does is a problem of its reach, which
+    ``test_no_tool_is_wider_than_its_handler`` holds for every tool."""
     assert walk_through(code, code.methods).dynamic == ()
-    for entry in CATALOGUE:
-        problems = reach(code, entry.handler).problems
-        assert [problem for problem in problems if "by a name it computes" in problem] == []
 
 
 def test_a_computed_reach_on_a_services_class_is_reported() -> None:

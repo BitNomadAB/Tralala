@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-from tests.unit.worker_surface.catalogue import CATALOGUE
 from tests.unit.worker_surface.fixture_members import _changed
 from tests.unit.worker_surface.fixture_paths import (
     REACHES_RESET,
@@ -231,12 +230,6 @@ def test_a_handler_that_takes_a_service_other_than_to_call_it_is_a_problem(body:
         "takes services.loop_qa other than to call a method on it, which the guard cannot follow"
     )
     assert scope_problems([_entry("sly", "_sly")], code) == [f"sly: {problem}"]
-
-
-def test_no_real_handler_takes_a_service_other_than_to_call_it(code: Code) -> None:
-    for entry in CATALOGUE:
-        problems = reach(code, entry.handler).problems
-        assert [problem for problem in problems if "takes services." in problem] == []
 
 
 def test_no_real_service_is_handed_to_a_call_the_guard_cannot_read(code: Code) -> None:

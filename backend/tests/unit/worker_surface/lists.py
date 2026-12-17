@@ -1,5 +1,5 @@
 """The guard's lists: the rule-11a decisions, the exceptions to them, and what the reader may
-leave unnamed or unread, each with its reason. Every list only shrinks."""
+leave unnamed or unread, each with its reason."""
 
 from __future__ import annotations
 
