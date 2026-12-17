@@ -207,44 +207,54 @@ def _log(event: str, about: AnswerFor, problem: AnswerShapeError) -> None:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class Asking:
+    """What a participant is asked: the system prompt and the messages, whose answer to which
+    round it is, the form it answers in and the names its sign may use although they look like a
+    code symbol (``discussion_names.known_names``)."""
+
+    system_prompt: str
+    messages: Sequence[Message]
+    about: AnswerFor
+    form: AnswerForm = STANDARD
+    known: Iterable[str] = ()
+
+
+class _Request(NamedTuple):
+    """One call's prompt: the system prompt, the messages and the schema the answer follows."""
+
+    system_prompt: str
+    messages: Sequence[Message]
+    schema: ResponseSchema
+
+
 def _calling(
-    call: AnswerCall,
-    settings: object,
-    row: AgentsRow,
-    *,
-    system_prompt: str,
-    messages: Sequence[Message],
-    schema: ResponseSchema,
+    call: AnswerCall, settings: object, row: AgentsRow, request: _Request
 ) -> Completion:
     """One call; a stored key that cannot be used is that participant's failed call
     (``CREDENTIAL_UNUSABLE``), not a refusal that ends the round for everyone."""
     try:
         return call(
-            settings, row, system_prompt=system_prompt, messages=messages, response_schema=schema
+            settings,
+            row,
+            system_prompt=request.system_prompt,
+            messages=request.messages,
+            response_schema=request.schema,
         )
     except CredentialUnusable:
         return {"ok": False, "error": CREDENTIAL_UNUSABLE, "text": "", "tool_calls": []}
 
 
 def ask_participant(
-    call: AnswerCall,
-    settings: object,
-    agent_row: AgentsRow,
-    *,
-    system_prompt: str,
-    messages: Sequence[Message],
-    about: AnswerFor,
-    form: AnswerForm = STANDARD,
-    known: Iterable[str] = (),
+    call: AnswerCall, settings: object, agent_row: AgentsRow, asking: Asking
 ) -> Asked:
-    """One participant's answer in its form, repaired once, else kept as prose. ``known`` are the
-    names its sign may use although they look like a code symbol
-    (``discussion_names.known_names``); the first answer and the repair are judged alike."""
+    """One participant's answer in its form, repaired once, else kept as prose. The first answer
+    and the repair are judged alike, with the names ``asking`` says its sign may use."""
+    system_prompt, messages, about = asking.system_prompt, asking.messages, asking.about
+    form = asking.form
     schema = form.schema()
-    rules = answer_rules(known)
-    first = _calling(
-        call, settings, agent_row, system_prompt=system_prompt, messages=messages, schema=schema
-    )
+    rules = answer_rules(asking.known)
+    first = _calling(call, settings, agent_row, _Request(system_prompt, messages, schema))
     if not first["ok"]:
         return {
             "ok": False,
@@ -286,9 +296,11 @@ def ask_participant(
             call,
             settings,
             agent_row,
-            system_prompt=system_prompt,
-            messages=[*messages, {"role": "assistant", "content": attempt}, repair],
-            schema=schema,
+            _Request(
+                system_prompt,
+                [*messages, {"role": "assistant", "content": attempt}, repair],
+                schema,
+            ),
         )
         if not again["ok"]:
             last = f"the repair call failed: {again['error']}"

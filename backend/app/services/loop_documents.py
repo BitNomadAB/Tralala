@@ -57,7 +57,14 @@ from .loop_documents_render import (
     render_analysis_technical,
     render_roadmap,
 )
-from .loop_documents_review import REVIEW_SCOPES, record_review, reset_scope
+from .loop_documents_review import (
+    REVIEW_SCOPES,
+    ScopeReset,
+    ScopeReview,
+    Stamps,
+    record_review,
+    reset_scope,
+)
 from .loop_documents_revisions import (
     MAX_DOCUMENT_PAYLOAD,
     invalidate_downstream,
@@ -492,12 +499,9 @@ class LoopDocumentService:
             return record_review(
                 repos,
                 actor,
-                loop_id,
-                scope,
-                payload,
+                ScopeReview(loop_id, scope, payload),
                 plans=self.plans,
-                clock=self._now,
-                new_id=self._new_id,
+                stamps=Stamps(self._now, self._new_id),
             )
 
     def reset(
@@ -529,12 +533,9 @@ class LoopDocumentService:
             return reset_scope(
                 repos,
                 actor,
-                loop_id,
-                scope,
-                payload,
+                ScopeReset(loop_id, scope, payload),
                 plans=self.plans,
-                clock=self._now,
-                new_id=self._new_id,
+                stamps=Stamps(self._now, self._new_id),
             )
 
     # --- generation results ----------------------------------------------------------------------

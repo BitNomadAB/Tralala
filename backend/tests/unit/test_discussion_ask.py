@@ -26,6 +26,7 @@ from app.services.discussion_ask import (
     MAX_REPAIRS,
     STANDARD,
     AnswerFor,
+    Asking,
     ask_participant,
     could_not_answer,
     kept_answer,
@@ -101,7 +102,7 @@ QUESTION: list[Message] = [{"role": "user", "content": "Ship it?"}]
 
 def ask(provider: Provider) -> dict[str, object]:
     asked = ask_participant(
-        provider, object(), agent_row("a"), system_prompt="s", messages=QUESTION, about=ABOUT
+        provider, object(), agent_row("a"), Asking("s", QUESTION, ABOUT)
     )
     return dict(asked)
 
@@ -438,6 +439,6 @@ def test_a_stored_key_that_cannot_be_used_is_the_participant_s_failed_call(
     """The real call refuses the key before anything goes out, so no network is touched."""
     row = agent_row("a", base_url="http://127.0.0.1:9/v1", api_key_ciphertext="not-a-token")
     asked = ask_participant(
-        runtime.call_completion, settings, row, system_prompt="s", messages=QUESTION, about=ABOUT
+        runtime.call_completion, settings, row, Asking("s", QUESTION, ABOUT)
     )
     assert (asked["ok"], asked["error"], asked["tokens"]) == (False, "credential_unusable", 0)

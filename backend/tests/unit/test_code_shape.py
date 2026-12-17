@@ -13,6 +13,8 @@
    field and never copies a whole row with ``asdict``: a column a migration adds would otherwise
    reach every reader without a decision (SE038). The listed exceptions answer through a
    ``DeclaredOutModel``, which drops what it does not declare, and say so.
+5. Ruff's ``PLR0913`` refuses a function of more than five parameters. The modules
+   ``pyproject.toml`` exempts by name each still hold such a function, so the list only shrinks.
 
 A route declared ``async def`` that blocks the event loop is refused by ``test_async_routes.py``
 (GCS-T14), and hand-built JSON log lines by the logging guard (GCS-T13).
@@ -22,6 +24,7 @@ from __future__ import annotations
 
 import ast
 import re
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -340,3 +343,72 @@ def test_the_asdict_guard_flags_a_serializer_that_copies_a_row(source: str) -> N
 )
 def test_the_asdict_guard_accepts_a_declared_answer_and_a_write(source: str) -> None:
     assert not asdict_findings(source)
+
+
+MAX_PARAMETERS = 5
+
+
+def _counted(function: ast.FunctionDef | ast.AsyncFunctionDef, *, method: bool) -> int:
+    """The parameters Ruff's ``PLR0913`` counts: neither ``*args`` nor ``**kwargs``, nor a
+    method's ``self`` or ``cls``, nor a name that starts with ``_``."""
+    arguments = function.args
+    names = [argument.arg for argument in (*arguments.posonlyargs, *arguments.args)]
+    if method and names and names[0] in {"self", "cls"}:
+        names = names[1:]
+    names += [argument.arg for argument in arguments.kwonlyargs]
+    return len([name for name in names if not name.startswith("_")])
+
+
+def many_parameter_functions(source: str) -> list[str]:
+    """The functions in ``source`` that take more than ``MAX_PARAMETERS`` parameters."""
+    found: list[str] = []
+
+    def visit(node: ast.AST, *, in_class: bool) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
+                if _counted(child, method=in_class) > MAX_PARAMETERS:
+                    found.append(child.name)
+                visit(child, in_class=False)
+            else:
+                visit(child, in_class=isinstance(child, ast.ClassDef))
+
+    visit(ast.parse(source), in_class=False)
+    return found
+
+
+def exempt_from_parameter_limit() -> list[str]:
+    """The modules ``pyproject.toml`` exempts from ``PLR0913`` by name (not by a pattern)."""
+    config = tomllib.loads((BACKEND_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    ignores: dict[str, list[str]] = config["tool"]["ruff"]["lint"]["per-file-ignores"]
+    return [
+        module for module, rules in ignores.items() if "PLR0913" in rules and "*" not in module
+    ]
+
+
+def test_every_module_exempt_from_the_parameter_limit_still_needs_it() -> None:
+    exempt = exempt_from_parameter_limit()
+    assert "app/services/loops.py" in exempt
+    missing = [module for module in exempt if not (BACKEND_ROOT / module).is_file()]
+    assert missing == [], "remove the exemption of a module that is gone"
+    grouped = [
+        module
+        for module in exempt
+        if not many_parameter_functions((BACKEND_ROOT / module).read_text(encoding="utf-8"))
+    ]
+    assert grouped == [], "its functions take grouped values now: remove its PLR0913 exemption"
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("def f(a, b, c, d, e, f): ...\n", ["f"]),
+        ("def f(a, b, c, d, *, e, f): ...\n", ["f"]),
+        ("class C:\n    def m(self, a, b, c, d, e, f): ...\n", ["m"]),
+        ("def f(a, b, c, d, e): ...\n", []),
+        ("class C:\n    def m(self, a, b, c, d, e): ...\n", []),
+        ("def f(a, b, c, d, e, *args, **kwargs): ...\n", []),
+        ("def f(a, b, c, d, e, _f): ...\n", []),
+    ],
+)
+def test_the_parameter_count_follows_ruff(source: str, expected: list[str]) -> None:
+    assert many_parameter_functions(source) == expected

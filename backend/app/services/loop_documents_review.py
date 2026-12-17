@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 
 from pydantic import JsonValue
 
@@ -82,17 +83,42 @@ def _content_hash(row: LoopDocumentsRow | None) -> str | None:
     return row.content_hash if row else None
 
 
+@dataclass(frozen=True, slots=True)
+class Stamps:
+    """The clock and the id source a decision writes with: the service's own."""
+
+    clock: Callable[[], str]
+    new_id: Callable[[], str]
+
+
+@dataclass(frozen=True, slots=True)
+class ScopeReview:
+    """A person's review of a Loop's scope: approving it or requesting changes."""
+
+    loop_id: str
+    scope: str
+    payload: ApprovalRequest
+
+
+@dataclass(frozen=True, slots=True)
+class ScopeReset:
+    """A person's reset of a Loop's scope."""
+
+    loop_id: str
+    scope: str
+    payload: ScopeResetRequest
+
+
 def record_review(
     repos: BoardRepositories,
     actor: ActorContext,
-    loop_id: str,
-    scope: str,
-    payload: ApprovalRequest,
+    review: ScopeReview,
     *,
     plans: LoopPlanService,
-    clock: Callable[[], str],
-    new_id: Callable[[], str],
+    stamps: Stamps,
 ) -> Review:
+    loop_id, scope, payload = review.loop_id, review.scope, review.payload
+    clock, new_id = stamps.clock, stamps.new_id
     loop = require_loop(repos, loop_id)
     ensure_writable(loop)
     check_version(loop, payload.version)
@@ -195,14 +221,13 @@ def record_review(
 def reset_scope(
     repos: BoardRepositories,
     actor: ActorContext,
-    loop_id: str,
-    scope: str,
-    payload: ScopeResetRequest,
+    reset: ScopeReset,
     *,
     plans: LoopPlanService,
-    clock: Callable[[], str],
-    new_id: Callable[[], str],
+    stamps: Stamps,
 ) -> ResetResult:
+    loop_id, scope, payload = reset.loop_id, reset.scope, reset.payload
+    clock, new_id = stamps.clock, stamps.new_id
     loop = require_loop(repos, loop_id)
     ensure_writable(loop)
     check_version(loop, payload.version)
@@ -294,7 +319,7 @@ def reset_scope(
     }
 
 
-def record_approval(
+def record_approval(  # noqa: PLR0913 - the approval row's columns, each named by its caller
     repos: BoardRepositories,
     *,
     clock: Callable[[], str],
@@ -341,6 +366,9 @@ __all__ = [
     "ANALYSIS_SCOPE_KINDS",
     "REVIEW_SCOPES",
     "ROADMAP_SCOPE_KINDS",
+    "ScopeReset",
+    "ScopeReview",
+    "Stamps",
     "expected_revisions",
     "record_approval",
     "record_review",

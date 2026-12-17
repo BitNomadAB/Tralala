@@ -63,6 +63,7 @@ from .discussion_ask import (
     AnswerFor,
     AnswerForm,
     Asked,
+    Asking,
     ask_participant,
     could_not_answer,
 )
@@ -587,11 +588,13 @@ class Orchestrator:
             self._call_completion,
             self.settings,
             agent,
-            system_prompt=participant.system_prompt,
-            messages=messages,
-            about=AnswerFor(discussion_id, participant.participant_id, step.round_number),
-            form=form,
-            known=known,
+            Asking(
+                system_prompt=participant.system_prompt,
+                messages=messages,
+                about=AnswerFor(discussion_id, participant.participant_id, step.round_number),
+                form=form,
+                known=known,
+            ),
         )
         duration_ms = int((self._monotonic() - call_started) * 1000)
         if not asked["ok"]:

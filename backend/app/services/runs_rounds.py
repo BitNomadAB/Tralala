@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 
 from ..core.context import ActorContext
 from ..db.generated.board import DiscussionOutcomesRow, DiscussionRoundsRow, DiscussionRunsRow
@@ -83,7 +84,7 @@ def started_by(run: DiscussionRunsRow) -> ActorContext:
     )
 
 
-def record_event(
+def record_event(  # noqa: PLR0913 - passes EventService.record its keywords, with the actor
     events: EventService | None,
     repos: BoardRepositories,
     discussion_id: str,
@@ -98,7 +99,7 @@ def record_event(
     )
 
 
-def log_run_activity(
+def log_run_activity(  # noqa: PLR0913 - the activity entry's fields, each named by its caller
     repos: BoardRepositories,
     actor: ActorContext,
     action: str,
@@ -135,12 +136,20 @@ def round_synthesis(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class FinishedRound:
+    """A round the engine answered: its thread, its run, what happened and the status it ends
+    with."""
+
+    discussion_id: str
+    run: DiscussionRunsRow
+    outcome: RoundOutcome
+    status: str
+
+
 def record_round(
     repos: BoardRepositories,
-    discussion_id: str,
-    run: DiscussionRunsRow,
-    outcome: RoundOutcome,
-    status: str,
+    finished: FinishedRound,
     *,
     now: str,
     new_id: Callable[[], str],
@@ -152,6 +161,8 @@ def record_round(
     A round that arrives when its run is over (a person stopped it while the round was being
     answered) is stored with its counters and changes nothing else: the thread keeps its status,
     whatever was done with it since the stop, and no agreement is proposed."""
+    discussion_id, run = finished.discussion_id, finished.run
+    outcome, status = finished.outcome, finished.status
     live = require_run(repos, discussion_id, run.id).status in ACTIVE_RUN_STATUSES
     proposed = live and outcome["unanimous"]
     thread = repos.threads.get(discussion_id)
@@ -260,7 +271,7 @@ def record_round(
     return round_event, status_event, consensus_event
 
 
-def finish_run(
+def finish_run(  # noqa: PLR0913 - the ending RunService decided, and what it writes with
     repos: BoardRepositories,
     discussion_id: str,
     run_id: str,

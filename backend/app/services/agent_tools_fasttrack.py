@@ -30,6 +30,7 @@ it cannot prove that a person saw it (``public_docs/Security_defaults.md``).
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Protocol
 
 from pydantic import JsonValue
@@ -224,19 +225,26 @@ def _shown_tickets(value: JsonValue) -> dict[str, int]:
     return shown
 
 
+@dataclass(frozen=True, slots=True)
+class _Decision:
+    """Which decision is taken, on which Loop, and the person it is taken as."""
+
+    person: ActorContext
+    board_id: str
+    loop_id: str
+    action: str
+
+
 def _run_action(
-    services: FasttrackDeciding,
-    person: ActorContext,
-    board_id: str,
-    loop_id: str,
-    action: str,
-    args: ToolArguments,
+    services: FasttrackDeciding, decision: _Decision, args: ToolArguments
 ) -> Mapping[str, object]:
     """Execute one validated Fasttrack decision as ``person`` through the canonical service.
 
     The server cannot see the conversation the person decided in, so every action carries what
     the person was shown (revisions, a version, the ids, the stop) and the service refuses the
     call when that is no longer what holds. Nothing the decision binds to is read here."""
+    person, board_id, loop_id = decision.person, decision.board_id, decision.loop_id
+    action = decision.action
     note = text_or_none(args.get("note")) or ""
     if action in ("approve_analysis", "approve_roadmap"):
         scope = "analysis" if action == "approve_analysis" else "roadmap"
@@ -363,7 +371,7 @@ def fasttrack_decide(
     workflow_mode, _ = services.loop.board_policy(board_id)
     person = services.auth.fasttrack_decision_actor(actor, workflow_mode=workflow_mode)
     loop_id = loop_id_of(services, args)
-    outcome = _run_action(services, person, board_id, loop_id, action, args)
+    outcome = _run_action(services, _Decision(person, board_id, loop_id, action), args)
     granted = person.editor_decision
     return {
         "action": action,

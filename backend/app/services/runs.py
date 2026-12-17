@@ -28,6 +28,7 @@ from .discussion_privacy import NOT_FOUND, effective, ensure_may_write, readable
 from .events import RUN_FINISHED, RUN_STARTED, STATUS_CHANGED, Event, EventService
 from .orchestrator import Failure, RoundOutcome
 from .runs_rounds import (
+    FinishedRound,
     classify,
     finish_run,
     log_run_activity,
@@ -689,10 +690,7 @@ class RunService:
         with self.store.writer(board_id) as repos:
             published = record_round(
                 repos,
-                discussion_id,
-                run,
-                outcome,
-                status,
+                FinishedRound(discussion_id, run, outcome, status),
                 now=now,
                 new_id=self._new_id,
                 events=self.events,
