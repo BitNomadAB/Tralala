@@ -62,6 +62,7 @@ from .discussion_ask import (
     AnswerCall,
     AnswerFor,
     AnswerForm,
+    Asked,
     ask_participant,
     could_not_answer,
 )
@@ -262,7 +263,7 @@ def _new_id() -> str:
 
 
 @dataclass(frozen=True, slots=True)
-class _Place:
+class RoundPlace:
     """What a round is about and, on the global board, the overview and the roles' ids."""
 
     briefing: str
@@ -271,7 +272,7 @@ class _Place:
 
 
 @dataclass(frozen=True, slots=True)
-class _Step:
+class RoundStep:
     """What every participant of one round is asked with, and the installation's names its
     answers' signs may use (``discussion_names``)."""
 
@@ -287,9 +288,52 @@ class _Step:
     started: float
     thread: DiscussionThreadsRow
     history: str
-    place: _Place
+    place: RoundPlace
     names: InstallationNames
     reference: str | None = None
+
+
+def answer_form(step: RoundStep, participant: DiscussionParticipantsRow) -> AnswerForm:
+    """The organisation's roles answer a global thread in their own form; everyone else, and
+    every thread elsewhere, in the standard."""
+    on_global = step.place.overview is not None
+    is_role = participant.participant_id in step.place.roles
+    return ROLE_FORM if on_global and is_role else STANDARD
+
+
+def participant_prompt(
+    step: RoundStep, form: AnswerForm, in_round: Sequence[str]
+) -> list[dict[str, str]]:
+    """The messages a participant is asked with: the round's one message, with the answers
+    earlier in the round and the instructions of its form (a role's own, else the standard's)."""
+    instructions = role_answer_instructions() if form is ROLE_FORM else None
+    return [
+        prompt(
+            step.place.briefing,
+            step.thread,
+            step.history,
+            list(in_round),
+            instructions,
+            reference=step.reference,
+        )
+    ]
+
+
+def _identity(step: RoundStep, participant: DiscussionParticipantsRow) -> dict[str, object]:
+    """Who answers in which round, as every event of the participant's turn names it."""
+    return {
+        "participant_id": participant.participant_id,
+        "agent": participant.display_name,
+        "round_number": step.round_number,
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class _Answered:
+    """What a participant answered and how long its call took."""
+
+    asked: Asked
+    duration_ms: int
 
 
 @dataclass(slots=True)
@@ -354,7 +398,7 @@ class Orchestrator:
         run = self._read_run(board_id, run_id)
         return run.status, run.tokens_used
 
-    def _time_spent(self, step: _Step) -> bool:
+    def _time_spent(self, step: RoundStep) -> bool:
         """Whether the run's time budget is spent: the time of its earlier rounds and of this
         round so far, against the budget."""
         if step.time_budget_ms is None:
@@ -373,7 +417,7 @@ class Orchestrator:
             return None
         return self.events.record(repos, discussion_id=discussion_id, type=type, payload=payload)
 
-    def _place(self, board_id: str, title: str) -> _Place:
+    def _place(self, board_id: str, title: str) -> RoundPlace:
         """What a thread on no Ticket is about: on the global board the organisation's overview
         (when one is wired in) and which participants answer as its roles, on any other board the
         board itself."""
@@ -382,8 +426,8 @@ class Orchestrator:
             roles = frozenset(organisation_agent_ids(registry))
         if board is not None and board.is_global == 1 and self.overview is not None:
             overview = self.overview()
-            return _Place(organisation_briefing(overview, title), overview, roles)
-        return _Place(board_briefing(board, title))
+            return RoundPlace(organisation_briefing(overview, title), overview, roles)
+        return RoundPlace(board_briefing(board, title))
 
     def _names(self) -> InstallationNames:
         """The installation's project boards, repositories and agents by name, read once a
@@ -424,10 +468,10 @@ class Orchestrator:
             # Counted before the round runs: a roundtable may only conclude once some earlier round
             # produced answers, otherwise a unanimous first round means everyone guessed alike.
             prior_answers = repos.messages.agent_answers(discussion_id)
-        place = _Place(ticket) if ticket is not None else self._place(board_id, thread.title)
+        place = RoundPlace(ticket) if ticket is not None else self._place(board_id, thread.title)
 
         run = self._read_run(board_id, run_id)
-        step = _Step(
+        step = RoundStep(
             board_id=board_id,
             run_id=run_id,
             round_number=round_number,
@@ -490,48 +534,47 @@ class Orchestrator:
             "card_id": thread.card_id,
         }
 
-    @staticmethod
-    def _form(step: _Step, participant: DiscussionParticipantsRow) -> AnswerForm:
-        """The organisation's roles answer a global thread in their own form; everyone else, and
-        every thread elsewhere, in the standard."""
-        on_global = step.place.overview is not None
-        is_role = participant.participant_id in step.place.roles
-        return ROLE_FORM if on_global and is_role else STANDARD
-
-    def _ask(self, step: _Step, participant: DiscussionParticipantsRow, tally: _Tally) -> bool:
+    def _ask(self, step: RoundStep, participant: DiscussionParticipantsRow, tally: _Tally) -> bool:
         """Ask one participant and keep its answer; False when the round must stop (the run was
         paused or stopped, or the token or the time budget is spent)."""
-        board_id = step.board_id
-        discussion_id = step.thread.id
-        form = self._form(step, participant)
-        instructions = role_answer_instructions() if form is ROLE_FORM else None
-        messages = [
-            prompt(
-                step.place.briefing,
-                step.thread,
-                step.history,
-                tally.in_round,
-                instructions,
-                reference=step.reference,
-            )
-        ]
-        status, _ = self._run_state(board_id, step.run_id)
+        form = answer_form(step, participant)
+        messages = participant_prompt(step, form, tally.in_round)
+        if not self._may_ask(step, tally):
+            return False
+        answered = self._call(step, participant, tally, form, messages)
+        if answered is None:
+            return True
+        return self._keep(step, participant, tally, answered)
+
+    def _may_ask(self, step: RoundStep, tally: _Tally) -> bool:
+        """Whether the run still runs and has time left; the tally says why when it does not."""
+        status, _ = self._run_state(step.board_id, step.run_id)
         if status != "running":
             tally.interrupted = status
             return False
         if self._time_spent(step):
             tally.time_hit = True
             return False
+        return True
+
+    def _call(
+        self,
+        step: RoundStep,
+        participant: DiscussionParticipantsRow,
+        tally: _Tally,
+        form: AnswerForm,
+        messages: list[dict[str, str]],
+    ) -> _Answered | None:
+        """The participant's agent asked with ``messages``; ``None`` when it could not answer,
+        which the round keeps as that participant's failure."""
+        board_id = step.board_id
+        discussion_id = step.thread.id
         with self.registry.reader() as registry:
             agent = registry.agents.get(participant.participant_id)
-        identity = {
-            "participant_id": participant.participant_id,
-            "agent": participant.display_name,
-            "round_number": step.round_number,
-        }
+        identity = _identity(step, participant)
         if agent is None:
             self._failed(step, participant, tally, identity, AGENT_MISSING, duration_ms=0)
-            return True
+            return None
         with self.store.writer(board_id) as repos:
             started_event = self._record(repos, discussion_id, AGENT_STARTED, identity)
             # What people and keys wrote in the thread so far, and who its role agents are.
@@ -554,7 +597,21 @@ class Orchestrator:
         if not asked["ok"]:
             error = str(asked["error"])
             self._failed(step, participant, tally, identity, error, duration_ms=duration_ms)
-            return True
+            return None
+        return _Answered(asked, duration_ms)
+
+    def _keep(
+        self,
+        step: RoundStep,
+        participant: DiscussionParticipantsRow,
+        tally: _Tally,
+        answered: _Answered,
+    ) -> bool:
+        """The answer recorded: its message and vote unless it repeats the participant's last
+        text, its tokens on the run and its events; False when the token budget is spent."""
+        board_id = step.board_id
+        discussion_id = step.thread.id
+        asked = answered.asked
         answer = asked["content"]
         structured = asked["answer"]
         verdict = structured["position"]
@@ -649,13 +706,13 @@ class Orchestrator:
                 discussion_id,
                 AGENT_COMPLETED,
                 {
-                    **identity,
+                    **_identity(step, participant),
                     "position": verdict,
                     "format": structured["format"],
                     "repairs": asked["repairs"],
                     "tokens": round_tokens,
                     "duplicate": message_event is None,
-                    "duration_ms": duration_ms,
+                    "duration_ms": answered.duration_ms,
                 },
             )
         self._emit(board_id, message_event)
@@ -668,7 +725,7 @@ class Orchestrator:
 
     def _failed(
         self,
-        step: _Step,
+        step: RoundStep,
         participant: DiscussionParticipantsRow,
         tally: _Tally,
         identity: Mapping[str, object],
@@ -741,7 +798,7 @@ class Orchestrator:
         self._emit(board_id, failed_event)
 
     @staticmethod
-    def _routing(step: _Step, claim: RoleClaim | None, tally: _Tally) -> Routing | None:
+    def _routing(step: RoundStep, claim: RoleClaim | None, tally: _Tally) -> Routing | None:
         """What a role's answer said about the route, every name checked against the overview:
         an unknown name is struck, the rest counts towards the round's route. A private thread
         has no route of its own (its question has), so a role's answer there keeps none."""
@@ -754,7 +811,7 @@ class Orchestrator:
         return {"guidance": claim.guidance, "route": checked.route, "struck": list(checked.struck)}
 
     def _route(
-        self, step: _Step, tally: _Tally, overview: OrganisationOverview
+        self, step: RoundStep, tally: _Tally, overview: OrganisationOverview
     ) -> Sequence[DiscussionParticipantsRow]:
         """After the roles answered a global thread: their valid routes together become the
         thread's route unless its opener or a person set one (a role moderates, it never decides),

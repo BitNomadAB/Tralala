@@ -5,7 +5,19 @@ from __future__ import annotations
 import pytest
 
 from app.services import runtime
-from app.services.orchestrator import board_briefing, content_hash, usage_tokens
+from app.services.discussion_ask import STANDARD, AnswerForm
+from app.services.discussion_names import InstallationNames
+from app.services.orchestrator import (
+    RoundPlace,
+    RoundStep,
+    board_briefing,
+    content_hash,
+    participant_prompt,
+    prompt,
+    usage_tokens,
+)
+from app.services.role_answers import ROLE_FORM, role_answer_instructions
+from tests.unit.fakes.board import discussion_row
 from tests.unit.fakes.registry import board_row
 
 
@@ -98,3 +110,40 @@ def test_a_board_briefing_cuts_the_description_as_a_tickets_and_survives_no_boar
     assert "x" * 4000 + "\n" in board_briefing(long, "T")
     assert "x" * 4001 not in board_briefing(long, "T")
     assert board_briefing(None, "T").startswith("Board: (unknown)\nBoard description:\n(empty)\n")
+
+
+def _step(reference: str | None) -> RoundStep:
+    return RoundStep(
+        board_id="board-1",
+        run_id="run-1",
+        round_number=2,
+        token_budget=None,
+        tokens_before=0,
+        time_budget_ms=None,
+        elapsed_before_ms=0,
+        started=0.0,
+        thread=discussion_row("thread-1").__replace__(goal="Pick one store"),
+        history="Ada: which store?",
+        place=RoundPlace("About the board"),
+        names=InstallationNames(),
+        reference=reference,
+    )
+
+
+@pytest.mark.parametrize(
+    ("form", "instructions"),
+    [(STANDARD, None), (ROLE_FORM, role_answer_instructions())],
+    ids=["standard", "role"],
+)
+@pytest.mark.parametrize("reference", [None, "Reference material: the style guide"])
+def test_the_prompt_step_is_the_round_message_for_the_form(
+    form: AnswerForm, instructions: str | None, reference: str | None
+) -> None:
+    step = _step(reference)
+    in_round = ["Alpha: use the file store"]
+    expected = prompt(
+        "About the board", step.thread, "Ada: which store?", in_round, instructions, reference
+    )
+    assert participant_prompt(step, form, in_round) == [expected]
+    assert participant_prompt(step, form, in_round) == participant_prompt(step, form, in_round)
+    assert in_round == ["Alpha: use the file store"]
