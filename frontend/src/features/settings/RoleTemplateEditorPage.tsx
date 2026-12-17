@@ -11,7 +11,7 @@ import { Field, Input, Textarea } from "@/components/ui/input";
 import { ReasonButton } from "@/components/ui/reason-button";
 import { useToast } from "@/components/ui/useToast";
 import { answered } from "@/lib/answered";
-import { api } from "@/lib/api";
+import { api, type RoleTemplateCreateInput } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { keys, useRoleTemplate } from "@/lib/queries";
 import type { RoleTemplate } from "@/lib/types";
@@ -58,7 +58,7 @@ export function RoleTemplateEditorPage() {
 
   const saveMutation = useMutation({
     mutationFn: () => {
-      const payload = {
+      const payload: RoleTemplateCreateInput = {
         name: name.trim(),
         description,
         system_prompt: systemPrompt.trim(),

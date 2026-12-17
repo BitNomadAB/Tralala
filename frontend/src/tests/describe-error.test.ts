@@ -8,7 +8,8 @@ import { server } from "./msw/server";
 /** The error creating an agent rejects with when the server answers with `answer`. */
 async function refusal(answer: () => ReturnType<typeof failure>): Promise<ApiError> {
   server.use(http.post(apiPath("/agents"), answer));
-  const error = await api.createAgent({ name: "Otter" }).then(
+  const agent = { name: "Otter", connection_type: "a2a", base_url: "http://localhost:9" } as const;
+  const error = await api.createAgent(agent).then(
     () => null,
     (rejected: unknown) => rejected,
   );

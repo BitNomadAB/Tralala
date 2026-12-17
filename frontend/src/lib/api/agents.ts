@@ -1,20 +1,53 @@
 import type { Agent, AgentDirectoryEntry, AgentTestResult, ConnectionType } from "../types";
 import { json, request, type QueryValue } from "./client";
 
-export interface AgentPayload {
-  name?: string;
+/** A new agent. The server fills in what is left out; it has no stored key to clear yet. */
+export interface AgentCreateInput {
+  name: string;
   description?: string;
   role_template_id?: string | null;
   role_prompt_override?: string | null;
-  connection_type?: ConnectionType;
-  base_url?: string;
+  connection_type: ConnectionType;
+  base_url: string;
+  model?: string | null;
+  api_key?: string | null;
+  temperature?: number | null;
+  max_output_tokens?: number | null;
+  timeout_seconds?: number;
+  enabled?: boolean;
+}
+
+/**
+ * A change to a stored agent. A field left out or sent as null keeps its stored value;
+ * `clear_api_key` removes the stored key.
+ */
+export interface AgentPatch {
+  name?: string | null;
+  description?: string | null;
+  role_template_id?: string | null;
+  role_prompt_override?: string | null;
+  connection_type?: ConnectionType | null;
+  base_url?: string | null;
   model?: string | null;
   api_key?: string | null;
   clear_api_key?: boolean;
   temperature?: number | null;
   max_output_tokens?: number | null;
-  timeout_seconds?: number;
-  enabled?: boolean;
+  timeout_seconds?: number | null;
+  enabled?: boolean | null;
+}
+
+/**
+ * A connection to try. A field left out is taken from the stored agent when one is tested; an
+ * absent `api_key` means the stored key, `no_api_key` that the endpoint takes none.
+ */
+export interface AgentConnectionProbe {
+  connection_type?: ConnectionType | null;
+  base_url?: string | null;
+  model?: string | null;
+  api_key?: string | null;
+  no_api_key?: boolean;
+  timeout_seconds?: number | null;
 }
 
 /** AI agents: their configuration, the directory and the connection tests. */
@@ -36,11 +69,11 @@ export const agentsApi = {
     return json(await request<AgentDirectoryEntry[]>("/agents/directory"));
   },
 
-  async createAgent(payload: AgentPayload): Promise<Agent> {
+  async createAgent(payload: AgentCreateInput): Promise<Agent> {
     return json(await request<Agent>("/agents", { method: "POST", body: payload }));
   },
 
-  async updateAgent(agentId: string, payload: AgentPayload): Promise<Agent> {
+  async updateAgent(agentId: string, payload: AgentPatch): Promise<Agent> {
     return json(await request<Agent>(`/agents/${agentId}`, { method: "PATCH", body: payload }));
   },
 
@@ -53,16 +86,7 @@ export const agentsApi = {
     );
   },
 
-  async testAgent(
-    agentId: string,
-    payload: {
-      connection_type?: ConnectionType;
-      base_url?: string;
-      model?: string;
-      api_key?: string;
-      no_api_key?: boolean;
-    } = {},
-  ): Promise<AgentTestResult> {
+  async testAgent(agentId: string, payload: AgentConnectionProbe): Promise<AgentTestResult> {
     return json(
       await request<AgentTestResult>(`/agents/${agentId}/test`, {
         method: "POST",
@@ -72,14 +96,7 @@ export const agentsApi = {
   },
 
   /** Test a configuration that has not been saved: nothing is written on success or failure. */
-  async probeAgent(payload: {
-    connection_type?: ConnectionType;
-    base_url?: string;
-    model?: string;
-    api_key?: string;
-    no_api_key?: boolean;
-    timeout_seconds?: number;
-  }): Promise<AgentTestResult> {
+  async probeAgent(payload: AgentConnectionProbe): Promise<AgentTestResult> {
     return json(
       await request<AgentTestResult>("/agents/test", {
         method: "POST",

@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { useToast } from "@/components/ui/useToast";
-import { api } from "@/lib/api";
+import { api, type AgentConnectionProbe } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
 import type { AgentTestResult } from "@/lib/types";
@@ -27,17 +27,11 @@ export function useAgentActions({
 
   const save = useMutation({
     mutationFn: () => {
-      // "No key" on an existing agent has to clear a stored one, which the API spells
-      // `clear_api_key`; a new agent simply never receives a key.
-      const credentials = form.noKey
-        ? isNew
-          ? {}
-          : { clear_api_key: true }
-        : form.apiKey.trim()
-          ? { api_key: form.apiKey.trim() }
-          : {};
-      const body = { ...agentPayload(form), ...credentials };
-      return isNew ? api.createAgent(body) : api.updateAgent(agentId, body);
+      const typedKey = !form.noKey && form.apiKey.trim() ? { api_key: form.apiKey.trim() } : {};
+      if (isNew) return api.createAgent({ ...agentPayload(form), ...typedKey });
+      // "No key" on an existing agent clears the stored one.
+      const cleared = form.noKey ? { clear_api_key: true } : {};
+      return api.updateAgent(agentId, { ...agentPayload(form), ...typedKey, ...cleared });
     },
     onSuccess: (agent) => {
       void invalidate();
@@ -56,7 +50,7 @@ export function useAgentActions({
 
   const test = useMutation({
     mutationFn: () => {
-      const connection = {
+      const connection: AgentConnectionProbe = {
         connection_type: form.connectionType,
         base_url: form.baseUrl.trim(),
         ...(form.model.trim() ? { model: form.model.trim() } : {}),

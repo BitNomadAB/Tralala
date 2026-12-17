@@ -30,8 +30,13 @@ export {
   type ApiResult,
 } from "./client";
 export { CARD_EVENT_TYPES, DISCUSSION_EVENT_TYPES } from "./events";
-export type { AgentPayload } from "./agents";
-export type { RoleTemplatePayload, TemplatePayload } from "./templates";
+export type { AgentConnectionProbe, AgentCreateInput, AgentPatch } from "./agents";
+export type {
+  BoardTemplateInput,
+  BoardTemplatePatch,
+  RoleTemplateCreateInput,
+  RoleTemplatePatch,
+} from "./templates";
 
 export const api = {
   ...accountApi,

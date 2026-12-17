@@ -1,18 +1,26 @@
 import type { BoardTemplate, RoleTemplate } from "../types";
 import { json, request } from "./client";
 
-export interface TemplatePayload {
+/** A new board template; empty lists mean the default Backlog to Done. */
+export interface BoardTemplateInput {
   name: string;
   description?: string;
   lists?: string[];
-  labels?: { name: string; color: string }[];
+  labels?: BoardTemplate["labels"];
 }
 
-export interface RoleTemplatePayload {
-  name?: string;
+/** A change to a board template: a field left out keeps its stored value. */
+export type BoardTemplatePatch = Partial<BoardTemplateInput>;
+
+/** A new role template. */
+export interface RoleTemplateCreateInput {
+  name: string;
   description?: string;
-  system_prompt?: string;
+  system_prompt: string;
 }
+
+/** A change to a role template: a field left out keeps its stored value. */
+export type RoleTemplatePatch = Partial<RoleTemplateCreateInput>;
 
 /** Board templates and role templates, both registry data. */
 export const templatesApi = {
@@ -24,11 +32,11 @@ export const templatesApi = {
     return json(await request<BoardTemplate>(`/templates/${templateId}`));
   },
 
-  async createTemplate(payload: TemplatePayload): Promise<BoardTemplate> {
+  async createTemplate(payload: BoardTemplateInput): Promise<BoardTemplate> {
     return json(await request<BoardTemplate>("/templates", { method: "POST", body: payload }));
   },
 
-  async updateTemplate(templateId: string, payload: TemplatePayload): Promise<BoardTemplate> {
+  async updateTemplate(templateId: string, payload: BoardTemplatePatch): Promise<BoardTemplate> {
     return json(
       await request<BoardTemplate>(`/templates/${templateId}`, {
         method: "PATCH",
@@ -62,11 +70,11 @@ export const templatesApi = {
     return json(await request<RoleTemplate>(`/role-templates/${roleId}`));
   },
 
-  async createRoleTemplate(payload: RoleTemplatePayload): Promise<RoleTemplate> {
+  async createRoleTemplate(payload: RoleTemplateCreateInput): Promise<RoleTemplate> {
     return json(await request<RoleTemplate>("/role-templates", { method: "POST", body: payload }));
   },
 
-  async updateRoleTemplate(roleId: string, payload: RoleTemplatePayload): Promise<RoleTemplate> {
+  async updateRoleTemplate(roleId: string, payload: RoleTemplatePatch): Promise<RoleTemplate> {
     return json(
       await request<RoleTemplate>(`/role-templates/${roleId}`, {
         method: "PATCH",

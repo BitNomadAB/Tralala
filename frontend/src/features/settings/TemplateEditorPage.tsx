@@ -9,7 +9,7 @@ import { HeldButton } from "@/components/ui/held-button";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { useToast } from "@/components/ui/useToast";
 import { answered } from "@/lib/answered";
-import { api } from "@/lib/api";
+import { api, type BoardTemplateInput } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
 import type { BoardTemplate } from "@/lib/types";
@@ -56,7 +56,7 @@ export function TemplateEditorPage() {
 
   const saveMutation = useMutation({
     mutationFn: () => {
-      const payload = {
+      const payload: BoardTemplateInput = {
         name: name.trim(),
         description,
         lists: lists.map((entry) => entry.trim()).filter(Boolean),
