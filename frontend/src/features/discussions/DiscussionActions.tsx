@@ -2,7 +2,7 @@ import { useId } from "react";
 import { HeldButton } from "@/components/ui/held-button";
 import { Menu } from "@/components/ui/menu";
 import { ReasonButton } from "@/components/ui/reason-button";
-import type { Discussion } from "@/lib/types";
+import type { Discussion, DiscussionReviewDecision, DiscussionRunAction } from "@/lib/types";
 import { closeBlocked, isThreadClosed, mayClose } from "./closingRules";
 import {
   decisionBlocked,
@@ -13,8 +13,6 @@ import {
   runControlBlocked,
   runControls,
   talkBlocked,
-  type ReviewDecision,
-  type RunAction,
 } from "./discussionRules";
 import type { DiscussionClosing } from "./useDiscussionClosing";
 
@@ -38,11 +36,11 @@ export function DiscussionActions({
   closing,
 }: {
   discussion: Discussion;
-  onReview: (decision: ReviewDecision) => void;
+  onReview: (decision: DiscussionReviewDecision) => void;
   /** Opens "Let them talk it out". */
   onTalk: () => void;
   /** Pause, Resume or Stop the run under way. */
-  onControl: (action: RunAction) => void;
+  onControl: (action: DiscussionRunAction) => void;
   /** A run is being started or changed: the run actions wait for it. */
   busy: boolean;
   onCopyLink: () => void;

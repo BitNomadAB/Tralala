@@ -1,7 +1,13 @@
 import type { MarkTone } from "@/components/ui/chip";
 import { loopPagePath } from "@/features/cards/ticketRules";
-import type { Discussion, DiscussionInboxRow, DiscussionWaitsFor } from "@/lib/types";
+import type {
+  Discussion,
+  DiscussionInboxRow,
+  DiscussionWaitsFor,
+  TicketDiscussionInput,
+} from "@/lib/types";
 import { formatDate } from "@/lib/utils";
+import type { ViewHost } from "@/lib/viewHost";
 import { shortTitle } from "./discussionRowRules";
 import {
   answersWord,
@@ -185,7 +191,7 @@ export function ticketDiscussionAside(discussion: Discussion): string {
  * (`?card=` and `?discussion=`); on the Ticket's page, the discussion as a page of its Ticket.
  */
 export function ticketDiscussionPath(
-  host: "modal" | "page",
+  host: ViewHost,
   boardId: string,
   loopId: string,
   cardId: string,
@@ -229,7 +235,11 @@ export function askTitle(question: string): string {
 }
 
 /** What "Ask" creates: a roundtable on the Ticket with the chosen agents and the default cap. */
-export function askRequest(cardId: string, question: string, participantIds: readonly string[]) {
+export function askRequest(
+  cardId: string,
+  question: string,
+  participantIds: readonly string[],
+): TicketDiscussionInput {
   return {
     card_id: cardId,
     title: askTitle(question),

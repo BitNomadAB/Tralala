@@ -7,6 +7,7 @@ import { ticketDiscussionPath } from "@/features/discussions/inboxRules";
 import type { MarkdownOptions } from "@/lib/markdown";
 import type { CardDetail } from "@/lib/types";
 import { clipboard, cn } from "@/lib/utils";
+import type { ViewHost } from "@/lib/viewHost";
 import { canSendBack, firstColumnName, reviewColumn } from "./sendBack";
 import { SendBackDialog } from "./SendBackDialog";
 import { TicketActions, type PrimaryAction } from "./TicketActions";
@@ -38,7 +39,7 @@ export function TicketLayout({
   loopId,
   card,
   data,
-  modal,
+  host,
   onClose,
   onArchived,
   pageHref,
@@ -53,7 +54,7 @@ export function TicketLayout({
   loopId: string;
   card: CardDetail;
   data: ReturnType<typeof useTicketData>;
-  modal: boolean;
+  host: ViewHost;
   onClose: () => void;
   /** Called once the Ticket is archived, instead of `onClose`. */
   onArchived: (() => void) | undefined;
@@ -66,6 +67,7 @@ export function TicketLayout({
   /** Gives the title the focus once shown: the dialog swapped this view in. */
   focusOnOpen: boolean;
 }) {
+  const modal = host === "modal";
   const toast = useToast();
   const navigate = useNavigate();
   const picker = useRef<HTMLInputElement | null>(null);
@@ -79,7 +81,7 @@ export function TicketLayout({
   const level = modal ? 3 : 2;
   const discussions = useTicketDiscussions(boardId, card.id);
   const discussionHref = (discussionId: string) =>
-    ticketDiscussionPath(modal ? "modal" : "page", boardId, loopId, card.id, discussionId);
+    ticketDiscussionPath(host, boardId, loopId, card.id, discussionId);
   const onAsk = data.readOnly
     ? undefined
     : () => {
@@ -168,7 +170,7 @@ export function TicketLayout({
         onCopyKey={(key) => copy(key, "Copied")}
         pageHref={pageHref}
         onClose={modal ? onClose : undefined}
-        page={!modal}
+        host={host}
         actions={
           <TicketActions
             qa={card.kind === "qa"}

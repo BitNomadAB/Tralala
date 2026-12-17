@@ -1,4 +1,5 @@
 import type {
+  AcceptImplementationInput,
   Card,
   GenerationPurpose,
   GenerationRun,
@@ -7,7 +8,9 @@ import type {
   LoopDocuments,
   LoopPlanView,
   LoopReadiness,
+  PlanReviewInput,
   QaCycle,
+  ScopeReset,
 } from "../types";
 import { json, request } from "./client";
 
@@ -33,12 +36,7 @@ export const loopWorkflowApi = {
   async reviewAnalysis(
     boardId: string,
     loopId: string,
-    payload: {
-      decision: "approved" | "changes_requested";
-      version: number;
-      revisions: Record<string, string>;
-      feedback?: string;
-    },
+    payload: PlanReviewInput,
   ): Promise<LoopApproval> {
     return json(
       await request<LoopApproval>(`/boards/${boardId}/loops/${loopId}/reviews/analysis`, {
@@ -51,12 +49,7 @@ export const loopWorkflowApi = {
   async reviewRoadmap(
     boardId: string,
     loopId: string,
-    payload: {
-      decision: "approved" | "changes_requested";
-      version: number;
-      revisions: Record<string, string>;
-      feedback?: string;
-    },
+    payload: PlanReviewInput,
   ): Promise<LoopApproval> {
     return json(
       await request<LoopApproval>(`/boards/${boardId}/loops/${loopId}/reviews/roadmap`, {
@@ -71,14 +64,9 @@ export const loopWorkflowApi = {
     loopId: string,
     scope: "analysis" | "roadmap",
     payload: { version: number },
-  ): Promise<{ scope: string; approval_id: string | null; cleared: string[]; version: number }> {
+  ): Promise<ScopeReset> {
     return json(
-      await request<{
-        scope: string;
-        approval_id: string | null;
-        cleared: string[];
-        version: number;
-      }>(`/boards/${boardId}/loops/${loopId}/reviews/${scope}/reset`, {
+      await request<ScopeReset>(`/boards/${boardId}/loops/${loopId}/reviews/${scope}/reset`, {
         method: "POST",
         body: payload,
       }),
@@ -163,29 +151,7 @@ export const loopWorkflowApi = {
   async acceptImplementation(
     boardId: string,
     loopId: string,
-    payload: {
-      version: number;
-      accepted: boolean;
-      /** Not read for a Loop without a plan, which has no QA; the server's default is not_tested. */
-      qa_status?: "not_tested" | "tested_with_issues" | "passed" | "fasttrack_verified";
-      attestation?: Record<string, string>;
-      note?: string;
-      /** Atomically approve all open POC decisions (kind 'decision') on the Loop before closing. */
-      accept_open_poc_decisions?: boolean;
-      /**
-       * The ids of the Tickets not completed that the person says are done: the acceptance
-       * completes them. A signed-in person only.
-       */
-      completed_tickets?: string[];
-      /** Accept although delivery Tickets are not completed; each then reads `not_done`. */
-      accept_unfinished?: boolean;
-      /**
-       * With `accept_unfinished`, the ids of the Tickets the person saw as not done. With
-       * `completed_tickets` they must be every Ticket not completed; another set on the server is
-       * `409 unfinished_changed` with the current list.
-       */
-      unfinished_ids?: string[];
-    },
+    payload: AcceptImplementationInput,
   ): Promise<Record<string, unknown>> {
     return json(
       await request<Record<string, unknown>>(`/boards/${boardId}/loops/${loopId}/completion`, {

@@ -99,7 +99,7 @@ describe("the shapes of a page's frame", () => {
   });
 
   it("draws a record with its head, its main column and its rail", () => {
-    const { container } = render(<SkeletonDetail page />);
+    const { container } = render(<SkeletonDetail host="page" />);
     const [detail] = shapes(container, "detail");
     expect(detail?.querySelector('[data-shape="heading"]')).not.toBeNull();
     expect(detail?.querySelector('[data-shape="card"]')).not.toBeNull();

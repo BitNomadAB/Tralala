@@ -3,6 +3,7 @@ import { useToast } from "@/components/ui/useToast";
 import { ticketPagePath } from "@/features/cards/ticketRules";
 import type { Discussion } from "@/lib/types";
 import { clipboard } from "@/lib/utils";
+import type { ViewHost } from "@/lib/viewHost";
 import { boardPagePath, discussionAddress, ticketOnLoopPath } from "./discussionRules";
 
 /**
@@ -21,7 +22,7 @@ export function useDiscussionLinks({
   boardId: string;
   loopId: string | null;
   discussion: Discussion;
-  host: "modal" | "page";
+  host: ViewHost;
   onBack: ((cardId: string) => void) | undefined;
 }) {
   const navigate = useNavigate();

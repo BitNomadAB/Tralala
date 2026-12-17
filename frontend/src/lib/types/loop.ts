@@ -62,6 +62,53 @@ export interface LoopDocuments {
   approvals: Record<string, Record<string, unknown> | null>;
 }
 
+/** A person's decision on an analysis or a RoadMap. */
+export type PlanReviewDecision = "approved" | "changes_requested";
+
+/** A decision on an analysis or a RoadMap, bound to the revisions the person saw, by kind. */
+export interface PlanReviewInput {
+  decision: PlanReviewDecision;
+  version: number;
+  revisions: Record<string, string>;
+  feedback?: string;
+}
+
+/** What QA a person records with the acceptance; the server's default is `not_tested`. */
+export type QaStatus = "not_tested" | "tested_with_issues" | "passed" | "fasttrack_verified";
+
+/**
+ * What the acceptance carries of the open delivery Tickets: those a signed-in person calls done
+ * (`completed_tickets`), which the acceptance completes, and with `accept_unfinished` those the
+ * person saw as not done (`unfinished_ids`), which then read `not_done`.
+ */
+export type ChoiceFields =
+  | { completed_tickets?: string[]; accept_unfinished?: false }
+  | { completed_tickets?: string[]; accept_unfinished: true; unfinished_ids: string[] };
+
+/**
+ * Accepting a Loop's implementation. With `completed_tickets` and `unfinished_ids` together they
+ * must name every Ticket not completed; another set on the server is `409 unfinished_changed`.
+ */
+export type AcceptImplementationInput = ChoiceFields & {
+  version: number;
+  accepted: boolean;
+  /** Not read for a Loop without a plan, which has no QA. */
+  qa_status?: QaStatus;
+  /** With `passed`: what was tested and its results. */
+  attestation?: Record<string, string>;
+  note?: string;
+  /** Approve all open POC decisions (kind `decision`) on the Loop before closing. */
+  accept_open_poc_decisions?: boolean;
+};
+
+/** What resetting an analysis or a RoadMap cleared, and the Loop's version after it. */
+export interface ScopeReset {
+  scope: string;
+  approval_id: string | null;
+  cleared: string[];
+  version: number;
+}
+
 export interface LoopApproval {
   id: string;
   loop_id: string;

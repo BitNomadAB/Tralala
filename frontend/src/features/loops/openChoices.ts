@@ -1,4 +1,4 @@
-import type { OpenDeliveryTicket } from "@/lib/types";
+import type { ChoiceFields, OpenDeliveryTicket } from "@/lib/types";
 
 /** What the person says happened to an open Ticket when they accept the implementation. */
 export type OpenChoice = "done" | "not_done";
@@ -30,15 +30,6 @@ export function chosen(
 /** The same choice for every open Ticket: what "All done" and "All not done" set. */
 export function everyOne(tickets: readonly OpenDeliveryTicket[], choice: OpenChoice): OpenChoices {
   return Object.fromEntries(tickets.map((ticket) => [ticket.id, choice]));
-}
-
-/** What the completion request carries of the choices. */
-export interface ChoiceFields {
-  /** The open Tickets the person says are done: the acceptance completes them. */
-  completed_tickets?: string[];
-  accept_unfinished: boolean;
-  /** The open Tickets the person leaves as not done, with `accept_unfinished`. */
-  unfinished_ids?: string[];
 }
 
 /**

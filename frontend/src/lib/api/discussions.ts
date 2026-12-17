@@ -1,12 +1,16 @@
 import type {
+  BoardDiscussionInput,
   Discussion,
   DiscussionEvent,
   DiscussionFilters,
   DiscussionInbox,
   DiscussionReadMarker,
+  DiscussionReviewDecision,
   DiscussionRouteInput,
+  DiscussionRunAction,
   DiscussionRunSummary,
   ThreadPage,
+  TicketDiscussionInput,
 } from "../types";
 import { json, request, toQuery } from "./client";
 
@@ -45,17 +49,7 @@ export const discussionsApi = {
     return json(await request<Discussion>(`/boards/${boardId}/discussions/${discussionId}`));
   },
 
-  async createDiscussion(
-    boardId: string,
-    payload: {
-      card_id: string;
-      title?: string;
-      goal: string;
-      mode?: string;
-      participant_ids?: string[];
-      max_rounds?: number;
-    },
-  ): Promise<Discussion> {
+  async createDiscussion(boardId: string, payload: TicketDiscussionInput): Promise<Discussion> {
     return json(
       await request<Discussion>(`/boards/${boardId}/discussions`, {
         method: "POST",
@@ -103,7 +97,7 @@ export const discussionsApi = {
     boardId: string,
     discussionId: string,
     runId: string,
-    action: "pause" | "resume" | "stop",
+    action: DiscussionRunAction,
   ): Promise<DiscussionRunSummary> {
     return json(
       await request(`/boards/${boardId}/discussions/${discussionId}/runs/${runId}/${action}`, {
@@ -116,7 +110,7 @@ export const discussionsApi = {
   async reviewDiscussion(
     boardId: string,
     discussionId: string,
-    payload: { decision: "approve" | "veto" | "rework"; reason?: string },
+    payload: { decision: DiscussionReviewDecision; reason?: string },
   ): Promise<Discussion> {
     return json(
       await request<Discussion>(`/boards/${boardId}/discussions/${discussionId}/review`, {
@@ -141,16 +135,7 @@ export const discussionsApi = {
   },
 
   /** A discussion on the board itself: no Ticket, a title, and agents or nobody to answer. */
-  async createBoardDiscussion(
-    boardId: string,
-    payload: {
-      title: string;
-      goal: string;
-      mode?: string;
-      participant_ids?: string[];
-      max_rounds?: number;
-    },
-  ): Promise<Discussion> {
+  async createBoardDiscussion(boardId: string, payload: BoardDiscussionInput): Promise<Discussion> {
     return json(
       await request<Discussion>(`/boards/${boardId}/discussions`, {
         method: "POST",

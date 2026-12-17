@@ -4,6 +4,8 @@ import type {
   Discussion,
   DiscussionPosition,
   DiscussionReplyAuthor,
+  DiscussionReviewDecision,
+  DiscussionRunAction,
   DiscussionSynthesis,
 } from "@/lib/types";
 import { CLOSED_BY_SILENCE, isPrivate } from "./privateThreadRules";
@@ -243,17 +245,14 @@ export function ticketOnLoopPath(boardId: string, loopId: string, cardId: string
   return `${loopPagePath(boardId, loopId)}?card=${encodeURIComponent(cardId)}`;
 }
 
-/** A person's decision on a discussion, as the review endpoint takes it. */
-export type ReviewDecision = "approve" | "veto" | "rework";
-
-const REVIEWED: Record<ReviewDecision, string> = {
+const REVIEWED: Record<DiscussionReviewDecision, string> = {
   approve: "Discussion approved",
   veto: "Discussion vetoed",
   rework: "Rework requested",
 };
 
 /** What the toast says once a decision is recorded. */
-export function reviewedText(decision: ReviewDecision): string {
+export function reviewedText(decision: DiscussionReviewDecision): string {
   return REVIEWED[decision];
 }
 
@@ -342,8 +341,6 @@ export function failedLine(name: string): string {
   return `${name} could not answer.`;
 }
 
-export type RunAction = "pause" | "resume" | "stop";
-
 /**
  * The run's items under More: Pause while the agents answer, Resume while paused; the rail's More
  * also offers Stop the run (`withStop`), which the actions row shows as its own button.
@@ -351,7 +348,7 @@ export type RunAction = "pause" | "resume" | "stop";
 export function runControls(
   discussion: Discussion,
   withStop = false,
-): { action: RunAction; label: string }[] {
+): { action: DiscussionRunAction; label: string }[] {
   const stop = withStop ? [{ action: "stop" as const, label: "Stop the run" }] : [];
   if (discussion.run_state === "running") {
     return [{ action: "pause", label: "Pause while they talk" }, ...stop];
@@ -373,14 +370,14 @@ export function runControlBlocked(discussion: Discussion, busy: boolean): string
   return null;
 }
 
-const CONTROLLED: Record<RunAction, string> = {
+const CONTROLLED: Record<DiscussionRunAction, string> = {
   pause: "The run is paused",
   resume: "The agents go on",
   stop: "The run is stopped",
 };
 
 /** What the toast says once Pause, Resume or Stop is through. */
-export function controlledText(action: RunAction): string {
+export function controlledText(action: DiscussionRunAction): string {
   return CONTROLLED[action];
 }
 

@@ -5,8 +5,9 @@ import { Segmented, SegmentedPanel } from "@/components/ui/segmented";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { answered } from "@/lib/answered";
 import { describeError } from "@/lib/describeError";
-import type { Discussion } from "@/lib/types";
+import type { Discussion, DiscussionRunAction } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import type { ViewHost } from "@/lib/viewHost";
 import { CLOSE_QUESTION } from "./closingRules";
 import { DiscussionActions } from "./DiscussionActions";
 import { DiscussionForYou } from "./DiscussionForYou";
@@ -14,14 +15,7 @@ import { DiscussionHead } from "./DiscussionHead";
 import { DiscussionRail } from "./DiscussionRail";
 import { DiscussionRaw } from "./DiscussionRaw";
 import { DiscussionRouteLine } from "./DiscussionRoute";
-import {
-  answersWord,
-  isTalking,
-  progressLine,
-  stateOf,
-  talkRounds,
-  type RunAction,
-} from "./discussionRules";
+import { answersWord, isTalking, progressLine, stateOf, talkRounds } from "./discussionRules";
 import { DiscussionSign } from "./DiscussionSign";
 import { EditDiscussionDialog } from "./EditDiscussionDialog";
 import { PrivateThreadLine } from "./PrivateThreadLine";
@@ -46,9 +40,6 @@ const VIEWS = [
   { value: "you", label: "For you" },
   { value: "raw", label: "For AI" },
 ] as const;
-
-/** Where the view is shown: over the Kanban in the Ticket's dialog, or as a page of its Ticket. */
-export type DiscussionHost = "modal" | "page";
 
 /**
  * One discussion, the Ticket view's shape: the head with the question, the sign and the
@@ -75,7 +66,7 @@ export function DiscussionView({
   discussionId: string;
   /** The Loop the host shows, for a thread whose Ticket the API could not place. */
   loopId?: string | undefined;
-  host: DiscussionHost;
+  host: ViewHost;
   /** Back to the Ticket in the dialog; elsewhere it navigates to the Ticket or the board. */
   onBack?: ((cardId: string) => void) | undefined;
   onClose?: (() => void) | undefined;
@@ -93,7 +84,7 @@ export function DiscussionView({
       <div>
         {wrap(<h2 className="sr-only">Discussion</h2>)}
         <Placeholder what="the discussion">
-          <SkeletonDetail page={host === "page"} />
+          <SkeletonDetail host={host} />
         </Placeholder>
       </div>
     );
@@ -141,7 +132,7 @@ function DiscussionLayout({
   loopId: string | null;
   discussion: Discussion;
   view: DiscussionViewState;
-  host: DiscussionHost;
+  host: ViewHost;
   onBack: ((cardId: string) => void) | undefined;
   onClose: (() => void) | undefined;
   titleWrap: ((heading: ReactElement) => ReactElement) | undefined;
@@ -171,7 +162,7 @@ function DiscussionLayout({
   const talking = isTalking(discussion);
   const busy = runs.starting || runs.controlling || editing.busy;
   const stoppedBy = run?.stoppedBy ?? null;
-  const control = (action: RunAction) => {
+  const control = (action: DiscussionRunAction) => {
     const runId = discussion.active_run?.id;
     if (runId) runs.control(runId, action);
   };
@@ -192,7 +183,7 @@ function DiscussionLayout({
         level={host === "page" ? 1 : 2}
         headingRef={heading}
         titleWrap={titleWrap}
-        page={host === "page"}
+        host={host}
         onBack={links.back}
         onOpenPage={host !== "page" ? links.openPage : undefined}
         onClose={modal ? onClose : undefined}

@@ -4,7 +4,13 @@ import { useToast } from "@/components/ui/useToast";
 import { ApiError, api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
-import type { DocumentKind, Loop, LoopDocuments } from "@/lib/types";
+import type {
+  DocumentKind,
+  Loop,
+  LoopDocuments,
+  PlanReviewDecision,
+  PlanReviewInput,
+} from "@/lib/types";
 import type { PlanScope } from "./loopUi";
 
 /** Said when a save of Info is refused because someone else saved Info since the draft began. */
@@ -79,7 +85,7 @@ export function usePlanReview({
   });
 
   const review = useMutation({
-    mutationFn: (args: { scope: PlanScope; decision: "approved" | "changes_requested" }) => {
+    mutationFn: (args: { scope: PlanScope; decision: PlanReviewDecision }) => {
       // A decision binds to the revisions on screen (rule 11a): without them it would bind to
       // whatever the server holds, so none is sent. The review is not drawn before they came.
       if (!documents) {
@@ -94,7 +100,7 @@ export function usePlanReview({
         const revision = documents[kind].current_revision_id;
         if (revision) revisions[kind] = revision;
       });
-      const payload = {
+      const payload: PlanReviewInput = {
         decision: args.decision,
         version: loop.version,
         revisions,

@@ -138,6 +138,34 @@ export interface DiscussionFilters {
   limit?: number | undefined;
 }
 
+/** How a thread's rounds run: by hand, a round table, or on their own. */
+export type DiscussionMode = "manual" | "roundtable" | "autonomous";
+
+/** What opening a thread sends, whether on a Ticket or on the board. */
+interface DiscussionOpening {
+  goal: string;
+  mode?: DiscussionMode;
+  participant_ids?: string[];
+  max_rounds?: number;
+}
+
+/** A thread on a Ticket, named after it unless it has a title of its own. */
+export interface TicketDiscussionInput extends DiscussionOpening {
+  card_id: string;
+  title?: string;
+}
+
+/** A thread on the board itself: no Ticket to be named after, so it needs its title. */
+export interface BoardDiscussionInput extends DiscussionOpening {
+  title: string;
+}
+
+/** A person's decision on a discussion, as the review endpoint takes it. */
+export type DiscussionReviewDecision = "approve" | "veto" | "rework";
+
+/** What a person does with a running round: pause it, go on, or stop it. */
+export type DiscussionRunAction = "pause" | "resume" | "stop";
+
 export interface DiscussionRound {
   id: string;
   run_id: string;

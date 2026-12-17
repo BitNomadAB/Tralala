@@ -4,8 +4,9 @@ import { useAnnounce } from "@/components/ui/useAnnounce";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
+import type { DiscussionRunAction } from "@/lib/types";
 import { talkStartedNotice } from "./discussionNotices";
-import { controlledText, type RunAction, type TalkRequest } from "./discussionRules";
+import { controlledText, type TalkRequest } from "./discussionRules";
 
 /** One round, as "Ask again" starts it, or the rounds "Let them talk it out" asks for. */
 type StartRequest = { rounds: 1; background: true } | TalkRequest;
@@ -39,7 +40,7 @@ export function useDiscussionRuns(boardId: string, discussionId: string, refresh
   });
 
   const control = useMutation({
-    mutationFn: (input: { runId: string; action: RunAction }) =>
+    mutationFn: (input: { runId: string; action: DiscussionRunAction }) =>
       api.controlDiscussionRun(boardId, discussionId, input.runId, input.action),
     onSuccess: (_summary, input) => {
       refresh();
@@ -66,7 +67,7 @@ export function useDiscussionRuns(boardId: string, discussionId: string, refresh
       start.mutate(request);
     },
     starting: start.isPending,
-    control: (runId: string, action: RunAction) => {
+    control: (runId: string, action: DiscussionRunAction) => {
       control.mutate({ runId, action });
     },
     controlling: control.isPending,
