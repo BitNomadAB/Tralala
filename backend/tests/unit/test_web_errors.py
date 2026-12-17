@@ -24,7 +24,8 @@ from app.schemas.log import (
 )
 from app.services.log_rows import TEXT_COLUMN_CHARS
 from app.services.log_store import LogQueue, LogStore
-from app.services.private_log import BUILD_UNKNOWN, LogFilters, PrivateLogService
+from app.services.private_log import BUILD_UNKNOWN, PrivateLogService
+from app.services.private_log_checks import LogFilters
 from app.services.web_errors import (
     STACK_LINE_CHARS,
     STACK_LINES,
