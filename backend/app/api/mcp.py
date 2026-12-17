@@ -48,6 +48,7 @@ from ..services.agent_tools import (
     CONVERSATION_PLAIN_RULE,
     DECISION_LINK_RULE,
     FASTTRACK_DECIDE_RULE,
+    INFORMATION_RULE,
     NOTICES_RULE,
     OBSTACLE_RULE,
     PRIVATE_THREAD_RULE,
@@ -107,8 +108,9 @@ INSTRUCTIONS = (
     + " Work for a coding session is workplace codebase, "
     "state ready and human_action_required false. Read the one you chose with read_ticket "
     "before you change anything; read_loop and read_document give a Loop's overview and its "
-    "documents; search_tickets finds a Ticket by words. A person owns every Ticket; you are a "
-    "tool in their session. "
+    "documents; search_tickets finds a Ticket by words. "
+    + INFORMATION_RULE
+    + " A person owns every Ticket; you are a tool in their session. "
     + OBSTACLE_RULE
     + " "
     + WORK_INSTRUCTION_RULE

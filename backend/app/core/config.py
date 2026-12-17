@@ -111,6 +111,11 @@ class Settings(BaseSettings):
     enable_docs: bool = True
     docs_require_auth: bool = True
     agents_allow_private_endpoints: bool = True
+    # The agent calls in flight at once on one model server (the scheme, host and port of an
+    # agent's base URL), across every generation, discussion and mention; a call over the limit
+    # waits for a slot before its timeout starts. Sized for a local server with a few slots; raise
+    # it for a hosted provider, 0 for no limit.
+    agents_endpoint_concurrency: int = Field(default=4, ge=0)
     discussion_max_rounds: int = 4
     discussion_token_budget: int = 200_000
     discussion_time_budget_seconds: int = 900
@@ -123,6 +128,10 @@ class Settings(BaseSettings):
     generation_tool_steps: int = 60
     # The most characters one tool answer sends the model; a longer file comes in parts.
     generation_tool_result_chars: int = 60_000
+    # The wall-clock seconds such a model may spend reading, checked before each call; then it is
+    # asked for its answer, as after its last tool call. Generous for a slow local model; 0 sets
+    # no limit.
+    generation_time_budget_seconds: int = 3600
     # Git over HTTPS (the repository provider ``git_https``): the host names a mirror may fetch
     # from, comma-separated. A repository on any other host is refused when it is added and again
     # before every fetch.

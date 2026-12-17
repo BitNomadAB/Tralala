@@ -4,6 +4,7 @@ and the prompt carries the ticket's context."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from collections.abc import Mapping, Sequence
@@ -12,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from app.core.build import BUILD_UNKNOWN
 from app.core.context import ActorContext
 from app.core.errors import Conflict, NotFound
 from app.db.generated.board import (
@@ -20,9 +22,11 @@ from app.db.generated.board import (
     ChecklistsRow,
     CommentsRow,
 )
+from app.schemas.common import COMMENT_MAX_CHARS
 from app.services.agents import AgentService, RoleSnapshot
 from app.services.events import AGENT_FAILED, EventService
 from app.services.mentions import MentionAgents, MentionService, serialize_job
+from app.services.mentions_prompt import MENTION_INSTRUCTION, MENTION_INSTRUCTIONS_VERSION
 from tests.unit.fakes.board import (
     BOARD_ID,
     BoardState,
@@ -36,6 +40,11 @@ from tests.unit.fakes.registry import RegistryState, actor_row, agent_row, regis
 from tests.unit.log_lines import events
 
 NOW = "2026-11-03T10:00:00Z"
+STAMP = "2334d0f1a2b3 2026-12-03"
+# The digest of the mention instruction under each version.
+MENTION_INSTRUCTION_DIGESTS = {
+    1: "a8dc4aaf22a9300122885bbb87473df7257d94735e10cdd212ffb909425182e1",
+}
 CARD = "card-1"
 ADA = ActorContext(
     actor_id="actor-1", actor_type="user", actor_name="Ada", scopes=frozenset({"comments:write"})
@@ -120,7 +129,7 @@ class World:
     service: MentionService
 
 
-def world(tmp_path: Path) -> World:
+def world(tmp_path: Path, *, build: str = BUILD_UNKNOWN) -> World:
     state = BoardState()
     state.loops["loop-a"] = loop_row("loop-a")
     state.lists["list-a"] = list_row("list-a", "loop-a", 1, name="Doing")
@@ -143,6 +152,7 @@ def world(tmp_path: Path) -> World:
         new_id=Ids(),
         monotonic=lambda: 0.0,
         background=False,
+        build=build,
     )
     return World(state, registry, calls, agents, service)
 
@@ -177,6 +187,100 @@ def test_a_mention_queues_one_job_per_agent_and_answers_inline(tmp_path: Path) -
     assert all(job.response_comment_id for job in jobs.values())
     assert {job.tokens_used for job in jobs.values()} == {9}
     assert w.calls.systems == ["You are alpha.", "You are beta."]
+
+
+def test_a_completed_mention_records_the_model_that_answered(tmp_path: Path) -> None:
+    """The job names the model the provider answered with, so an answer can be traced to it
+    after the agent's model is changed."""
+    w = world(tmp_path)
+    w.calls.answers = [{**ok("Here."), "model": "qwen3-coder-30b"}]
+    comment(w, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    job = w.state.mention_jobs[job_id]
+    assert (job.status, job.model) == ("completed", "qwen3-coder-30b")
+    assert serialize_job(job)["model"] == "qwen3-coder-30b"
+
+
+def test_a_completed_mention_records_its_instructions_version_and_the_build(
+    tmp_path: Path,
+) -> None:
+    """The versions are those of the process that wrote the answer, which may be newer than the
+    one that queued the job: a queued job is resumed after a restart."""
+    w = world(tmp_path, build=STAMP)
+    w.calls.answers = [ok("Here.")]
+    comment(w, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    snapshot = json.loads(w.state.mention_jobs[job_id].role_snapshot_json)
+    assert (snapshot["instructions_version"], snapshot["build"]) == (
+        MENTION_INSTRUCTIONS_VERSION,
+        STAMP,
+    )
+    # The role the job was queued with stays as it was.
+    assert snapshot["system_prompt"] == "You are alpha."
+    assert w.calls.prompts[0].endswith(MENTION_INSTRUCTION)
+
+
+def test_the_mention_instruction_is_the_text_of_its_version() -> None:
+    """Changing the words a mentioned agent is told how to answer in raises the version: record
+    the new text's digest under the new version."""
+    digest = hashlib.sha256(MENTION_INSTRUCTION.encode()).hexdigest()
+    assert MENTION_INSTRUCTION_DIGESTS[MENTION_INSTRUCTIONS_VERSION] == digest
+
+
+def test_a_failed_mention_names_no_model(tmp_path: Path) -> None:
+    w = world(tmp_path)
+    comment(w, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    assert w.state.mention_jobs[job_id].model is None
+
+
+def test_an_empty_answer_posts_no_comment_and_fails_the_job_with_its_own_kind(
+    tmp_path: Path,
+) -> None:
+    w = world(tmp_path)
+    w.calls.answers = [ok("   \n  ")]
+    comment(w, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    job = w.state.mention_jobs[job_id]
+    assert (job.status, job.error, job.response_comment_id) == ("failed", "empty_answer", None)
+    assert [c.id for c in w.state.comments.values() if c.actor_id == "alpha"] == []
+    answered = serialize_job(job)
+    assert (answered["error_reason"], answered["can_retry"]) == (
+        "the agent answered with no text",
+        True,
+    )
+
+
+def test_an_answer_without_any_text_is_an_empty_answer(tmp_path: Path) -> None:
+    w = world(tmp_path)
+    w.calls.answers = [{"ok": True, "text": None, "usage": {}}]
+    comment(w, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    assert w.state.mention_jobs[job_id].error == "empty_answer"
+
+
+def test_an_over_long_answer_is_cut_to_a_comment_and_says_so(tmp_path: Path) -> None:
+    w = world(tmp_path)
+    w.calls.answers = [ok("x" * 300_000)]
+    comment(w, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    job = w.state.mention_jobs[job_id]
+    assert job.status == "completed"
+    answer = w.state.comments[job.response_comment_id or ""].content
+    assert len(answer) == COMMENT_MAX_CHARS
+    assert answer.startswith("x" * 1000)
+    assert answer.endswith(
+        "[Cut: the agent's answer had 300000 characters; a comment holds at most 20000.]"
+    )
+
+
+def test_an_answer_that_fits_a_comment_is_kept_whole(tmp_path: Path) -> None:
+    w = world(tmp_path)
+    w.calls.answers = [ok("y" * COMMENT_MAX_CHARS)]
+    comment(w, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    job = w.state.mention_jobs[job_id]
+    assert w.state.comments[job.response_comment_id or ""].content == "y" * COMMENT_MAX_CHARS
 
 
 def test_a_comment_without_a_known_agent_or_on_another_ticket_queues_nothing(

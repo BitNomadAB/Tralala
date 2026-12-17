@@ -34,8 +34,11 @@ class MentionJobRepository(Protocol):
         """Running, one more attempt, error cleared."""
         ...
 
-    def complete(self, job_id: str, *, tokens: int, now: str) -> bool:
-        """A running job without an answer completes; whether it did."""
+    def complete(
+        self, job_id: str, *, tokens: int, model: str | None, role_snapshot_json: str, now: str
+    ) -> bool:
+        """A running job without an answer completes with the model that answered it and its role
+        snapshot as the answer was written (``MentionService._complete``); whether it did."""
         ...
 
     def set_response(self, job_id: str, comment_id: str) -> None: ...

@@ -14,6 +14,7 @@ import pytest
 from app.core.config import Settings
 from app.services import runtime
 from app.services.discussion_answers import (
+    PROSE_CHARS,
     STRICT,
     AnswerShapeError,
     finding,
@@ -215,6 +216,29 @@ def test_a_failed_repair_call_keeps_the_first_answer_as_prose(
         "discussion_answer_repair",
         "discussion_answer_prose",
     ]
+
+
+def test_an_over_long_answer_kept_as_prose_is_cut_at_its_limit_and_says_so() -> None:
+    """A runaway answer fails the parse and the repair and is kept as prose: cut at
+    ``PROSE_CHARS`` with a note at its end, so neither the thread nor a later prompt carries an
+    answer of any size."""
+    runaway = "z" * 300_000
+    asked = ask(Provider([said(runaway), said(runaway)]))
+    answer = asked["answer"]
+    assert isinstance(answer, dict)
+    assert (answer["format"], answer["position"]) == ("prose", "unclear")
+    content = str(asked["content"])
+    assert len(content) == PROSE_CHARS
+    assert content.startswith("z" * 1000)
+    assert content.endswith(
+        "[Cut: the answer had 300000 characters; an answer kept as prose holds at most 20000.]"
+    )
+
+
+def test_an_answer_kept_as_prose_within_its_limit_is_kept_whole() -> None:
+    fits = "w" * PROSE_CHARS
+    asked = ask(Provider([said(fits), failed("timeout")]))
+    assert asked["content"] == fits
 
 
 def test_a_failed_first_call_is_a_failure_not_an_answer() -> None:

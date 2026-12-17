@@ -14,5 +14,8 @@ pydantic-settings>=2.6,<3
 cryptography>=51.0.1,<52
 # Provider and A2A calls (services/runtime.py) and endpoint checks use httpx at runtime.
 httpx>=0.28,<1
+# httpx's own transport layer, named because services/endpoint_deadline.py puts an agent call's
+# deadline on its network backend.
+httpcore>=1.0,<2
 # Used directly by the event-stream endpoint; starlette pulls it in, but the app imports it.
 anyio>=4.16.0,<5

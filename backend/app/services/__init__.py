@@ -214,7 +214,9 @@ class Services:
             context_chars=settings.generation_context_chars,
             tool_steps=settings.generation_tool_steps,
             tool_result_chars=settings.generation_tool_result_chars,
+            time_budget_seconds=settings.generation_time_budget_seconds,
             repositories=self.repository,
+            build=settings.build,
         )
         # A new technical analysis is written for people by the Loop's analysis agent.
         self.loop_document.human_view = self.loop_generation.start_human_view
@@ -300,6 +302,7 @@ class Services:
             self.event,
             overview=self.organisation_overview.read,
             role_snapshot=self.agent.role_snapshot,
+            build=settings.build,
         )
         self.run = RunService(
             settings, self.board, self.orchestrator, self.board_store, self.event
@@ -318,6 +321,7 @@ class Services:
             self.registry_store,
             self.boards,
             self.event,
+            build=settings.build,
         )
         self.comment.mentions = self.mention
         # The installation's own log: every line is also stored in the registry, in the

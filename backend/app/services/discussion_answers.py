@@ -6,7 +6,8 @@ from the analysis brief's verdict set, a one-sentence recommendation, reasons fo
 conditions of a yes, the questions it could not settle, and its confidence. The prose
 (``reasoning``, or the text around the object) stays the message's ``content``; the structure is
 stored beside it as ``answer_json``. An answer that never follows the shape is kept as prose with
-the position ``unclear`` (``prose_answer``), never dropped.
+the position ``unclear`` (``prose_answer``), never dropped; its prose is cut at ``PROSE_CHARS``
+characters, with a note at its end that says so (``prose_content``).
 
 The recommendation and the four lists are the answer's sign: what a person reads at a glance. They
 are held to the face's discipline, counted and matched, never judged by a model: one sentence of
@@ -38,6 +39,10 @@ from .plain_text import known_words, plain_rules, sentence_count, word_count
 from .runtime import ResponseSchema
 
 VERSION = 1
+# The version of what a round tells a participant about how to answer (``answer_instructions`` and
+# the organisation roles' ``role_answer_instructions``); raise it with every change to those words.
+# Each answer records it beside ``VERSION``, so an answer can be tied to the words it was given.
+ROUND_INSTRUCTIONS_VERSION = 1
 POSITIONS = ("yes", "yes_with_conditions", "no", "unclear")
 # The positions that support going ahead: consensus is every participant on this side.
 GO = frozenset({"yes", "yes_with_conditions"})
@@ -57,6 +62,13 @@ PROBLEM_CHARS = 300
 MAX_FINDINGS = 20
 # An answer longer than this is not searched for its object: a runaway answer stays prose.
 SEARCH_CHARS = 60_000
+# An answer kept as prose (``prose_content``) is cut at this many characters, with a note at its
+# end: the bound of a comment, so a slightly long reasoning that failed the shape is kept whole
+# while a runaway answer cannot reach the thread, its events or a later prompt in full.
+PROSE_CHARS = 20_000
+PROSE_CUT = (
+    "\n\n[Cut: the answer had {chars} characters; an answer kept as prose holds at most {limit}.]"
+)
 SEARCH_OBJECTS = 50
 
 _FENCE = re.compile(r"```(?:json)?[ \t]*\n(.*?)\n[ \t]*```", re.DOTALL | re.IGNORECASE)
@@ -456,6 +468,15 @@ def prose_answer(problem: str) -> DiscussionAnswer:
         "confidence": None,
         "problem": problem[:PROBLEM_CHARS],
     }
+
+
+def prose_content(text: str) -> str:
+    """The prose of an answer kept as prose: whole up to ``PROSE_CHARS`` characters, else cut to
+    fit them with a note at its end that says it was cut and how long it was."""
+    if len(text) <= PROSE_CHARS:
+        return text
+    note = PROSE_CUT.format(chars=len(text), limit=PROSE_CHARS)
+    return f"{text[: PROSE_CHARS - len(note)].rstrip()}{note}"
 
 
 def _strings(value: JsonValue) -> list[str]:

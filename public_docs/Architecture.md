@@ -189,7 +189,16 @@ SQLite has no cross-file transactions, so:
 - AI roles are split in two on purpose: `role_templates` (shared, editable) and `agents` (identity,
   connection, sealed credential, template reference or override). Discussions, mentions and
   generation runs persist `AgentService.role_snapshot(...)`, so later template edits cannot rewrite
-  what an agent was told.
+  what an agent was told. A generation run's snapshot also names the temperature and output limit
+  the agent was set to when the run was queued, `null` for one nobody chose (then none is sent).
+- Every AI output names the words it was given and the build that gave them. A generation run
+  keeps its whole system prompt and names the build (`build`, the stamp `TRALALA_BUILD`) in its
+  snapshot. A discussion answer's `answer_json` and a completed mention job's role snapshot name
+  the version of the instructions the agent was told how to answer in (`instructions_version`) and
+  the build that ran the call. A change to those instructions raises their version
+  (`ROUND_INSTRUCTIONS_VERSION` in `services/discussion_answers.py`,
+  `MENTION_INSTRUCTIONS_VERSION` in `services/mentions_prompt.py`); a unit test holds each text to
+  the digest recorded for its version.
 
 ## Loop workflow
 
@@ -313,8 +322,9 @@ the "one backend process per data directory" rule intact.
   repair message quotes every finding, one per line, and repeats the limits. Each repair logs
   `discussion_answer_repair` on `tralala.discussions` with the discussion, the participant, the
   round and the findings as field and rule (never the text); an answer that still breaks the
-  standard logs `discussion_answer_prose`, keeps its first prose and the position `unclear`, with
-  the findings as its `problem`. When the only findings left are `unclear` without an open
+  standard logs `discussion_answer_prose`, keeps its first prose (cut at `PROSE_CHARS`, 20 000
+  characters, with a note that says so) and the position `unclear`, with the findings as its
+  `problem`. When the only findings left are `unclear` without an open
   question or `yes_with_conditions` without a condition, the structured answer is kept instead
   (`kept_answer`, logged as `discussion_answer_kept`), with those findings as its `problem`. An
   answer stored under the older, looser limits is read as it is.
@@ -324,8 +334,9 @@ the "one backend process per data directory" rule intact.
   verdict by fixed rules. Its reason (`suggest`) is one sentence of at most 20 words that counts
   each side and names nobody; the view names who cannot tell and who is missing from `unclear` and
   `missing`. No model writes it, and it is never a decision.
-- Budgets are enforced before a round starts (accumulated time) and after every answer (tokens), so
-  a runaway loop stops instead of spending the whole budget in one round. A run always has both: when
+- Budgets are enforced before each participant is asked (accumulated time, the first round
+  included) and after every answer (tokens), so a runaway loop stops instead of spending the whole
+  budget in one round. A run always has both: when
   the caller sends none, it takes `TRALALA_DISCUSSION_TOKEN_BUDGET` (default 200 000) and
   `TRALALA_DISCUSSION_TIME_BUDGET_SECONDS` (default 900), and an operator sets either to `0` to
   disable that default. The round cap bounds how many calls a question makes; the budgets bound how

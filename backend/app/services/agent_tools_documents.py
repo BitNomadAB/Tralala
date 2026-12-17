@@ -30,7 +30,14 @@ from ..core.errors import NotFound, ValidationFailure
 from ..schemas.loops import DOCUMENT_KINDS
 from .agent_tools_listing import loop_id_of
 from .agent_tools_loops import loop_decision_link, poc_summary
-from .agent_tools_read import ToolArguments, ToolResult, _require, _text, _whole_number
+from .agent_tools_read import (
+    INFORMATION_RULE,
+    ToolArguments,
+    ToolResult,
+    _require,
+    _text,
+    _whole_number,
+)
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
@@ -382,7 +389,7 @@ def document_tools(board_id: ArgumentSchema, loop_id: ArgumentSchema) -> list[Ag
                 f"roadmap_ai). As text it answers numbered lines, at most {PAGE_CHARS} "
                 "characters, with continue_from for the rest. analysis_ai and roadmap_ai also "
                 "have a structured view: an outline of the findings or the Phases and Tickets, "
-                "and one of them in full with item."
+                "and one of them in full with item. " + INFORMATION_RULE
             ),
             scopes=("loops:read",),
             input_schema=object_schema(

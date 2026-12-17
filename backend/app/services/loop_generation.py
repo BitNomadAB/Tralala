@@ -18,12 +18,14 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Protocol
 from uuid import uuid4
 
+from ..core.build import BUILD_UNKNOWN
 from ..core.context import ActorContext
 from ..core.dates import iso_utc
 from ..core.errors import ApiError, Conflict, NotFound, ServiceUnavailable, ValidationFailure
@@ -78,7 +80,12 @@ from .loop_generation_prompts import (
 )
 from .loop_generation_prompts import strip_fences as _strip_fences
 from .loop_generation_runs import Outcome, RepositorySnapshots, RunEntry, serialize_run
-from .loop_generation_tools import DEFAULT_TOOL_RESULT_CHARS, DEFAULT_TOOL_STEPS, ReadingLimits
+from .loop_generation_tools import (
+    DEFAULT_TIME_BUDGET_SECONDS,
+    DEFAULT_TOOL_RESULT_CHARS,
+    DEFAULT_TOOL_STEPS,
+    ReadingLimits,
+)
 from .loop_links import LoopWorkflowLinks
 from .loops import (
     Approvals,
@@ -158,13 +165,18 @@ class LoopGenerationService:
         context_chars: int = DEFAULT_CONTEXT_CHARS,
         tool_steps: int = DEFAULT_TOOL_STEPS,
         tool_result_chars: int = DEFAULT_TOOL_RESULT_CHARS,
+        time_budget_seconds: int = DEFAULT_TIME_BUDGET_SECONDS,
         call_completion: CompletionCall = runtime.call_completion,
         clock: Callable[[], datetime] = _now,
+        monotonic: Callable[[], float] = time.monotonic,
         new_id: Callable[[], str] = _new_id,
         background: bool = True,
         repositories: LinkedRepositories | None = None,
+        build: str = BUILD_UNKNOWN,
     ) -> None:
         self.settings = settings
+        # The installation's build stamp (``Settings.build``), which every run's snapshot records.
+        self.build = build
         self.board_service = board_service
         self.store = store
         self.registry = registry
@@ -181,15 +193,18 @@ class LoopGenerationService:
         self.idempotency_ttl_seconds = idempotency_ttl_seconds
         # Documents and repository snapshot together (TRALALA_GENERATION_CONTEXT_CHARS); for a
         # model that reads the repositories through tools, the whole conversation, with the tool
-        # calls one run answers and the characters of one tool answer.
+        # calls one run answers, the characters of one tool answer and the wall-clock time the
+        # reading may take (TRALALA_GENERATION_TIME_BUDGET_SECONDS, measured on ``monotonic``).
         self.context_chars = context_chars
         self.limits = ReadingLimits(
             context_chars=context_chars,
             tool_steps=tool_steps,
             tool_result_chars=tool_result_chars,
+            time_budget_seconds=time_budget_seconds,
         )
         self._call_completion = call_completion
         self._clock = clock
+        self._monotonic = monotonic
         self._new_id = new_id
         # A unit test runs a run inline; the application hands it to a small pool.
         self._executor: ThreadPoolExecutor | None = (
@@ -535,6 +550,13 @@ class LoopGenerationService:
                         "agent_name": agent.name,
                         "model": agent.model,
                         "purpose": request.purpose,
+                        # The sampling the agent was set to when the run was queued, as the call
+                        # sends it: None where nobody chose one, so nothing is sent and the
+                        # provider's own default applies, which the run cannot know.
+                        "temperature": agent.temperature,
+                        "max_output_tokens": agent.max_output_tokens or None,
+                        # The build that composed the system prompt above.
+                        "build": self.build,
                     }
                 ),
                 usage_json="{}",
@@ -634,6 +656,7 @@ class LoopGenerationService:
             system_prompt=self._system_prompt,
             timestamp=self._now,
             limits=self.limits,
+            monotonic=self._monotonic,
         )
 
     def _run(self, board_id: str, loop_id: str, run_id: str) -> None:

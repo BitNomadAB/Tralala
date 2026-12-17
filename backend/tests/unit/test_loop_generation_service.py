@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import JsonValue
 
+from app.core.build import BUILD_UNKNOWN
 from app.core.context import ActorContext
 from app.core.errors import Conflict, Forbidden, NotFound, ServiceUnavailable, ValidationFailure
 from app.db.generated.board import LoopDocumentsRow, LoopGenerationRunsRow, LoopsRow
@@ -445,6 +446,9 @@ def make(
     linked: LinkedRepositories | None = None,
     workflow_mode: str = "strict",
     board_description: str = "",
+    temperature: float | None = None,
+    max_output_tokens: int | None = None,
+    build: str = BUILD_UNKNOWN,
 ) -> World:
     state = BoardState()
     state.loops = {
@@ -459,6 +463,10 @@ def make(
     registry.boards[BOARD_ID] = board_row(BOARD_ID, name="Delivery", workflow_mode=workflow_mode)
     registry.role_templates["role-org"] = role_template_row("role-org", scope="organisation")
     registry.agents = {agent_id: AGENTS[agent_id] for agent_id in agents}
+    if "alpha" in registry.agents:
+        registry.agents["alpha"] = registry.agents["alpha"].__replace__(
+            temperature=temperature, max_output_tokens=max_output_tokens
+        )
     registry.agent_links = {
         (BOARD_ID, agent_id): board_agent_row(BOARD_ID, agent_id) for agent_id in board_agents
     }
@@ -492,6 +500,7 @@ def make(
         new_id=ids,
         background=False,
         repositories=linked,
+        build=build,
     )
     qa = QaRecorder()
     links.bind(start_generation=service.start, apply_qa_instructions=qa)
@@ -667,6 +676,33 @@ def test_a_run_needs_the_generate_scope() -> None:
 # --- a run that succeeds -------------------------------------------------------------------------
 
 
+def test_a_queued_run_records_the_temperature_and_output_limit_it_is_sent() -> None:
+    """The run's snapshot names the agent's sampling settings as they stood when it was queued, so
+    a later change to the agent can be traced in what it wrote."""
+    w = make(temperature=0.2, max_output_tokens=4096)
+    start(w)
+    role = json.loads(w.state.generation_runs["id-1"].role_snapshot_json)
+    assert (role["temperature"], role["max_output_tokens"]) == (0.2, 4096)
+
+
+def test_a_queued_run_records_the_build_that_composed_its_prompt() -> None:
+    """The run keeps its whole system prompt; the snapshot also names the build that wrote it, so
+    a change after an upgrade can be tied to the version that ran."""
+    w = make(build="2334d0f1a2b3 2026-12-03")
+    start(w)
+    role = json.loads(w.state.generation_runs["id-1"].role_snapshot_json)
+    assert role["build"] == "2334d0f1a2b3 2026-12-03"
+
+
+def test_a_queued_run_records_sampling_settings_nobody_chose_as_not_set() -> None:
+    """A setting nobody chose is not sent, so the snapshot says it was not set, never a guess at
+    the provider's default."""
+    w = make()
+    start(w)
+    role = json.loads(w.state.generation_runs["id-1"].role_snapshot_json)
+    assert (role["temperature"], role["max_output_tokens"]) == (None, None)
+
+
 def test_an_analysis_run_is_captured_generated_and_promoted() -> None:
     w = make()
     result, replayed = start(w, instructions="Focus on sign-in.")
@@ -765,6 +801,28 @@ def test_invalid_output_is_repaired_by_a_second_call() -> None:
     # Both calls hand the runtime the schema the prompt shows, for a provider that takes one.
     schema = {"name": "analysis", "schema": AnalysisPayload.model_json_schema()}
     assert first.response_schema == repair.response_schema == schema
+
+
+def calls_used(prompt: int, completion: int) -> dict[str, JsonValue]:
+    return {
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "total_tokens": prompt + completion,
+    }
+
+
+def test_the_usage_of_a_run_counts_every_repair_call() -> None:
+    w = make(
+        answers=[
+            answer("not json", usage=calls_used(100, 10)),
+            answer('{"not": "the schema"}', usage=calls_used(200, 20)),
+            answer(json.dumps(ANALYSIS), usage=calls_used(300, 30)),
+        ]
+    )
+    start(w)
+    run = w.run()
+    assert (run.status, len(w.provider.calls)) == ("completed", MAX_REPAIRS + 1)
+    assert json.loads(run.usage_json) == calls_used(600, 60)
 
 
 def test_output_still_invalid_after_the_repairs_fails_for_good() -> None:
@@ -1643,6 +1701,20 @@ def test_a_brief_that_leaves_a_finding_out_is_sent_back_once_with_its_id() -> No
     assert str(repaired).startswith("The answer broke a rule: finding_ids: no item names F-03")
     assert str(repaired).endswith("asked the model to fix it")
     assert json.loads(w.run().output_json)["repaired"] is True
+
+
+def test_the_usage_of_a_brief_counts_its_repair_call() -> None:
+    w = make(
+        answers=[
+            answer(HALF, usage=calls_used(100, 10)),
+            answer(WRITTEN, usage=calls_used(200, 20)),
+        ]
+    )
+    with_technical_analysis(w)
+    start(w, "analysis_human")
+    run = w.run()
+    assert (run.status, len(w.provider.calls)) == ("completed", 2)
+    assert json.loads(run.usage_json) == calls_used(300, 30)
 
 
 def test_a_brief_whose_text_holds_a_path_fails_after_one_repair_and_the_view_stays() -> None:

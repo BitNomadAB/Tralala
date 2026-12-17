@@ -675,9 +675,11 @@ in-memory index of the commit's archive with the same filters. Every path starts
 name. The model calls them as often as it needs, and the run ends when it answers without a tool
 call; that answer gets the same schema check and up to two repair rounds. `response_format` is not
 sent beside the tools, because a provider that holds the answer to a schema can no longer call a
-tool; the prompt and the repair rounds hold the answer to it instead. Three settings bound the
+tool; the prompt and the repair rounds hold the answer to it instead. Four settings bound the
 conversation: `TRALALA_GENERATION_TOOL_STEPS` (default 60) tool calls per run, after which the model
-is asked for its answer with `tool_choice: "none"`; `TRALALA_GENERATION_TOOL_RESULT_CHARS` (default
+is asked for its answer with `tool_choice: "none"`; `TRALALA_GENERATION_TIME_BUDGET_SECONDS`
+(default 3600, `0` for none) seconds of reading, checked before each call, after which it is asked
+the same way; `TRALALA_GENERATION_TOOL_RESULT_CHARS` (default
 60 000) characters per tool answer, so a long file comes in parts; and
 `TRALALA_GENERATION_CONTEXT_CHARS` for the whole conversation, which sets the oldest tool answers
 aside first. A provider that refuses the tools on the first call (an error starting
@@ -826,10 +828,15 @@ checked address only; a refused address is reported as `ForbiddenAddressError`.
 
 `timeout_seconds` defaults to 180 and may be at most 900: a reasoning or local model can need minutes
 for a structured answer, and a call that runs out of time fails with "No answer within N s (the
-agent's timeout setting)". A connection test waits at most 30 s per call whatever the agent's
-timeout, and says so when the model does not answer in time. `max_output_tokens` (at most 2 000 000)
-and `temperature` are sent only when set; empty leaves both to the provider's default, which avoids
-the providers that refuse an answer length above their own cap or any temperature at all.
+agent's timeout setting)". The timeout is the whole call's time, counted from when the call is sent:
+an answer that keeps arriving in small pieces is cut when the time is out, and a second request
+inside the same call gets only what the first left. Looking up the host name counts against the
+time but cannot be cut short. A connection test is not held to a total: each wait of each of its
+requests lasts at most 30 s whatever the agent's timeout, and it says so when the model does not
+answer in time.
+`max_output_tokens` (at most 2 000 000) and `temperature` are sent only when set; empty leaves both
+to the provider's default, which avoids the providers that refuse an answer length above their own
+cap or any temperature at all.
 
 API keys are sealed with Fernet (HKDF-derived from the install secret). Responses expose only
 `has_api_key` and a `••••ab12` hint — never the key itself. `/agents/directory` is the autocomplete
@@ -1187,7 +1194,8 @@ pros: 5 items; at most 3
 ```
 
 One that still does not follow it is kept as prose with the position `unclear`, never dropped, and
-its `problem` holds those lines (cut at 300 characters). The one exception: when all that is left
+its `problem` holds those lines (cut at 300 characters). Its prose is cut at 20 000 characters, the
+bound of a comment, and then ends with a note that says it was cut and how long it was. The one exception: when all that is left
 is `unclear` without an open question or `yes_with_conditions` without a condition, the structured
 answer is kept as it is and `problem` names that line. An answer stored under the earlier, looser
 limits is read as it was written. A message's
@@ -1584,9 +1592,12 @@ label, or renaming one, to a name another label has answers `409 label_name_take
 Mention an enabled agent in a comment with `@[Agent Name]` (the composer inserts this form; a bare
 `@Name` also matches an enabled agent whose name is an exact prefix). Saving the comment queues one
 job per mentioned agent and returns immediately; each job answers as a normal agent-authored comment
-in the same thread. `mentions` exposes the jobs (`queued`, `running`, `completed`, `failed`) with
-`error`, `error_reason` and `can_retry`; a failed job's `error` is the class of the failure (the
-classes of `agent_failed` below, or `worker_crashed`, `comment_deleted`, `process_restart`) and
+in the same thread, held to a comment's bounds: an answer without text posts nothing and fails the
+job as `empty_answer`, and one longer than 20 000 characters is cut to fit, ending with a note that
+says it was cut and how long it was. `mentions` exposes the jobs (`queued`, `running`, `completed`,
+`failed`) with `error`, `error_reason` and `can_retry`; a failed job's `error` is the class of the
+failure (the classes of `agent_failed` below, or `worker_crashed`, `comment_deleted`,
+`process_restart`, `empty_answer`) and
 `error_reason` the plain sentence for it, never the provider's own words, which go only to the
 installation's log; a failed job can be retried with the retry endpoint, which never duplicates
 the comment. The ticket event stream carries `agent_started`, `agent_completed` and `agent_failed`

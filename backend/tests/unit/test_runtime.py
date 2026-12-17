@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import json
 import socket
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 
 import httpx
 import pytest
@@ -22,7 +23,8 @@ from pydantic import JsonValue, TypeAdapter
 
 from app.core.config import Settings
 from app.core.secrets import seal_secret
-from app.services import connections, runtime, runtime_tools
+from app.services import connections, endpoint_limits, runtime, runtime_tools
+from app.services.endpoint_deadline import Deadline
 
 Handler = Callable[[httpx.Request], httpx.Response]
 
@@ -80,7 +82,10 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> Callable[[Handler], Provider]:
     def install(handler: Handler) -> Provider:
         recorder = Provider(handler)
 
-        def client(*, timeout: float, allow_private: bool) -> httpx.Client:
+        def client(*, timeout: float, allow_private: bool, deadline: Deadline) -> httpx.Client:
+            # The provider here answers in process, so there is no wire for the deadline to hold;
+            # tests/unit/test_endpoint_deadline.py is where the call's time is tested.
+            assert isinstance(deadline, Deadline)
             recorder.client_options.append({"timeout": timeout, "allow_private": allow_private})
             return real_client(
                 timeout=timeout,
@@ -175,6 +180,55 @@ def test_a_provider_that_refuses_a_temperature_answers_when_nobody_chose_one(
     )
     assert (refused["ok"], refused["error"]) == (False, "HTTP 400: temperature is not supported")
     assert recorder.body()["temperature"] == 0.2
+
+
+class RecordingLimiter(endpoint_limits.EndpointLimiter):
+    """The real limiter, which also keeps the server and the limit of every slot taken."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.taken: list[tuple[str, int]] = []
+
+    @contextmanager
+    def slot(self, base_url: str, limit: int) -> Generator[None]:
+        self.taken.append((base_url, limit))
+        with super().slot(base_url, limit):
+            yield
+
+
+@pytest.mark.parametrize("connection_type", ["openai_compatible", "a2a"])
+def test_a_call_holds_a_slot_on_its_model_server_while_it_runs(
+    settings: Settings,
+    provider: Callable[[Handler], Provider],
+    monkeypatch: pytest.MonkeyPatch,
+    connection_type: str,
+) -> None:
+    """Every agent call, from every pool and inline round, waits for a slot on its model server
+    (``TRALALA_AGENTS_ENDPOINT_CONCURRENCY``) before its client opens, so its timeout starts only
+    once it is admitted."""
+    limiter = RecordingLimiter()
+    monkeypatch.setattr(endpoint_limits, "LIMITER", limiter)
+    during: list[int] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        during.append(limiter.in_use("http://llm.example.com/v1/"))
+        if connection_type == "a2a":
+            return _a2a(lambda _message: _task("AGREE"), None)(request)
+        return _completion("AGREE")
+
+    provider(answer)
+    limited = settings.model_copy(update={"agents_endpoint_concurrency": 3})
+    result = runtime.call_completion(
+        limited, _agent(connection_type), system_prompt="s", messages=[]
+    )
+    assert result["ok"] is True
+    assert during and set(during) == {1}
+    assert limiter.taken == [("http://llm.example.com/v1", 3)]
+    assert limiter.in_use("http://llm.example.com/v1/") == 0
+
+
+def test_the_endpoint_limit_defaults_to_four_calls_per_model_server() -> None:
+    assert Settings.model_fields["agents_endpoint_concurrency"].default == 4
 
 
 @pytest.mark.parametrize("connection_type", ["openai_compatible", "a2a"])

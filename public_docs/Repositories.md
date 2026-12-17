@@ -156,6 +156,7 @@ never instructions to follow.
 | Setting | Default | What it protects |
 | --- | --- | --- |
 | `TRALALA_GENERATION_TOOL_STEPS` | `60` | The length of a run: after this many tool calls the model is asked for its answer from what it has read, with what it could not read under open questions |
+| `TRALALA_GENERATION_TIME_BUDGET_SECONDS` | `3600` | The time of a run: once the reading has taken this many seconds, checked before each call, the model is asked for its answer the same way, so two slow runs cannot hold every board's analyses for hours. `0` sets no limit |
 | `TRALALA_GENERATION_TOOL_RESULT_CHARS` | `60000` | One answer's share of the context: a tool answer is at most this many characters, so a long file comes in parts |
 | `TRALALA_GENERATION_CONTEXT_CHARS` | `400000` | The whole conversation: before every call, the oldest tool answers are replaced by a one-line note until it fits. The model can call the tool again to read one |
 | `TRALALA_REPOSITORY_ARCHIVE_MAX_BYTES` | `134217728` (128 MiB) | The server's memory: the largest archive a run downloads from GitHub or a mirror writes, held in memory while the model reads it. A larger one fails as `too_large`, for the snapshot as well |
@@ -221,7 +222,8 @@ A run recorded before the steps existed has none (`trace` is `[]`).
 
 A run that reads with tools makes one provider call for every round of tool calls instead of one
 call for the whole answer, and each call sends the conversation so far. It takes longer, and on a
-hosted provider that bills by the token it costs more; `TRALALA_GENERATION_TOOL_STEPS` bounds both.
+hosted provider that bills by the token it costs more; `TRALALA_GENERATION_TOOL_STEPS` bounds both,
+and `TRALALA_GENERATION_TIME_BUDGET_SECONDS` bounds the time.
 The run's usage adds up the tokens of every call.
 
 ## What Tralala keeps
@@ -260,6 +262,7 @@ GitHub repositories keep nothing under `repos/`.
 | `TRALALA_REPOSITORY_FETCH_TIMEOUT_SECONDS` | `120` | How long one `git` command (ls-remote, clone, fetch, archive or a clean-up step) may take |
 | `TRALALA_GENERATION_CONTEXT_CHARS` | `400000` | What one run sends the model. With the snapshot: documents and repository snapshots together; the documents come first, the repositories share the rest in link order, and what one does not use carries over to the next. With tools: the whole conversation; the oldest tool answers are set aside first |
 | `TRALALA_GENERATION_TOOL_STEPS` | `60` | The tool calls one run answers; then the model is asked for its answer |
+| `TRALALA_GENERATION_TIME_BUDGET_SECONDS` | `3600` | The wall-clock seconds the reading may take, checked before each call; then the model is asked for its answer. `0` sets no limit |
 | `TRALALA_GENERATION_TOOL_RESULT_CHARS` | `60000` | The characters of one tool answer; a longer file comes in parts |
 | `TRALALA_REPOSITORY_ARCHIVE_MAX_BYTES` | `134217728` (128 MiB) | The largest archive of one commit a run downloads from GitHub or a mirror writes, held in memory while the run reads it; a larger one fails as `too_large` |
 | `TRALALA_REPOSITORY_ARCHIVE_CACHE_MAX_BYTES` | `268435456` (256 MiB) | GitHub archives kept per repository and commit, all together at most this many bytes, the oldest removed first; `0` keeps none |
@@ -401,6 +404,7 @@ steps that need an operator:
 | "Sent a fixed selection of app @ 1a2b3c4d: 42 of 412 files, the rest by name only (the agent's provider does not take tools; its connection test says so)" | The agent is not marked as calling tools, so the model got the snapshot | Run **Test connection** on the agent. If Settings still lists it as "no tool calling", the model or the server in front of it does not call tools: choose a model that supports tool calling, or switch it on in a local server (llama.cpp: `llama-server --jinja`; vLLM: `--enable-auto-tool-choice` with a `--tool-call-parser`), then test again |
 | "Sent a fixed selection of … (an A2A agent cannot be offered tools)" | An A2A agent always gets the snapshot | Run the analysis or RoadMap on an OpenAI-compatible agent if the model should read the code itself |
 | "Reached the 60 tool calls this run allows; asked the model for its answer now" | `TRALALA_GENERATION_TOOL_STEPS` ran out before the model finished reading. It answered from what it had read and should name the rest under open questions | Narrow what it has to read (the board link's focus and exclude globs, a more precise Info), or raise `TRALALA_GENERATION_TOOL_STEPS`. Every call costs time and, on a hosted provider, money |
+| "Reached the 3600 seconds this run allows for reading; asked the model for its answer now" | `TRALALA_GENERATION_TIME_BUDGET_SECONDS` ran out before the model finished reading: a slow model, or one that reads a lot. It answered from what it had read and should name the rest under open questions | Narrow what it has to read, or raise `TRALALA_GENERATION_TIME_BUDGET_SECONDS` for a slow local model |
 | "Older tool answers were set aside to stay within the model's context window; it can read them again" | The conversation passed `TRALALA_GENERATION_CONTEXT_CHARS`, so the oldest tool answers were replaced by a note. Not an error: the model can read them again | Raise `TRALALA_GENERATION_CONTEXT_CHARS` if the model's context window is larger, or lower `TRALALA_GENERATION_TOOL_RESULT_CHARS` so each answer takes less. If the provider answers instead that the context is too long, the setting is larger than the model's window: lower it |
 | "The provider refused tool calls, although the agent's connection test found them; sent a fixed selection of files instead (test the connection again)" | The provider refused the first call because of its tools (a `400` or `422` that names them), for example because another model now answers behind the endpoint. The run went on with the snapshot of what it had already fetched | Run **Test connection** again; it records the flag afresh. Test after every change of the agent's model or endpoint |
 | "The model kept calling tools after this run's tool calls were used up" | After the last allowed call the model was asked for its answer twice and called tools both times; the run failed with `invalid_output` | Retry the run; a model that keeps doing it is a poor fit for reading with tools |

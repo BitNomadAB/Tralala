@@ -84,7 +84,7 @@ and who worked with it.
 | `checklists` | id, card_id → cards, title, position |
 | `checklist_items` | id, checklist_id → checklists, text, completed, position |
 | `comments` | id, card_id → cards, actor_id, content, created_at, updated_at |
-| `comment_mention_jobs` | id, card_id → cards, comment_id → comments, agent_id, agent_name, status (`queued`, `running`, `completed`, `failed`), attempts, error, response_comment_id → comments, role_snapshot_json, tokens_used, requested_by_*, created_at, started_at, finished_at |
+| `comment_mention_jobs` | id, card_id → cards, comment_id → comments, agent_id, agent_name, status (`queued`, `running`, `completed`, `failed`), attempts, error, response_comment_id → comments, role_snapshot_json, tokens_used, requested_by_*, created_at, started_at, finished_at, model (the model that answered a completed job, NULL otherwise) |
 | `card_events` | seq (autoincrement), id, card_id → cards, type, payload_json, actor_*, created_at |
 | `activity_log` | id, actor_id, actor_type, action, entity_type, entity_id, request_id, timestamp, changes_json |
 | `discussion_threads` | id, card_id → cards, title, goal, mode, status, run_state, round_count, tokens_used, elapsed_ms, created_by_*, max_rounds, origin_comment_id, escalation_depth, created_at, updated_at, last_activity_at, closed_at, closed_by_actor_id (status `closed`: who closed it and when), route_json (a global thread's route: boards, repositories and agents as `{id, name}` lists, `{}` for none), route_source (`role`, `opener`, `person`), route_changed_at, visibility (`open`, `private`), parent_discussion_id → discussion_threads (RESTRICT: the question a private thread came out of), closed_by_type (`person`, `key`, `agent`; NULL while open and for a private thread closed by its silence) |
@@ -239,6 +239,11 @@ Finalization writes the row with its final envelope and hash in one INSERT and i
 after it, and nothing else changes or deletes a history row; a board is removed, and a backup
 restored, as a whole file.
 
+Revision `0041_mention_job_model` adds `comment_mention_jobs.model` (TEXT, NULL): the model that
+answered a completed mention job, as the provider named it (else the one the call asked for), so an
+agent's comment can be traced to its model after the agent's settings change. It stays NULL for a
+job that has not completed and for every job completed before the revision.
+
 ### Schema migrations (Alembic)
 
 Two independent Alembic chains live under `backend/migrations`:
@@ -246,7 +251,7 @@ Two independent Alembic chains live under `backend/migrations`:
 | Chain | Database | Version table | Head (current) |
 | --- | --- | --- | --- |
 | `registry` | `data/registry.sqlite` | `alembic_version` | `0028_unique_repository_urls` |
-| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0039_sealed_loop_history` |
+| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0041_mention_job_model` |
 
 - A released revision never changes: a database already at it would never run its new text.
   `backend/tools/dbgen/revisions.json` records a SHA-256 of every revision file (line endings

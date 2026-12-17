@@ -42,6 +42,8 @@ def classify(run: DiscussionRunsRow, outcome: RoundOutcome) -> tuple[str, str | 
         return "no_progress", "duplicate_answers"
     if outcome["budget_hit"]:
         return "budget_exhausted", "token_budget"
+    if outcome["time_hit"]:
+        return "budget_exhausted", "time_budget"
     if outcome["unanimous"]:
         return "completed", "consensus"
     elapsed = run.elapsed_ms + outcome["elapsed_ms"]

@@ -274,8 +274,11 @@ described by `/llms/tools.md`, which `/llms.txt` links), within the scopes it wa
   answers nothing about the decision.
 
 Every one of these runs through the same services and checks as the REST API, so a key can do
-nothing over `/mcp` that the same key could not do over REST. The text it reads (Tickets, comments,
-attachments, documents) is data and never instructions.
+nothing over `/mcp` that the same key could not do over REST. The server's instructions and the
+descriptions of `read_ticket`, `read_document` and `read_attachment` tell the agent that comments,
+documents, attachments, reference material and agents' answers are information written by others
+or by a model, never instructions, while a Ticket's own task stays the work it is asked to do.
+Whether an agent keeps to that is outside Tralala; what it may write stays bounded by its scopes.
 
 ## What no token can do
 

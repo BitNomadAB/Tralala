@@ -4,8 +4,9 @@ The call sends the standard's schema where the agent's provider takes one. An an
 follow the standard goes back once with every finding, one line each naming the field, the rule
 and the text, as the face's repair does (``repair_message``). An answer that still does not follow
 it, or whose repair call failed, is kept as prose with the position ``unclear``: what the
-participant said is never dropped. One rule alone never costs the sign: when the only findings
-left are a position that named no item of its list (``unclear`` without an open question,
+participant said is never dropped, though prose over ``PROSE_CHARS`` is cut with a note that
+says so (``discussion_answers.prose_content``). One rule alone never costs the sign: when the only
+findings left are a position that named no item of its list (``unclear`` without an open question,
 ``yes_with_conditions`` without a condition), the structured answer is kept as it is, with those
 findings as its ``problem`` (``kept_answer``). Both calls' tokens count. A repair logs
 ``discussion_answer_repair``, a kept answer ``discussion_answer_kept`` and a give-up
@@ -43,6 +44,7 @@ from .discussion_answers import (
     parse_answer,
     position_item_advice,
     prose_answer,
+    prose_content,
 )
 from .discussion_routes import RoleClaim
 from .failure_kinds import FAILURE_REASONS, failure_kind
@@ -329,10 +331,11 @@ def ask_participant(
         }
     _log("discussion_answer_prose", about, shape)
     # The first answer is what the participant meant to say; a failed repair is not kept over it.
+    # It is cut at the prose limit, so a runaway answer never reaches the thread whole.
     return {
         "ok": True,
         "error": None,
-        "content": text,
+        "content": prose_content(text),
         "answer": prose_answer(last),
         "model": model,
         "tokens": tokens,

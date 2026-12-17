@@ -28,6 +28,13 @@ Tralala's Compose file maps the name (`extra_hosts: host.docker.internal:host-ga
 same address works on every system. Private addresses are allowed by default
 (`TRALALA_AGENTS_ALLOW_PRIVATE_ENDPOINTS`).
 
+Tralala sends at most `TRALALA_AGENTS_ENDPOINT_CONCURRENCY` (default `4`) calls at a time to one
+model server, counted by the scheme, host and port of the agent's address, so every agent on one
+local server shares its slots. Analyses, RoadMaps, discussions and answers to a mention all count;
+a call over the limit waits its turn, and its timeout starts only once it is sent. Set it to the
+number of requests your server handles at once (llama.cpp's `--parallel`, Ollama's
+`OLLAMA_NUM_PARALLEL`); raise it for a hosted provider, or set `0` for no limit.
+
 ## The model servers and their ports
 
 Each common model server has a preset in the agent form (**Provider preset**) that fills in the
@@ -146,12 +153,13 @@ model with a larger context window, lower it for a small one. The run shows what
 An agent whose connection test found tool calling gets no snapshot: the model reads the repositories
 itself with three read-only tools, as often as it needs, and the whole conversation stays under
 `TRALALA_GENERATION_CONTEXT_CHARS` (the oldest tool answers are set aside first; the model can read
-them again). Three more settings bound such a run:
+them again). Four more settings bound such a run:
 
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `TRALALA_GENERATION_TOOL_STEPS` | `60` | The tool calls one run answers; then the model is asked for its answer from what it has read |
 | `TRALALA_GENERATION_TOOL_RESULT_CHARS` | `60000` | The characters of one tool answer; a longer file comes in parts |
+| `TRALALA_GENERATION_TIME_BUDGET_SECONDS` | `3600` | The wall-clock seconds the reading may take, checked before each call; then the model is asked for its answer from what it has read. Generous for a slow local model; `0` sets no limit |
 | `TRALALA_REPOSITORY_ARCHIVE_MAX_BYTES` | `134217728` (128 MiB) | The largest repository archive a run downloads from GitHub or a mirror writes, held in memory while the run reads it; it applies to the snapshot too |
 
 Such a run makes several provider calls instead of one, so it takes longer and, on a hosted provider,

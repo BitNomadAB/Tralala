@@ -227,6 +227,8 @@ def make(
     fetched: Sequence[FetchedRepository] | None = None,
     tool_steps: int = 60,
     context_chars: int = DEFAULT_CONTEXT_CHARS,
+    time_budget_seconds: int = 0,
+    monotonic: Callable[[], float] = lambda: 0.0,
 ) -> World:
     state = BoardState()
     state.loops = {LOOP: loop_row(LOOP, stage="draft")}
@@ -265,6 +267,8 @@ def make(
         idempotency_ttl_seconds=3600,
         context_chars=context_chars,
         tool_steps=tool_steps,
+        time_budget_seconds=time_budget_seconds,
+        monotonic=monotonic,
         call_completion=provider,
         clock=lambda: MOMENT,
         new_id=ids,
@@ -382,6 +386,43 @@ def test_the_step_limit_asks_for_the_answer_and_says_so() -> None:
     assert last.tool_choice == "none"
     assert last.messages[-2] == {"role": "tool", "tool_call_id": "c3", "content": NO_MORE_CALLS}
     assert "You have made the 2 tool calls this run allows" in last.messages[-1]["content"]
+
+
+def test_the_time_budget_asks_for_the_answer_and_says_so() -> None:
+    """A run past its wall-clock budget makes no more tool calls and is asked for its answer, as
+    the step limit asks; the time comes from the injected clock, never a sleep."""
+    clock = [0.0]
+
+    def slow_reading() -> None:
+        clock[0] += 61.0
+
+    w = make(
+        [calls(tool("list_files", {})), calls(tool("read_file", {"path": "app/README.md"})), VALID],
+        time_budget_seconds=60,
+        monotonic=lambda: clock[0],
+    )
+    w.provider.before[1] = slow_reading
+    start(w)
+    assert w.run().status == "completed"
+    assert len(w.texts("tool")) == 1
+    assert w.texts("limit") == [
+        "Reached the 60 seconds this run allows for reading; asked the model for its answer now"
+    ]
+    second = w.provider.seen[1]
+    assert second.tool_choice == "none"
+    assert "This run's time for reading is up" in second.messages[-1]["content"]
+
+
+def test_a_run_within_its_time_budget_reads_on() -> None:
+    w = make(
+        [calls(tool("list_files", {})), calls(tool("read_file", {"path": "app/README.md"})), VALID],
+        time_budget_seconds=60,
+        monotonic=lambda: 59.0,
+    )
+    start(w)
+    assert w.run().status == "completed"
+    assert len(w.texts("tool")) == 2
+    assert w.texts("limit") == []
 
 
 def test_a_model_that_keeps_calling_tools_after_the_limit_fails_in_words() -> None:

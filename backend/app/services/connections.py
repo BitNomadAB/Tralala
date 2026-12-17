@@ -20,13 +20,16 @@ import socket
 import ssl
 import time
 from collections.abc import Callable, Sequence
+from functools import partial
 from typing import Literal, TypedDict
 from urllib.parse import urlsplit
 
+import httpcore
 import httpx
 from pydantic import JsonValue
 
 from ..core.errors import ValidationFailure
+from .endpoint_deadline import Deadline, DeadlineTransport
 from .runtime_tools import ToolDefinition, answer_message, read_tool_calls, tool_definitions
 
 logger = logging.getLogger("tralala.connections")
@@ -302,14 +305,30 @@ def endpoint_client(
     *,
     timeout: float,
     allow_private: bool,
+    deadline: Deadline | None = None,
     resolve: Resolver = resolve_host,
-    connect: Callable[[], httpx.BaseTransport] = httpx.HTTPTransport,
+    connect: Callable[[], httpx.BaseTransport] | None = None,
+    network: httpcore.NetworkBackend | None = None,
 ) -> httpx.Client:
     """The HTTP client for an agent endpoint: every connection pinned and checked, no redirects.
 
     Proxy environment variables do not apply to it: the address rule has to see the address that is
     connected to, and behind a proxy the proxy would choose it.
+
+    ``timeout`` is what httpx gives each wait of a request. With a ``deadline`` the client lives
+    for one agent call, and every wait on the wire also gets at most what is left of that call's
+    time (``endpoint_deadline``); ``network`` is the wire under it, which only a test replaces.
+    The deadline is held by the transport this builds, so it is not taken together with a
+    ``connect`` of the caller's own, which would leave it unheld without a word.
     """
+    if deadline is None:
+        if network is not None:
+            raise ValueError("a network is the wire under a deadline: give the deadline too")
+        connect = connect or httpx.HTTPTransport
+    elif connect is not None:
+        raise ValueError("a deadline is held by the transport built here: give no connect")
+    else:
+        connect = partial(DeadlineTransport, deadline, network)
     return httpx.Client(
         timeout=timeout,
         follow_redirects=False,
