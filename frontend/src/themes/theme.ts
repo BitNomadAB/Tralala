@@ -19,6 +19,21 @@ export const THEME_KITS: { value: ThemeKit; label: string; description: string }
   },
 ];
 
+/** A kit's colours that are drawn outside its stylesheet: the browser's frame. */
+interface KitColours {
+  background: string;
+}
+
+/**
+ * Each kit's colours in each mode, as index.css sets them on <html>;
+ * src/tests/theme-colour.test.tsx holds the two equal.
+ */
+export const KIT_COLOURS: Record<ThemeKit, Record<"dark" | "light", KitColours>> = {
+  carenomad: { dark: { background: "#0a1628" }, light: { background: "#f2f6fc" } },
+  matchmap: { dark: { background: "#0b1326" }, light: { background: "#fff8f6" } },
+  classic: { dark: { background: "#0b0f14" }, light: { background: "#f6f7f9" } },
+};
+
 const STORAGE_KEY = "tralala-theme";
 const KIT_KEY = "tralala-theme-kit";
 
@@ -45,7 +60,11 @@ export function resolveTheme(mode: ThemeMode, prefersDark: boolean): "dark" | "l
   return mode;
 }
 
+/** The palette on <html>, and the colour the browser gives its own frame (index.html's meta). */
 export function applyTheme(theme: "dark" | "light", kit: ThemeKit = "carenomad"): void {
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.themeKit = kit;
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute("content", KIT_COLOURS[kit][theme].background);
 }
