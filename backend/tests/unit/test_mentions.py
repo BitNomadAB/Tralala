@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from app.services.discussion_messages import requests_agent_reply
-from app.services.mentions import extract_mentions
+from app.services.mentions_text import extract_mentions
 
 MENTION_AGENTS = [
     {"id": "a1", "name": "Review Bot"},

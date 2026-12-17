@@ -34,7 +34,7 @@ from .discussion_privacy import effective, ensure_may_write, silent_close
 from .discussion_rows import posted_message_row
 from .discussion_views import DiscussionEntry, ref_ticket
 from .events import MESSAGE_CREATED
-from .mentions import extract_mentions
+from .mentions_text import extract_mentions
 
 # A human message starts one round in these modes; manual threads wait for an explicit run.
 AUTO_RUN_MODES = frozenset({"roundtable", "autonomous"})

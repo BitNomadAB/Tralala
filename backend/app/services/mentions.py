@@ -8,7 +8,9 @@ on an in-process executor: no broker is introduced for this.
 Retry is safe because ``uq_comment_mentions_once`` allows one job per (comment, agent) and the
 answer insert is guarded by the job's ``response_comment_id``.
 
-The prompt a mentioned agent receives is built in ``mentions_prompt``.
+The prompt a mentioned agent receives is built in ``mentions_prompt``; who a comment mentions and
+how an answer fits a comment are in ``mentions_text``, and a job as the API answers it in
+``mentions_views``.
 
 An answer is held to a comment's bounds (``schemas.common.CommentText``): an answer without text
 posts nothing and fails the job as ``empty_answer``, and one longer than a comment may be is cut to
@@ -29,7 +31,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
-from typing import Protocol, TypedDict, TypeGuard
+from typing import Protocol
 from weakref import WeakValueDictionary
 
 from ..core.build import BUILD_UNKNOWN
@@ -42,7 +44,6 @@ from ..db.generated.board import CommentMentionJobsRow, CommentsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.board_files import AttachmentFiles
 from ..repositories.registry import RegistryUnitOfWork
-from ..schemas.common import COMMENT_MAX_CHARS
 from . import runtime
 from .activity import activity_entry
 from .agents import RoleSnapshot
@@ -53,9 +54,10 @@ from .failure_kinds import (
     EMPTY_ANSWER,
     WORKER_CRASHED,
     reader_kind,
-    reason_words,
 )
 from .mentions_prompt import MENTION_INSTRUCTIONS_VERSION, mention_messages
+from .mentions_text import comment_answer, extract_mentions
+from .mentions_views import MentionJobEntry, role_snapshot, serialize_job
 from .orchestrator import AgentCall, usage_tokens
 
 logger = logging.getLogger("tralala.mentions")
@@ -66,43 +68,6 @@ call reported (for an error status, the provider's own words, at most 200 charac
 
 WORKER_THREADS = 2
 MAX_MENTIONS_PER_COMMENT = 5
-
-CUT_NOTE = "\n\n[Cut: the agent's answer had {chars} characters; a comment holds at most {limit}.]"
-"""The end of an answer cut to fit a comment, so a reader sees that its end is missing."""
-
-
-class MentionJobEntry(TypedDict):
-    """A job as the API answers it: the fields ``CommentMentionOut`` declares, taken one by one,
-    never the whole row. The role it ran with is answered by name and digest; the role snapshot,
-    which may hold an agent's private prompt override, never leaves the board."""
-
-    id: str
-    card_id: str
-    comment_id: str
-    agent_id: str
-    agent_name: str
-    status: str
-    attempts: int
-    # The class of a failed job's failure, never the provider's words, and its plain sentence.
-    error: str | None
-    error_reason: str | None
-    response_comment_id: str | None
-    tokens_used: int
-    # The model that answered a completed job; None before that and for a job from before it was
-    # recorded.
-    model: str | None
-    role_template_id: str | None
-    role_template_name: str | None
-    role_source: str | None
-    system_prompt_sha256: str | None
-    requested_by_actor_id: str
-    requested_by_type: str
-    requested_by_name: str
-    created_at: str
-    started_at: str | None
-    finished_at: str | None
-    # Whether a person may retry it.
-    can_retry: bool
 
 
 class BoardChecks(Protocol):
@@ -115,111 +80,6 @@ class MentionAgents(Protocol):
     def list(self, *, enabled: bool | None = None) -> Sequence[Mapping[str, object]]: ...
 
     def role_snapshot(self, agent_id: str) -> RoleSnapshot: ...
-
-
-def extract_mentions(content: str, agents: list[dict[str, str]]) -> list[dict[str, str]]:
-    """Return the mentioned agents in order of appearance, without duplicates.
-
-    ``@[Agent Name]`` is the unambiguous form the UI inserts; bare ``@Name`` also works when it
-    matches an enabled agent name exactly (longest name wins). An ``@`` inside a word, as in an
-    e-mail address, is not a mention.
-    """
-    by_name = {str(agent["name"]).casefold(): agent for agent in agents}
-    ordered = sorted(agents, key=lambda agent: len(str(agent["name"])), reverse=True)
-    found: list[dict[str, str]] = []
-    seen: set[str] = set()
-    index = 0
-    while True:
-        index = content.find("@", index)
-        if index < 0:
-            break
-        before = content[index - 1] if index else ""
-        if before and (before.isalnum() or before in "._-"):
-            index += 1
-            continue
-        rest = content[index + 1 :]
-        resolved = None
-        if rest.startswith("["):
-            end = rest.find("]")
-            if end > 0:
-                resolved = by_name.get(rest[1:end].strip().casefold())
-        if resolved is None:
-            for agent in ordered:
-                name = str(agent["name"])
-                if rest[: len(name)].casefold() != name.casefold():
-                    continue
-                following = rest[len(name) : len(name) + 1]
-                if following and (following.isalnum() or following in "_-."):
-                    continue
-                resolved = agent
-                break
-        if resolved is not None and resolved["id"] not in seen:
-            seen.add(resolved["id"])
-            found.append(resolved)
-        index += 1
-    return found
-
-
-def comment_answer(text: object) -> str | None:
-    """The agent's answer as a comment holds it: stripped, cut to ``COMMENT_MAX_CHARS`` with a
-    note that says so when it is longer, or None when there is no text to post."""
-    answer = text.strip() if isinstance(text, str) else ""
-    if not answer:
-        return None
-    if len(answer) <= COMMENT_MAX_CHARS:
-        return answer
-    note = CUT_NOTE.format(chars=len(answer), limit=COMMENT_MAX_CHARS)
-    kept = answer[: COMMENT_MAX_CHARS - len(note)].rstrip()
-    return f"{kept}{note}"
-
-
-def _is_object(value: object) -> TypeGuard[dict[str, object]]:
-    return isinstance(value, dict)
-
-
-def role_snapshot(job: CommentMentionJobsRow) -> dict[str, object]:
-    """The role the job was queued with; an unreadable snapshot reads as none."""
-    try:
-        snapshot: object = json.loads(job.role_snapshot_json or "{}")
-    except ValueError:
-        return {}
-    return snapshot if _is_object(snapshot) else {}
-
-
-def _text_or_none(value: object) -> str | None:
-    return value if isinstance(value, str) else None
-
-
-def serialize_job(job: CommentMentionJobsRow) -> MentionJobEntry:
-    """A job as the API answers it: the declared fields, taken one by one. A job stored before the
-    rule may hold the call's own error: it answers its class, and the plain words a person reads
-    for it."""
-    snapshot = role_snapshot(job)
-    return {
-        "id": job.id,
-        "card_id": job.card_id,
-        "comment_id": job.comment_id,
-        "agent_id": job.agent_id,
-        "agent_name": job.agent_name,
-        "status": job.status,
-        "attempts": job.attempts,
-        "error": None if job.error is None else reader_kind(job.error),
-        "error_reason": None if job.error is None else reason_words(job.error),
-        "response_comment_id": job.response_comment_id,
-        "tokens_used": job.tokens_used,
-        "model": job.model,
-        "role_template_id": _text_or_none(snapshot.get("role_template_id")),
-        "role_template_name": _text_or_none(snapshot.get("role_template_name")),
-        "role_source": _text_or_none(snapshot.get("role_source")),
-        "system_prompt_sha256": _text_or_none(snapshot.get("system_prompt_sha256")),
-        "requested_by_actor_id": job.requested_by_actor_id,
-        "requested_by_type": job.requested_by_type,
-        "requested_by_name": job.requested_by_name,
-        "created_at": job.created_at,
-        "started_at": job.started_at,
-        "finished_at": job.finished_at,
-        "can_retry": job.status == "failed" and not job.response_comment_id,
-    }
 
 
 def agent_actor(agent_id: str, agent_name: str) -> ActorContext:
@@ -666,7 +526,4 @@ class MentionService:
 __all__ = [
     "MentionAgents",
     "MentionService",
-    "comment_answer",
-    "extract_mentions",
-    "serialize_job",
 ]

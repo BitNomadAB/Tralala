@@ -49,7 +49,6 @@ OVERSIZED: frozenset[str] = frozenset(
         "app/services/boards.py",
         "app/services/cards.py",
         "app/services/loops.py",
-        "app/services/mentions.py",
         "tools/dbgen/rules.py",
     }
 )
