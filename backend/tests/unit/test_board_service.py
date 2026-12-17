@@ -902,6 +902,80 @@ def test_a_board_whose_files_are_held_is_kept_and_the_leftover_is_named(boards: 
     assert SOURCE in boards.registry.boards
 
 
+# --- a board id spelled otherwise ----------------------------------------------------------------
+
+# ``SOURCE`` in upper case: a route hands the service the id as the request spelled it, and the
+# board is found by it, so everything after the lookup goes on with the stored id.
+SPELLED_OTHERWISE = SOURCE.upper()
+
+
+def test_an_edit_of_globs_alone_by_an_id_spelled_otherwise_is_not_refused(boards: Boards) -> None:
+    boards.service.update(ADMIN, SOURCE, BoardUpdate(repository_ids=["repo-a", "repo-b"]))
+    entry = boards.service.update(
+        ADMIN, SPELLED_OTHERWISE, BoardUpdate(repository_paths={"repo-a": DOCS_ONLY})
+    )
+    assert (entry["id"], entry["repository_ids"], entry["repository_paths"]) == (
+        SOURCE,
+        ["repo-a", "repo-b"],
+        {"repo-a": DOCS_ONLY_OUT},
+    )
+
+
+def test_an_edit_clearing_globs_by_an_id_spelled_otherwise_clears_them(boards: Boards) -> None:
+    globbed = BoardUpdate(repository_ids=["repo-a"], repository_paths={"repo-a": DOCS_ONLY})
+    boards.service.update(ADMIN, SOURCE, globbed)
+    entry = boards.service.update(ADMIN, SPELLED_OTHERWISE, BoardUpdate(repository_paths={}))
+    assert (entry["repository_ids"], entry["repository_paths"]) == (["repo-a"], {})
+    assert boards.service.get(SOURCE)["repository_paths"] == {}
+
+
+def test_a_rename_by_an_id_spelled_otherwise_renames_the_board_it_logs(boards: Boards) -> None:
+    entry = boards.service.update(ADMIN, SPELLED_OTHERWISE, BoardUpdate(name="Renamed"))
+    assert (entry["id"], entry["name"]) == (SOURCE, "Renamed")
+    assert boards.registry.boards[SOURCE].name == "Renamed"
+    [logged] = boards.databases.states[SOURCE].activity
+    assert (logged.action, logged.entity_id) == ("board.updated", SOURCE)
+
+
+def test_a_selection_by_an_id_spelled_otherwise_links_the_stored_board(boards: Boards) -> None:
+    entry = boards.service.update(
+        ADMIN, SPELLED_OTHERWISE, BoardUpdate(repository_ids=["repo-a"], agent_ids=["agent-a"])
+    )
+    assert (entry["repository_ids"], entry["agent_ids"]) == (["repo-a"], ["agent-a"])
+    assert set(boards.registry.repository_links) == {(SOURCE, "repo-a")}
+    assert set(boards.registry.agent_links) == {(SOURCE, "agent-a")}
+
+
+def test_deleting_by_an_id_spelled_otherwise_removes_the_row_with_the_files(boards: Boards) -> None:
+    backups = boards.settings.backups_dir / SOURCE
+    backups.mkdir(parents=True)
+    (backups / "old.sqlite").write_bytes(b"x")
+    boards.service.archive(ADMIN, SOURCE)
+    boards.service.delete(ADMIN, SPELLED_OTHERWISE, "Source")
+    assert SOURCE not in boards.registry.boards
+    assert not boards.databases.path(SOURCE).parent.exists()
+    assert not backups.exists()
+    assert boards.databases.locked_boards == [SOURCE]
+
+
+def test_archiving_restoring_and_duplicating_by_an_id_spelled_otherwise_use_the_stored_id(
+    boards: Boards,
+) -> None:
+    entry = boards.service.archive(ADMIN, SPELLED_OTHERWISE)
+    assert (entry["id"], entry["status"]) == (SOURCE, "archived")
+    assert boards.registry.boards[SOURCE].status == "archived"
+    entry = boards.service.restore(ADMIN, SPELLED_OTHERWISE)
+    assert (entry["id"], entry["status"]) == (SOURCE, "active")
+    assert boards.registry.boards[SOURCE].status == "active"
+    logged = [(row.action, row.entity_id) for row in boards.databases.states[SOURCE].activity]
+    assert logged == [("board.archived", SOURCE), ("board.restored", SOURCE)]
+    copy = boards.service.duplicate(ADMIN, SPELLED_OTHERWISE)
+    copied = boards.databases.states[copy["id"]].activity[-1]
+    assert copied.action == "board.duplicated"
+    assert json.loads(copied.changes_json) == {"source_board_id": SOURCE}
+    assert boards.service.ensure_active(SPELLED_OTHERWISE).id == SOURCE
+
+
 # --- export and import ---------------------------------------------------------------------------
 
 
