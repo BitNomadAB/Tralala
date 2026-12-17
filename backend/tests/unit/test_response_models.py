@@ -43,7 +43,11 @@ from app.api.v1 import (
     labels,
     lists,
     log,
+    loop_acceptance,
+    loop_documents,
+    loop_generation,
     loop_notes,
+    loop_status,
     loops,
     poc_decisions,
     repositories,
@@ -74,7 +78,11 @@ ROUTE_MODULES: tuple[ModuleType, ...] = (
     labels,
     lists,
     log,
+    loop_acceptance,
+    loop_documents,
+    loop_generation,
     loop_notes,
+    loop_status,
     loops,
     poc_decisions,
     repositories,
@@ -371,7 +379,7 @@ def test_the_loop_summaries_are_described_in_the_openapi_document() -> None:
     web's ``LoopSummaries`` type has something to be checked against."""
     path = "/boards/{board_id}/loop-summaries"
     assert f"GET {path}" not in open_routes(_app_routers())
-    document = get_openapi(title="Tralala", version="test", routes=loops.router.routes)
+    document = get_openapi(title="Tralala", version="test", routes=loop_status.router.routes)
     schemas = document["components"]["schemas"]
     assert set(schemas["LoopSummariesOut"]["properties"]) == {
         "board_id",

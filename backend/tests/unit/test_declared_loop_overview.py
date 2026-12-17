@@ -15,7 +15,7 @@ import pytest
 from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
-from app.api.v1 import loops
+from app.api.v1 import loop_status
 from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import Forbidden, NotFound
@@ -186,7 +186,7 @@ OVERVIEW_PATH = "/boards/{board_id}/loops/{loop_id}/overview"
 def test_the_overview_route_answers_the_declared_model_and_calls_the_shared_function() -> None:
     (route,) = [
         route
-        for route in loops.router.routes
+        for route in loop_status.router.routes
         if isinstance(route, APIRoute) and route.path == OVERVIEW_PATH
     ]
     assert route.methods == {"GET"}
