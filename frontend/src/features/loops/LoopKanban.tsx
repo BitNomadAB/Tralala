@@ -95,7 +95,7 @@ export function LoopKanban({
 
   const createCardMutation = useMutation({
     mutationFn: ({ listId, title, key }: { listId: string; title: string; key: string }) =>
-      api.createCard(boardId, loopId, { list_id: listId, title }, key),
+      api.createCard(boardId, loopId, { card: { list_id: listId, title }, idempotencyKey: key }),
     onSuccess: onCardsChanged,
     onError: (error) => {
       toast.push({
@@ -108,7 +108,7 @@ export function LoopKanban({
 
   const renameListMutation = useMutation({
     mutationFn: ({ listId, name }: { listId: string; name: string }) =>
-      api.renameList(boardId, loopId, listId, name),
+      api.renameList({ boardId, loopId, listId }, name),
     onSuccess: onListsChanged,
     // The column shows the stored name again, so say why the new one did not stay.
     onError: (error) => {

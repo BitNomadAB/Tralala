@@ -55,8 +55,7 @@ export function modeLabel(held: LoopWorkInstruction): string {
 export function useWorkInstructionChoice(
   boardId: string,
   loopId: string,
-  canEdit: boolean,
-  onDraftClosed: () => void,
+  { canEdit, onDraftClosed }: { canEdit: boolean; onDraftClosed: () => void },
 ) {
   const queryClient = useQueryClient();
   const toast = useToast();

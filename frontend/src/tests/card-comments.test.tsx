@@ -39,7 +39,7 @@ function Comments() {
   const [error, setError] = useState("");
   const card = useQuery({
     queryKey: keys.card(BOARD_ID, LOOP_ID, CARD_ID),
-    queryFn: () => api.getCard(BOARD_ID, LOOP_ID, CARD_ID),
+    queryFn: () => api.getCard({ boardId: BOARD_ID, loopId: LOOP_ID, cardId: CARD_ID }),
   });
   const comments = useCardComments({
     boardId: BOARD_ID,

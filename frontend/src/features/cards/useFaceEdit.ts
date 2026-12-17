@@ -40,7 +40,10 @@ export function useFaceEdit({
 
   const save = useMutation({
     mutationFn: (value: FaceDraft) =>
-      api.updateFace(boardId, loopId, card.id, { version: card.version, ...faceOf(value) }),
+      api.updateFace(
+        { boardId, loopId, cardId: card.id },
+        { version: card.version, ...faceOf(value) },
+      ),
     onMutate: () => {
       setErrors(NO_ERRORS);
     },

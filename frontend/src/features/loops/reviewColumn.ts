@@ -50,7 +50,7 @@ export function useReviewColumn(boardId: string, loopId: string, onListsChanged:
   const announce = useAnnounce();
   const mutation = useMutation({
     mutationFn: ({ list, isReview }: { list: BoardList; isReview: boolean }) =>
-      api.setReviewColumn(boardId, loopId, list.id, isReview),
+      api.setReviewColumn({ boardId, loopId, listId: list.id }, isReview),
     onSuccess: (_, { list, isReview }) => {
       onListsChanged();
       announce(isReview ? `${list.name} is the review column` : "Review column cleared");

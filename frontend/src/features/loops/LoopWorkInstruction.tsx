@@ -55,9 +55,10 @@ export function LoopWorkInstruction({
   const focusAfter = useFocusAfter();
   const selectId = useId();
   const draftId = useId();
-  const choice = useWorkInstructionChoice(boardId, loopId, canEdit, () =>
-    focusAfter(() => focusTarget(root.current, "work-instruction")),
-  );
+  const choice = useWorkInstructionChoice(boardId, loopId, {
+    canEdit,
+    onDraftClosed: () => focusAfter(() => focusTarget(root.current, "work-instruction")),
+  });
   const { held, draft, problems } = choice;
   const answered = held !== undefined && !(canEdit && choice.savedList.isPending);
   const unchanged = held?.mode === "temporary" && draft?.trim() === held.text;

@@ -91,10 +91,7 @@ export function ReadyToVerifyList({
       const lists = await api.listLists(target.boardId, target.loopId);
       const first = lists[0];
       if (!first) throw new Error("This Loop has no columns to add a Ticket to.");
-      await api.createCard(target.boardId, target.loopId, {
-        list_id: first.id,
-        title,
-      });
+      await api.createCard(target.boardId, target.loopId, { card: { list_id: first.id, title } });
       return target;
     },
     onSuccess: (target) => {

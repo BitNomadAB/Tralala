@@ -41,7 +41,7 @@ export function useDiscussionRuns(boardId: string, discussionId: string, refresh
 
   const control = useMutation({
     mutationFn: (input: { runId: string; action: DiscussionRunAction }) =>
-      api.controlDiscussionRun(boardId, discussionId, input.runId, input.action),
+      api.controlDiscussionRun({ boardId, discussionId }, input.runId, input.action),
     onSuccess: (_summary, input) => {
       refresh();
       toast.push({ title: controlledText(input.action), variant: "success" });

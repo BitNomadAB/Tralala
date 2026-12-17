@@ -86,7 +86,7 @@ export function useKanbanMoves({
 
   const moveListMutation = useMutation({
     mutationFn: ({ listId, position }: { listId: string; position: number }) =>
-      api.moveList(boardId, loopId, listId, position),
+      api.moveList({ boardId, loopId, listId }, position),
     onSuccess: onListsChanged,
     onError: () => {
       setColumnFocus(null);
@@ -96,7 +96,7 @@ export function useKanbanMoves({
   });
 
   const archiveListMutation = useMutation({
-    mutationFn: ({ list }: ArchivedColumn) => api.archiveList(boardId, loopId, list.id),
+    mutationFn: ({ list }: ArchivedColumn) => api.archiveList({ boardId, loopId, listId: list.id }),
     onSuccess: (_archived, archived) => {
       const { list } = archived;
       onListsChanged();
@@ -121,11 +121,12 @@ export function useKanbanMoves({
 
   const restoreListMutation = useMutation({
     mutationFn: async ({ list, after, index }: ArchivedColumn) => {
-      await api.restoreList(boardId, loopId, list.id);
+      const column = { boardId, loopId, listId: list.id };
+      await api.restoreList(column);
       // Restoring makes it the last column, so it is moved back to where it stood.
       const others = shownLists.current.filter((item) => item.id !== list.id);
       const position = restoreIndex(others, after, index);
-      await api.moveList(boardId, loopId, list.id, position);
+      await api.moveList(column, position);
       return position;
     },
     onSuccess: (position, { list }) => {
@@ -156,12 +157,15 @@ export function useKanbanMoves({
     // One after another: each move reads the version the one before it returned.
     scope: { id: `card-moves:${loopId}` },
     mutationFn: ({ card, listId, position }: { card: Card; listId: string; position: number }) =>
-      api.moveCard(boardId, loopId, card.id, {
-        // Versions only grow: the newer of the board's and the last move's.
-        version: Math.max(card.version, movedVersions.current.get(card.id) ?? 0),
-        list_id: listId,
-        position,
-      }),
+      api.moveCard(
+        { boardId, loopId, cardId: card.id },
+        {
+          // Versions only grow: the newer of the board's and the last move's.
+          version: Math.max(card.version, movedVersions.current.get(card.id) ?? 0),
+          list_id: listId,
+          position,
+        },
+      ),
     onSuccess: (moved) => {
       movedVersions.current.set(moved.id, moved.version);
     },

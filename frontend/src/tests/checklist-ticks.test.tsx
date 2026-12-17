@@ -20,7 +20,7 @@ function Checklists() {
   const queryClient = useQueryClient();
   const card = useQuery({
     queryKey: CARD_KEY,
-    queryFn: () => api.getCard(BOARD_ID, LOOP_ID, CARD_ID),
+    queryFn: () => api.getCard({ boardId: BOARD_ID, loopId: LOOP_ID, cardId: CARD_ID }),
   });
   const refresh = () => void queryClient.invalidateQueries({ queryKey: CARD_KEY });
   const lists = useCardChecklists({

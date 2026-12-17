@@ -3,10 +3,12 @@ import { loopPagePath, ticketPagePath } from "@/features/cards/ticketRules";
 import type {
   Discussion,
   DiscussionPosition,
+  DiscussionRef,
   DiscussionReplyAuthor,
   DiscussionReviewDecision,
   DiscussionRunAction,
   DiscussionSynthesis,
+  TicketRef,
 } from "@/lib/types";
 import { CLOSED_BY_SILENCE, isPrivate } from "./privateThreadRules";
 
@@ -206,13 +208,8 @@ export function noAgentsLine(facts: ReplyFacts): string {
 }
 
 /** The discussion as a page of its Ticket, where "Open as page" and "Copy link" go. */
-export function discussionPagePath(
-  boardId: string,
-  loopId: string,
-  cardId: string,
-  discussionId: string,
-): string {
-  return `${ticketPagePath(boardId, loopId, cardId)}/discussions/${encodeURIComponent(discussionId)}`;
+export function discussionPagePath(ticket: TicketRef, discussionId: string): string {
+  return `${ticketPagePath(ticket)}/discussions/${encodeURIComponent(discussionId)}`;
 }
 
 /** The board's page, where a discussion on the board goes back to. */
@@ -225,23 +222,29 @@ export function boardDiscussionPath(boardId: string, discussionId: string): stri
   return `${boardPagePath(boardId)}/discussions/${encodeURIComponent(discussionId)}`;
 }
 
+/** A discussion on its board, with its Ticket's Loop and Ticket when it has them. */
+export interface DiscussionPlace extends DiscussionRef {
+  readonly loopId: string | null;
+  readonly cardId: string | null;
+}
+
 /**
  * Where a discussion is a page: of its Ticket when it has one in a Loop, else of the board. This
  * is the address "Open as page", "Copy link" and a row of a list lead to.
  */
-export function discussionAddress(
-  boardId: string,
-  loopId: string | null,
-  cardId: string | null,
-  discussionId: string,
-): string {
+export function discussionAddress({
+  boardId,
+  loopId,
+  cardId,
+  discussionId,
+}: DiscussionPlace): string {
   return loopId && cardId
-    ? discussionPagePath(boardId, loopId, cardId, discussionId)
+    ? discussionPagePath({ boardId, loopId, cardId }, discussionId)
     : boardDiscussionPath(boardId, discussionId);
 }
 
 /** The Ticket over the Kanban (`?card=`), where the rail's Ticket fact leads. */
-export function ticketOnLoopPath(boardId: string, loopId: string, cardId: string): string {
+export function ticketOnLoopPath({ boardId, loopId, cardId }: TicketRef): string {
   return `${loopPagePath(boardId, loopId)}?card=${encodeURIComponent(cardId)}`;
 }
 

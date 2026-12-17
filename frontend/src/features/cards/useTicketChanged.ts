@@ -2,7 +2,7 @@ import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-q
 import { useEffect, useRef, useState } from "react";
 import { boardChangesQuery } from "@/app/useBoardChanges";
 import { api } from "@/lib/api";
-import type { CardDetail } from "@/lib/types";
+import type { CardDetail, TicketRef } from "@/lib/types";
 
 /**
  * What tells one state of a Ticket from another: the card as the server answers it, whole. That
@@ -33,9 +33,7 @@ interface Look {
  * nothing, so the line goes away once the card is read again.
  */
 export function useTicketChanged(
-  boardId: string,
-  loopId: string,
-  cardId: string,
+  { boardId, loopId, cardId }: TicketRef,
   card: UseQueryResult<CardDetail>,
   refresh: () => void,
 ) {
@@ -69,7 +67,7 @@ export function useTicketChanged(
     if (lookedAt.current === marker) return;
     if (queryClient.isMutating() > 0 || fetching) return;
     lookedAt.current = marker;
-    api.getCard(boardId, loopId, cardId).then(
+    api.getCard({ boardId, loopId, cardId }).then(
       (server) => {
         if (mounted.current) setLook({ shown, server: ticketFingerprint(server) });
       },

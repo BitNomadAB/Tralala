@@ -50,7 +50,7 @@ export function useTicketReturn({
   const announce = useAnnounce();
   const mutation = useMutation({
     mutationFn: (reason: string) =>
-      api.returnTicket(boardId, loopId, card.id, { version: card.version, reason }),
+      api.returnTicket({ boardId, loopId, cardId: card.id }, { version: card.version, reason }),
     onSuccess: (updated: Card) => {
       queryClient.setQueryData<CardDetail>(keys.card(boardId, loopId, card.id), (current) =>
         current ? { ...current, ...updated } : current,

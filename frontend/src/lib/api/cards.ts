@@ -6,13 +6,22 @@ import type {
   Checklist,
   ChecklistItem,
   Comment,
+  ListRef,
   MentionJob,
+  NewCard,
   PageMeta,
   Priority,
   TicketListFilters,
+  TicketRef,
   TicketSearchFilters,
 } from "../types";
 import { json, request, toQuery } from "./client";
+
+const listPath = ({ boardId, loopId, listId }: ListRef): string =>
+  `/boards/${boardId}/loops/${loopId}/lists/${listId}`;
+
+const cardPath = ({ boardId, loopId, cardId }: TicketRef): string =>
+  `/boards/${boardId}/loops/${loopId}/cards/${cardId}`;
 
 /** A Loop's lists and Tickets with their checklists, comments, mentions and activity. */
 export const cardsApi = {
@@ -29,49 +38,31 @@ export const cardsApi = {
     );
   },
 
-  async renameList(
-    boardId: string,
-    loopId: string,
-    listId: string,
-    name: string,
-  ): Promise<BoardList> {
+  async renameList(list: ListRef, name: string): Promise<BoardList> {
     return json(
-      await request<BoardList>(`/boards/${boardId}/loops/${loopId}/lists/${listId}`, {
+      await request<BoardList>(listPath(list), {
         method: "PATCH",
         body: { name },
       }),
     );
   },
 
-  async moveList(
-    boardId: string,
-    loopId: string,
-    listId: string,
-    position: number,
-  ): Promise<BoardList[]> {
+  async moveList(list: ListRef, position: number): Promise<BoardList[]> {
     return json(
-      await request<BoardList[]>(`/boards/${boardId}/loops/${loopId}/lists/${listId}/move`, {
+      await request<BoardList[]>(`${listPath(list)}/move`, {
         method: "POST",
         body: { position },
       }),
     );
   },
 
-  async archiveList(boardId: string, loopId: string, listId: string): Promise<BoardList> {
-    return json(
-      await request<BoardList>(`/boards/${boardId}/loops/${loopId}/lists/${listId}/archive`, {
-        method: "POST",
-      }),
-    );
+  async archiveList(list: ListRef): Promise<BoardList> {
+    return json(await request<BoardList>(`${listPath(list)}/archive`, { method: "POST" }));
   },
 
   /** Brings an archived column back, as the last column of the Loop. */
-  async restoreList(boardId: string, loopId: string, listId: string): Promise<BoardList> {
-    return json(
-      await request<BoardList>(`/boards/${boardId}/loops/${loopId}/lists/${listId}/restore`, {
-        method: "POST",
-      }),
-    );
+  async restoreList(list: ListRef): Promise<BoardList> {
+    return json(await request<BoardList>(`${listPath(list)}/restore`, { method: "POST" }));
   },
 
   async listCards(
@@ -107,40 +98,34 @@ export const cardsApi = {
     return { items: result.data, meta: result.meta };
   },
 
-  async getCard(boardId: string, loopId: string, cardId: string): Promise<CardDetail> {
-    const result = await request<CardDetail>(
-      `/boards/${boardId}/loops/${loopId}/cards/${cardId}?include=checklists,comments`,
-    );
+  async getCard(ticket: TicketRef): Promise<CardDetail> {
+    const result = await request<CardDetail>(`${cardPath(ticket)}?include=checklists,comments`);
     return result.data;
   },
 
   async createCard(
     boardId: string,
     loopId: string,
-    payload: {
-      list_id: string;
-      title: string;
-      description?: string;
-      priority?: Priority;
-      due_at?: string | null;
-      labels?: string[];
+    {
+      card,
+      idempotencyKey,
+    }: {
+      card: NewCard;
+      /** Sent as `Idempotency-Key`: a repeat with the same key answers the card the first wrote. */
+      idempotencyKey?: string | undefined;
     },
-    /** Sent as `Idempotency-Key`: a repeat with the same key answers the card the first wrote. */
-    idempotencyKey?: string,
   ): Promise<Card> {
     return json(
       await request<Card>(`/boards/${boardId}/loops/${loopId}/cards`, {
         method: "POST",
-        body: payload,
+        body: card,
         ...(idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : {}),
       }),
     );
   },
 
   async updateCard(
-    boardId: string,
-    loopId: string,
-    cardId: string,
+    ticket: TicketRef,
     payload: {
       version: number;
       title?: string | undefined;
@@ -156,7 +141,7 @@ export const cardsApi = {
     },
   ): Promise<Card> {
     return json(
-      await request<Card>(`/boards/${boardId}/loops/${loopId}/cards/${cardId}`, {
+      await request<Card>(cardPath(ticket), {
         method: "PATCH",
         body: payload,
       }),
@@ -164,43 +149,28 @@ export const cardsApi = {
   },
 
   async moveCard(
-    boardId: string,
-    loopId: string,
-    cardId: string,
+    ticket: TicketRef,
     payload: { version: number; list_id: string; position: number },
   ): Promise<Card> {
     return json(
-      await request<Card>(`/boards/${boardId}/loops/${loopId}/cards/${cardId}/move`, {
+      await request<Card>(`${cardPath(ticket)}/move`, {
         method: "POST",
         body: payload,
       }),
     );
   },
 
-  async archiveCard(boardId: string, loopId: string, cardId: string): Promise<Card> {
-    return json(
-      await request<Card>(`/boards/${boardId}/loops/${loopId}/cards/${cardId}/archive`, {
-        method: "POST",
-      }),
-    );
+  async archiveCard(ticket: TicketRef): Promise<Card> {
+    return json(await request<Card>(`${cardPath(ticket)}/archive`, { method: "POST" }));
   },
 
-  async restoreCard(boardId: string, loopId: string, cardId: string): Promise<Card> {
-    return json(
-      await request<Card>(`/boards/${boardId}/loops/${loopId}/cards/${cardId}/restore`, {
-        method: "POST",
-      }),
-    );
+  async restoreCard(ticket: TicketRef): Promise<Card> {
+    return json(await request<Card>(`${cardPath(ticket)}/restore`, { method: "POST" }));
   },
 
-  async addChecklist(
-    boardId: string,
-    loopId: string,
-    cardId: string,
-    title: string,
-  ): Promise<Checklist> {
+  async addChecklist(ticket: TicketRef, title: string): Promise<Checklist> {
     return json(
-      await request<Checklist>(`/boards/${boardId}/loops/${loopId}/cards/${cardId}/checklists`, {
+      await request<Checklist>(`${cardPath(ticket)}/checklists`, {
         method: "POST",
         body: { title },
       }),
@@ -235,15 +205,13 @@ export const cardsApi = {
   },
 
   async addComment(
-    boardId: string,
-    loopId: string,
-    cardId: string,
+    ticket: TicketRef,
     content: string,
     /** Sent as `Idempotency-Key`: a repeat with the same key answers the comment it wrote. */
     idempotencyKey?: string,
   ): Promise<Comment> {
     return json(
-      await request<Comment>(`/boards/${boardId}/loops/${loopId}/cards/${cardId}/comments`, {
+      await request<Comment>(`${cardPath(ticket)}/comments`, {
         method: "POST",
         body: { content },
         ...(idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : {}),
@@ -251,23 +219,15 @@ export const cardsApi = {
     );
   },
 
-  async listMentions(boardId: string, loopId: string, cardId: string): Promise<MentionJob[]> {
-    return json(
-      await request<MentionJob[]>(`/boards/${boardId}/loops/${loopId}/cards/${cardId}/mentions`),
-    );
+  async listMentions(ticket: TicketRef): Promise<MentionJob[]> {
+    return json(await request<MentionJob[]>(`${cardPath(ticket)}/mentions`));
   },
 
-  async retryMention(
-    boardId: string,
-    loopId: string,
-    cardId: string,
-    jobId: string,
-  ): Promise<MentionJob> {
+  async retryMention(ticket: TicketRef, jobId: string): Promise<MentionJob> {
     return json(
-      await request<MentionJob>(
-        `/boards/${boardId}/loops/${loopId}/cards/${cardId}/mentions/${jobId}/retry`,
-        { method: "POST" },
-      ),
+      await request<MentionJob>(`${cardPath(ticket)}/mentions/${jobId}/retry`, {
+        method: "POST",
+      }),
     );
   },
 

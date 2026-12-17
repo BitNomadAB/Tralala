@@ -55,7 +55,7 @@ export function useGenerationRun({
     mutationFn: (ask: GenerationAsk) => {
       const { purpose, instructions } =
         typeof ask === "string" ? { purpose: ask, instructions: "" } : ask;
-      return api.startGeneration(boardId, loopId, purpose, agentId || undefined, instructions);
+      return api.startGeneration(boardId, loopId, { purpose, agentId, instructions });
     },
     onSuccess: (run) => {
       setFollowed({ id: run.id, purpose: run.purpose });
@@ -80,7 +80,7 @@ export function useGenerationRun({
   // Follow the run instead of asking the person to reload: generation answers in the background.
   const runQuery = useQuery({
     queryKey: keys.generationRun(loopId, runId),
-    queryFn: () => api.getGenerationRun(boardId, loopId, String(runId)),
+    queryFn: () => api.getGenerationRun({ boardId, loopId }, String(runId)),
     enabled: Boolean(runId),
     refetchInterval: (query) =>
       query.state.data && inFlight(query.state.data) ? RUNS_POLL_MS : false,
@@ -183,7 +183,7 @@ export function useGenerationRun({
   }, [draftsReady]);
 
   const cancelRun = useMutation({
-    mutationFn: (id: string) => api.cancelGenerationRun(boardId, loopId, id),
+    mutationFn: (id: string) => api.cancelGenerationRun({ boardId, loopId }, id),
     onSuccess: invalidate,
     onError: (error) => {
       toast.push({

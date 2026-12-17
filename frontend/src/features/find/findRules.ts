@@ -86,7 +86,9 @@ export function directHref(hit: FindDirectHit): string | null {
   const { board_id: board, loop_id: loop } = hit;
   switch (hit.type) {
     case "ticket":
-      return loop && hit.card_id ? ticketPagePath(board, loop, hit.card_id) : null;
+      return loop && hit.card_id
+        ? ticketPagePath({ boardId: board, loopId: loop, cardId: hit.card_id })
+        : null;
     case "loop":
       return loop ? loopHref(board, loop) : null;
     case "poc_decision":
@@ -94,7 +96,12 @@ export function directHref(hit: FindDirectHit): string | null {
       return loop ? loopHref(board, loop, "decisions") : null;
     case "discussion":
       return hit.discussion_id
-        ? discussionAddress(board, loop, hit.card_id, hit.discussion_id)
+        ? discussionAddress({
+            boardId: board,
+            loopId: loop,
+            cardId: hit.card_id,
+            discussionId: hit.discussion_id,
+          })
         : null;
   }
 }
@@ -139,7 +146,12 @@ function boardRow(hit: FindBoardHit, index: number): FindRow {
 function discussionRow(hit: FindDiscussionHit, index: number): FindRow {
   return {
     id: `discussion-${String(index)}`,
-    href: discussionAddress(hit.board_id, hit.loop_id, hit.card_id, hit.discussion_id),
+    href: discussionAddress({
+      boardId: hit.board_id,
+      loopId: hit.loop_id,
+      cardId: hit.card_id,
+      discussionId: hit.discussion_id,
+    }),
     key: null,
     title: hit.title,
     mark: null,
@@ -151,7 +163,7 @@ function discussionRow(hit: FindDiscussionHit, index: number): FindRow {
 function ticketRow(hit: FindTicketHit, index: number): FindRow {
   return {
     id: `ticket-${String(index)}`,
-    href: ticketPagePath(hit.board_id, hit.loop_id, hit.card_id),
+    href: ticketPagePath({ boardId: hit.board_id, loopId: hit.loop_id, cardId: hit.card_id }),
     key: hit.ticket_key,
     title: hit.title,
     mark: null,

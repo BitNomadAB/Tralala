@@ -24,7 +24,7 @@ function Section() {
   const [waitOpen, setWaitOpen] = useState(false);
   const card = useQuery({
     queryKey: keys.card(BOARD_ID, LOOP_ID, CARD_ID),
-    queryFn: () => api.getCard(BOARD_ID, LOOP_ID, CARD_ID),
+    queryFn: () => api.getCard({ boardId: BOARD_ID, loopId: LOOP_ID, cardId: CARD_ID }),
   });
   if (!card.data) return <p>Loading card…</p>;
   return (

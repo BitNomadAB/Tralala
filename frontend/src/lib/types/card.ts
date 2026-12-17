@@ -169,7 +169,6 @@ export interface MentionJob {
   can_retry: boolean;
 }
 
-/** A Ticket read on its own, which always asks for its checklists and comments. */
 /** What a Loop's Tickets are listed by; each one left out filters nothing. */
 export interface TicketListFilters {
   list_id?: string | undefined;
@@ -192,6 +191,17 @@ export interface TicketSearchFilters {
   limit?: number;
 }
 
+/** A new Ticket in a column of the Loop. */
+export interface NewCard {
+  readonly list_id: string;
+  readonly title: string;
+  readonly description?: string;
+  readonly priority?: Priority;
+  readonly due_at?: string | null;
+  readonly labels?: string[];
+}
+
+/** A Ticket read on its own, which always asks for its checklists and comments. */
 export interface CardDetail extends Card {
   checklists: Checklist[];
   comments: Comment[];

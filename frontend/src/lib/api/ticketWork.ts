@@ -1,7 +1,7 @@
-import type { Card, TicketFace, Wait, Workplace } from "../types";
+import type { Card, TicketFace, TicketRef, Wait, Workplace } from "../types";
 import { json, request } from "./client";
 
-const cardPath = (boardId: string, loopId: string, cardId: string): string =>
+const cardPath = ({ boardId, loopId, cardId }: TicketRef): string =>
   `/boards/${boardId}/loops/${loopId}/cards/${cardId}`;
 
 /**
@@ -13,25 +13,16 @@ export const ticketWorkApi = {
    * A person's edit of the whole face (the summary included), which the server checks against its
    * template: `422 face_invalid` lists every message in `details.errors`; a token gets `403`.
    */
-  async updateFace(
-    boardId: string,
-    loopId: string,
-    cardId: string,
-    payload: TicketFace & { version: number },
-  ): Promise<Card> {
-    return json(
-      await request<Card>(cardPath(boardId, loopId, cardId), { method: "PATCH", body: payload }),
-    );
+  async updateFace(ticket: TicketRef, payload: TicketFace & { version: number }): Promise<Card> {
+    return json(await request<Card>(cardPath(ticket), { method: "PATCH", body: payload }));
   },
 
   async setWorkplace(
-    boardId: string,
-    loopId: string,
-    cardId: string,
+    ticket: TicketRef,
     payload: { version: number; workplace: Workplace },
   ): Promise<Card> {
     return json(
-      await request<Card>(`${cardPath(boardId, loopId, cardId)}/workplace`, {
+      await request<Card>(`${cardPath(ticket)}/workplace`, {
         method: "PATCH",
         body: payload,
       }),
@@ -39,14 +30,12 @@ export const ticketWorkApi = {
   },
 
   async setWait(
-    boardId: string,
-    loopId: string,
-    cardId: string,
+    ticket: TicketRef,
     /** `stop`: a line of the Loop's stop list the wait is for (`422 not_a_stop` otherwise). */
     payload: { version: number; waiting_for: Wait; reason: string; stop?: string | undefined },
   ): Promise<Card> {
     return json(
-      await request<Card>(`${cardPath(boardId, loopId, cardId)}/wait`, {
+      await request<Card>(`${cardPath(ticket)}/wait`, {
         method: "PATCH",
         body: payload,
       }),
@@ -54,14 +43,9 @@ export const ticketWorkApi = {
   },
 
   /** A person's act: the server refuses it to a token. */
-  async clearWait(
-    boardId: string,
-    loopId: string,
-    cardId: string,
-    payload: { version: number },
-  ): Promise<Card> {
+  async clearWait(ticket: TicketRef, payload: { version: number }): Promise<Card> {
     return json(
-      await request<Card>(`${cardPath(boardId, loopId, cardId)}/wait/clear`, {
+      await request<Card>(`${cardPath(ticket)}/wait/clear`, {
         method: "POST",
         body: payload,
       }),

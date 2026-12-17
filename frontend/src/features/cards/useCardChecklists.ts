@@ -42,7 +42,7 @@ export function useCardChecklists({
   const [itemText, setItemText] = useState<Record<string, string>>({});
 
   const checklistMutation = useMutation({
-    mutationFn: (title: string) => api.addChecklist(boardId, loopId, cardId, title),
+    mutationFn: (title: string) => api.addChecklist({ boardId, loopId, cardId }, title),
     onSuccess: () => {
       setChecklistTitle("");
       refresh();

@@ -1,7 +1,7 @@
-import type { CardNote } from "../types";
+import type { CardNote, TicketRef } from "../types";
 import { json, request } from "./client";
 
-const notesPath = (boardId: string, loopId: string, cardId: string): string =>
+const notesPath = ({ boardId, loopId, cardId }: TicketRef): string =>
   `/boards/${boardId}/loops/${loopId}/cards/${cardId}/notes`;
 
 /**
@@ -11,18 +11,13 @@ const notesPath = (boardId: string, loopId: string, cardId: string): string =>
  * Loop refuses every write (`409 loop_read_only`).
  */
 export const notesApi = {
-  async listCardNotes(boardId: string, loopId: string, cardId: string): Promise<CardNote[]> {
-    return json(await request<CardNote[]>(notesPath(boardId, loopId, cardId)));
+  async listCardNotes(ticket: TicketRef): Promise<CardNote[]> {
+    return json(await request<CardNote[]>(notesPath(ticket)));
   },
 
-  async addCardNote(
-    boardId: string,
-    loopId: string,
-    cardId: string,
-    text: string,
-  ): Promise<CardNote> {
+  async addCardNote(ticket: TicketRef, text: string): Promise<CardNote> {
     return json(
-      await request<CardNote>(notesPath(boardId, loopId, cardId), {
+      await request<CardNote>(notesPath(ticket), {
         method: "POST",
         body: { text },
       }),
@@ -30,26 +25,19 @@ export const notesApi = {
   },
 
   async editCardNote(
-    boardId: string,
-    loopId: string,
-    cardId: string,
+    ticket: TicketRef,
     noteId: string,
     payload: { text: string; version: number },
   ): Promise<CardNote> {
     return json(
-      await request<CardNote>(`${notesPath(boardId, loopId, cardId)}/${noteId}`, {
+      await request<CardNote>(`${notesPath(ticket)}/${noteId}`, {
         method: "PATCH",
         body: payload,
       }),
     );
   },
 
-  async deleteCardNote(
-    boardId: string,
-    loopId: string,
-    cardId: string,
-    noteId: string,
-  ): Promise<void> {
-    await request(`${notesPath(boardId, loopId, cardId)}/${noteId}`, { method: "DELETE" });
+  async deleteCardNote(ticket: TicketRef, noteId: string): Promise<void> {
+    await request(`${notesPath(ticket)}/${noteId}`, { method: "DELETE" });
   },
 };

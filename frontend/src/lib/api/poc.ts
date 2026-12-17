@@ -2,6 +2,7 @@ import type {
   PocAnswer,
   PocDecision,
   PocDecisionBulkAnswer,
+  LoopRef,
   PocDecisionList,
   PocStatus,
   StopList,
@@ -31,8 +32,7 @@ export const pocApi = {
   },
 
   async answerPocDecision(
-    boardId: string,
-    loopId: string,
+    { boardId, loopId }: LoopRef,
     decisionId: string,
     answer: PocAnswer,
   ): Promise<PocDecision> {

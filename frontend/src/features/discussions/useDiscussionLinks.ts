@@ -29,7 +29,9 @@ export function useDiscussionLinks({
   const toast = useToast();
   const cardId = discussion.card_id;
   const pagePath =
-    cardId === null || loopId ? discussionAddress(boardId, loopId, cardId, discussion.id) : null;
+    cardId === null || loopId
+      ? discussionAddress({ boardId, loopId, cardId, discussionId: discussion.id })
+      : null;
 
   let back: (() => void) | undefined;
   if (cardId === null) {
@@ -37,10 +39,8 @@ export function useDiscussionLinks({
   } else if (onBack) {
     back = () => onBack(cardId);
   } else if (loopId) {
-    const to =
-      host === "page"
-        ? ticketPagePath(boardId, loopId, cardId)
-        : ticketOnLoopPath(boardId, loopId, cardId);
+    const ticket = { boardId, loopId, cardId };
+    const to = host === "page" ? ticketPagePath(ticket) : ticketOnLoopPath(ticket);
     back = () => void navigate(to);
   }
 

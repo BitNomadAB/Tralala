@@ -74,6 +74,16 @@ export type RunTraceStep = PlainTraceStep | ToolTraceStep;
  */
 export type GenerationPurpose = "analysis" | "analysis_human" | "roadmap" | "roadmap_human" | "qa";
 
+/**
+ * What starting a run asks for: its purpose, the agent to run it and what a person adds to it (a
+ * RoadMap written again).
+ */
+export interface StartGenerationInput {
+  readonly purpose: GenerationPurpose;
+  readonly agentId?: string;
+  readonly instructions?: string;
+}
+
 export interface GenerationRun {
   id: string;
   loop_id: string;

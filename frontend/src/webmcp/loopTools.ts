@@ -54,11 +54,9 @@ export function loopTools(options: {
         additionalProperties: false,
       },
       execute: async (input) => {
-        const run = await api.startGeneration(
-          boardId,
-          loopId,
-          String(input.purpose) as "analysis" | "roadmap" | "qa",
-        );
+        const run = await api.startGeneration(boardId, loopId, {
+          purpose: String(input.purpose) as "analysis" | "roadmap" | "qa",
+        });
         return { run_id: run.id, status: run.status, purpose: run.purpose };
       },
     },
@@ -124,10 +122,12 @@ export function loopTools(options: {
       },
       execute: async (input) => {
         const card = await api.createCard(boardId, loopId, {
-          list_id: String(input.list_id),
-          title: String(input.title),
-          description: optionalText(input.description) ?? "",
-          priority: (input.priority ?? "none") as Card["priority"],
+          card: {
+            list_id: String(input.list_id),
+            title: String(input.title),
+            description: optionalText(input.description) ?? "",
+            priority: (input.priority ?? "none") as Card["priority"],
+          },
         });
         return { id: card.id, version: card.version, list_id: card.list_id };
       },
@@ -190,11 +190,14 @@ export function loopTools(options: {
         additionalProperties: false,
       },
       execute: async (input) => {
-        const card = await api.moveCard(boardId, loopId, String(input.card_id), {
-          version: Number(input.version),
-          list_id: String(input.list_id),
-          position: typeof input.position === "number" ? input.position : 0,
-        });
+        const card = await api.moveCard(
+          { boardId, loopId, cardId: String(input.card_id) },
+          {
+            version: Number(input.version),
+            list_id: String(input.list_id),
+            position: typeof input.position === "number" ? input.position : 0,
+          },
+        );
         return { id: card.id, list_id: card.list_id, version: card.version };
       },
     },

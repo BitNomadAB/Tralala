@@ -78,7 +78,10 @@ export function useCardAttachments({
 
   const upload = useMutation({
     mutationFn: (file: File) =>
-      api.uploadAttachment(boardId, cardId, file, uploadContentType(file, rules?.types)),
+      api.uploadAttachment(boardId, cardId, {
+        file,
+        contentType: uploadContentType(file, rules?.types),
+      }),
     onSuccess: (row: Attachment) => {
       queryClient.setQueryData<Attachment[]>(queryKey, (current) => [...(current ?? []), row]);
       onChanged?.();

@@ -1,9 +1,9 @@
-import type { BoardList, Card, LoopReadiness, Priority } from "@/lib/types";
+import type { BoardList, Card, LoopReadiness, Priority, TicketRef } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import { WAIT_LABELS, WAITS } from "./ticketWork";
 
 /** The Ticket's own page, where "Open as page" goes and what "Copy link" copies. */
-export function ticketPagePath(boardId: string, loopId: string, cardId: string): string {
+export function ticketPagePath({ boardId, loopId, cardId }: TicketRef): string {
   return `/boards/${encodeURIComponent(boardId)}/loops/${encodeURIComponent(loopId)}/tickets/${encodeURIComponent(cardId)}`;
 }
 

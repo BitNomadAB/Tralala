@@ -5,6 +5,7 @@ import type {
   DiscussionFilters,
   DiscussionInbox,
   DiscussionReadMarker,
+  DiscussionRef,
   DiscussionReviewDecision,
   DiscussionRouteInput,
   DiscussionRunAction,
@@ -82,8 +83,7 @@ export const discussionsApi = {
   async listDiscussionEvents(
     boardId: string,
     discussionId: string,
-    after = 0,
-    limit = 500,
+    { after, limit }: { after: number; limit: number },
   ): Promise<DiscussionEvent[]> {
     const query = toQuery({ after, limit });
     return json(
@@ -94,8 +94,7 @@ export const discussionsApi = {
   },
 
   async controlDiscussionRun(
-    boardId: string,
-    discussionId: string,
+    { boardId, discussionId }: DiscussionRef,
     runId: string,
     action: DiscussionRunAction,
   ): Promise<DiscussionRunSummary> {
@@ -205,8 +204,7 @@ export const discussionsApi = {
 
   /** Edit one live discussion message. */
   async editDiscussionMessage(
-    boardId: string,
-    discussionId: string,
+    { boardId, discussionId }: DiscussionRef,
     messageId: string,
     payload: { content: string; human_content?: string | null },
   ): Promise<Discussion> {
@@ -220,8 +218,7 @@ export const discussionsApi = {
 
   /** Soft-delete one live discussion message. */
   async deleteDiscussionMessage(
-    boardId: string,
-    discussionId: string,
+    { boardId, discussionId }: DiscussionRef,
     messageId: string,
   ): Promise<Discussion> {
     return json(

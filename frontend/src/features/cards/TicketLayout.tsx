@@ -5,7 +5,7 @@ import { useToast } from "@/components/ui/useToast";
 import { AskAgentsDialog } from "@/features/discussions/AskAgentsDialog";
 import { ticketDiscussionPath } from "@/features/discussions/inboxRules";
 import type { MarkdownOptions } from "@/lib/markdown";
-import type { CardDetail } from "@/lib/types";
+import type { CardDetail, TicketRef } from "@/lib/types";
 import { clipboard, cn } from "@/lib/utils";
 import type { ViewHost } from "@/lib/viewHost";
 import { canSendBack, firstColumnName, reviewColumn } from "./sendBack";
@@ -80,8 +80,8 @@ export function TicketLayout({
   // The title is h1 on the page and h2 in the dialog; the sections are one level under it.
   const level = modal ? 3 : 2;
   const discussions = useTicketDiscussions(boardId, card.id);
-  const discussionHref = (discussionId: string) =>
-    ticketDiscussionPath(host, boardId, loopId, card.id, discussionId);
+  const ticket: TicketRef = { boardId, loopId, cardId: card.id };
+  const discussionHref = (discussionId: string) => ticketDiscussionPath(host, ticket, discussionId);
   const onAsk = data.readOnly
     ? undefined
     : () => {
@@ -116,14 +116,14 @@ export function TicketLayout({
     );
   }
   const copyLink = () => {
-    copy(`${window.location.origin}${ticketPagePath(boardId, loopId, card.id)}`, "Link copied");
+    copy(`${window.location.origin}${ticketPagePath(ticket)}`, "Link copied");
   };
 
   /** Another Ticket of the Loop: swapped into the dialog over the Kanban, or opened on its page. */
   const ticketLink = (cardId: string) =>
     modal
       ? `${loopPagePath(boardId, loopId)}?card=${encodeURIComponent(cardId)}`
-      : ticketPagePath(boardId, loopId, cardId);
+      : ticketPagePath({ boardId, loopId, cardId });
   /** Once nothing holds the Ticket up: its confirmation or its primary decision, else the title. */
   const afterUnblock = () =>
     focusTarget(root.current, "confirm") ??

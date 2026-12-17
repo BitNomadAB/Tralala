@@ -97,7 +97,11 @@ export function DiscussionRail({
             <Fact label="Ticket">
               {discussion.loop_id ? (
                 <Link
-                  to={ticketOnLoopPath(boardId, discussion.loop_id, discussion.card_id)}
+                  to={ticketOnLoopPath({
+                    boardId,
+                    loopId: discussion.loop_id,
+                    cardId: discussion.card_id,
+                  })}
                   className={cn(LINK, discussion.ticket_key ? TICKET_KEY_TYPE : "font-mono")}
                 >
                   {ticket}

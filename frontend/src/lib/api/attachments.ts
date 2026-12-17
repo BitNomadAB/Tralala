@@ -18,8 +18,7 @@ export const attachmentsApi = {
   async uploadAttachment(
     boardId: string,
     cardId: string,
-    file: File,
-    contentType: string,
+    { file, contentType }: { file: File; contentType: string },
   ): Promise<Attachment> {
     const query = toQuery({ card_id: cardId, filename: file.name });
     return json(

@@ -126,7 +126,7 @@ export function usePlanReview({
 
   const resetScope = useMutation({
     mutationFn: (scope: PlanScope) =>
-      api.resetScope(boardId, loop.id, scope, { version: loop.version }),
+      api.resetScope(boardId, loop.id, { scope, version: loop.version }),
     onSuccess: (_reset, scope) => {
       setConfirmWithdraw(false);
       setFeedback("");

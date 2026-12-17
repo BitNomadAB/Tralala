@@ -23,7 +23,10 @@ async function allEvents(boardId: string, discussionId: string): Promise<Discuss
   const events: DiscussionEvent[] = [];
   for (;;) {
     const after = events.at(-1)?.seq ?? 0;
-    const page = await api.listDiscussionEvents(boardId, discussionId, after, EVENT_PAGE);
+    const page = await api.listDiscussionEvents(boardId, discussionId, {
+      after,
+      limit: EVENT_PAGE,
+    });
     events.push(...page);
     if (page.length < EVENT_PAGE) return events;
   }

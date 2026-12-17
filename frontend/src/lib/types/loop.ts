@@ -101,6 +101,12 @@ export type AcceptImplementationInput = ChoiceFields & {
   accept_open_poc_decisions?: boolean;
 };
 
+/** Which document to reset, and the Loop's version the reset was asked against. */
+export interface ScopeResetInput {
+  readonly scope: "analysis" | "roadmap";
+  readonly version: number;
+}
+
 /** What resetting an analysis or a RoadMap cleared, and the Loop's version after it. */
 export interface ScopeReset {
   scope: string;

@@ -4,7 +4,7 @@ import { useToast } from "@/components/ui/useToast";
 import { ApiError, api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
-import type { BoardList, Card, CardDetail, Workplace } from "@/lib/types";
+import type { BoardList, Card, CardDetail, TicketRef, Workplace } from "@/lib/types";
 import { focusRestoredCard } from "./archiveFocus";
 import { startWorkTarget } from "./ticketRules";
 
@@ -12,7 +12,7 @@ import { startWorkTarget } from "./ticketRules";
 export const CONFLICT_TEXT = "Someone changed this Ticket. Reload to see it.";
 
 /** A card change as `PATCH` takes it, the version left to the hook. */
-export type TicketChange = Omit<Parameters<typeof api.updateCard>[3], "version">;
+export type TicketChange = Omit<Parameters<typeof api.updateCard>[1], "version">;
 
 /** Where a moved card goes in its new column: the end, as the Kanban's drop does. */
 const AT_THE_END = 10_000;
@@ -90,10 +90,11 @@ export function useTicketActions({
   }
 
   const cardId = card.id;
+  const ticket: TicketRef = { boardId, loopId, cardId };
 
   /** Undo of an archive: restores the Ticket and refetches the board it comes back to. */
   function restore() {
-    api.restoreCard(boardId, loopId, cardId).then(
+    api.restoreCard(ticket).then(
       async () => {
         toast.push({ title: "Ticket restored", variant: "success" });
         await Promise.all([
@@ -115,7 +116,7 @@ export function useTicketActions({
   }
 
   const archive = useMutation({
-    mutationFn: () => api.archiveCard(boardId, loopId, card.id),
+    mutationFn: () => api.archiveCard(ticket),
     onSuccess: () => {
       refresh();
       onArchived();
@@ -135,12 +136,12 @@ export function useTicketActions({
   });
 
   const update = (change: TicketChange) =>
-    run(() => api.updateCard(boardId, loopId, card.id, { version: card.version, ...change }));
+    run(() => api.updateCard(ticket, { version: card.version, ...change }));
 
   const move = (listId: string) =>
     run(
       () =>
-        api.moveCard(boardId, loopId, card.id, {
+        api.moveCard(ticket, {
           version: card.version,
           list_id: listId,
           position: AT_THE_END,
@@ -154,13 +155,13 @@ export function useTicketActions({
     run(async () => {
       let current = card;
       if (current.assignee_actor_id === null && actorId !== null) {
-        current = await api.updateCard(boardId, loopId, card.id, {
+        current = await api.updateCard(ticket, {
           version: current.version,
           assignee_actor_id: actorId,
         });
       }
       if (!target) return current;
-      return api.moveCard(boardId, loopId, card.id, {
+      return api.moveCard(ticket, {
         version: current.version,
         list_id: target.id,
         position: AT_THE_END,
@@ -176,13 +177,13 @@ export function useTicketActions({
     startWork,
     setCompleted: (completed: boolean) =>
       run(
-        () => api.updateCard(boardId, loopId, card.id, { version: card.version, completed }),
+        () => api.updateCard(ticket, { version: card.version, completed }),
         completed ? "Ticket completed" : "Ticket marked incomplete",
       ),
     /** A human-only Ticket is completed by a person's confirmation. */
     confirm: (note: string) =>
       run(
-        () => api.confirmHumanTicket(boardId, loopId, card.id, { version: card.version, note }),
+        () => api.confirmHumanTicket(ticket, { version: card.version, note }),
         "Human action confirmed",
       ),
     assign: (actorIdOrNobody: string | null) =>
@@ -190,7 +191,7 @@ export function useTicketActions({
         ? update({ clear_assignee: true })
         : update({ assignee_actor_id: actorIdOrNobody }),
     setWorkplace: (workplace: Workplace) =>
-      run(() => api.setWorkplace(boardId, loopId, card.id, { version: card.version, workplace })),
+      run(() => api.setWorkplace(ticket, { version: card.version, workplace })),
     archive: () => {
       archive.mutate();
     },

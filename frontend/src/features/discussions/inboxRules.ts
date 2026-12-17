@@ -5,6 +5,7 @@ import type {
   DiscussionInboxRow,
   DiscussionWaitsFor,
   TicketDiscussionInput,
+  TicketRef,
 } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import type { ViewHost } from "@/lib/viewHost";
@@ -113,7 +114,12 @@ export function inboxWhere(row: DiscussionInboxRow): string {
 
 /** Where an inbox row leads: the discussion as a page of its Ticket, else of its board. */
 export function inboxPath(row: DiscussionInboxRow): string {
-  return discussionAddress(row.board_id, row.loop_id, row.card_id, row.discussion_id);
+  return discussionAddress({
+    boardId: row.board_id,
+    loopId: row.loop_id,
+    cardId: row.card_id,
+    discussionId: row.discussion_id,
+  });
 }
 
 /** The mark on a row with something new for the reader, read as part of the link's name. */
@@ -192,14 +198,12 @@ export function ticketDiscussionAside(discussion: Discussion): string {
  */
 export function ticketDiscussionPath(
   host: ViewHost,
-  boardId: string,
-  loopId: string,
-  cardId: string,
+  ticket: TicketRef,
   discussionId: string,
 ): string {
-  if (host === "page") return discussionPagePath(boardId, loopId, cardId, discussionId);
-  const query = new URLSearchParams({ card: cardId, discussion: discussionId });
-  return `${loopPagePath(boardId, loopId)}?${query.toString()}`;
+  if (host === "page") return discussionPagePath(ticket, discussionId);
+  const query = new URLSearchParams({ card: ticket.cardId, discussion: discussionId });
+  return `${loopPagePath(ticket.boardId, ticket.loopId)}?${query.toString()}`;
 }
 
 /** What a Ticket's Discussions tab says while it has none; on a read-only Ticket, the short form. */

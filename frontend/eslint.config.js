@@ -361,6 +361,19 @@ export default allErrors(
       },
     },
     {
+      // On here, at three: ids that travel together go as one ref (LoopRef, TicketRef, ListRef,
+      // DiscussionRef in src/lib/types/refs.ts) and the rest as a named object, so a swapped id is a
+      // type error instead of a request to another Ticket. Only the folders that already keep it.
+      files: [
+        "src/lib/api/**/*.ts",
+        "src/webmcp/**/*.ts",
+        "src/features/discussions/**/*.{ts,tsx}",
+      ],
+      rules: {
+        "@typescript-eslint/max-params": ["error", { max: 3 }],
+      },
+    },
+    {
       // Without the dialog entries in tests: a test of a hook that looks for any open dialog
       // (useFocusRescue, useBoardChanges) draws a bare role="dialog" as its stand-in. Every other
       // entry still holds there.

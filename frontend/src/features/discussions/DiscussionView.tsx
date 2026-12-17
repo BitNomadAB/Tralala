@@ -152,9 +152,12 @@ function DiscussionLayout({
   // The sections under the question: h2 under the page's h1, h3 under the dialog's h2.
   const level = host === "page" ? 2 : 3;
   const links = useDiscussionLinks({ boardId, loopId, discussion, host, onBack });
-  const editing = useDiscussionEditing(boardId, discussion.id, view.invalidate, () => {
-    if (onClose) onClose();
-    else links.back?.();
+  const editing = useDiscussionEditing(boardId, discussion.id, {
+    invalidate: view.invalidate,
+    onDeleted: () => {
+      if (onClose) onClose();
+      else links.back?.();
+    },
   });
 
   const synthesis = discussion.synthesis ?? null;

@@ -1,16 +1,19 @@
 import type {
   AcceptImplementationInput,
   Card,
-  GenerationPurpose,
   GenerationRun,
   LoopAgentPreferences,
   LoopApproval,
   LoopDocuments,
   LoopPlanView,
+  LoopRef,
   LoopReadiness,
   PlanReviewInput,
   QaCycle,
   ScopeReset,
+  ScopeResetInput,
+  StartGenerationInput,
+  TicketRef,
 } from "../types";
 import { json, request } from "./client";
 
@@ -62,13 +65,12 @@ export const loopWorkflowApi = {
   async resetScope(
     boardId: string,
     loopId: string,
-    scope: "analysis" | "roadmap",
-    payload: { version: number },
+    { scope, version }: ScopeResetInput,
   ): Promise<ScopeReset> {
     return json(
       await request<ScopeReset>(`/boards/${boardId}/loops/${loopId}/reviews/${scope}/reset`, {
         method: "POST",
-        body: payload,
+        body: { version },
       }),
     );
   },
@@ -81,13 +83,11 @@ export const loopWorkflowApi = {
     return json(await request<LoopReadiness>(`/boards/${boardId}/loops/${loopId}/readiness`));
   },
 
-  /** A run for `purpose`; `instructions` is what a person adds to it (a RoadMap written again). */
+  /** A run for `purpose`; an empty agent or text is left out of the request. */
   async startGeneration(
     boardId: string,
     loopId: string,
-    purpose: GenerationPurpose,
-    agentId?: string,
-    instructions?: string,
+    { purpose, agentId, instructions }: StartGenerationInput,
   ): Promise<GenerationRun> {
     return json(
       await request<GenerationRun>(`/boards/${boardId}/loops/${loopId}/generation-runs`, {
@@ -128,18 +128,14 @@ export const loopWorkflowApi = {
     );
   },
 
-  async getGenerationRun(boardId: string, loopId: string, runId: string): Promise<GenerationRun> {
+  async getGenerationRun({ boardId, loopId }: LoopRef, runId: string): Promise<GenerationRun> {
     return json(
       await request<GenerationRun>(`/boards/${boardId}/loops/${loopId}/generation-runs/${runId}`),
     );
   },
 
   /** Stops a queued or running run; a run that already finished is returned unchanged. */
-  async cancelGenerationRun(
-    boardId: string,
-    loopId: string,
-    runId: string,
-  ): Promise<GenerationRun> {
+  async cancelGenerationRun({ boardId, loopId }: LoopRef, runId: string): Promise<GenerationRun> {
     return json(
       await request<GenerationRun>(
         `/boards/${boardId}/loops/${loopId}/generation-runs/${runId}/cancel`,
@@ -198,9 +194,7 @@ export const loopWorkflowApi = {
   },
 
   async confirmHumanTicket(
-    boardId: string,
-    loopId: string,
-    cardId: string,
+    { boardId, loopId, cardId }: TicketRef,
     payload: { version: number; note?: string },
   ): Promise<Card> {
     return json(
