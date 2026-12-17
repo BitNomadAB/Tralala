@@ -30,6 +30,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import NamedTuple, Protocol, TypedDict, TypeGuard
 
+from ..db.generated.registry import AgentsRow
 from .discussion_answers import (
     ITEM_CHARS,
     ITEMS,
@@ -114,7 +115,7 @@ class AnswerCall(Protocol):
     def __call__(
         self,
         settings: object,
-        agent_row: dict[str, object],
+        agent_row: AgentsRow,
         *,
         system_prompt: str,
         messages: Sequence[Message],
@@ -209,7 +210,7 @@ def _log(event: str, about: AnswerFor, problem: AnswerShapeError) -> None:
 def _calling(
     call: AnswerCall,
     settings: object,
-    row: dict[str, object],
+    row: AgentsRow,
     *,
     system_prompt: str,
     messages: Sequence[Message],
@@ -228,7 +229,7 @@ def _calling(
 def ask_participant(
     call: AnswerCall,
     settings: object,
-    agent_row: Mapping[str, object],
+    agent_row: AgentsRow,
     *,
     system_prompt: str,
     messages: Sequence[Message],
@@ -241,9 +242,8 @@ def ask_participant(
     (``discussion_names.known_names``); the first answer and the repair are judged alike."""
     schema = form.schema()
     rules = answer_rules(known)
-    row = dict(agent_row)
     first = _calling(
-        call, settings, row, system_prompt=system_prompt, messages=messages, schema=schema
+        call, settings, agent_row, system_prompt=system_prompt, messages=messages, schema=schema
     )
     if not first["ok"]:
         return {
@@ -285,7 +285,7 @@ def ask_participant(
         again = _calling(
             call,
             settings,
-            row,
+            agent_row,
             system_prompt=system_prompt,
             messages=[*messages, {"role": "assistant", "content": attempt}, repair],
             schema=schema,

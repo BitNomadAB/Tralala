@@ -28,7 +28,6 @@ import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict
 from threading import Lock
 from typing import Protocol, TypedDict, TypeGuard
 from uuid import uuid4
@@ -461,7 +460,7 @@ class MentionService:
                 return
             result = self._call_agent(
                 self.settings,
-                asdict(agent),
+                agent,
                 system_prompt=str(role_snapshot(job).get("system_prompt") or ""),
                 messages=messages,
             )

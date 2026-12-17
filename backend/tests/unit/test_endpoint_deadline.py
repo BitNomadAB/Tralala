@@ -26,6 +26,7 @@ import httpx
 import pytest
 
 from app.core.config import Settings
+from app.db.generated.registry import AgentsRow
 from app.services import connections, runtime
 from app.services.endpoint_deadline import (
     Deadline,
@@ -33,6 +34,7 @@ from app.services.endpoint_deadline import (
     DeadlineStream,
     DeadlineTransport,
 )
+from tests.unit.fakes.registry import agent_row as registry_agent_row
 
 TIMED_OUT: runtime.Completion = {
     "ok": False,
@@ -213,22 +215,32 @@ def wire(monkeypatch: pytest.MonkeyPatch, clock: Clock) -> Wire:
     return stand_in
 
 
-def _agent(connection_type: str = "openai_compatible", **overrides: object) -> dict[str, object]:
-    return {
-        "id": "agent-1",
-        "name": "Planner",
-        "connection_type": connection_type,
-        "base_url": "http://llm.example.com/v1/",
-        "model": None,
-        "temperature": None,
-        "max_output_tokens": None,
-        "timeout_seconds": 10,
-        "api_key_ciphertext": None,
-        **overrides,
-    }
+def _agent(
+    connection_type: str = "openai_compatible",
+    *,
+    base_url: str = "http://llm.example.com/v1/",
+    model: str | None = None,
+    temperature: float | None = None,
+    max_output_tokens: int | None = None,
+    timeout_seconds: int = 10,
+    api_key_ciphertext: str | None = None,
+    supports_json_schema: int = 0,
+    supports_tools: int = 0,
+) -> AgentsRow:
+    return registry_agent_row(
+        "agent-1",
+        name="Planner",
+        connection_type=connection_type,
+        base_url=base_url,
+        model=model,
+        timeout_seconds=timeout_seconds,
+        api_key_ciphertext=api_key_ciphertext,
+        supports_json_schema=bool(supports_json_schema),
+        supports_tools=bool(supports_tools),
+    ).__replace__(temperature=temperature, max_output_tokens=max_output_tokens)
 
 
-def _ask(settings: Settings, agent: dict[str, object], clock: Clock) -> runtime.Completion:
+def _ask(settings: Settings, agent: AgentsRow, clock: Clock) -> runtime.Completion:
     return runtime.call_completion(
         settings, agent, system_prompt="s", messages=[], response_schema=SCHEMA, monotonic=clock
     )

@@ -12,7 +12,7 @@ import json
 import re
 import time
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from typing import NotRequired, TypedDict, TypeIs
 
@@ -22,6 +22,7 @@ from pydantic import JsonValue
 from ..core.config import Settings
 from ..core.errors import ValidationFailure
 from ..core.secrets import CredentialError, open_secret
+from ..db.generated.registry import AgentsRow
 from . import connections, endpoint_limits
 from .endpoint_deadline import Deadline
 from .runtime_tools import (
@@ -114,12 +115,9 @@ def timeout_error(timeout: float) -> str:
     return f"{TIMEOUT_ERROR} {timeout:g} s (the agent's timeout setting)"
 
 
-def _timeout(agent_row: Mapping[str, object]) -> float:
-    """``timeout_seconds`` as ``float()`` reads it; nothing (or zero) is the 60-second default."""
-    value = agent_row.get("timeout_seconds") or 60
-    if isinstance(value, (int, float, str)):
-        return float(value)
-    raise TypeError(f"timeout_seconds is not a number: {type(value).__name__}")
+def _timeout(agent_row: AgentsRow) -> float:
+    """``timeout_seconds`` in seconds; zero is the 60-second default."""
+    return float(agent_row.timeout_seconds or 60)
 
 
 def _is_object(value: object) -> TypeIs[dict[str, JsonValue]]:
@@ -242,12 +240,12 @@ class CredentialUnusable(ValidationFailure):
     agent's failure (``CREDENTIAL_UNUSABLE``)."""
 
 
-def _agent_key(settings: object, agent_row: Mapping[str, object]) -> str | None:
-    ciphertext = agent_row.get("api_key_ciphertext")
+def _agent_key(settings: object, agent_row: AgentsRow) -> str | None:
+    ciphertext = agent_row.api_key_ciphertext
     if not ciphertext:
         return None
     try:
-        return open_secret(_app_settings(settings), str(ciphertext))
+        return open_secret(_app_settings(settings), ciphertext)
     except CredentialError as exc:
         raise CredentialUnusable("Agent credential cannot be decrypted") from exc
 
@@ -284,7 +282,7 @@ def _text_parts(value: object) -> list[str]:
 
 def call_a2a(
     settings: object,
-    agent_row: Mapping[str, object],
+    agent_row: AgentsRow,
     *,
     system_prompt: str,
     messages: Sequence[Message],
@@ -301,7 +299,7 @@ def call_a2a(
     the time its refusal took, and one that never answers uses the call's time up.
     """
     api_key = _agent_key(settings, agent_row)
-    base_url = str(agent_row["base_url"]).rstrip("/")
+    base_url = agent_row.base_url.rstrip("/")
     timeout = _timeout(agent_row)
     headers = _agent_headers(api_key)
     endpoint = base_url
@@ -367,14 +365,14 @@ def call_a2a(
         "error": None,
         "text": text,
         "tool_calls": [],
-        "model": str(agent_row.get("model") or "a2a"),
+        "model": agent_row.model or "a2a",
         "usage": {},
     }
 
 
 def call_completion(
     settings: object,
-    agent_row: Mapping[str, object],
+    agent_row: AgentsRow,
     *,
     system_prompt: str,
     messages: Sequence[Message],
@@ -410,7 +408,7 @@ def call_completion(
     an answer that keeps arriving in pieces is cut when the time is out (``endpoint_deadline``,
     which also says what cannot be cut short: a name lookup).
     """
-    if str(agent_row.get("connection_type") or "openai_compatible") == "a2a":
+    if agent_row.connection_type == "a2a":
         return call_a2a(
             settings,
             agent_row,
@@ -421,7 +419,7 @@ def call_completion(
     api_key = _agent_key(settings, agent_row)
     headers = _agent_headers(api_key)
     payload: dict[str, object] = {
-        "model": agent_row.get("model") or "default",
+        "model": agent_row.model or "default",
         "messages": [
             {"role": "system", "content": system_prompt},
             *(wire_message(message) for message in messages),
@@ -429,21 +427,21 @@ def call_completion(
     }
     # Sent only when the caller or the agent chose one: some reasoning models refuse the
     # parameter, and the provider's default is what nobody choosing means.
-    chosen = temperature if temperature is not None else agent_row.get("temperature")
+    chosen = temperature if temperature is not None else agent_row.temperature
     if chosen is not None:
         payload["temperature"] = chosen
-    limit = max_tokens or agent_row.get("max_output_tokens")
+    limit = max_tokens or agent_row.max_output_tokens
     if limit:
         payload["max_tokens"] = limit
-    if response_schema is not None and agent_row.get("supports_json_schema"):
+    if response_schema is not None and agent_row.supports_json_schema:
         payload["response_format"] = {
             "type": "json_schema",
             "json_schema": {"name": response_schema["name"], "schema": response_schema["schema"]},
         }
-    if tools and agent_row.get("supports_tools"):
+    if tools and agent_row.supports_tools:
         payload["tools"] = tool_definitions(tools)
         payload["tool_choice"] = tool_choice
-    base_url = str(agent_row["base_url"]).rstrip("/")
+    base_url = agent_row.base_url.rstrip("/")
     url = f"{base_url}/chat/completions"
     timeout = _timeout(agent_row)
     try:
@@ -494,7 +492,7 @@ def call_completion(
 
 def call_agent(
     settings: object,
-    agent_row: Mapping[str, object],
+    agent_row: AgentsRow,
     *,
     system_prompt: str,
     messages: list[dict[str, str]],

@@ -17,6 +17,7 @@ from app.core.build import BUILD_UNKNOWN
 from app.core.context import ActorContext
 from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailure
 from app.db.generated.board import DiscussionParticipantsRow, DiscussionRunsRow
+from app.db.generated.registry import AgentsRow
 from app.repositories.registry import RegistryUnitOfWork
 from app.schemas.discussions import DiscussionCreate, DiscussionMessageCreate, DiscussionRunStart
 from app.services.agents import AgentService, RoleSnapshot
@@ -114,14 +115,14 @@ class ScriptedAgents:
     def __call__(
         self,
         settings: object,
-        agent_row: dict[str, object],
+        agent_row: AgentsRow,
         *,
         system_prompt: str,
         messages: Sequence[Message],
         response_schema: ResponseSchema | None,
     ) -> Completion:
         del settings, system_prompt
-        agent_id = str(agent_row["id"])
+        agent_id = agent_row.id
         self.calls.append(agent_id)
         self.prompts.append(messages)
         self.schemas.append(response_schema)
@@ -258,7 +259,7 @@ class SlowAgents(ScriptedAgents):
     def __call__(
         self,
         settings: object,
-        agent_row: dict[str, object],
+        agent_row: AgentsRow,
         *,
         system_prompt: str,
         messages: Sequence[Message],

@@ -23,8 +23,10 @@ from pydantic import JsonValue, TypeAdapter
 
 from app.core.config import Settings
 from app.core.secrets import seal_secret
+from app.db.generated.registry import AgentsRow
 from app.services import connections, endpoint_limits, runtime, runtime_tools
 from app.services.endpoint_deadline import Deadline
+from tests.unit.fakes.registry import agent_row as registry_agent_row
 
 Handler = Callable[[httpx.Request], httpx.Response]
 
@@ -100,19 +102,29 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> Callable[[Handler], Provider]:
     return install
 
 
-def _agent(connection_type: str = "openai_compatible", **overrides: object) -> dict[str, object]:
-    return {
-        "id": "agent-1",
-        "name": "Planner",
-        "connection_type": connection_type,
-        "base_url": "http://llm.example.com/v1/",
-        "model": None,
-        "temperature": None,
-        "max_output_tokens": None,
-        "timeout_seconds": 10,
-        "api_key_ciphertext": None,
-        **overrides,
-    }
+def _agent(
+    connection_type: str = "openai_compatible",
+    *,
+    base_url: str = "http://llm.example.com/v1/",
+    model: str | None = None,
+    temperature: float | None = None,
+    max_output_tokens: int | None = None,
+    timeout_seconds: int = 10,
+    api_key_ciphertext: str | None = None,
+    supports_json_schema: int = 0,
+    supports_tools: int = 0,
+) -> AgentsRow:
+    return registry_agent_row(
+        "agent-1",
+        name="Planner",
+        connection_type=connection_type,
+        base_url=base_url,
+        model=model,
+        timeout_seconds=timeout_seconds,
+        api_key_ciphertext=api_key_ciphertext,
+        supports_json_schema=bool(supports_json_schema),
+        supports_tools=bool(supports_tools),
+    ).__replace__(temperature=temperature, max_output_tokens=max_output_tokens)
 
 
 def _completion(text: str) -> httpx.Response:

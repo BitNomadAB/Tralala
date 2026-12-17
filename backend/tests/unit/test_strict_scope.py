@@ -287,3 +287,72 @@ def test_the_alias_guard_flags_an_open_dictionary_alias(source: str) -> None:
 )
 def test_the_alias_guard_accepts_a_typed_or_local_value(source: str) -> None:
     assert open_aliases(source) == []
+
+
+# A table's row travels as its generated dataclass: a parameter named ``*_row`` typed as an open
+# mapping is read back by string keys, so a renamed or retyped column would not fail pyright.
+def _is_open_mapping(node: ast.expr | None) -> bool:
+    """``Mapping[str, object]`` (also ``abc.Mapping``) or ``dict[str, object]``."""
+    if not isinstance(node, ast.Subscript):
+        return False
+    base = node.value
+    name = ""
+    if isinstance(base, ast.Name):
+        name = base.id
+    elif isinstance(base, ast.Attribute):
+        name = base.attr
+    return (
+        name in {"Mapping", "dict"}
+        and isinstance(node.slice, ast.Tuple)
+        and [isinstance(part, ast.Name) and part.id for part in node.slice.elts]
+        == ["str", "object"]
+    )
+
+
+def open_row_parameters(source: str) -> list[str]:
+    """``function:parameter`` for every parameter named ``*_row`` typed as an open mapping."""
+    found: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        arguments = node.args
+        found.extend(
+            f"{node.name}:{argument.arg}"
+            for argument in [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]
+            if argument.arg.endswith("_row") and _is_open_mapping(argument.annotation)
+        )
+    return found
+
+
+def test_no_service_takes_a_row_as_an_open_mapping() -> None:
+    found = [
+        f"{path.relative_to(BACKEND_ROOT).as_posix()}::{entry}"
+        for path in sorted((BACKEND_ROOT / "app" / "services").rglob("*.py"))
+        if "__pycache__" not in path.parts
+        for entry in open_row_parameters(path.read_text(encoding="utf-8"))
+    ]
+    assert found == [], "pass the typed row, not a mapping of its columns"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def f(agent_row: Mapping[str, object]) -> None: ...\n",
+        "def f(*, agent_row: abc.Mapping[str, object]) -> None: ...\n",
+        "class P:\n    def __call__(self, agent_row: dict[str, object]) -> None: ...\n",
+    ],
+)
+def test_the_row_guard_flags_an_open_mapping(source: str) -> None:
+    assert len(open_row_parameters(source)) == 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def f(agent_row: AgentsRow) -> None: ...\n",
+        "def f(changes: Mapping[str, object]) -> None: ...\n",
+        "def f(row: Mapping[str, JsonValue]) -> None: ...\n",
+    ],
+)
+def test_the_row_guard_accepts_a_typed_row(source: str) -> None:
+    assert open_row_parameters(source) == []

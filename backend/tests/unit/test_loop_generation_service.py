@@ -20,7 +20,7 @@ from app.core.build import BUILD_UNKNOWN
 from app.core.context import ActorContext
 from app.core.errors import Conflict, Forbidden, NotFound, ServiceUnavailable, ValidationFailure
 from app.db.generated.board import LoopDocumentsRow, LoopGenerationRunsRow, LoopsRow
-from app.db.generated.registry import BoardsRow
+from app.db.generated.registry import AgentsRow, BoardsRow
 from app.repositories.board import BoardRepositories
 from app.schemas.briefs import HumanBrief, HumanBriefWriter, RoadmapBrief
 from app.schemas.loops import (
@@ -239,7 +239,7 @@ class Provider:
     def __call__(
         self,
         settings: object,
-        agent_row: dict[str, object],
+        agent_row: AgentsRow,
         *,
         system_prompt: str,
         messages: Sequence[Message],
@@ -253,7 +253,7 @@ class Provider:
         self.calls.append(
             Call(
                 settings,
-                agent_row["id"],
+                agent_row.id,
                 system_prompt,
                 list(messages),
                 running,

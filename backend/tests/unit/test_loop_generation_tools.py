@@ -20,6 +20,7 @@ import pytest
 from pydantic import JsonValue
 
 from app.db.generated.board import LoopGenerationRunsRow
+from app.db.generated.registry import AgentsRow
 from app.schemas.loops import GenerationRequest
 from app.services.loop_documents import LoopDocumentService
 from app.services.loop_generation import LoopGenerationService
@@ -156,7 +157,7 @@ class ToolProvider:
     def __call__(
         self,
         settings: object,
-        agent_row: dict[str, object],
+        agent_row: AgentsRow,
         *,
         system_prompt: str,
         messages: Sequence[Message],

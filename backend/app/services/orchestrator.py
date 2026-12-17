@@ -30,7 +30,7 @@ import json
 import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from typing import Protocol, TypedDict
 from uuid import uuid4
 
@@ -43,7 +43,7 @@ from ..db.generated.board import (
     DiscussionThreadsRow,
     DiscussionVotesRow,
 )
-from ..db.generated.registry import BoardsRow
+from ..db.generated.registry import AgentsRow, BoardsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.registry import RegistryUnitOfWork
 from . import runtime
@@ -112,7 +112,7 @@ class AgentCall(Protocol):
     def __call__(
         self,
         settings: object,
-        agent_row: dict[str, object],
+        agent_row: AgentsRow,
         *,
         system_prompt: str,
         messages: list[dict[str, str]],
@@ -543,7 +543,7 @@ class Orchestrator:
         asked = ask_participant(
             self._call_completion,
             self.settings,
-            asdict(agent),
+            agent,
             system_prompt=participant.system_prompt,
             messages=messages,
             about=AnswerFor(discussion_id, participant.participant_id, step.round_number),

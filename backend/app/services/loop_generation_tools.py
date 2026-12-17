@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 
 from pydantic import JsonValue, ValidationError
 
@@ -315,7 +315,7 @@ class _Reading:
             self._fit()
             completion = self.call_completion(
                 self.settings,
-                asdict(self.agent),
+                self.agent,
                 system_prompt=self.system_prompt,
                 messages=self.messages,
                 # No response_format beside tools: a provider that constrains the answer to the

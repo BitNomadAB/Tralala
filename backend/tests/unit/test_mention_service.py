@@ -22,6 +22,7 @@ from app.db.generated.board import (
     ChecklistsRow,
     CommentsRow,
 )
+from app.db.generated.registry import AgentsRow
 from app.schemas.common import COMMENT_MAX_CHARS
 from app.services.agents import AgentService, RoleSnapshot
 from app.services.events import AGENT_FAILED, EventService
@@ -90,7 +91,7 @@ class Calls:
     def __call__(
         self,
         settings: object,
-        agent_row: dict[str, object],
+        agent_row: AgentsRow,
         *,
         system_prompt: str,
         messages: list[dict[str, str]],

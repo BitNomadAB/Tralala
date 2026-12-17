@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 import pytest
 
 from app.core.config import Settings
+from app.db.generated.registry import AgentsRow
 from app.services import runtime
 from app.services.discussion_answers import (
     PROSE_CHARS,
@@ -35,6 +36,7 @@ from app.services.failure_kinds import FAILURE_REASONS, failure_kind
 from app.services.role_answers import ROLE_FORM
 from app.services.runtime import Completion, ResponseSchema, timeout_error
 from app.services.runtime_tools import Message
+from tests.unit.fakes.registry import agent_row
 from tests.unit.log_lines import events
 
 ABOUT = AnswerFor(discussion_id="d-1", participant_id="a-1", round_number=2)
@@ -82,7 +84,7 @@ class Provider:
     def __call__(
         self,
         settings: object,
-        agent_row: dict[str, object],
+        agent_row: AgentsRow,
         *,
         system_prompt: str,
         messages: Sequence[Message],
@@ -99,7 +101,7 @@ QUESTION: list[Message] = [{"role": "user", "content": "Ship it?"}]
 
 def ask(provider: Provider) -> dict[str, object]:
     asked = ask_participant(
-        provider, object(), {"id": "a"}, system_prompt="s", messages=QUESTION, about=ABOUT
+        provider, object(), agent_row("a"), system_prompt="s", messages=QUESTION, about=ABOUT
     )
     return dict(asked)
 
@@ -434,7 +436,7 @@ def test_a_stored_key_that_cannot_be_used_is_the_participant_s_failed_call(
     settings: Settings,
 ) -> None:
     """The real call refuses the key before anything goes out, so no network is touched."""
-    row = {"id": "a", "base_url": "http://127.0.0.1:9/v1", "api_key_ciphertext": "not-a-token"}
+    row = agent_row("a", base_url="http://127.0.0.1:9/v1", api_key_ciphertext="not-a-token")
     asked = ask_participant(
         runtime.call_completion, settings, row, system_prompt="s", messages=QUESTION, about=ABOUT
     )

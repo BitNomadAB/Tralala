@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from dataclasses import asdict
 
 from pydantic import JsonValue, ValidationError
 
@@ -121,7 +120,7 @@ def write_for_people(
     note(trace, "writing", f"Asked {agent.name} for the brief for people")
     outcome = call_completion(
         settings,
-        asdict(agent),
+        agent,
         system_prompt=system_prompt,
         messages=messages,
         response_schema=schema,
@@ -146,7 +145,7 @@ def write_for_people(
         repair = repair_round(trace, refusal, ids=ids, attempt=attempt + 1)
         outcome = call_completion(
             settings,
-            asdict(agent),
+            agent,
             system_prompt=system_prompt,
             messages=[*messages, {"role": "assistant", "content": text}, repair],
             response_schema=schema,

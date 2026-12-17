@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from typing import Protocol
 
 from pydantic import ValidationError
@@ -75,7 +75,7 @@ class CompletionCall(Protocol):
     def __call__(
         self,
         settings: object,
-        agent_row: dict[str, object],
+        agent_row: AgentsRow,
         *,
         system_prompt: str,
         messages: Sequence[Message],
@@ -268,7 +268,7 @@ def generate(
     note(trace, "writing", f"Asked {agent.name} for the {_document(purpose)} in one call")
     outcome = call_completion(
         settings,
-        asdict(agent),
+        agent,
         system_prompt=system_prompt,
         messages=messages,
         response_schema=response_schema,
@@ -293,7 +293,7 @@ def generate(
             repair = repair_round(trace, exc, ids=ids, attempt=attempt + 1)
             outcome = call_completion(
                 settings,
-                asdict(agent),
+                agent,
                 system_prompt=system_prompt,
                 messages=[*messages, {"role": "assistant", "content": text}, repair],
                 response_schema=response_schema,
