@@ -1,6 +1,6 @@
 # Built from the repository root: `docker compose build`, or by hand
 # `docker build -f frontend/Dockerfile .` (see public_docs/Installation.md).
-FROM node:22-alpine AS build
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
 
 RUN corepack enable
 WORKDIR /app
@@ -13,7 +13,7 @@ RUN pnpm build
 
 # Caddy serves the SPA and proxies the API and worker surface. TLS is configuration rather than a
 # second container: TRALALA_SITE_ADDRESS decides between plain HTTP and automatic HTTPS.
-FROM caddy:2-alpine
+FROM caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 
 COPY frontend/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/dist /srv

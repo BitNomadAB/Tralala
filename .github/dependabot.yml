@@ -1,4 +1,4 @@
-# Weekly update pull requests for the three places dependencies are declared. Minor and patch
+# Weekly update pull requests for the places dependencies are declared. Minor and patch
 # updates arrive as one grouped pull request per ecosystem; a major update gets a pull request of
 # its own, because it can change behaviour and needs its own review. No pull request starts the CI
 # workflow: a person checks out the branch and runs the checks locally before the merge, the licence
@@ -22,6 +22,26 @@ updates:
       interval: weekly
     groups:
       npm-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # The base images of backend/Dockerfile and frontend/Dockerfile. Each FROM names its tag and its
+  # digest, so a build starts from one exact image and an update is a reviewed digest change.
+  # Python stays on 3.13, the version of record: only new digests of that tag are proposed.
+  - package-ecosystem: docker
+    directory: /backend
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: docker
+    directory: /frontend
+    schedule:
+      interval: weekly
+    groups:
+      docker-minor-and-patch:
         patterns: ["*"]
         update-types: [minor, patch]
 

@@ -12,7 +12,7 @@ The stack has three layers; the commands below are grouped by layer, with the st
 
 | Layer | Technology | Where |
 | --- | --- | --- |
-| Frontend | React 19 + Vite 6 + TypeScript, served by Caddy in a container | `frontend/` |
+| Frontend | React 19 + Vite 8 + TypeScript, served by Caddy in a container | `frontend/` |
 | Backend | FastAPI + SQLAlchemy on Python 3.13 (3.14 also tested) | `backend/` |
 | Database | one SQLite file per board, plus `registry.sqlite` | `<data>/` |
 

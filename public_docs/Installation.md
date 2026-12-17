@@ -328,7 +328,7 @@ Install these with their own official guides, because those change more often th
 | Component | Version | Official install guide |
 | --- | --- | --- |
 | Python | 3.13 (3.13 and 3.14 are tested; 3.13 is the version of record) | <https://www.python.org/downloads/> |
-| Node.js | 22 LTS or newer | <https://nodejs.org/en/download> |
+| Node.js | 24 LTS or newer | <https://nodejs.org/en/download> |
 | pnpm | the version in `frontend/package.json` (`packageManager`) | <https://pnpm.io/installation> |
 | Git | recent | <https://git-scm.com/downloads> |
 

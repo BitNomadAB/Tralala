@@ -19,7 +19,7 @@ facts that explain most surprises:
 - **`Activate.ps1 ... execution policy`** — run
   `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` in that shell.
 - **`corepack` signature or download error** — `COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack prepare
-  pnpm@10.33.0 --activate`, or install pnpm with `npm install -g pnpm@10`. See
+  pnpm@10.34.10 --activate`, or install pnpm with `npm install -g pnpm@10`. See
   <https://pnpm.io/installation>.
 - **`pnpm install` picks the wrong package manager** — this repository is pnpm-only; the version is
   pinned in `frontend/package.json` under `packageManager`.

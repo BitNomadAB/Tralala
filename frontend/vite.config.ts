@@ -13,18 +13,26 @@ export default defineConfig({
     },
   },
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       output: {
         // One 672 kB chunk meant every deploy invalidated the whole bundle for a browser cache that
         // had already downloaded React. Splitting the frameworks out keeps their hashes stable
-        // across application changes and removes the chunk-size warning.
-        manualChunks(id) {
-          if (!id.includes("node_modules")) return undefined;
-          if (/node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return "react";
-          if (id.includes("react-router")) return "router";
-          if (id.includes("@tanstack")) return "query";
-          if (id.includes("lucide-react")) return "icons";
-          return "vendor";
+        // across application changes and removes the chunk-size warning. One group whose name is
+        // chosen per module is Rolldown's own form of the earlier `manualChunks` function.
+        codeSplitting: {
+          groups: [
+            {
+              debugName: "frameworks",
+              name(id) {
+                if (!id.includes("node_modules")) return null;
+                if (/node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return "react";
+                if (id.includes("react-router")) return "router";
+                if (id.includes("@tanstack")) return "query";
+                if (id.includes("lucide-react")) return "icons";
+                return "vendor";
+              },
+            },
+          ],
         },
       },
     },

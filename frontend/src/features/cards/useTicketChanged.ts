@@ -78,7 +78,7 @@ export function useTicketChanged(
     );
   }, [marker, dataUpdatedAt, shown, fetching, queryClient, boardId, loopId, cardId]);
 
-  const changed = look !== null && look.shown === shown && look.server !== shown;
+  const changed = look?.shown === shown && look.server !== shown;
   return {
     changed,
     reload: () => {
