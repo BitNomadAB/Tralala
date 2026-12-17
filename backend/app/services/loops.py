@@ -11,36 +11,50 @@ database only through the board unit of work, the registry only through ``LoopBo
 plan only through ``PlanViews``, and takes the clock and the id source as arguments, so every rule
 here runs in a unit test without a database.
 
-The stage rules live in ``loops_stage``, the Loop's JSON in ``loops_views`` and the shared rules
-in ``loops_rules``; this module keeps ``LoopService`` and re-exports their names, so every caller
-imports them from here.
+The stage rules live in ``loops_stage``, the Loop's JSON in ``loops_views``, the shared rules in
+``loops_rules``, the execution policy in ``loops_policy``, writing a new Loop in ``loops_creation``,
+confirming a person's Tickets in ``loops_confirmations`` and what the service needs from the others
+in ``loops_collaborators``; this module keeps ``LoopService`` and re-exports their names, so every
+caller imports them from here.
 """
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Protocol
-
-from pydantic import JsonValue
+from typing import TYPE_CHECKING
 
 from ..core.config import Settings
 from ..core.context import ActorContext
 from ..core.dates import Clock, iso_utc, utc_moment
-from ..core.errors import Conflict, NotFound, ValidationFailure, VersionConflict
+from ..core.errors import NotFound
 from ..core.identifiers import new_uuid
-from ..db.generated.board import CardsRow, ListsRow, LoopsRow
+from ..db.generated.board import LoopsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.loops import LoopChanges
 from ..schemas.loop_plans import BulkHumanConfirmation, HumanConfirmation
-from ..schemas.loops import DOCUMENT_KINDS, EXECUTION_POLICIES, LoopCancel, LoopCreate, LoopUpdate
+from ..schemas.loops import DOCUMENT_KINDS, LoopCancel, LoopCreate, LoopUpdate
 from . import idempotency
 from .activity import activity_entry
 from .boards_settings import board_default_execution_policy, board_workflow_mode
 from .boards_status import board_status
 from .decision_requests import add_answer_comment, open_questions, with_asked_through
-from .lists import BoardChecks
-from .loop_identifiers import format_loop_key, loop_prefix
+from .loops_collaborators import LoopBoards, TicketReader
+from .loops_confirmations import (
+    blocked_entry,
+    bulk_changes,
+    check_available,
+    confirmable_ticket,
+    named_ticket,
+    only_named,
+    open_human_tickets,
+    what_is_named,
+)
+from .loops_creation import NewLoop, add_loop
+from .loops_policy import (
+    check_policy_on_board,
+    effective_execution_policy,
+    resolve_execution_policy,
+)
 from .loops_rules import (
     after_completion,
     check_version,
@@ -93,87 +107,12 @@ from .loops_views import (
     progress_entry,
     qa_summary,
 )
-from .plan_views import (
-    LoopReadiness,
-    PlanView,
-    PlanViews,
-    open_delivery,
-    plan_blocks,
-    unplanned_tickets,
-)
-from .ticket_completion import confirm_delivery, review_index
+from .plan_views import LoopReadiness, PlanView, PlanViews, open_delivery, unplanned_tickets
+from .ticket_completion import confirm_delivery
 from .ticket_state import ensure_not_waiting
 
 if TYPE_CHECKING:
     from .cards import CardEntry
-
-
-class LoopBoards(BoardChecks, Protocol):
-    """What LoopService needs from BoardService: the board checks, and that a new Loop goes on a
-    project board (the global board holds threads, never a Loop)."""
-
-    def require_project_board(self, board_id: str, action: str) -> object: ...
-
-
-class TicketReader(Protocol):
-    """What LoopService needs from CardService: a Ticket as the API returns it."""
-
-    def get(self, board_id: str, loop_id: str, card_id: str) -> CardEntry: ...
-
-
-TICKETS_CHANGED = "tickets_changed"
-
-
-def _named_ticket(card: CardsRow) -> dict[str, object]:
-    """A Ticket as a bulk confirmation names it: enough for a person to recognise it."""
-    return {"id": card.id, "ticket_key": card.ticket_key, "title": card.title}
-
-
-def _column_names(raw: str) -> list[JsonValue]:
-    """The stored default column names, as iterating the decoded JSON always read them: a list's
-    items, an object's keys, a string's characters; unreadable JSON or ``null`` names none, and a
-    number raises the ``TypeError`` iterating it raised."""
-    try:
-        value: JsonValue = json.loads(raw)
-    except ValueError:
-        return []
-    if value is None:
-        return []
-    if isinstance(value, list):
-        return value
-    if isinstance(value, dict):
-        return list(value)
-    if isinstance(value, str):
-        return list(value)
-    raise TypeError(f"'{type(value).__name__}' object is not iterable")
-
-
-def effective_execution_policy(workflow_mode: str, execution_policy: str) -> str:
-    """The Loop's policy in force right now: a Strict board always enforces ``gated``, even for a
-    Loop created while the board was in Fasttrack mode."""
-    if workflow_mode != "fasttrack":
-        return "gated"
-    return execution_policy if execution_policy in EXECUTION_POLICIES else "gated"
-
-
-def _resolve_execution_policy(
-    workflow_mode: str, default_execution_policy: str, requested: str | None
-) -> tuple[str, bool]:
-    """Policy for a new Loop and whether it differs from the board's default."""
-    default_for_board = "gated" if workflow_mode != "fasttrack" else default_execution_policy
-    if requested is None:
-        return default_for_board, False
-    if requested not in EXECUTION_POLICIES:
-        raise ValidationFailure(
-            "execution_policy must be one of " + ", ".join(EXECUTION_POLICIES),
-            details={"execution_policy": requested, "allowed": list(EXECUTION_POLICIES)},
-        )
-    if workflow_mode != "fasttrack" and requested != "gated":
-        raise ValidationFailure(
-            "Strict boards only allow execution_policy 'gated'",
-            details={"workflow_mode": workflow_mode, "execution_policy": requested},
-        )
-    return requested, requested != default_for_board
 
 
 class LoopService:
@@ -274,7 +213,7 @@ class LoopService:
         self.boards.ensure_active(board_id)
         self.boards.require_project_board(board_id, "new_loop")
         workflow_mode, default_policy = self.board_policy(board_id)
-        execution_policy, non_default = _resolve_execution_policy(
+        execution_policy, non_default = resolve_execution_policy(
             workflow_mode, default_policy, payload.execution_policy
         )
         if non_default:
@@ -295,15 +234,19 @@ class LoopService:
                 )
                 if stored is not None:
                     return stored, True
-            loop = self._create(
+            new = NewLoop(loop_id, payload, now, execution_policy)
+            added = add_loop(
+                repos, actor, new, fallback_columns=self.settings.list_names, new_id=self._new_id
+            )
+            self._log(
                 repos,
                 actor,
-                board_id,
+                "loop.created",
+                "loop",
                 loop_id,
-                payload,
-                now,
-                execution_policy=execution_policy,
+                {"name": payload.name, "key": added.key, "columns": added.columns},
             )
+            loop = self.serialize(repos, board_id, require_loop(repos, loop_id))
             if idempotency_key:
                 idempotency.remember(
                     repos.idempotency,
@@ -315,85 +258,6 @@ class LoopService:
                     ttl_seconds=self.settings.idempotency_ttl_seconds,
                 )
         return loop, False
-
-    def _create(
-        self,
-        repos: BoardRepositories,
-        actor: ActorContext,
-        board_id: str,
-        loop_id: str,
-        payload: LoopCreate,
-        now: str,
-        *,
-        execution_policy: str,
-    ) -> LoopEntry:
-        sequence = repos.loops.next_sequence()
-        prefix = loop_prefix(payload.name)
-        key = format_loop_key(prefix, sequence)
-        repos.loops.add(
-            LoopsRow(
-                id=loop_id,
-                name=payload.name,
-                goal=payload.goal,
-                sequence=sequence,
-                key_prefix=prefix,
-                key=key,
-                stage="draft",
-                version=1,
-                current_plan_id=None,
-                analysis_approval_id=None,
-                roadmap_approval_id=None,
-                implementation_approval_id=None,
-                qa_approval_id=None,
-                active_qa_cycle_id=None,
-                history_id=None,
-                created_by_actor_id=actor.actor_id,
-                created_by_actor_type=actor.actor_type,
-                created_by_name=actor.actor_name,
-                created_at=now,
-                updated_at=now,
-                archived_at=None,
-                cancelled_at=None,
-                completed_at=None,
-                stops_json=None,
-                work_instruction_json=None,
-                execution_policy=execution_policy,
-            )
-        )
-        names = payload.column_names or self._default_columns(repos)
-        if not names:
-            names = list(self.settings.list_names)
-        # The column named Review is where finished work is reviewed and may be sent back.
-        review = review_index(names)
-        for index, name in enumerate(names):
-            repos.lists.add(
-                ListsRow(
-                    id=self._new_id(),
-                    name=name,
-                    position=(index + 1) * 1024,
-                    created_at=now,
-                    updated_at=now,
-                    archived_at=None,
-                    loop_id=loop_id,
-                    is_review=1 if index == review else 0,
-                )
-            )
-        self._log(
-            repos,
-            actor,
-            "loop.created",
-            "loop",
-            loop_id,
-            {"name": payload.name, "key": key, "columns": names},
-        )
-        return self.serialize(repos, board_id, require_loop(repos, loop_id))
-
-    @staticmethod
-    def _default_columns(repos: BoardRepositories) -> list[str]:
-        """The board's default columns for a new Loop; blank names are left out."""
-        row = repos.loop_defaults.get()
-        names = _column_names(row.column_names_json) if row is not None else []
-        return [str(name) for name in names if str(name).strip()]
 
     def update(
         self, actor: ActorContext, board_id: str, loop_id: str, payload: LoopUpdate
@@ -418,14 +282,7 @@ class LoopService:
             ):
                 actor.require_human("Changing a Loop's execution policy")
                 workflow_mode, _ = self.board_policy(board_id)
-                if workflow_mode != "fasttrack" and payload.execution_policy != "gated":
-                    raise ValidationFailure(
-                        "Strict boards only allow execution_policy 'gated'",
-                        details={
-                            "workflow_mode": workflow_mode,
-                            "execution_policy": payload.execution_policy,
-                        },
-                    )
+                check_policy_on_board(workflow_mode, payload.execution_policy)
                 changes["execution_policy"] = payload.execution_policy
                 logged["execution_policy"] = {
                     "before": existing.execution_policy,
@@ -482,33 +339,10 @@ class LoopService:
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             ensure_writable(loop)
-            card = repos.cards.get(card_id)
-            if card is None or card.loop_id != loop_id:
-                raise NotFound("Ticket not found")
-            if card.version != payload.version:
-                raise VersionConflict(
-                    "Ticket was modified by another actor",
-                    details={
-                        "expected_version": payload.version,
-                        "current_version": card.version,
-                    },
-                )
-            if card.required_actor != "human":
-                raise ValidationFailure(
-                    "This Ticket does not require a human action",
-                    details={"ticket_id": card_id},
-                )
+            card = confirmable_ticket(repos, loop_id, card_id, payload.version)
             ensure_execution_allowed(loop)
             ensure_not_waiting(card)
-            item = readiness_item(self.plans.readiness(repos, loop), card_id)
-            # Held up only by other unconfirmed human-only Tickets, it may be confirmed as any
-            # Ticket awaiting confirmation may be completed (``plan_blocks``).
-            if item is not None and plan_blocks(item):
-                raise Conflict(
-                    "This human action is not available yet",
-                    code="ticket_blocked",
-                    details={"blockers": item["blockers"]},
-                )
+            check_available(self.plans.readiness(repos, loop), card_id)
             # A coding session's open question about this confirmation is answered by it: the
             # history row names the keys and the Ticket gets one comment by the person.
             now = self._now()
@@ -556,26 +390,7 @@ class LoopService:
             "Confirming human-only Tickets", workflow_mode=board_workflow_mode(board)
         )
         body = payload or BulkHumanConfirmation()
-        named = None if body.card_ids is None else set(body.card_ids)
-        if named is None and actor.through_fasttrack_key:
-            raise ValidationFailure(
-                "A decision through a Fasttrack key names the Tickets the person saw",
-                details={"field": "card_ids"},
-            )
-        # The version of each named Ticket as it was shown. An id without one compares unequal
-        # below, so a key cannot leave a Ticket's version out.
-        shown = body.versions
-        if shown is None and actor.through_fasttrack_key:
-            raise ValidationFailure(
-                "A decision through a Fasttrack key names the version of each Ticket the person "
-                "saw",
-                details={"field": "versions"},
-            )
-        if shown is not None and named is None:
-            raise ValidationFailure(
-                "versions belongs to the Tickets named in card_ids",
-                details={"field": "card_ids"},
-            )
+        named = what_is_named(actor, body)
         confirmed: list[dict[str, object]] = []
         blocked: list[dict[str, object]] = []
         not_named: list[dict[str, object]] = []
@@ -583,76 +398,15 @@ class LoopService:
             loop = require_loop(repos, loop_id)
             ensure_writable(loop)
             ensure_execution_allowed(loop)
-            candidates = [
-                card
-                for card in repos.archive.tickets(loop_id)
-                if card.required_actor == "human"
-                and card.kind != "qa"
-                and card.completed_at is None
-                and card.archived_at is None
-            ]
-            if named is not None:
-                gone = sorted(named - {card.id for card in candidates})
-                if gone:
-                    raise Conflict(
-                        "The Tickets that wait for a person's confirmation have changed since "
-                        "you saw them",
-                        code=TICKETS_CHANGED,
-                        details={
-                            "not_open": gone,
-                            "open": [_named_ticket(card) for card in candidates],
-                        },
-                    )
-                # Every open one, named or not: what the person is shown when the call is refused.
-                open_now = [_named_ticket(card) for card in candidates]
-                not_named = [_named_ticket(card) for card in candidates if card.id not in named]
-                candidates = [card for card in candidates if card.id in named]
-                if shown is not None:
-                    changed = [card for card in candidates if shown.get(card.id) != card.version]
-                    if changed:
-                        raise Conflict(
-                            "A Ticket that waits for a person's confirmation has changed since "
-                            "you saw it",
-                            code=TICKETS_CHANGED,
-                            details={
-                                "changed": [
-                                    {**_named_ticket(card), "version": card.version}
-                                    for card in changed
-                                ],
-                                "open": open_now,
-                            },
-                        )
+            candidates = open_human_tickets(repos, loop_id)
+            if named.card_ids is not None:
+                candidates, not_named = only_named(candidates, named.card_ids, named.versions)
             readiness = self.plans.readiness(repos, loop)
             now = self._now()
             for card in candidates:
-                if card.waiting_for != "nothing":
-                    blocked.append(
-                        {
-                            "id": card.id,
-                            "ticket_key": card.ticket_key,
-                            "title": card.title,
-                            "reason": "waiting_for_input",
-                            "blockers": [
-                                {
-                                    "type": "wait",
-                                    "id": card.id,
-                                    "reason": card.waiting_reason or card.waiting_for,
-                                }
-                            ],
-                        }
-                    )
-                    continue
-                item = readiness_item(readiness, card.id)
-                if item is not None and plan_blocks(item):
-                    blocked.append(
-                        {
-                            "id": card.id,
-                            "ticket_key": card.ticket_key,
-                            "title": card.title,
-                            "reason": "ticket_blocked",
-                            "blockers": [dict(blocker) for blocker in item["blockers"]],
-                        }
-                    )
+                left = blocked_entry(card, readiness)
+                if left is not None:
+                    blocked.append(left)
                     continue
                 through = open_questions(
                     repos, loop_id=loop_id, decision="confirmation", card_id=card.id, now=now
@@ -673,13 +427,7 @@ class LoopService:
                 add_answer_comment(
                     repos, actor, card.id, "confirmation", through, new_id=self._new_id, now=now
                 )
-                confirmed.append(
-                    {
-                        "id": card.id,
-                        "ticket_key": card.ticket_key,
-                        "title": card.title,
-                    }
-                )
+                confirmed.append(named_ticket(card))
             if confirmed:
                 self._log(
                     repos,
@@ -687,16 +435,7 @@ class LoopService:
                     "loop.human_tickets_bulk_confirmed",
                     "loop",
                     loop_id,
-                    with_asked_through(
-                        {
-                            "count": len(confirmed),
-                            "ticket_keys": [
-                                str(entry["ticket_key"] or entry["id"]) for entry in confirmed
-                            ],
-                        },
-                        (),
-                        actor,
-                    ),
+                    with_asked_through(bulk_changes(confirmed), (), actor),
                 )
                 refresh_stage(repos, loop_id, now=now)
         return {

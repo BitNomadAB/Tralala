@@ -1230,6 +1230,19 @@ def test_a_confirmation_is_refused_to_an_agent_and_for_the_wrong_ticket(settings
     assert w.state.cards["h"].completed_at is None
 
 
+def test_a_confirmation_needs_the_scope_and_a_known_loop(settings: Settings) -> None:
+    w = _human_ticket(settings)
+    w.views.items = [readiness_item("h", human=True)]
+    confirm = HumanConfirmation(version=1)
+    with pytest.raises(Forbidden) as unscoped:
+        w.service.confirm_human_ticket(READER, BOARD_ID, LOOP, "h", confirm)
+    assert unscoped.value.details == {"required_scope": "cards:write"}
+    with pytest.raises(NotFound):
+        w.service.confirm_human_ticket(HUMAN, BOARD_ID, "loop-missing", "h", confirm)
+    assert w.state.cards["h"].completed_at is None
+    assert w.state.activity == []
+
+
 def test_a_confirmation_needs_an_executing_unblocked_writable_loop(settings: Settings) -> None:
     w = _human_ticket(settings, stage="replanning")
     confirm = HumanConfirmation(version=1)
@@ -1530,6 +1543,26 @@ def test_confirm_all_ready_human_tickets_refuses_agents_archived_boards_and_read
     with pytest.raises(Conflict) as read_only:
         w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, LOOP)
     assert read_only.value.code == "loop_read_only"
+
+
+def test_confirm_all_ready_human_tickets_needs_the_scope_a_known_loop_and_an_executing_plan(
+    settings: Settings,
+) -> None:
+    w = _human_ticket(settings)
+    w.views.items = [readiness_item("h", human=True)]
+    with pytest.raises(Forbidden) as unscoped:
+        w.service.confirm_all_ready_human_tickets(READER, BOARD_ID, LOOP)
+    assert unscoped.value.details == {"required_scope": "cards:write"}
+    with pytest.raises(NotFound):
+        w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, "loop-missing")
+
+    w = _human_ticket(settings, stage="replanning")
+    w.views.items = [readiness_item("h", human=True)]
+    with pytest.raises(Conflict) as frozen:
+        w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, LOOP)
+    assert frozen.value.code == "plan_change_required"
+    assert w.state.cards["h"].completed_at is None
+    assert w.state.activity == []
 
 
 def test_fasttrack_key_confirms_human_tickets_only_on_fasttrack_boards_and_never_cancels(
