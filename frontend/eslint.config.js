@@ -126,6 +126,23 @@ const APP_SYNTAX_RESTRICTIONS = [
   },
 ];
 
+const API_PATH_MESSAGE =
+  "Build the address in src/lib/api from API_BASE and call it from there: a path of the API spelled outside the client stays behind when the base or the route changes.";
+
+/**
+ * A path of the API written outside src/lib/api, as a string or the start of a template. The client
+ * is the one place that knows the base and the routes, the event streams' included.
+ *
+ * @type {{ selector: string; message: string }[]}
+ */
+const API_PATH_RESTRICTIONS = [
+  { selector: "Literal[value=/^\\/api\\//]", message: API_PATH_MESSAGE },
+  {
+    selector: "TemplateLiteral > TemplateElement:first-child[value.raw=/^\\/api\\//]",
+    message: API_PATH_MESSAGE,
+  },
+];
+
 /** A text that starts with "Loading" or "Reading" and ends with an ellipsis: "Loading boards…". */
 const LOADING_TEXT = "/^\\s*(Loading|Reading)\\b.*(…|\\.\\.\\.)\\s*$/";
 const LOADING_MESSAGE =
@@ -250,13 +267,15 @@ export default allErrors(
         ],
         // On: the browser console is not the app's log; the one reporter is allowed below.
         "no-console": "error",
-        // On: the shared restrictions (sign-out, MSW), the app's own (APP_SYNTAX_RESTRICTIONS) and
-        // no loading text of a view's own (LOADING_TEXT_RESTRICTIONS).
+        // On: the shared restrictions (sign-out, MSW), the app's own (APP_SYNTAX_RESTRICTIONS), no
+        // loading text of a view's own (LOADING_TEXT_RESTRICTIONS) and no path of the API outside
+        // the client (API_PATH_RESTRICTIONS).
         "no-restricted-syntax": [
           "error",
           ...SHARED_SYNTAX_RESTRICTIONS,
           ...APP_SYNTAX_RESTRICTIONS,
           ...LOADING_TEXT_RESTRICTIONS,
+          ...API_PATH_RESTRICTIONS,
         ],
         // On: Radix's dialog and alert dialog are reached only through src/components/ui/dialog.tsx
         // (exempt below), so every dialog closes on Escape, keeps Tab inside and returns the focus
@@ -293,6 +312,20 @@ export default allErrors(
           "error",
           ...SHARED_SYNTAX_RESTRICTIONS,
           ...APP_SYNTAX_RESTRICTIONS,
+          ...API_PATH_RESTRICTIONS,
+        ],
+      },
+    },
+    {
+      // Without the API path entries: src/lib/api builds every address from API_BASE, and the test
+      // helpers answer the paths the client sends. Test files themselves get the block below.
+      files: ["src/lib/api/**/*.ts", "src/tests/**/*.{ts,tsx}"],
+      rules: {
+        "no-restricted-syntax": [
+          "error",
+          ...SHARED_SYNTAX_RESTRICTIONS,
+          ...APP_SYNTAX_RESTRICTIONS,
+          ...LOADING_TEXT_RESTRICTIONS,
         ],
       },
     },

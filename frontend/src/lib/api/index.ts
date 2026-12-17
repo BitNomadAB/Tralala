@@ -8,6 +8,7 @@ import { attachmentsApi } from "./attachments";
 import { boardsApi } from "./boards";
 import { cardsApi } from "./cards";
 import { discussionsApi } from "./discussions";
+import { eventsApi } from "./events";
 import { findApi } from "./find";
 import { logApi } from "./log";
 import { loopsApi } from "./loops";
@@ -28,6 +29,7 @@ export {
   newIdempotencyKey,
   type ApiResult,
 } from "./client";
+export { CARD_EVENT_TYPES, DISCUSSION_EVENT_TYPES } from "./events";
 export type { AgentPayload } from "./agents";
 export type { RoleTemplatePayload, TemplatePayload } from "./templates";
 
@@ -44,6 +46,7 @@ export const api = {
   ...notesApi,
   ...attachmentsApi,
   ...discussionsApi,
+  ...eventsApi,
   ...privateThreadsApi,
   ...pocApi,
   ...findApi,
