@@ -26,116 +26,49 @@ method (:func:`require_admin`), so no route can forget it. There is no scope for
 tool.
 
 What a request asks for is checked by pure functions before the repository sees it
-(:func:`selection`, :func:`sort_column`, :func:`is_descending`, :func:`export_form`), a stored row
-is turned into its answer by :func:`row_out` (:func:`public_row` for the public form), and the file
-is built by :func:`log_export`, :func:`export_file_name` and :func:`export_bytes`; the unit tests
-call them with fixed values.
+(``private_log_checks.py``), a stored row is turned into its answer, and into its public form, by
+``private_log_views.py``, and the file is built by :func:`log_export`, :func:`export_file_name` and
+:func:`export_bytes`; the unit tests call them with fixed values.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Final, NotRequired, TypedDict
-
-from pydantic import JsonValue
 
 from ..core.build import BUILD_UNKNOWN
 from ..core.context import ActorContext
-from ..core.dates import Clock, is_date, iso_utc, parse_moment_filter, utc_moment
-from ..core.errors import Forbidden, ValidationFailure
-from ..db.generated.registry import LogEntriesRow, LogSettingsRow
-from ..repositories.log_entries import LOG_SETTINGS_ID, LOG_SORTS, LogQuery
+from ..core.dates import Clock, iso_utc, utc_moment
+from ..core.errors import Forbidden
+from ..db.generated.registry import LogSettingsRow
+from ..repositories.log_entries import LOG_SETTINGS_ID, LogQuery
 from ..repositories.registry import RegistryUnitOfWork
-from .log_rows import OUTCOMES, SOURCE_WEB, WITHHELD, timestamp
+from .log_rows import timestamp
+from .private_log_checks import (
+    DEFAULT_SORT,
+    FORM_FULL,
+    MAX_KEEP_DAYS,
+    MIN_KEEP_DAYS,
+    ORDER_DESC,
+    LogFilters,
+    checked_keep_days,
+    export_form,
+    is_descending,
+    selection,
+    sort_column,
+)
+from .private_log_views import WEB_ROUTE_PATTERNS, LogRow, PublicLogRow, public_row, row_out
 
-DEFAULT_SORT: Final = "ts"
-ORDER_ASC: Final = "asc"
-ORDER_DESC: Final = "desc"
-ORDERS: Final = (ORDER_ASC, ORDER_DESC)
-
-_LAST_MILLISECOND: Final = timedelta(days=1, milliseconds=-1)
-
-FORM_PUBLIC: Final = "public"
-FORM_FULL: Final = "full"
-FORMS: Final = (FORM_PUBLIC, FORM_FULL)
 EXPORT_MAX_ROWS: Final = 50_000
 """The most rows one file holds; the newest are kept."""
-ID_PLACEHOLDER: Final = "{id}"
-"""What every UUID in a path becomes in the public form."""
-MIN_KEEP_DAYS: Final = 1
-MAX_KEEP_DAYS: Final = 3650
-"""The number of days a person may set: from one day up to ten years."""
 KEEP_DAYS_CHANGED: Final = "log_keep_days_changed"
 """The line a changed number of days is logged as, with the old and the new value."""
 
 logger = logging.getLogger("tralala.private_log")
-
-_UUID = re.compile(
-    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
-)
-
-WEB_ROUTE_PATTERNS: Final = (
-    "/login",
-    "/enrol",
-    "/",
-    "/boards/:boardId",
-    "/boards/:boardId/loops/:loopId",
-    "/boards/:boardId/loops/:loopId/tickets/:cardId",
-    "/boards/:boardId/loops/:loopId/tickets/:cardId/discussions/:discussionId",
-    "/boards/:boardId/discussions/:discussionId",
-    "/boards/:boardId/history",
-    "/boards/:boardId/reference",
-    "/discussions",
-    "/settings",
-    "/settings/repositories",
-    "/settings/log",
-    "/settings/templates/:templateId",
-    "/settings/roles/:roleId",
-    "/settings/agents/:agentId",
-    "*",
-)
-"""Every route pattern the web names a caught error by (``ROUTE_PATTERNS`` in
-``frontend/src/app/routePatterns.ts``; ``tests/unit/test_private_log.py`` holds the two equal). A
-row from the web whose ``path`` is none of them is withheld from the public form: the path is text
-a signed-in member sent, and only a known pattern is known to hold nothing they typed."""
-ERROR_TYPE_PATTERN: Final = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]{0,99}")
-"""What a web row's ``error_type`` must be, whole, for the public form to keep it: an identifier,
-as an error class's name (``TypeError``) or the type of a thrown value (``string``) is."""
-
-
-class LogTraceFrame(TypedDict):
-    file: str
-    line: int
-    function: str
-
-
-class LogRow(TypedDict):
-    """A row of the log as an answer carries it: ``trace`` and ``extra`` read from their JSON."""
-
-    id: int
-    ts: str
-    level: str
-    outcome: str
-    source: str
-    event: str
-    logger: str
-    request_id: str | None
-    method: str | None
-    path: str | None
-    status: int | None
-    duration_ms: float | None
-    actor_id: str | None
-    tool: str | None
-    error_code: str | None
-    error_message: str | None
-    error_type: str | None
-    trace: list[LogTraceFrame] | None
-    extra: dict[str, JsonValue] | None
 
 
 class LogFacts(TypedDict):
@@ -147,27 +80,6 @@ class LogFacts(TypedDict):
     keep_days: int
     max_rows: int
     build: str
-
-
-class PublicLogRow(TypedDict):
-    """A row in the public form: without ``actor_id``, ``error_message`` and ``extra``."""
-
-    id: int
-    ts: str
-    level: str
-    outcome: str
-    source: str
-    event: str
-    logger: str
-    request_id: str | None
-    method: str | None
-    path: str | None
-    status: int | None
-    duration_ms: float | None
-    tool: str | None
-    error_code: str | None
-    error_type: str | None
-    trace: list[LogTraceFrame] | None
 
 
 class Installation(TypedDict):
@@ -238,18 +150,6 @@ class LogPage(TypedDict):
     total: int
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class LogFilters:
-    """The filters as a request gives them, before they are checked: ``since`` is the parameter
-    ``from`` and ``until`` the parameter ``to``."""
-
-    since: str | None = None
-    until: str | None = None
-    outcome: str | None = None
-    status: int | None = None
-    q: str | None = None
-
-
 def require_admin(actor: ActorContext) -> None:
     """A signed-in administrator, never a context that came through a key (``credential_id``)."""
     if not actor.is_admin or actor.credential_id is not None:
@@ -258,185 +158,6 @@ def require_admin(actor: ActorContext) -> None:
             code="admin_required",
             details={"actor_type": actor.actor_type},
         )
-
-
-def _bound(name: str, value: str | None, *, end: bool) -> str | None:
-    """A ``from`` or ``to`` in a row's ``ts`` form, to the millisecond; a date alone stands for its
-    whole day, so a ``to`` that is a date reaches the day's last millisecond."""
-    moment = parse_moment_filter(name, value)
-    if moment is None or value is None:
-        return None
-    if end and is_date(value.strip()):
-        moment = moment + _LAST_MILLISECOND
-    return timestamp(moment)
-
-
-def selection(filters: LogFilters) -> LogQuery:
-    """The rows the filters ask for. ``from`` and ``to`` are ISO 8601 and both included; the
-    outcome is one of ``error``, ``refused`` and ``ok``; blank text asks for nothing. Anything
-    else is ``422 validation_failed`` naming the parameter."""
-    if filters.outcome is not None and filters.outcome not in OUTCOMES:
-        raise ValidationFailure(
-            f"outcome must be one of {', '.join(OUTCOMES)}",
-            details={"outcome": filters.outcome, "allowed": list(OUTCOMES)},
-        )
-    text = (filters.q or "").strip()
-    return LogQuery(
-        since=_bound("from", filters.since, end=False),
-        until=_bound("to", filters.until, end=True),
-        outcome=filters.outcome,
-        status=filters.status,
-        contains=text or None,
-    )
-
-
-def sort_column(sort: str) -> str:
-    """``sort`` when the log may be sorted by it (:data:`LOG_SORTS`); otherwise 422."""
-    if sort not in LOG_SORTS:
-        raise ValidationFailure(
-            f"sort must be one of {', '.join(LOG_SORTS)}",
-            details={"sort": sort, "allowed": list(LOG_SORTS)},
-        )
-    return sort
-
-
-def is_descending(order: str) -> bool:
-    """``desc`` or ``asc``; otherwise 422."""
-    if order not in ORDERS:
-        raise ValidationFailure(
-            "order must be asc or desc", details={"order": order, "allowed": list(ORDERS)}
-        )
-    return order == ORDER_DESC
-
-
-def export_form(form: str) -> str:
-    """``public`` or ``full``; otherwise 422."""
-    if form not in FORMS:
-        raise ValidationFailure(
-            "form must be public or full", details={"form": form, "allowed": list(FORMS)}
-        )
-    return form
-
-
-def checked_keep_days(keep_days: int) -> int:
-    """``keep_days`` when it is from :data:`MIN_KEEP_DAYS` to :data:`MAX_KEEP_DAYS`; otherwise
-    422."""
-    if not MIN_KEEP_DAYS <= keep_days <= MAX_KEEP_DAYS:
-        raise ValidationFailure(
-            f"keep_days must be from {MIN_KEEP_DAYS} to {MAX_KEEP_DAYS}",
-            details={"keep_days": keep_days, "min_days": MIN_KEEP_DAYS, "max_days": MAX_KEEP_DAYS},
-        )
-    return keep_days
-
-
-def _json(text: str | None) -> JsonValue:
-    if text is None:
-        return None
-    try:
-        value: JsonValue = json.loads(text)
-    except ValueError:
-        return None
-    return value
-
-
-def trace_frames(text: str | None) -> list[LogTraceFrame] | None:
-    """A row's ``trace_json`` as its frames; None when it has none or cannot be read. A frame
-    without a text ``file``, a whole ``line`` and a text ``function`` is left out."""
-    value = _json(text)
-    if not isinstance(value, list):
-        return None
-    frames: list[LogTraceFrame] = []
-    for item in value:
-        if not isinstance(item, dict):
-            continue
-        file, line, function = item.get("file"), item.get("line"), item.get("function")
-        if (
-            isinstance(file, str)
-            and isinstance(line, int)
-            and not isinstance(line, bool)
-            and isinstance(function, str)
-        ):
-            frames.append({"file": file, "line": line, "function": function})
-    return frames
-
-
-def extra_object(text: str | None) -> dict[str, JsonValue] | None:
-    """A row's ``extra_json`` as its object; None when it has none or cannot be read."""
-    value = _json(text)
-    return value if isinstance(value, dict) else None
-
-
-def row_out(row: LogEntriesRow) -> LogRow:
-    """A stored row as an answer carries it."""
-    return {
-        "id": row.id,
-        "ts": row.ts,
-        "level": row.level,
-        "outcome": row.outcome,
-        "source": row.source,
-        "event": row.event,
-        "logger": row.logger,
-        "request_id": row.request_id,
-        "method": row.method,
-        "path": row.path,
-        "status": row.status,
-        "duration_ms": row.duration_ms,
-        "actor_id": row.actor_id,
-        "tool": row.tool,
-        "error_code": row.error_code,
-        "error_message": row.error_message,
-        "error_type": row.error_type,
-        "trace": trace_frames(row.trace_json),
-        "extra": extra_object(row.extra_json),
-    }
-
-
-def public_path(path: str | None) -> str | None:
-    """``path`` with every UUID replaced by :data:`ID_PLACEHOLDER`."""
-    return None if path is None else _UUID.sub(ID_PLACEHOLDER, path)
-
-
-def public_web_path(path: str | None) -> str | None:
-    """A web row's ``path`` in the public form: one of :data:`WEB_ROUTE_PATTERNS` as it is, any
-    other text ``[withheld]``."""
-    if path is None:
-        return None
-    return path if path in WEB_ROUTE_PATTERNS else WITHHELD
-
-
-def public_web_error_type(error_type: str | None) -> str | None:
-    """A web row's ``error_type`` in the public form: an identifier (:data:`ERROR_TYPE_PATTERN`)
-    as it is, any other text ``[withheld]``."""
-    if error_type is None:
-        return None
-    return error_type if ERROR_TYPE_PATTERN.fullmatch(error_type) else WITHHELD
-
-
-def public_row(row: LogRow) -> PublicLogRow:
-    """``row`` in the public form: who made the request, the error's text and the remaining
-    fields are left out, and the ids in its path are hidden. The request's id, the error's code
-    and type, the tool and the trace stay, so a report can still be followed. A row from the web
-    keeps its error's type and its path only when they are an identifier and a known route
-    pattern (``public_web_error_type``, ``public_web_path``): both are text a member sent."""
-    web = row["source"] == SOURCE_WEB
-    return {
-        "id": row["id"],
-        "ts": row["ts"],
-        "level": row["level"],
-        "outcome": row["outcome"],
-        "source": row["source"],
-        "event": row["event"],
-        "logger": row["logger"],
-        "request_id": row["request_id"],
-        "method": row["method"],
-        "path": public_web_path(row["path"]) if web else public_path(row["path"]),
-        "status": row["status"],
-        "duration_ms": row["duration_ms"],
-        "tool": row["tool"],
-        "error_code": row["error_code"],
-        "error_type": public_web_error_type(row["error_type"]) if web else row["error_type"],
-        "trace": row["trace"],
-    }
 
 
 def export_filters(query: LogQuery, *, form: str = FORM_FULL) -> ExportFilters:
@@ -617,42 +338,20 @@ class PrivateLogService:
 
 __all__ = [
     "BUILD_UNKNOWN",
-    "ERROR_TYPE_PATTERN",
     "EXPORT_MAX_ROWS",
-    "FORMS",
-    "FORM_FULL",
-    "FORM_PUBLIC",
     "KEEP_DAYS_CHANGED",
-    "MAX_KEEP_DAYS",
-    "MIN_KEEP_DAYS",
     "WEB_ROUTE_PATTERNS",
     "ExportFilters",
     "Installation",
     "LogExport",
     "LogExportFile",
     "LogFacts",
-    "LogFilters",
     "LogPage",
-    "LogRow",
     "LogSettings",
-    "LogTraceFrame",
     "PrivateLogService",
-    "PublicLogRow",
-    "checked_keep_days",
     "export_bytes",
     "export_file_name",
     "export_filters",
-    "export_form",
-    "extra_object",
-    "is_descending",
     "log_export",
-    "public_path",
-    "public_row",
-    "public_web_error_type",
-    "public_web_path",
     "require_admin",
-    "row_out",
-    "selection",
-    "sort_column",
-    "trace_frames",
 ]

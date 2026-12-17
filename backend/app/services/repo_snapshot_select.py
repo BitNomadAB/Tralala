@@ -1,10 +1,10 @@
 """Which files of a repository archive a snapshot considers, in which order, and their manifest.
 
 The noise filter (build output, dependencies, lock files, binaries), the board link's focus and
-exclude globs and the priority order decide what ``repo_snapshot.read_snapshot`` reads. The
-manifest names every file they keep, with its size and whether its content was sent, so a run that
-could not send a file still knows the file exists. Everything here is pure: a tar index in, lists
-out; nothing is extracted.
+exclude globs and the priority order decide what ``repo_snapshot_archive.read_snapshot`` reads.
+The manifest names every file they keep, with its size and whether its content was sent, so a run
+that could not send a file still knows the file exists. Everything here is pure: a tar index in,
+lists out; nothing is extracted.
 """
 
 from __future__ import annotations

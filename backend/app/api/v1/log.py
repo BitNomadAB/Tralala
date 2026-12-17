@@ -16,7 +16,7 @@ from ...schemas.log import (
     LogSettingsOut,
     LogSettingsUpdate,
 )
-from ...services.private_log import DEFAULT_SORT, FORM_PUBLIC, ORDER_DESC, LogFilters
+from ...services.private_log_checks import DEFAULT_SORT, FORM_PUBLIC, ORDER_DESC, LogFilters
 from ...services.web_errors import WebErrorReport
 from ..deps import Pagination, RequestContext, get_context, ok, pagination
 

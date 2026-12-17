@@ -15,9 +15,10 @@ under ``<data>/repos/<repository_id>/mirror.git`` (``repo_mirror_files.py``):
   says so (``stale_mirror`` with the old ``fetched_at``). Without a good mirror the failure is the
   repository's error entry, and the run goes on without it.
 - **The snapshot** is ``git archive`` of the branch, the same tar shape the GitHub path downloads,
-  so ``repo_snapshot.read_snapshot`` applies the same filters, caps, order and budget. The commit is
-  read from the archive itself (git stores it as the tar's global ``comment`` header), so the files
-  and the commit they are recorded under can never disagree, and no git-internal file is parsed.
+  so ``repo_snapshot_archive.read_snapshot`` applies the same filters, caps, order and budget. The
+  commit is read from the archive itself (git stores it as the tar's global ``comment`` header), so
+  the files and the commit they are recorded under can never disagree, and no git-internal file is
+  parsed.
 - **One operation at a time per repository**: a lock per repository id serialises fetch, archive
   and removal. ``TRALALA_REPOSITORY_FETCH_TIMEOUT_SECONDS`` bounds each git command.
 

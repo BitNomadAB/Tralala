@@ -20,7 +20,8 @@ from app.core.build import (
 )
 from app.core.config import Settings
 from app.core.context import ROLE_ADMIN, ActorContext
-from app.services.private_log import FORM_PUBLIC, Installation, LogFilters, PrivateLogService
+from app.services.private_log import Installation, PrivateLogService
+from app.services.private_log_checks import FORM_PUBLIC, LogFilters
 from tests.unit.fakes.registry import FakeRegistryUnitOfWork, RegistryState
 
 STAMP = "2334d0f1a2b3 2026-12-03"

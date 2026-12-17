@@ -27,15 +27,16 @@ from app.services.private_log import (
     KEEP_DAYS_CHANGED,
     WEB_ROUTE_PATTERNS,
     Installation,
-    LogFilters,
     PrivateLogService,
-    extra_object,
     log_export,
+)
+from app.services.private_log_checks import LogFilters, selection
+from app.services.private_log_views import (
+    extra_object,
     public_path,
     public_web_error_type,
     public_web_path,
     row_out,
-    selection,
     trace_frames,
 )
 from tests.unit.fakes.registry import FakeRegistryUnitOfWork, RegistryState, actor_row

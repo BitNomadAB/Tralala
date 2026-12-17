@@ -25,8 +25,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
-from typing import NotRequired, Protocol, TypedDict, TypeIs
-from urllib.parse import urlsplit
+from typing import Protocol, TypeIs
 
 from pydantic import JsonValue
 
@@ -48,7 +47,8 @@ from ..repositories.errors import ConstraintViolationError
 from ..repositories.registry import RegistryUnitOfWork
 from ..schemas.boards import RepositoryPaths
 from ..schemas.repositories import RepositoryCreate, RepositoryUpdate
-from .repo_mirror_git import ERROR_TEXT, git_url_problem, valid_branch
+from .repo_mirror_git import valid_branch
+from .repositories_entries import BoardReference, RepositoryEntry, serialize_repository
 from .repositories_mirror import (
     MIRRORED,
     CheckOutcome,
@@ -60,6 +60,7 @@ from .repositories_mirror import (
     store_check,
     sweep,
 )
+from .repositories_urls import parse_git_https_url, parse_github_url
 from .repository_links import link_paths, replace_links, require_selected
 from .repository_problems import CONTENTS_HIDDEN, problem_text, status_problem
 
@@ -69,52 +70,15 @@ __all__ = [
     "GitHubGet",
     "JsonObject",
     "MirrorControl",
-    "RepositoryEntry",
     "RepositoryService",
 ]
 
 logger = logging.getLogger("tralala.repositories")
 
-ALLOWED_HOSTS = frozenset({"github.com", "www.github.com"})
 API_BASE = "https://api.github.com"
 CHECK_TIMEOUT_SECONDS = 10.0
 
 type JsonObject = dict[str, JsonValue]
-
-
-class BoardReference(TypedDict):
-    id: str
-    name: str
-
-
-class RepositoryEntry(TypedDict):
-    """A repository as the API returns it: whether a token exists, never the token.
-
-    Without health (a caller without ``boards:admin``) the hint and the last check are left out.
-    """
-
-    id: str
-    name: str
-    provider: str
-    url: str
-    branch: str | None
-    default_branch: str | None
-    token_hint: NotRequired[str | None]
-    enabled: bool
-    last_checked_at: NotRequired[str | None]
-    last_check_status: NotRequired[str | None]
-    last_check_detail: NotRequired[str | None]
-    last_sha: NotRequired[str | None]
-    fetched_at: NotRequired[str | None]
-    mirror_bytes: NotRequired[int | None]
-    mirror_error: NotRequired[str | None]
-    created_at: str
-    updated_at: str
-    has_token: bool
-    boards: list[BoardReference]
-    focus_paths: NotRequired[list[str]]
-    """With ``exclude_paths``, only in ``for_board``: the board link's globs."""
-    exclude_paths: NotRequired[list[str]]
 
 
 class GitHubGet(Protocol):
@@ -189,50 +153,11 @@ class RepositoryService:
     @staticmethod
     def parse(url: str) -> tuple[str, str]:
         """Return ``(owner, name)`` for a GitHub https URL and reject everything else."""
-        candidate = (url or "").strip()
-        if not candidate:
-            raise ValidationFailure("Repository URL is required")
-        parts = urlsplit(candidate)
-        if parts.scheme != "https":
-            raise ValidationFailure("Repository URL must use https", details={"field": "url"})
-        if parts.username or parts.password:
-            raise ValidationFailure("Repository URL must not embed credentials")
-        host = (parts.hostname or "").lower()
-        if host not in ALLOWED_HOSTS:
-            raise ValidationFailure(
-                "Only github.com repositories are supported",
-                details={"allowed": sorted(ALLOWED_HOSTS)},
-            )
-        segments = [segment for segment in parts.path.split("/") if segment]
-        if len(segments) != 2:
-            raise ValidationFailure(
-                "Repository URL must be https://github.com/<owner>/<repository>",
-                details={"field": "url"},
-            )
-        owner, name = segments
-        if name.endswith(".git"):
-            name = name[: -len(".git")]
-        if not owner or not name:
-            raise ValidationFailure("Repository URL must name an owner and a repository")
-        return owner, name
+        return parse_github_url(url)
 
     def parse_git_https(self, url: str) -> str:
         """Return the repository's name for an https Git URL on an allowed host; refuse the rest."""
-        hosts = self.settings.allowed_repository_hosts
-        problem = git_url_problem(url or "", hosts)
-        if problem == "host_not_allowed":
-            raise ValidationFailure(
-                ERROR_TEXT[problem],
-                code=problem,
-                details={"field": "url", "allowed": sorted(hosts)},
-            )
-        if problem is not None:
-            raise ValidationFailure(
-                "Repository URL must be an https URL of a Git repository, without credentials",
-                details={"field": "url"},
-            )
-        last = [segment for segment in urlsplit(url.strip()).path.split("/") if segment][-1]
-        return last[: -len(".git")] if last.endswith(".git") and len(last) > 4 else last
+        return parse_git_https_url(url, self.settings.allowed_repository_hosts)
 
     def _parse_for(self, provider: str, url: str) -> str:
         """The repository's name from ``url`` as ``provider`` reads it; refuses a URL it cannot."""
@@ -253,47 +178,9 @@ class RepositoryService:
         *,
         with_health: bool = True,
     ) -> RepositoryEntry:
-        """A repository entry. ``with_health=False`` hides the credential hint and check history.
-
-        A caller without ``boards:admin`` still needs to see which repositories exist and which
-        boards use them (board dialogs offer the list), but the token hint and the outcome of the
-        last access check are administration detail.
-        """
-        if with_health:
-            return {
-                "id": row.id,
-                "name": row.name,
-                "provider": row.provider,
-                "url": row.url,
-                "branch": row.branch,
-                "default_branch": row.default_branch,
-                "token_hint": row.token_hint,
-                "enabled": bool(row.enabled),
-                "last_checked_at": row.last_checked_at,
-                "last_check_status": row.last_check_status,
-                "last_check_detail": row.last_check_detail,
-                "last_sha": row.last_sha,
-                "fetched_at": row.fetched_at,
-                "mirror_bytes": row.mirror_bytes,
-                "mirror_error": row.mirror_error,
-                "created_at": row.created_at,
-                "updated_at": row.updated_at,
-                "has_token": bool(row.token_ciphertext),
-                "boards": boards or [],
-            }
-        return {
-            "id": row.id,
-            "name": row.name,
-            "provider": row.provider,
-            "url": row.url,
-            "branch": row.branch,
-            "default_branch": row.default_branch,
-            "enabled": bool(row.enabled),
-            "created_at": row.created_at,
-            "updated_at": row.updated_at,
-            "has_token": bool(row.token_ciphertext),
-            "boards": boards or [],
-        }
+        """A repository entry. ``with_health=False`` hides the credential hint and check history
+        (``serialize_repository``)."""
+        return serialize_repository(row, boards, with_health=with_health)
 
     def _row(self, repository_id: str) -> RepositoriesRow | None:
         with self.store.reader() as repos:

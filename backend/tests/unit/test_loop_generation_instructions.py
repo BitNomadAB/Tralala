@@ -39,7 +39,7 @@ from app.services.loop_generation_prompts import (
     FASTTRACK_ROADMAP_RULE,
     compose_system_prompt,
 )
-from app.services.repositories import RepositoryEntry
+from app.services.repositories_entries import RepositoryEntry
 from tests.unit.fakes.board import BOARD_ID
 from tests.unit.test_loop_generation_face import board_with_approvals
 from tests.unit.test_loop_generation_service import ADA, LOOP, STAMP, make, start

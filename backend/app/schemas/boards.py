@@ -180,7 +180,7 @@ class BoardDeletedOut(DeclaredOutModel):
 
 
 class BoardPersonOut(DeclaredOutModel):
-    """A person a Ticket may be given to (``agents.AssignablePerson``)."""
+    """A person a Ticket may be given to (``agents_views.AssignablePerson``)."""
 
     id: str
     name: str
@@ -188,7 +188,7 @@ class BoardPersonOut(DeclaredOutModel):
 
 
 class AskableAgentOut(DeclaredOutModel):
-    """An agent a worker may ask on the board (``agents.AskableAgent``)."""
+    """An agent a worker may ask on the board (``agents_views.AskableAgent``)."""
 
     id: str
     name: str

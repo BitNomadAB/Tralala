@@ -31,7 +31,7 @@ from app.services.loop_history import (
     summary_entry,
 )
 from app.services.loop_qa_cycles import QaCycleEntry, QaResultEntry, serialize_cycle
-from app.services.mentions import MentionJobEntry, serialize_job
+from app.services.mentions_views import MentionJobEntry, serialize_job
 from tests.unit.fakes.board import BOARD_ID, BoardState, FakeBoardUnitOfWork
 
 SECRET = "an internal column nobody declared"

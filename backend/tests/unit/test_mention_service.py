@@ -26,8 +26,9 @@ from app.db.generated.registry import AgentsRow
 from app.schemas.common import COMMENT_MAX_CHARS
 from app.services.agents import AgentService, RoleSnapshot
 from app.services.events import AGENT_FAILED, EventService
-from app.services.mentions import MentionAgents, MentionService, serialize_job
+from app.services.mentions import MentionAgents, MentionService
 from app.services.mentions_prompt import MENTION_INSTRUCTION, MENTION_INSTRUCTIONS_VERSION
+from app.services.mentions_views import serialize_job
 from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import (
     BOARD_ID,
