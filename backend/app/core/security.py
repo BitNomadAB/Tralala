@@ -205,11 +205,7 @@ def resolve_secret_key(settings: Settings) -> str:
     if configured and configured not in WEAK_SECRETS and len(configured) >= MIN_SECRET_LENGTH:
         return configured
     if configured:
-        logger.warning(
-            "TRALALA_SECRET_KEY is a placeholder or shorter than %s characters; "
-            "generating a per-install secret instead",
-            MIN_SECRET_LENGTH,
-        )
+        logger.warning("secret_key_unusable", extra={"min_length": MIN_SECRET_LENGTH})
     settings.ensure_dirs()
     path = Path(settings.data_dir) / SECRET_FILE_NAME
     if path.exists():
@@ -218,5 +214,5 @@ def resolve_secret_key(settings: Settings) -> str:
             return stored
     value = secrets.token_urlsafe(48)
     write_private_file(path, value)
-    logger.info("generated a per-install session secret at %s", path)
+    logger.info("session_secret_generated", extra={"path": str(path)})
     return value

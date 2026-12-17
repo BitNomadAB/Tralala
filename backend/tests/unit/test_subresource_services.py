@@ -896,9 +896,9 @@ def test_a_failing_mention_queue_leaves_the_comment_saved(
         entry = w.comments.create(PERSON, BOARD_ID, "c1", CommentCreate(content="@Helper"))
     assert entry["id"] == "new-1"
     assert "new-1" in w.state.comments
-    assert [record.getMessage() for record in caplog.records] == [
-        "Could not queue mentions for comment new-1"
-    ]
+    assert [
+        (record.getMessage(), getattr(record, "comment_id", None)) for record in caplog.records
+    ] == [("comment_mentions_not_queued", "new-1")]
 
 
 def test_a_comment_service_cannot_be_built_without_its_mention_queue() -> None:

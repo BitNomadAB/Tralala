@@ -636,7 +636,7 @@ def test_a_bulk_request_keeps_the_cards_that_work_and_reports_the_others(
         {"index": 2, "code": "card_create_failed", "message": "Card could not be created"},
     ]
     assert [action for action, _ in w.actions()] == ["card.created", "card.created"]
-    assert "bulk card creation failed" in caplog.text
+    assert "bulk_card_create_failed" in caplog.text
     limited = world(settings.model_copy(update={"bulk_limit": 3}))
     with pytest.raises(ValidationFailure) as limit:
         limited.service.bulk_create(HUMAN, BOARD_ID, LOOP, payload)

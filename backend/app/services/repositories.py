@@ -581,8 +581,9 @@ class RepositoryService:
             try:
                 value, current = open_secret_state(self.settings, ciphertext)
             except CredentialError:
+                # No configured secret opens the repository's token.
                 logger.warning(
-                    "repository %s has a token that no configured secret can open", repository_id
+                    "repository_token_unopenable", extra={"repository_id": repository_id}
                 )
                 continue
             if not current:

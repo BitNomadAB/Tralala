@@ -23,6 +23,26 @@ from .core.security import SECRET_FILE_NAME
 
 logger = logging.getLogger("tralala.dev_reset")
 
+# The command's events and the plain line a person reads for each, filled from its fields.
+PLAIN_LINES: dict[str, str] = {
+    "dev_reset_data_dir": "Tralala data directory: {data_dir}",
+    "dev_reset_removes": "Will remove:",
+    "dev_reset_keeps": "Will keep:",
+    "dev_reset_target": "  - {target}",
+    "dev_reset_not_confirmed": "Not confirmed. Re-run with --confirm to erase this data directory.",
+    "dev_reset_done": "Removed {removed} item(s). The next start creates a clean schema.",
+}
+
+
+class PlainLines(logging.Formatter):
+    """Writes the command's events as the plain lines ``PLAIN_LINES`` names, any other message
+    as it is."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        message = record.getMessage()
+        line = PLAIN_LINES.get(message)
+        return message if line is None else line.format_map(vars(record))
+
 
 class ResetPlan(TypedDict):
     """The data directory, what a reset removes from it, and what it keeps."""
@@ -96,25 +116,25 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--data-dir", default=None, help="Data directory to reset")
     args = parser.parse_args(argv)
-    # The command talks to a person: plain lines on stdout, as print wrote them. A no-op when the
-    # caller has configured logging already.
-    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
+    # The command talks to a person: plain lines on stdout (``PlainLines``), as print wrote them.
+    # A no-op when the caller has configured logging already.
+    console = logging.StreamHandler(sys.stdout)
+    console.setFormatter(PlainLines())
+    logging.basicConfig(level=logging.INFO, handlers=[console])
     settings = _resolve_settings(args.data_dir)
     overview = plan(settings)
-    logger.info("Tralala data directory: %s", overview["data_dir"])
-    logger.info("Will remove:")
+    logger.info("dev_reset_data_dir", extra={"data_dir": overview["data_dir"]})
+    logger.info("dev_reset_removes")
     for target in overview["targets"] or ["(nothing — already empty)"]:
-        logger.info("  - %s", target)
-    logger.info("Will keep:")
+        logger.info("dev_reset_target", extra={"target": target})
+    logger.info("dev_reset_keeps")
     for target in overview["keeps"]:
-        logger.info("  - %s", target)
+        logger.info("dev_reset_target", extra={"target": target})
     if not args.confirm:
-        logger.info("Not confirmed. Re-run with --confirm to erase this data directory.")
+        logger.info("dev_reset_not_confirmed")
         return 2
     result = reset(settings, confirm=True)
-    logger.info(
-        "Removed %d item(s). The next start creates a clean schema.", len(result["removed"])
-    )
+    logger.info("dev_reset_done", extra={"removed": len(result["removed"])})
     return 0
 
 

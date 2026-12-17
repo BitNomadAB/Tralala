@@ -41,7 +41,8 @@ def reseal_provider_keys(settings: Settings, store: RegistryUnitOfWork) -> int:
         try:
             value, current = open_secret_state(settings, ciphertext)
         except CredentialError:
-            logger.warning("agent %s has a credential that no configured secret can open", agent_id)
+            # No configured secret opens the agent's credential.
+            logger.warning("agent_credential_unopenable", extra={"agent_id": agent_id})
             continue
         if not current:
             resealed[agent_id] = seal_secret(settings, value)

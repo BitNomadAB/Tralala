@@ -130,7 +130,7 @@ class MigrationManager:
             try:
                 reports.append(self.migrate_board(board_id))
             except Exception as exc:  # one board must not stop the others
-                logger.exception("unexpected error while migrating board %s", board_id)
+                logger.exception("board_migration_error", extra={"board_id": board_id})
                 reports.append(
                     MigrationReport(
                         chain="board",
@@ -344,7 +344,7 @@ class MigrationManager:
             self.registry.update_board(row.id, **updates)
 
     def _mark_failed(self, board_id: str, exc: Exception, previous_status: str) -> None:
-        logger.exception("board migration failed: %s", board_id)
+        logger.exception("board_migration_marked_failed", extra={"board_id": board_id})
         self.registry.update_board(board_id, status="migration_failed")
         self._log(
             "migration_failed_state",

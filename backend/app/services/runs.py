@@ -568,7 +568,10 @@ class RunService:
         try:
             self._execute(board_id, discussion_id, run_id)
         except Exception as exc:  # noqa: BLE001 - a crashed worker must never take the process down
-            logger.error("Discussion run %s crashed (%s)", run_id, type(exc).__name__)
+            logger.error(
+                "discussion_run_crashed",
+                extra={"run_id": run_id, "error_type": type(exc).__name__},
+            )
             self._fail(board_id, discussion_id, run_id, "worker_crashed")
 
     def _execute(self, board_id: str, discussion_id: str, run_id: str) -> RunSummary:
@@ -666,7 +669,10 @@ class RunService:
                     break
         except Exception as exc:  # noqa: BLE001 - recorded on the run, surfaced to the caller
             # Exception text can carry SQL values from the board database; keep only the type.
-            logger.error("Discussion run %s failed (%s)", run_id, type(exc).__name__)
+            logger.error(
+                "discussion_run_failed",
+                extra={"run_id": run_id, "error_type": type(exc).__name__},
+            )
             self._fail(board_id, discussion_id, run_id, f"round_failed:{type(exc).__name__}")
         summary = self._summary(board_id, discussion_id, run_id)
         if summary["run_status"] not in ACTIVE_RUN_STATUSES:

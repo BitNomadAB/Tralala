@@ -4,7 +4,9 @@ The formatter tests build records the way a logger does (``Logger.makeRecord``, 
 ``extra``) and read back the line. The guard reads every module in ``app/`` and refuses the ways a
 line used to be built by hand: ``json.dumps`` inside a logger call, a message that is a JSON
 template, an ``extra`` key that is a record attribute or a fixed field, and a logger outside the
-``tralala`` tree, which the handler would never see.
+``tralala`` tree, which the handler would never see. A message written out is an event name
+(``EVENT_NAME``) and its values travel as ``extra``, never formatted into prose, so the
+installation's log can group and filter its lines by event.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ from __future__ import annotations
 import ast
 import json
 import logging
+import re
 from collections.abc import Generator, Mapping
 from pathlib import Path
 
@@ -30,11 +33,13 @@ from app.core.logging import (
     carry_request_id,
     configure_logging,
 )
+from app.dev_reset import PlainLines
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 APP = BACKEND_ROOT / "app"
 LOG_METHODS = frozenset({"debug", "info", "warning", "error", "exception", "critical", "log"})
 MOMENT = 1_793_786_400.5  # 2026-11-04T10:00:00.500Z
+EVENT_NAME = re.compile(r"[a-z][a-z0-9_.]*")
 
 
 def _record(
@@ -276,6 +281,17 @@ def _log_call_problems(node: ast.Call) -> list[str]:
         and message.value.lstrip().startswith("{")
     ):
         found.append("a JSON template as the message: name the event and pass extra=")
+    elif (
+        isinstance(message, ast.Constant)
+        and isinstance(message.value, str)
+        and not EVENT_NAME.fullmatch(message.value)
+    ):
+        found.append("a message in prose: name the event and pass its values as extra=")
+    elif isinstance(message, ast.JoinedStr):
+        found.append("a message built from values: name the event and pass them as extra=")
+    position = 1 if isinstance(node.func, ast.Attribute) and node.func.attr == "log" else 0
+    if len(node.args) > position + 1:
+        found.append("values formatted into the message: pass them as extra=")
     for keyword in node.keywords:
         if keyword.arg == "extra" and isinstance(keyword.value, ast.Dict):
             found.extend(
@@ -341,6 +357,11 @@ def test_no_log_line_in_the_application_is_built_by_hand() -> None:
         "logger = logging.getLogger(__name__)\n",
         'logger = logging.getLogger("app.services.runs")\n',
         'logger = logging.getLogger("tralalala")\n',
+        'logger.warning("agent %s has no usable key", agent_id)\n',
+        'logger.exception("loop generation run failed", extra={"run_id": run_id})\n',
+        'logger.info("backup_created %s", name)\n',
+        'logger.log(logging.INFO, "board_opened", board_id)\n',
+        'logger.info(f"board_opened_{board_id}")\n',
     ],
 )
 def test_the_guard_refuses_each_hand_built_line(source: str) -> None:
@@ -351,9 +372,10 @@ def test_the_guard_refuses_each_hand_built_line(source: str) -> None:
     "source",
     [
         'logger.info("backup_created", extra={"board_id": board_id, "backup_name": name})\n',
-        'logger.exception("loop generation run failed", extra={"run_id": run_id})\n',
+        'logger.exception("loop_generation_failed", extra={"run_id": run_id})\n',
         "logger.log(level, event, extra=fields)\n",
-        'logger.warning("agent %s has no usable key", agent_id)\n',
+        'logger.warning("agent_key_unusable", extra={"agent_id": agent_id})\n',
+        'logger.info("tralala.backup.created")\n',
         'payload_json = json.dumps({"event": "x"})\n',
         'logger = logging.getLogger("tralala.cards")\n',
         "logger = logging.getLogger(ROOT_LOGGER)\n",
@@ -361,3 +383,29 @@ def test_the_guard_refuses_each_hand_built_line(source: str) -> None:
 )
 def test_the_guard_accepts_a_formatted_line(source: str) -> None:
     assert not hand_built_log_lines(source)
+
+
+@pytest.mark.parametrize(
+    ("event", "extra", "line"),
+    [
+        ("dev_reset_data_dir", {"data_dir": "/data"}, "Tralala data directory: /data"),
+        ("dev_reset_removes", None, "Will remove:"),
+        ("dev_reset_keeps", None, "Will keep:"),
+        ("dev_reset_target", {"target": "/data/boards"}, "  - /data/boards"),
+        (
+            "dev_reset_not_confirmed",
+            None,
+            "Not confirmed. Re-run with --confirm to erase this data directory.",
+        ),
+        (
+            "dev_reset_done",
+            {"removed": 3},
+            "Removed 3 item(s). The next start creates a clean schema.",
+        ),
+        ("something_else", None, "something_else"),
+    ],
+)
+def test_the_reset_command_writes_its_events_as_plain_lines(
+    event: str, extra: Mapping[str, object] | None, line: str
+) -> None:
+    assert PlainLines().format(_record(event, extra=extra)) == line

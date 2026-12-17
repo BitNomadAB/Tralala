@@ -229,7 +229,7 @@ def record_trace(
         with store.writer(board_id) as repos:
             return repos.generation_runs.set_trace(run_id, trace_json)
     except Exception:  # noqa: BLE001 - progress reporting never breaks a run
-        logger.warning("could not record generation trace", extra={"run_id": run_id})
+        logger.warning("generation_trace_not_recorded", extra={"run_id": run_id})
         return None
 
 
@@ -243,7 +243,7 @@ def record_phase(board_id: str, run_id: str, phase: str, *, store: BoardUnitOfWo
         with store.writer(board_id) as repos:
             repos.generation_runs.set_phase(run_id, phase)
     except Exception:  # noqa: BLE001 - progress reporting never breaks a run
-        logger.warning("could not record generation phase", extra={"run_id": run_id})
+        logger.warning("generation_phase_not_recorded", extra={"run_id": run_id})
 
 
 def attach_repositories(
@@ -526,7 +526,7 @@ def finish(
                 now=now,
             )
     except Exception:  # never mask the original failure
-        logger.exception("could not record generation failure", extra={"run_id": run_id})
+        logger.exception("generation_failure_not_recorded", extra={"run_id": run_id})
         return
     if row is not None:
         log_finished(row, Ended(status, error_code, now), _loads(row.input_json))

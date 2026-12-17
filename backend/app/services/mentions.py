@@ -339,7 +339,7 @@ class MentionService:
                     snapshot = self.agents.role_snapshot(agent["id"])
                 except Exception:  # noqa: BLE001 - a broken agent must not break the comment
                     logger.warning(
-                        "Skipping mention of agent %s without a usable role", agent["id"]
+                        "mention_agent_without_role", extra={"agent_id": agent["id"]}
                     )
                     continue
                 job_id = self._new_id()
@@ -427,7 +427,10 @@ class MentionService:
         try:
             self._execute(board_id, job_id)
         except Exception as exc:  # noqa: BLE001 - a crashed worker must never take the process down
-            logger.error("Mention job %s crashed (%s)", job_id, type(exc).__name__)
+            logger.error(
+                "mention_job_crashed",
+                extra={"job_id": job_id, "error_type": type(exc).__name__},
+            )
             self._fail(board_id, job_id, WORKER_CRASHED)
 
     def _job_lock(self, job_id: str) -> Lock:

@@ -667,7 +667,9 @@ def test_keys_sealed_with_the_previous_secret_move_to_the_current_one(
     assert open_secret_state(rotated, moved) == ("sk-old-1111", True)
     assert agents.state.agents["helper"].api_key_ciphertext == current_ciphertext
     assert agents.state.agents["override"].api_key_ciphertext == "not-a-sealed-value"
-    assert "agent override has a credential that no configured secret can open" in caplog.text
+    assert {"event": "agent_credential_unopenable", "agent_id": "override"} in events(
+        caplog.records
+    )
     assert agents.store.commits == 1
     assert agents.service.reseal_credentials() == 0
     assert agents.store.commits == 1

@@ -100,10 +100,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.rate_limiter = RateLimiter(settings.rate_limit_per_minute)
     app.state.login_throttle = LoginThrottle()
     if not settings.cookie_secure:
-        logger.warning(
-            "TRALALA_COOKIE_SECURE is off; session cookies will be sent over plain HTTP. "
-            "Enable it wherever the app is reachable over a network."
-        )
+        # Session cookies go over plain HTTP: enable TRALALA_COOKIE_SECURE wherever the app is
+        # reachable over a network.
+        logger.warning("cookie_secure_off")
 
     if settings.enable_docs:
         # Served locally so the schema and Swagger UI can require a session instead of being

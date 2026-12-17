@@ -220,7 +220,7 @@ class CommentService(BoardParts):
             try:
                 self.mentions.queue(actor, board_id, card_id, row.id, payload.content)
             except Exception:  # the comment is saved; mentions are best effort
-                logger.exception("Could not queue mentions for comment %s", row.id)
+                logger.exception("comment_mentions_not_queued", extra={"comment_id": row.id})
         return self._decorate([row], loop)[0], False
 
     def _write(

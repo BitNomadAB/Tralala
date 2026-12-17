@@ -192,11 +192,9 @@ class AuthService:
         if generated:
             path = Path(self.settings.data_dir) / BOOTSTRAP_PASSWORD_FILE_NAME
             write_private_file(path, f"{password}\n")
-            logger.warning(
-                "TRALALA_BOOTSTRAP_PASSWORD was unset or a published placeholder; generated a "
-                "one-time administrator password in %s (changing that password deletes the file)",
-                path,
-            )
+            # TRALALA_BOOTSTRAP_PASSWORD was unset or a published placeholder: a one-time
+            # administrator password is in the file, which changing that password deletes.
+            logger.warning("bootstrap_password_generated", extra={"path": str(path)})
 
     def bootstrap_password_file_present(self, actor: ActorContext) -> bool | None:
         """Whether the generated first administrator password is still in the data directory.

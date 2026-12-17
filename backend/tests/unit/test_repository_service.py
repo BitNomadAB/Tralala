@@ -508,7 +508,9 @@ def test_tokens_sealed_with_the_previous_secret_move_to_the_current_one(
     assert moved.updated_at == NOW
     assert repos.state.code_repositories["app"] == current
     assert repos.state.code_repositories["alpha-repo"].updated_at == CREATED
-    assert "repository alpha-repo has a token that no configured secret can open" in caplog.text
+    assert {"event": "repository_token_unopenable", "repository_id": "alpha-repo"} in events(
+        caplog.records
+    )
     assert repos.service.reseal_tokens() == 0
 
 

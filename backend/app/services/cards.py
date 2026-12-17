@@ -460,7 +460,7 @@ class CardService:
                         {"index": index, "code": "card_create_failed", "message": exc.message}
                     )
                 except Exception:  # partial failure is the contract here
-                    logger.exception("bulk card creation failed", extra={"index": index})
+                    logger.exception("bulk_card_create_failed", extra={"index": index})
                     result["failed"].append(
                         {
                             "index": index,
