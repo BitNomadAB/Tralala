@@ -1,7 +1,14 @@
 import type { MarkTone } from "@/components/ui/chip";
 import { loopPagePath } from "@/features/cards/ticketRules";
-import type { Discussion, DiscussionInboxRow, DiscussionWaitsFor } from "@/lib/types";
+import type {
+  Discussion,
+  DiscussionInboxRow,
+  DiscussionWaitsFor,
+  TicketDiscussionInput,
+  TicketRef,
+} from "@/lib/types";
 import { formatDate } from "@/lib/utils";
+import type { ViewHost } from "@/lib/viewHost";
 import { shortTitle } from "./discussionRowRules";
 import {
   answersWord,
@@ -107,7 +114,12 @@ export function inboxWhere(row: DiscussionInboxRow): string {
 
 /** Where an inbox row leads: the discussion as a page of its Ticket, else of its board. */
 export function inboxPath(row: DiscussionInboxRow): string {
-  return discussionAddress(row.board_id, row.loop_id, row.card_id, row.discussion_id);
+  return discussionAddress({
+    boardId: row.board_id,
+    loopId: row.loop_id,
+    cardId: row.card_id,
+    discussionId: row.discussion_id,
+  });
 }
 
 /** The mark on a row with something new for the reader, read as part of the link's name. */
@@ -185,15 +197,13 @@ export function ticketDiscussionAside(discussion: Discussion): string {
  * (`?card=` and `?discussion=`); on the Ticket's page, the discussion as a page of its Ticket.
  */
 export function ticketDiscussionPath(
-  host: "modal" | "page",
-  boardId: string,
-  loopId: string,
-  cardId: string,
+  host: ViewHost,
+  ticket: TicketRef,
   discussionId: string,
 ): string {
-  if (host === "page") return discussionPagePath(boardId, loopId, cardId, discussionId);
-  const query = new URLSearchParams({ card: cardId, discussion: discussionId });
-  return `${loopPagePath(boardId, loopId)}?${query.toString()}`;
+  if (host === "page") return discussionPagePath(ticket, discussionId);
+  const query = new URLSearchParams({ card: ticket.cardId, discussion: discussionId });
+  return `${loopPagePath(ticket.boardId, ticket.loopId)}?${query.toString()}`;
 }
 
 /** What a Ticket's Discussions tab says while it has none; on a read-only Ticket, the short form. */
@@ -229,7 +239,11 @@ export function askTitle(question: string): string {
 }
 
 /** What "Ask" creates: a roundtable on the Ticket with the chosen agents and the default cap. */
-export function askRequest(cardId: string, question: string, participantIds: readonly string[]) {
+export function askRequest(
+  cardId: string,
+  question: string,
+  participantIds: readonly string[],
+): TicketDiscussionInput {
   return {
     card_id: cardId,
     title: askTitle(question),

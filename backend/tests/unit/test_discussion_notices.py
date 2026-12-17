@@ -77,7 +77,7 @@ def open_on_board(w: World, actor: ActorContext, title: str = "Who touches the A
 
 def say(w: World, actor: ActorContext, discussion_id: str, content: str = "Not me.") -> None:
     message = DiscussionMessageCreate(content=content)
-    w.discussions.add_message(actor, BOARD_ID, discussion_id, message)
+    w.discussions.add_message(actor, BOARD_ID, discussion_id=discussion_id, payload=message)
 
 
 def read(w: World, actor: ActorContext, discussion_id: str) -> ToolResult:
@@ -119,7 +119,7 @@ def test_a_thread_the_key_wrote_in_counts_as_its_own() -> None:
 def test_a_comment_after_the_close_is_its_own_reason() -> None:
     w = quiet()
     asked = open_on_board(w, CLAUDE)
-    w.discussions.close(CLAUDE, BOARD_ID, asked)
+    w.discussions.close(CLAUDE, BOARD_ID, discussion_id=asked)
     say(w, CODEX, asked, "Late, but: I touched it too.")
     assert reasons(w, CLAUDE) == [(asked, "comment_after_close")]
     # A closed thread is no open question for anyone else.
@@ -130,7 +130,7 @@ def test_a_failed_run_the_key_started_waits_until_it_reads_the_thread() -> None:
     w = quiet()
     w.state.discussions[THREAD] = w.state.discussions[THREAD].__replace__(status="discussing")
     w.state.discussion_reads.clear()
-    w.discussions.mark_read(CLAUDE, BOARD_ID, THREAD)
+    w.discussions.mark_read(CLAUDE, BOARD_ID, discussion_id=THREAD)
     marker = w.state.discussion_reads[(THREAD, CLAUDE.actor_id)]
     w.state.discussion_reads[(THREAD, CLAUDE.actor_id)] = marker.__replace__(
         last_read_at="2026-11-03T08:00:00Z"
@@ -165,7 +165,7 @@ def test_an_open_question_on_the_board_waits_for_everyone_else_until_read_or_clo
     assert reasons(w, ADA) == [(asked, "open_question")]
     read(w, CODEX, asked)
     assert notices(w, CODEX) is None
-    w.discussions.close(CLAUDE, BOARD_ID, asked)
+    w.discussions.close(CLAUDE, BOARD_ID, discussion_id=asked)
     assert notices(w, ADA) is None
 
 

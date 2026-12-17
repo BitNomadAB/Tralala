@@ -2,12 +2,12 @@ import type {
   PocAnswer,
   PocDecision,
   PocDecisionBulkAnswer,
+  LoopRef,
   PocDecisionList,
-  PocDecisionPayload,
   PocStatus,
   StopList,
 } from "../types";
-import { json, request } from "./client";
+import { json, request, toQuery } from "./client";
 
 const loopPath = (boardId: string, loopId: string): string =>
   `/boards/${encodeURIComponent(boardId)}/loops/${encodeURIComponent(loopId)}`;
@@ -24,32 +24,15 @@ export const pocApi = {
     loopId: string,
     params: { card_id?: string | undefined; status?: PocStatus | undefined } = {},
   ): Promise<PocDecisionList> {
-    const query = new URLSearchParams();
-    if (params.card_id) query.set("card_id", params.card_id);
-    if (params.status) query.set("status", params.status);
-    const text = query.toString();
-    const suffix = text ? `?${text}` : "";
+    const query = toQuery({ card_id: params.card_id, status: params.status });
+    const suffix = query ? `?${query}` : "";
     return json(
       await request<PocDecisionList>(`${loopPath(boardId, loopId)}/poc-decisions${suffix}`),
     );
   },
 
-  async recordPocDecision(
-    boardId: string,
-    loopId: string,
-    payload: PocDecisionPayload,
-  ): Promise<PocDecision> {
-    return json(
-      await request<PocDecision>(`${loopPath(boardId, loopId)}/poc-decisions`, {
-        method: "POST",
-        body: payload,
-      }),
-    );
-  },
-
   async answerPocDecision(
-    boardId: string,
-    loopId: string,
+    { boardId, loopId }: LoopRef,
     decisionId: string,
     answer: PocAnswer,
   ): Promise<PocDecision> {

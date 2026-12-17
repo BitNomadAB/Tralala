@@ -4,8 +4,20 @@ import { useToast } from "@/components/ui/useToast";
 import { ApiError, api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
-import type { DocumentKind, Loop, LoopDocuments } from "@/lib/types";
+import type {
+  DocumentKind,
+  Loop,
+  LoopDocuments,
+  PlanReviewDecision,
+  PlanReviewInput,
+} from "@/lib/types";
 import type { PlanScope } from "./loopUi";
+
+/** The revisions a review of each scope binds to: what the decision was taken on. */
+const REVIEWED_KINDS: Record<PlanScope, readonly DocumentKind[]> = {
+  analysis: ["info", "analysis_ai", "analysis"],
+  roadmap: ["info", "analysis_ai", "analysis", "roadmap_ai", "roadmap"],
+};
 
 /** Said when a save of Info is refused because someone else saved Info since the draft began. */
 export const INFO_STALE_TITLE = "Info changed since you started writing";
@@ -79,22 +91,18 @@ export function usePlanReview({
   });
 
   const review = useMutation({
-    mutationFn: (args: { scope: PlanScope; decision: "approved" | "changes_requested" }) => {
+    mutationFn: (args: { scope: PlanScope; decision: PlanReviewDecision }) => {
       // A decision binds to the revisions on screen (rule 11a): without them it would bind to
       // whatever the server holds, so none is sent. The review is not drawn before they came.
       if (!documents) {
         return Promise.reject(new Error("The planning documents have not been read yet."));
       }
       const revisions: Record<string, string> = {};
-      const kinds =
-        args.scope === "analysis"
-          ? (["info", "analysis_ai", "analysis"] as DocumentKind[])
-          : (["info", "analysis_ai", "analysis", "roadmap_ai", "roadmap"] as DocumentKind[]);
-      kinds.forEach((kind) => {
+      REVIEWED_KINDS[args.scope].forEach((kind) => {
         const revision = documents[kind].current_revision_id;
         if (revision) revisions[kind] = revision;
       });
-      const payload = {
+      const payload: PlanReviewInput = {
         decision: args.decision,
         version: loop.version,
         revisions,
@@ -120,7 +128,7 @@ export function usePlanReview({
 
   const resetScope = useMutation({
     mutationFn: (scope: PlanScope) =>
-      api.resetScope(boardId, loop.id, scope, { version: loop.version }),
+      api.resetScope(boardId, loop.id, { scope, version: loop.version }),
     onSuccess: (_reset, scope) => {
       setConfirmWithdraw(false);
       setFeedback("");

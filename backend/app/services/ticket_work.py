@@ -35,11 +35,11 @@ from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.cards import CardChanges
 from ..schemas.cards import TicketWaitClear, TicketWaitSet, TicketWorkplaceUpdate
 from .boards_settings import board_workflow_mode
+from .boards_status import BoardChecks
 from .cards import CardEntry, CardService
 from .cards_writes import check_version, log_card, require_writable, ticket_in_loop
 from .decision_outcomes import AskedDecision
 from .decision_requests import add_answer_comment, open_questions, with_asked_through
-from .lists import BoardChecks
 from .loop_stops import STOP_NOT_NAMED, require_stop, same_stop
 from .loops import require_loop
 
@@ -67,6 +67,7 @@ class TicketWorkService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         card_id: str,
         payload: TicketWorkplaceUpdate,
@@ -90,6 +91,7 @@ class TicketWorkService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         card_id: str,
         payload: TicketWaitSet,
@@ -127,6 +129,7 @@ class TicketWorkService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         card_id: str,
         payload: TicketWaitClear,
@@ -199,7 +202,7 @@ class TicketWorkService:
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             require_writable(loop)
-            card = ticket_in_loop(repos, loop_id, card_id)
+            card = ticket_in_loop(repos, loop_id=loop_id, card_id=card_id)
             check_version(card, version)
             if card.completed_at is not None:
                 raise Conflict(
@@ -225,7 +228,7 @@ class TicketWorkService:
                     add_answer_comment(
                         repos, actor, card.id, answers, through, new_id=self._new_id, now=now
                     )
-        return self.tickets.get(board_id, loop_id, card_id)
+        return self.tickets.get(board_id, loop_id=loop_id, card_id=card_id)
 
     def _apply(
         self,

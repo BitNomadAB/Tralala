@@ -3,7 +3,7 @@ import { AlertTriangle } from "lucide-react";
 import { HeldButton } from "@/components/ui/held-button";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
 import type { Board } from "@/lib/types";
 
@@ -22,7 +22,7 @@ export function BoardStatusNotice({ board }: { board: Board }) {
     onError: (error) => {
       toast.push({
         title: "Migration still fails",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

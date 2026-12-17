@@ -67,7 +67,7 @@ export function needNote(card: Card, need: TicketNeed): string | null {
  */
 function behind(blocker: LoopBlocker, open: readonly Card[]): Card[] {
   if (blocker.type === "phase") {
-    const phase = blocker.phase_number ?? null;
+    const phase = blocker.phase_number;
     return phase === null
       ? []
       : open.filter((card) => card.kind === "ticket" && card.phase_number === phase);

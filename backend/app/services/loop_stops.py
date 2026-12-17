@@ -33,7 +33,7 @@ from ..core.identifiers import new_uuid
 from ..db.generated.board import LoopsRow
 from ..repositories.board import BoardUnitOfWork
 from .activity import activity_entry
-from .lists import BoardChecks
+from .boards_status import BoardChecks
 from .loops_rules import ensure_writable, require_loop
 
 DEFAULT_STOPS: Final[tuple[str, ...]] = (
@@ -170,14 +170,14 @@ class LoopStopService:
         self._clock = clock
         self._new_id = new_id
 
-    def read(self, actor: ActorContext, board_id: str, loop_id: str) -> StopList:
+    def read(self, actor: ActorContext, board_id: str, *, loop_id: str) -> StopList:
         actor.require("loops:read")
         self.boards.require_row(board_id)
         with self.store.reader(board_id) as repos:
             return loop_stops(require_loop(repos, loop_id))
 
     def write(
-        self, actor: ActorContext, board_id: str, loop_id: str, lines: Sequence[str]
+        self, actor: ActorContext, board_id: str, *, loop_id: str, lines: Sequence[str]
     ) -> StopList:
         """The person's list replaces the Loop's; writing the list it already holds changes
         nothing. An empty list is stored as ``[]``: nothing stops."""

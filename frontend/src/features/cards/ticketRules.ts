@@ -1,9 +1,9 @@
-import type { BoardList, Card, LoopReadiness, Priority } from "@/lib/types";
+import type { BoardList, Card, LoopReadiness, Priority, TicketRef } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import { WAIT_LABELS, WAITS } from "./ticketWork";
 
 /** The Ticket's own page, where "Open as page" goes and what "Copy link" copies. */
-export function ticketPagePath(boardId: string, loopId: string, cardId: string): string {
+export function ticketPagePath({ boardId, loopId, cardId }: TicketRef): string {
   return `/boards/${encodeURIComponent(boardId)}/loops/${encodeURIComponent(loopId)}/tickets/${encodeURIComponent(cardId)}`;
 }
 
@@ -124,7 +124,9 @@ export function completeBlocked(card: Card): string | null {
   if (card.completed_at !== null) return null;
   if (card.waiting_for !== "nothing") return "Clear the wait first";
   if (card.kind !== "manual" && !card.ready && !card.awaiting_confirmation) {
-    const names = card.blockers.map((blocker) => blocker.key ?? blocker.title ?? blocker.reason);
+    const names = card.blockers.map((blocker) =>
+      blocker.type === "ticket" ? (blocker.key ?? blocker.title ?? blocker.reason) : blocker.reason,
+    );
     return names.length > 0 ? `Blocked by ${names.join(", ")}` : "Earlier work comes first";
   }
   return null;

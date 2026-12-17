@@ -1,5 +1,6 @@
 import { ApiError } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
+import { isRecord } from "@/lib/json";
 
 /**
  * Why QA cannot be accepted while its cycle has no scenarios, and the way to close the Loop
@@ -16,10 +17,6 @@ const REASONS: Readonly<Record<string, string>> = {
   not_applicable_requires_human_approval: "recorded as not applicable; choose its waiver to accept",
   instructions_revised: "its result is from earlier instructions; record it again",
 };
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /** One of the refusal's blockers as a line: the scenario's id and title, then what is unresolved. */
 function line(blocker: Readonly<Record<string, unknown>>, titles: ReadonlyMap<string, string>) {

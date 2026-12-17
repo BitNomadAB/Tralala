@@ -9,7 +9,7 @@ import { HeldButton } from "@/components/ui/held-button";
 import { Placeholder, SkeletonRows } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription, describeError } from "@/lib/describeError";
 import { providerLabelFor } from "@/lib/providers";
 import { keys, useAgents } from "@/lib/queries";
 import type { Agent } from "@/lib/types";
@@ -60,7 +60,7 @@ export function AgentsCard() {
     onError: (error) => {
       toast.push({
         title: "Could not update agent",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -84,7 +84,7 @@ export function AgentsCard() {
     onError: (error) => {
       toast.push({
         title: "Could not delete agent",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

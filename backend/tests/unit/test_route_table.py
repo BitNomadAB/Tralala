@@ -153,8 +153,8 @@ CHECKLIST_AND_COMMENT_ROUTES = [
         None,
         ("checklists",),
         "update_checklist",
-        "return ok(request, ctx.services.checklist.update(ctx.actor, board_id, checklist_id, "
-        "payload))",
+        "return ok(request, ctx.services.checklist.update(ctx.actor, board_id, "
+        "checklist_id=checklist_id, payload=payload))",
     ),
     RouteEntry(
         "DELETE",
@@ -163,7 +163,7 @@ CHECKLIST_AND_COMMENT_ROUTES = [
         None,
         ("checklists",),
         "delete_checklist",
-        "ctx.services.checklist.delete(ctx.actor, board_id, checklist_id); "
+        "ctx.services.checklist.delete(ctx.actor, board_id, checklist_id=checklist_id); "
         "return ok(request, {'id': checklist_id, 'deleted': True})",
     ),
     RouteEntry(
@@ -173,8 +173,8 @@ CHECKLIST_AND_COMMENT_ROUTES = [
         201,
         ("checklists",),
         "add_checklist_item",
-        "return ok(request, ctx.services.checklist.add_item(ctx.actor, board_id, checklist_id, "
-        "payload))",
+        "return ok(request, ctx.services.checklist.add_item(ctx.actor, board_id, "
+        "checklist_id=checklist_id, payload=payload))",
     ),
     RouteEntry(
         "PATCH",
@@ -183,8 +183,8 @@ CHECKLIST_AND_COMMENT_ROUTES = [
         None,
         ("checklists",),
         "update_checklist_item",
-        "return ok(request, ctx.services.checklist.update_item(ctx.actor, board_id, item_id, "
-        "payload))",
+        "return ok(request, ctx.services.checklist.update_item(ctx.actor, board_id, "
+        "item_id=item_id, payload=payload))",
     ),
     RouteEntry(
         "DELETE",
@@ -193,7 +193,7 @@ CHECKLIST_AND_COMMENT_ROUTES = [
         None,
         ("checklists",),
         "delete_checklist_item",
-        "ctx.services.checklist.delete_item(ctx.actor, board_id, item_id); "
+        "ctx.services.checklist.delete_item(ctx.actor, board_id, item_id=item_id); "
         "return ok(request, {'id': item_id, 'deleted': True})",
     ),
     RouteEntry(
@@ -203,8 +203,8 @@ CHECKLIST_AND_COMMENT_ROUTES = [
         None,
         ("comments",),
         "update_comment",
-        "return ok(request, ctx.services.comment.update(ctx.actor, board_id, comment_id, "
-        "payload))",
+        "return ok(request, ctx.services.comment.update(ctx.actor, board_id, "
+        "comment_id=comment_id, payload=payload))",
     ),
     RouteEntry(
         "DELETE",
@@ -213,7 +213,7 @@ CHECKLIST_AND_COMMENT_ROUTES = [
         None,
         ("comments",),
         "delete_comment",
-        "ctx.services.comment.delete(ctx.actor, board_id, comment_id); "
+        "ctx.services.comment.delete(ctx.actor, board_id, comment_id=comment_id); "
         "return ok(request, {'id': comment_id, 'deleted': True})",
     ),
 ]

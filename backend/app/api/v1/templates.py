@@ -80,7 +80,9 @@ def save_loop_as_template(
 ) -> dict[str, object]:
     return ok(
         request,
-        ctx.services.template.create_from_loop(ctx.actor, board_id, loop_id, payload),
+        ctx.services.template.create_from_loop(
+            ctx.actor, board_id, loop_id=loop_id, payload=payload
+        ),
     )
 
 

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/useToast";
 import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
 import type { Discussion } from "@/lib/types";
 import { routableBoards, routeRequest } from "./routeRules";
@@ -33,7 +33,7 @@ export function useDiscussionRoute(boardId: string, discussionId: string, choosi
     onError: (error: Error) => {
       toast.push({
         title: "Could not change the route",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

@@ -3,9 +3,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field, Textarea } from "@/components/ui/input";
 import { ReasonButton } from "@/components/ui/reason-button";
-import type { ReviewDecision } from "./discussionRules";
+import type { DiscussionReviewDecision } from "@/lib/types";
 
-const TITLES: Record<ReviewDecision, string> = {
+const TITLES: Record<DiscussionReviewDecision, string> = {
   approve: "Approve outcome",
   veto: "Veto outcome",
   rework: "Request rework",
@@ -22,10 +22,10 @@ export function ReviewDiscussionDialog({
   onClose,
   onConfirm,
 }: {
-  decision: ReviewDecision | null;
+  decision: DiscussionReviewDecision | null;
   pending: boolean;
   onClose: () => void;
-  onConfirm: (decision: ReviewDecision, reason: string) => void;
+  onConfirm: (decision: DiscussionReviewDecision, reason: string) => void;
 }) {
   const [reason, setReason] = useState("");
   const blocked = pending

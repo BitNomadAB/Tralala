@@ -17,7 +17,7 @@ from ..core.context import ActorContext
 from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import Conflict, NotFound, ValidationFailure
 from ..core.identifiers import new_uuid
-from ..db.generated.registry import BoardTemplatesRow
+from ..db.generated.registry import BoardsRow, BoardTemplatesRow
 from ..repositories.board import BoardUnitOfWork
 from ..repositories.errors import ConstraintViolationError
 from ..repositories.registry import RegistryUnitOfWork
@@ -30,7 +30,7 @@ class BoardLookup(Protocol):
     """What TemplateService needs from BoardService: the board is registered, and it is a project
     board (a template never comes from the global board)."""
 
-    def require_project_board(self, board_id: str, action: str) -> object: ...
+    def require_project_board(self, board_id: str, action: str) -> BoardsRow: ...
 
 
 class TemplateLabel(TypedDict):
@@ -287,7 +287,7 @@ class TemplateService:
             repos.board_templates.delete(template_id)
 
     def create_from_loop(
-        self, actor: ActorContext, board_id: str, loop_id: str, payload: TemplateFromBoard
+        self, actor: ActorContext, board_id: str, *, loop_id: str, payload: TemplateFromBoard
     ) -> TemplateEntry:
         """A layout snapshot comes from one Loop, never from merged Board-wide columns."""
         actor.require("boards:write")

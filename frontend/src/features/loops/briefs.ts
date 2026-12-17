@@ -1,4 +1,5 @@
 import type { MarkTone } from "@/components/ui/chip";
+import { isRecord, records } from "@/lib/json";
 import type { BriefVerdict, HumanBrief, ObstacleLevel, RoadmapBrief, SizeKind } from "@/lib/types";
 
 /**
@@ -34,14 +35,6 @@ export const LEVEL_TEXT: Record<ObstacleLevel, string> = {
   legal: "Legal",
   people_time: "People and time",
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function records(value: unknown): Record<string, unknown>[] {
-  return Array.isArray(value) ? value.filter(isRecord) : [];
-}
 
 function text(value: unknown): string {
   return typeof value === "string" ? value : "";

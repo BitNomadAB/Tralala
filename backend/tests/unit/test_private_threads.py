@@ -33,6 +33,7 @@ from app.services.discussion_private_threads import (
     PARENT_PRIVATE,
     PARTICIPANT_UNKNOWN,
 )
+from app.services.discussion_reading import DiscussionFilters
 from app.services.discussion_route_access import WriteReach
 from app.services.discussion_thread_changes import ROUTE_PRIVATE
 from app.services.discussions import DiscussionEntry, DiscussionService
@@ -62,6 +63,7 @@ from tests.unit.test_global_roles import (
     project_state,
     registry,
 )
+from tests.unit.unit_settings import UNIT_SETTINGS
 
 READ_WRITE = frozenset({"discussions:read", "discussions:write"})
 # The question's opener is ``OPENER``, a key. Codex is a second key, Shop's key works with the Shop
@@ -152,7 +154,7 @@ def private_world(settings: Settings) -> Private:
     )
     scripted = ScriptedAgents()
     engine = Orchestrator(
-        object(),
+        UNIT_SETTINGS,
         boards,
         store,
         call_completion=scripted,
@@ -268,8 +270,8 @@ def say(w: Private, actor: ActorContext, thread_id: str, content: str = "Billing
     w.discussions.add_message(
         actor,
         GLOBAL,
-        thread_id,
-        DiscussionMessageCreate(content=content, human_content=content),
+        discussion_id=thread_id,
+        payload=DiscussionMessageCreate(content=content, human_content=content),
     )
 
 
@@ -318,8 +320,8 @@ def test_a_private_thread_is_opened_out_of_a_question_with_an_agent_a_key_and_a_
         "Which of you changes the refund call?",
     )
 
-    question = w.discussions.get(GLOBAL, w.question, reader=ADA)
-    (child,) = w.discussions.private_threads(GLOBAL, w.question, reader=ADA)
+    question = w.discussions.get(GLOBAL, discussion_id=w.question, reader=ADA)
+    (child,) = w.discussions.private_threads(GLOBAL, discussion_id=w.question, reader=ADA)
     assert child["discussion_id"] == thread_id
     assert child["state"] == "open"
     assert [p["name"] for p in child["participants"]] == ["Claude", "Lead", "Codex", "Ada"]
@@ -331,7 +333,7 @@ def test_a_private_thread_is_opened_out_of_a_question_with_an_agent_a_key_and_a_
     )
     assert question.get("private_threads") == [child]
     say(w, ADA, thread_id)
-    (replied,) = w.discussions.private_threads(GLOBAL, w.question, reader=ADA)
+    (replied,) = w.discussions.private_threads(GLOBAL, discussion_id=w.question, reader=ADA)
     assert replied["reply_count"] == 1
     # A question is no private thread and names no parent; it has no members of its own.
     assert (question["visibility"], question["parent_discussion_id"]) == ("open", None)
@@ -347,7 +349,7 @@ def test_a_private_thread_can_live_on_a_projects_board(settings: Settings) -> No
     )
 
     assert members(entry) == [("person", ADA.actor_id, "Ada"), ("key", CODEX.actor_id, "Codex")]
-    shop = w.discussions.private_threads(PROJECT, str(on_shop["id"]), reader=ADA)
+    shop = w.discussions.private_threads(PROJECT, discussion_id=str(on_shop["id"]), reader=ADA)
     assert [child["discussion_id"] for child in shop] == [entry["id"]]
 
 
@@ -376,7 +378,9 @@ def test_a_person_a_key_that_wrote_in_the_question_and_a_key_its_route_reaches_m
     open_private(w, ADA, one)
     say(w, CODEX, w.question)
     open_private(w, CODEX, one)
-    w.discussions.set_route(ADA, GLOBAL, w.question, DiscussionRouteSet(boards=["Shop"]))
+    w.discussions.set_route(
+        ADA, GLOBAL, discussion_id=w.question, payload=DiscussionRouteSet(boards=["Shop"])
+    )
     open_private(w, SHOP_KEY, one)
     # A local agent that takes part in the question: an organisation role's step.
     w.global_state().participants.append(
@@ -389,7 +393,7 @@ def test_a_person_a_key_that_wrote_in_the_question_and_a_key_its_route_reaches_m
     )
     open_private(w, COORDINATOR, one)
 
-    assert len(w.discussions.private_threads(GLOBAL, w.question, reader=ADA)) == 4
+    assert len(w.discussions.private_threads(GLOBAL, discussion_id=w.question, reader=ADA)) == 4
 
 
 def test_a_key_that_neither_asked_nor_wrote_nor_is_routed_may_not_open_one(
@@ -404,7 +408,7 @@ def test_a_key_that_neither_asked_nor_wrote_nor_is_routed_may_not_open_one(
 
     assert (refused.value.status_code, refused.value.code) == (403, NOT_IN_QUESTION)
     assert agent.value.code == NOT_IN_QUESTION
-    assert w.discussions.private_threads(GLOBAL, w.question, reader=ADA) == []
+    assert w.discussions.private_threads(GLOBAL, discussion_id=w.question, reader=ADA) == []
 
 
 def test_a_private_thread_is_never_the_question_of_another_nor_is_a_thread_on_a_ticket(
@@ -444,7 +448,7 @@ def test_an_unknown_or_disabled_participant_and_naming_only_yourself_are_refused
         }
     with pytest.raises(ValidationFailure):
         open_private(w, ADA, (("person", ADA.actor_id),))
-    assert w.discussions.private_threads(GLOBAL, w.question, reader=ADA) == []
+    assert w.discussions.private_threads(GLOBAL, discussion_id=w.question, reader=ADA) == []
 
 
 def test_a_private_thread_has_no_route_of_its_own(settings: Settings) -> None:
@@ -452,7 +456,9 @@ def test_a_private_thread_has_no_route_of_its_own(settings: Settings) -> None:
     thread_id = str(open_private(w)["id"])
 
     with pytest.raises(Conflict) as refused:
-        w.discussions.set_route(OPENER, GLOBAL, thread_id, DiscussionRouteSet(boards=["Shop"]))
+        w.discussions.set_route(
+            OPENER, GLOBAL, discussion_id=thread_id, payload=DiscussionRouteSet(boards=["Shop"])
+        )
 
     assert refused.value.code == ROUTE_PRIVATE
 
@@ -465,8 +471,8 @@ def test_the_opener_closes_it_and_its_kind_is_kept(settings: Settings) -> None:
     thread_id = str(open_private(w)["id"])
 
     with pytest.raises(Forbidden) as participant:
-        w.discussions.close(CODEX, GLOBAL, thread_id)
-    closed = w.discussions.close(OPENER, GLOBAL, thread_id)
+        w.discussions.close(CODEX, GLOBAL, discussion_id=thread_id)
+    closed = w.discussions.close(OPENER, GLOBAL, discussion_id=thread_id)
 
     assert participant.value.code == "not_opener"
     assert (closed["state"], closed["closed_by_type"], closed["closed_by_silence"]) == (
@@ -483,12 +489,12 @@ def test_a_person_closes_any_private_thread_but_not_a_question_they_did_not_ask(
     w = private_world(settings)
     thread_id = str(open_private(w)["id"])
 
-    closed = w.discussions.close(BO, GLOBAL, thread_id)
+    closed = w.discussions.close(BO, GLOBAL, discussion_id=thread_id)
     with pytest.raises(Forbidden):
-        w.discussions.close(BO, GLOBAL, w.question)
+        w.discussions.close(BO, GLOBAL, discussion_id=w.question)
 
     assert (closed["state"], closed["closed_by_type"]) == ("closed", "person")
-    reopened = w.discussions.reopen(OPENER, GLOBAL, thread_id)
+    reopened = w.discussions.reopen(OPENER, GLOBAL, discussion_id=thread_id)
     assert (reopened["state"], reopened["closed_by_type"]) == ("open", None)
 
 
@@ -501,22 +507,23 @@ def test_after_seven_days_of_silence_it_counts_as_closed_and_is_still_there(
     w = private_world(settings)
     thread_id = str(open_private(w)["id"])
     w.clock.now = JUST_BEFORE
-    assert w.discussions.get(GLOBAL, thread_id, reader=ADA)["state"] == "open"
+    assert w.discussions.get(GLOBAL, discussion_id=thread_id, reader=ADA)["state"] == "open"
 
     w.clock.now = SEVEN_DAYS_LATER
-    entry = w.discussions.get(GLOBAL, thread_id, reader=ADA)
+    entry = w.discussions.get(GLOBAL, discussion_id=thread_id, reader=ADA)
 
     assert (entry["state"], entry["status"]) == ("closed", "closed")
     assert entry["closed_by_silence"] is True
     assert (entry["closed_at"], entry["closed_by_type"]) == (SEVEN_DAYS_LATER, None)
     # Computed when read: nothing was written, and the thread is still listed everywhere.
     assert stored(w, thread_id).status == "open"
-    listed = {str(row["id"]): row["state"] for row in w.discussions.list(GLOBAL, reader=ADA)}
+    rows = w.discussions.list(GLOBAL, DiscussionFilters(), limit=50, reader=ADA)
+    listed = {str(row["id"]): row["state"] for row in rows}
     assert listed[thread_id] == "closed"
-    (child,) = w.discussions.private_threads(GLOBAL, w.question, reader=ADA)
+    (child,) = w.discussions.private_threads(GLOBAL, discussion_id=w.question, reader=ADA)
     assert (child["state"], child["closed_by_silence"]) == ("closed", True)
     # The question itself is open to everyone and never closes by silence.
-    assert w.discussions.get(GLOBAL, w.question, reader=ADA)["state"] == "open"
+    assert w.discussions.get(GLOBAL, discussion_id=w.question, reader=ADA)["state"] == "open"
 
 
 def test_a_comment_after_the_silent_close_is_marked_and_the_thread_stays_closed(
@@ -529,8 +536,8 @@ def test_a_comment_after_the_silent_close_is_marked_and_the_thread_stays_closed(
     w.discussions.add_message(
         CODEX,
         GLOBAL,
-        thread_id,
-        DiscussionMessageCreate(content="One more thing.", human_content="One more thing."),
+        discussion_id=thread_id,
+        payload=DiscussionMessageCreate(content="One more thing.", human_content="One more thing."),
     )
 
     late = messages_of(w, thread_id)[-1]
@@ -542,7 +549,7 @@ def test_a_comment_after_the_silent_close_is_marked_and_the_thread_stays_closed(
         None,
         None,
     )
-    entry = w.discussions.get(GLOBAL, thread_id, reader=ADA)
+    entry = w.discussions.get(GLOBAL, discussion_id=thread_id, reader=ADA)
     assert (entry["state"], entry["closed_by_silence"]) == ("closed", True)
     assert items(entry.get("messages"))[-1]["after_closed"] is True
 
@@ -555,10 +562,10 @@ def test_a_silent_thread_starts_no_round_and_its_opener_opens_it_again(
     w.clock.now = SEVEN_DAYS_LATER
 
     with pytest.raises(Conflict):
-        w.runs.start(OPENER, GLOBAL, thread_id, rounds=1)
+        w.runs.start(OPENER, GLOBAL, discussion_id=thread_id, rounds=1)
     with pytest.raises(Conflict):
-        w.discussions.close(OPENER, GLOBAL, thread_id)
-    reopened = w.discussions.reopen(OPENER, GLOBAL, thread_id)
+        w.discussions.close(OPENER, GLOBAL, discussion_id=thread_id)
+    reopened = w.discussions.reopen(OPENER, GLOBAL, discussion_id=thread_id)
 
     assert (reopened["state"], reopened["status"]) == ("open", "discussing")
     assert stored(w, thread_id).last_activity_at == SEVEN_DAYS_LATER

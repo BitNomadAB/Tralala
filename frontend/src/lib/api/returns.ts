@@ -1,4 +1,4 @@
-import type { BoardList, Card } from "../types";
+import type { BoardList, Card, ListRef, TicketRef } from "../types";
 import { json, request } from "./client";
 
 /**
@@ -10,9 +10,7 @@ import { json, request } from "./client";
 export const returnsApi = {
   /** Sends the Ticket back to the Loop's first column; answers the Ticket after the return. */
   async returnTicket(
-    boardId: string,
-    loopId: string,
-    cardId: string,
+    { boardId, loopId, cardId }: TicketRef,
     payload: { version: number; reason: string },
   ): Promise<Card> {
     return json(
@@ -28,9 +26,7 @@ export const returnsApi = {
    * its mark. A column named Done or an archived one is refused (`409 review_column_invalid`).
    */
   async setReviewColumn(
-    boardId: string,
-    loopId: string,
-    listId: string,
+    { boardId, loopId, listId }: ListRef,
     isReview: boolean,
   ): Promise<BoardList> {
     return json(

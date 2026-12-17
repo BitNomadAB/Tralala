@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Placeholder, SkeletonRows } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription, describeError } from "@/lib/describeError";
 import { keys, useUsers } from "@/lib/queries";
 import type { InviteCreated, Role, UserAccount } from "@/lib/types";
 import { ConfirmDialog, type Confirmation } from "./ConfirmDialog";
@@ -53,7 +53,7 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
   const onError = (title: string) => (error: unknown) => {
     toast.push({
       title,
-      description: describeError(error, undefined),
+      description: apiErrorDescription(error),
       variant: "error",
     });
   };

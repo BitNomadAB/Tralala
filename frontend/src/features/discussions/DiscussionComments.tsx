@@ -96,7 +96,7 @@ export function DiscussionComments({
                   <p className="m-0 text-[13px] text-[var(--muted-foreground)]">
                     About{" "}
                     <Link
-                      to={ticketPagePath(boardId, ref.loop_id, ref.card_id)}
+                      to={ticketPagePath({ boardId, loopId: ref.loop_id, cardId: ref.card_id })}
                       className="text-[var(--primary)] hover:underline"
                     >
                       {refText}

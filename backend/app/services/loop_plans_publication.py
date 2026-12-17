@@ -150,11 +150,11 @@ def planned_card(ticket: StoredTicket, placement: CardPlacement) -> CardsRow:
         waiting_set_by=placement.publisher if waiting else None,
         face=face_to_text(
             make_face(
-                ticket.get("why", ""),
-                ticket.get("if_skipped", ""),
-                ticket.get("pros", []),
-                ticket.get("cons", []),
-                ticket.get("steps", []),
+                why=ticket.get("why", ""),
+                if_skipped=ticket.get("if_skipped", ""),
+                pros=ticket.get("pros", []),
+                cons=ticket.get("cons", []),
+                steps=ticket.get("steps", []),
             )
         ),
         waiting_stop=None,

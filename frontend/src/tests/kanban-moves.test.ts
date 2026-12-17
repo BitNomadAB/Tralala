@@ -119,8 +119,12 @@ describe("the moves in a card's menu", () => {
   /** Each entry as "label -> target" or "label: reason", choosing the enabled ones. */
   function entries(card: Card, readOnly = false): string[] {
     let chosen: CardTarget | null = null;
-    return cardMoveItems(STATE, card, readOnly, (target) => {
-      chosen = target;
+    return cardMoveItems(STATE, card, {
+      readOnly,
+      filtered: false,
+      onMove: (target) => {
+        chosen = target;
+      },
     }).map((item) => {
       if (item.disabled) return `${item.label}: ${item.hint ?? ""}`;
       item.onSelect();

@@ -259,7 +259,7 @@ def _refused(
     service: LoopQaService, actor: ActorContext, payload: ImplementationAcceptance
 ) -> None:
     with pytest.raises(Forbidden) as refused:
-        service.accept_implementation(actor, BOARD_ID, LOOP, payload)
+        service.accept_implementation(actor, BOARD_ID, loop_id=LOOP, payload=payload)
     assert refused.value.code == "human_action_required"
 
 
@@ -291,7 +291,7 @@ def test_the_editor_form_cannot_call_tickets_done(tmp_path: Path) -> None:
 def test_the_editor_form_accepts_the_implementation_as_before(tmp_path: Path) -> None:
     service, state, _ = make(tmp_path)
     result = service.accept_implementation(
-        editor_form_key(), BOARD_ID, LOOP, ImplementationAcceptance(version=1)
+        editor_form_key(), BOARD_ID, loop_id=LOOP, payload=ImplementationAcceptance(version=1)
     )
     assert (result["finalized"], result["completed"], result["unfinished"]) == (False, [], [])
     assert len(state.qa_cycles) == 1
@@ -321,8 +321,8 @@ def test_a_fasttrack_key_closes_the_loop_as_before(tmp_path: Path) -> None:
     record = service.accept_implementation(
         fasttrack_key(),
         BOARD_ID,
-        LOOP,
-        ImplementationAcceptance(
+        loop_id=LOOP,
+        payload=ImplementationAcceptance(
             version=1,
             qa_status="fasttrack_verified",
             accept_unfinished=True,

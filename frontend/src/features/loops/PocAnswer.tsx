@@ -109,7 +109,8 @@ export function PocAnswer({
   const [error, setError] = useState<string | null>(null);
 
   const answer = useMutation({
-    mutationFn: (value: PocAnswerBody) => api.answerPocDecision(boardId, loopId, item.id, value),
+    mutationFn: (value: PocAnswerBody) =>
+      api.answerPocDecision({ boardId, loopId }, item.id, value),
     onMutate: () => {
       setError(null);
     },

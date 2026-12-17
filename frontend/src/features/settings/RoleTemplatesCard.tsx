@@ -9,7 +9,7 @@ import { HeldButton } from "@/components/ui/held-button";
 import { Placeholder, SkeletonRows } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription, describeError } from "@/lib/describeError";
 import { keys, useRoleTemplates } from "@/lib/queries";
 import type { RoleTemplate } from "@/lib/types";
 import { entryControlId, removalFocusTarget, useRemovalFocus } from "./removalFocus";
@@ -43,7 +43,7 @@ export function RoleTemplatesCard() {
     onError: (error) => {
       toast.push({
         title: "Could not delete role template",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

@@ -1,5 +1,5 @@
 import type { Attachment } from "../types";
-import { API_BASE, json, request } from "./client";
+import { API_BASE, json, request, toQuery } from "./client";
 
 const attachmentsPath = (boardId: string): string => `/boards/${boardId}/attachments`;
 
@@ -10,20 +10,19 @@ const attachmentsPath = (boardId: string): string => `/boards/${boardId}/attachm
  */
 export const attachmentsApi = {
   async listAttachments(boardId: string, cardId: string): Promise<Attachment[]> {
-    const query = new URLSearchParams({ card_id: cardId });
-    return json(await request<Attachment[]>(`${attachmentsPath(boardId)}?${query.toString()}`));
+    const query = toQuery({ card_id: cardId });
+    return json(await request<Attachment[]>(`${attachmentsPath(boardId)}?${query}`));
   },
 
   /** `contentType` is the file's (`uploadContentType`, from the server's allowlist). */
   async uploadAttachment(
     boardId: string,
     cardId: string,
-    file: File,
-    contentType: string,
+    { file, contentType }: { file: File; contentType: string },
   ): Promise<Attachment> {
-    const query = new URLSearchParams({ card_id: cardId, filename: file.name });
+    const query = toQuery({ card_id: cardId, filename: file.name });
     return json(
-      await request<Attachment>(`${attachmentsPath(boardId)}?${query.toString()}`, {
+      await request<Attachment>(`${attachmentsPath(boardId)}?${query}`, {
         method: "POST",
         body: file,
         headers: { "Content-Type": contentType },

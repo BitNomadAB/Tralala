@@ -637,9 +637,9 @@ def test_a_loop_without_a_plan_is_not_told_its_analysis_lacks_an_approval(
         loop_row(LOOP, stage="in_progress"),
         loop_row("planned", stage="in_progress").__replace__(current_plan_id="p", sequence=2),
     )
-    entry = w.service.get(BOARD_ID, LOOP)
+    entry = w.service.get(BOARD_ID, loop_id=LOOP)
     assert (entry["without_plan"], entry["warnings"]) == (True, [])
-    planned = w.service.get(BOARD_ID, "planned")
+    planned = w.service.get(BOARD_ID, loop_id="planned")
     assert planned["without_plan"] is False
     assert [warning["code"] for warning in planned["warnings"]] == ["approval_required"]
 
@@ -757,7 +757,7 @@ def test_the_overview_shows_each_loop_as_its_own_read_does(settings: Settings) -
     }
     w.state.qa_cycles = {"q1": qa_cycle_row("q1", "c-open", 1)}
     overview = w.service.list(BOARD_ID, include_completed=True, include_archived=True)
-    assert overview == [w.service.get(BOARD_ID, entry["id"]) for entry in overview]
+    assert overview == [w.service.get(BOARD_ID, loop_id=entry["id"]) for entry in overview]
     planned = next(entry for entry in overview if entry["id"] == "c-open")
     assert planned["plan"] == {
         "plan_id": "q",
@@ -782,7 +782,7 @@ def test_an_entry_is_the_row_its_board_and_its_facts_in_the_former_key_order(
     settings: Settings,
 ) -> None:
     w = world(settings, loop_row(LOOP))
-    entry = w.service.get(BOARD_ID, LOOP)
+    entry = w.service.get(BOARD_ID, loop_id=LOOP)
     assert list(entry)[-6:] == ["board_id", "documents", "plan", "qa", "progress", "warnings"]
     assert list(entry)[:3] == ["id", "name", "goal"]
     assert entry["board_id"] == BOARD_ID
@@ -800,7 +800,7 @@ def test_an_entry_is_the_row_its_board_and_its_facts_in_the_former_key_order(
 def test_reads_check_the_board_and_the_loop(settings: Settings) -> None:
     w = world(settings, loop_row(LOOP))
     with pytest.raises(NotFound) as missing:
-        w.service.get(BOARD_ID, "elsewhere")
+        w.service.get(BOARD_ID, loop_id="elsewhere")
     assert missing.value.code == "loop_not_found"
     w.store.databases.clear()
     with pytest.raises(NotFound, match="Board database not found"):
@@ -813,11 +813,11 @@ def test_reads_check_the_board_and_the_loop(settings: Settings) -> None:
 
 def test_plan_and_readiness_come_from_the_plan_views_for_the_loop_row(settings: Settings) -> None:
     w = world(settings, loop_row(LOOP, stage="ready"))
-    assert w.service.plan(BOARD_ID, LOOP)["loop_id"] == LOOP
-    assert w.service.readiness(BOARD_ID, LOOP)["stage"] == "ready"
+    assert w.service.plan(BOARD_ID, loop_id=LOOP)["loop_id"] == LOOP
+    assert w.service.readiness(BOARD_ID, loop_id=LOOP)["stage"] == "ready"
     assert w.views.calls == [("plan_view", LOOP, "ready"), ("readiness", LOOP, "ready")]
     with pytest.raises(NotFound):
-        w.service.readiness(BOARD_ID, "elsewhere")
+        w.service.readiness(BOARD_ID, loop_id="elsewhere")
     assert ("require_row", BOARD_ID) in w.checks.calls
 
 
@@ -837,7 +837,7 @@ def test_readiness_names_the_delivery_tickets_that_are_not_completed(settings: S
         "qa": card("qa", "qa", "L-1-QA02-001"),
         "extra": card("extra", "manual", "L-1-UNP-001"),
     }
-    readiness = w.service.readiness(BOARD_ID, LOOP)
+    readiness = w.service.readiness(BOARD_ID, loop_id=LOOP)
     assert readiness["open_delivery"] == [
         {
             "id": "open",
@@ -858,7 +858,7 @@ def test_readiness_names_the_delivery_tickets_that_are_not_completed(settings: S
     assert (extra["key"], extra["state"]) == ("L-1-UNP-001", "ready")
     # Once the Loop is completed the same Tickets are still listed, and what is open is not done.
     w.state.loops[LOOP] = w.state.loops[LOOP].__replace__(stage="completed", completed_at=STAMP)
-    closed = w.service.readiness(BOARD_ID, LOOP)
+    closed = w.service.readiness(BOARD_ID, loop_id=LOOP)
     assert [ticket["id"] for ticket in closed["open_delivery"]] == ["open", "shelved"]
     assert closed["unplanned"][0]["state"] == "not_done"
 
@@ -891,7 +891,7 @@ def test_the_unplanned_tickets_of_a_loop_without_a_plan_are_all_its_tickets(
         ("older", None, "ready", None),
         ("shelved", "L-1-UNP-003", "ready", STAMP),
     ]
-    assert w.service.readiness(BOARD_ID, LOOP)["unplanned"] == unplanned_tickets(
+    assert w.service.readiness(BOARD_ID, loop_id=LOOP)["unplanned"] == unplanned_tickets(
         repos(w.state), loop
     )
     closed = loop.__replace__(stage="completed", completed_at=STAMP)
@@ -920,9 +920,9 @@ def test_progress_counts_the_manual_tickets_of_a_loop_without_a_plan_only(
         "x": _manual("x", "work", "planned", "L-2-UNP-001").__replace__(completed_at=STAMP),
         "t": card_row("t", "work", "planned", plan_item_id="i").__replace__(kind="ticket"),
     }
-    solo = w.service.get(BOARD_ID, LOOP)["progress"]
+    solo = w.service.get(BOARD_ID, loop_id=LOOP)["progress"]
     assert solo == {"ticket_total": 3, "ticket_completed": 1, "ticket_archived_incomplete": 1}
-    planned = w.service.get(BOARD_ID, "planned")["progress"]
+    planned = w.service.get(BOARD_ID, loop_id="planned")["progress"]
     assert planned == {"ticket_total": 1, "ticket_completed": 0, "ticket_archived_incomplete": 0}
     # The overview counts every Loop the same way.
     overview = {entry["id"]: entry["progress"] for entry in w.service.list(BOARD_ID)}
@@ -1091,7 +1091,9 @@ def test_an_update_bumps_the_version_logs_the_change_and_refreshes_the_stage(
     settings: Settings,
 ) -> None:
     w = world(settings, loop_row(LOOP, stage="planning"))
-    entry = w.service.update(HUMAN, BOARD_ID, LOOP, LoopUpdate(version=1, name="New", goal="G"))
+    entry = w.service.update(
+        HUMAN, BOARD_ID, loop_id=LOOP, payload=LoopUpdate(version=1, name="New", goal="G")
+    )
     loop = w.state.loops[LOOP]
     assert (loop.name, loop.goal, loop.version, loop.updated_at) == ("New", "G", 2, STAMP)
     assert loop.stage == "draft"
@@ -1106,7 +1108,7 @@ def test_an_update_bumps_the_version_logs_the_change_and_refreshes_the_stage(
 def test_an_update_that_changes_nothing_writes_nothing(settings: Settings) -> None:
     w = world(settings, loop_row(LOOP, stage="planning"))
     entry = w.service.update(
-        HUMAN, BOARD_ID, LOOP, LoopUpdate(version=1, name="Loop loop-a", goal="")
+        HUMAN, BOARD_ID, loop_id=LOOP, payload=LoopUpdate(version=1, name="Loop loop-a", goal="")
     )
     assert entry["version"] == 1
     assert w.state.loops[LOOP].stage == "planning"
@@ -1116,40 +1118,42 @@ def test_an_update_that_changes_nothing_writes_nothing(settings: Settings) -> No
 def test_an_update_checks_the_version_and_a_read_only_loop(settings: Settings) -> None:
     w = world(settings, loop_row(LOOP), loop_row("done", completed_at=STAMP))
     with pytest.raises(VersionConflict) as stale:
-        w.service.update(HUMAN, BOARD_ID, LOOP, LoopUpdate(version=2, name="x"))
+        w.service.update(HUMAN, BOARD_ID, loop_id=LOOP, payload=LoopUpdate(version=2, name="x"))
     assert stale.value.details == {"expected_version": 2, "current_version": 1}
     with pytest.raises(Conflict) as done:
-        w.service.update(HUMAN, BOARD_ID, "done", LoopUpdate(version=1, name="x"))
+        w.service.update(HUMAN, BOARD_ID, loop_id="done", payload=LoopUpdate(version=1, name="x"))
     assert done.value.code == "loop_read_only"
     with pytest.raises(Forbidden):
-        w.service.update(READER, BOARD_ID, LOOP, LoopUpdate(version=1, name="x"))
+        w.service.update(READER, BOARD_ID, loop_id=LOOP, payload=LoopUpdate(version=1, name="x"))
     assert w.store.commits == 0
 
 
 def test_only_a_person_cancels_a_loop_and_only_once(settings: Settings) -> None:
     w = world(settings, loop_row(LOOP))
     with pytest.raises(Forbidden) as agent:
-        w.service.cancel(AGENT, BOARD_ID, LOOP, LoopCancel(version=1))
+        w.service.cancel(AGENT, BOARD_ID, loop_id=LOOP, payload=LoopCancel(version=1))
     assert agent.value.code == "human_action_required"
     with pytest.raises(VersionConflict):
-        w.service.cancel(HUMAN, BOARD_ID, LOOP, LoopCancel(version=3))
-    entry = w.service.cancel(HUMAN, BOARD_ID, LOOP, LoopCancel(version=1, reason="Not needed"))
+        w.service.cancel(HUMAN, BOARD_ID, loop_id=LOOP, payload=LoopCancel(version=3))
+    entry = w.service.cancel(
+        HUMAN, BOARD_ID, loop_id=LOOP, payload=LoopCancel(version=1, reason="Not needed")
+    )
     assert (entry["stage"], entry["cancelled_at"], entry["version"]) == ("cancelled", STAMP, 2)
     assert json.loads(w.state.activity[0].changes_json) == {"reason": "Not needed"}
     with pytest.raises(Conflict) as again:
-        w.service.cancel(HUMAN, BOARD_ID, LOOP, LoopCancel(version=2))
+        w.service.cancel(HUMAN, BOARD_ID, loop_id=LOOP, payload=LoopCancel(version=2))
     assert again.value.message == "This Loop was cancelled"
 
 
 def test_archiving_is_idempotent_and_allowed_for_a_finished_loop(settings: Settings) -> None:
     w = world(settings, loop_row(LOOP, completed_at=STAMP, stage="completed"))
-    entry = w.service.archive(HUMAN, BOARD_ID, LOOP)
+    entry = w.service.archive(HUMAN, BOARD_ID, loop_id=LOOP)
     assert (entry["archived_at"], entry["version"]) == (STAMP, 2)
-    w.service.archive(HUMAN, BOARD_ID, LOOP)
+    w.service.archive(HUMAN, BOARD_ID, loop_id=LOOP)
     assert w.state.loops[LOOP].version == 2
     assert [row.action for row in w.state.activity] == ["loop.archived"]
     with pytest.raises(Forbidden):
-        w.service.archive(READER, BOARD_ID, LOOP)
+        w.service.archive(READER, BOARD_ID, loop_id=LOOP)
 
 
 # --- a human confirms a human-only Ticket ---------------------------------------------------------
@@ -1173,7 +1177,9 @@ def test_a_qa_card_cannot_be_confirmed_like_a_human_ticket(settings: Settings) -
     w = _human_ticket(settings)
     w.state.cards["h"] = w.state.cards["h"].__replace__(kind="qa")
     with pytest.raises(Conflict, match="Review QA"):
-        w.service.confirm_human_ticket(HUMAN, BOARD_ID, LOOP, "h", HumanConfirmation(version=1))
+        w.service.confirm_human_ticket(
+            HUMAN, BOARD_ID, loop_id=LOOP, card_id="h", payload=HumanConfirmation(version=1)
+        )
     assert w.state.cards["h"].completed_at is None
 
 
@@ -1182,7 +1188,11 @@ def test_a_person_confirms_a_human_ticket_and_the_stage_moves_on(settings: Setti
     w.views.items = [readiness_item("h", human=True)]
     w.state.lists["done"] = list_row("done", LOOP, 4000, name="Done")
     card = w.service.confirm_human_ticket(
-        HUMAN, BOARD_ID, LOOP, "h", HumanConfirmation(version=1, note="Done")
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id="h",
+        payload=HumanConfirmation(version=1, note="Done"),
     )
     row = w.state.cards["h"]
     assert row.list_id == "done"
@@ -1206,7 +1216,9 @@ def test_the_right_to_decide_in_the_editor_does_not_let_a_key_confirm(settings: 
     w = _human_ticket(settings.model_copy(update={"editor_decisions": True}))
     key = AGENT.__replace__(scopes=SCOPES | {DECIDE_SCOPE}, credential_id="key-1")
     with pytest.raises(Forbidden) as refused:
-        w.service.confirm_human_ticket(key, BOARD_ID, LOOP, "h", HumanConfirmation(version=1))
+        w.service.confirm_human_ticket(
+            key, BOARD_ID, loop_id=LOOP, card_id="h", payload=HumanConfirmation(version=1)
+        )
     assert refused.value.code == "human_action_required"
     assert w.state.cards["h"].completed_at is None
 
@@ -1215,17 +1227,21 @@ def test_a_confirmation_is_refused_to_an_agent_and_for_the_wrong_ticket(settings
     w = _human_ticket(settings)
     confirm = HumanConfirmation(version=1)
     with pytest.raises(Forbidden) as agent:
-        w.service.confirm_human_ticket(AGENT, BOARD_ID, LOOP, "h", confirm)
+        w.service.confirm_human_ticket(AGENT, BOARD_ID, loop_id=LOOP, card_id="h", payload=confirm)
     assert agent.value.code == "human_action_required"
     with pytest.raises(NotFound, match="Ticket not found"):
-        w.service.confirm_human_ticket(HUMAN, BOARD_ID, LOOP, "o", confirm)
+        w.service.confirm_human_ticket(HUMAN, BOARD_ID, loop_id=LOOP, card_id="o", payload=confirm)
     with pytest.raises(NotFound, match="Ticket not found"):
-        w.service.confirm_human_ticket(HUMAN, BOARD_ID, LOOP, "missing", confirm)
+        w.service.confirm_human_ticket(
+            HUMAN, BOARD_ID, loop_id=LOOP, card_id="missing", payload=confirm
+        )
     with pytest.raises(VersionConflict) as stale:
-        w.service.confirm_human_ticket(HUMAN, BOARD_ID, LOOP, "h", HumanConfirmation(version=4))
+        w.service.confirm_human_ticket(
+            HUMAN, BOARD_ID, loop_id=LOOP, card_id="h", payload=HumanConfirmation(version=4)
+        )
     assert stale.value.message == "Ticket was modified by another actor"
     with pytest.raises(ValidationFailure) as not_human:
-        w.service.confirm_human_ticket(HUMAN, BOARD_ID, LOOP, "a", confirm)
+        w.service.confirm_human_ticket(HUMAN, BOARD_ID, loop_id=LOOP, card_id="a", payload=confirm)
     assert not_human.value.details == {"ticket_id": "a"}
     assert w.state.cards["h"].completed_at is None
 
@@ -1235,10 +1251,12 @@ def test_a_confirmation_needs_the_scope_and_a_known_loop(settings: Settings) -> 
     w.views.items = [readiness_item("h", human=True)]
     confirm = HumanConfirmation(version=1)
     with pytest.raises(Forbidden) as unscoped:
-        w.service.confirm_human_ticket(READER, BOARD_ID, LOOP, "h", confirm)
+        w.service.confirm_human_ticket(READER, BOARD_ID, loop_id=LOOP, card_id="h", payload=confirm)
     assert unscoped.value.details == {"required_scope": "cards:write"}
     with pytest.raises(NotFound):
-        w.service.confirm_human_ticket(HUMAN, BOARD_ID, "loop-missing", "h", confirm)
+        w.service.confirm_human_ticket(
+            HUMAN, BOARD_ID, loop_id="loop-missing", card_id="h", payload=confirm
+        )
     assert w.state.cards["h"].completed_at is None
     assert w.state.activity == []
 
@@ -1247,12 +1265,12 @@ def test_a_confirmation_needs_an_executing_unblocked_writable_loop(settings: Set
     w = _human_ticket(settings, stage="replanning")
     confirm = HumanConfirmation(version=1)
     with pytest.raises(Conflict) as frozen:
-        w.service.confirm_human_ticket(HUMAN, BOARD_ID, LOOP, "h", confirm)
+        w.service.confirm_human_ticket(HUMAN, BOARD_ID, loop_id=LOOP, card_id="h", payload=confirm)
     assert frozen.value.code == "plan_change_required"
     w = _human_ticket(settings)
     w.views.items = [readiness_item("h", ready=False, blockers=(BLOCKER,))]
     with pytest.raises(Conflict) as blocked:
-        w.service.confirm_human_ticket(HUMAN, BOARD_ID, LOOP, "h", confirm)
+        w.service.confirm_human_ticket(HUMAN, BOARD_ID, loop_id=LOOP, card_id="h", payload=confirm)
     assert blocked.value.code == "ticket_blocked"
     assert blocked.value.details == {"blockers": [BLOCKER]}
     # Held up only by another person's task not yet confirmed, it may be confirmed now.
@@ -1261,12 +1279,12 @@ def test_a_confirmation_needs_an_executing_unblocked_writable_loop(settings: Set
             "h", ready=False, blockers=(BLOCKER,), human=True, confirmations=(CONFIRMATION,)
         )
     ]
-    w.service.confirm_human_ticket(HUMAN, BOARD_ID, LOOP, "h", confirm)
+    w.service.confirm_human_ticket(HUMAN, BOARD_ID, loop_id=LOOP, card_id="h", payload=confirm)
     assert w.state.cards["h"].completed_at is not None
     w = _human_ticket(settings)
     w.state.loops[LOOP] = w.state.loops[LOOP].__replace__(archived_at=STAMP)
     with pytest.raises(Conflict) as archived:
-        w.service.confirm_human_ticket(HUMAN, BOARD_ID, LOOP, "h", confirm)
+        w.service.confirm_human_ticket(HUMAN, BOARD_ID, loop_id=LOOP, card_id="h", payload=confirm)
     assert archived.value.code == "loop_read_only"
     assert w.state.cards["h"].completed_at is None
     assert w.state.activity == []
@@ -1301,7 +1319,9 @@ def test_a_confirmation_that_answers_a_question_names_the_keys_and_comments_once
         question_row("q-1", "confirmation", ("card", "h"), at="2026-11-03T09:50:00Z"),
         question_row("q-2", "confirmation", ("card", "h"), key=DESKTOP, at=STAMP),
     ]
-    w.service.confirm_human_ticket(HUMAN, BOARD_ID, LOOP, "h", HumanConfirmation(version=1))
+    w.service.confirm_human_ticket(
+        HUMAN, BOARD_ID, loop_id=LOOP, card_id="h", payload=HumanConfirmation(version=1)
+    )
     row = w.state.activity[-1]
     assert (row.action, row.actor_id) == ("card.human_confirmed", "actor-1")
     assert changes(row) == {
@@ -1328,7 +1348,9 @@ def test_a_confirmation_nobody_asked_for_writes_no_comment(settings: Settings) -
     w.views.items = [readiness_item("h", human=True)]
     # A question about the Ticket's wait is no question about its confirmation.
     w.state.activity.append(question_row("q-1", "wait", ("card", "h"), at=STAMP))
-    w.service.confirm_human_ticket(HUMAN, BOARD_ID, LOOP, "h", HumanConfirmation(version=1))
+    w.service.confirm_human_ticket(
+        HUMAN, BOARD_ID, loop_id=LOOP, card_id="h", payload=HumanConfirmation(version=1)
+    )
     assert changes(w.state.activity[-1]) == {"note": "", "ticket_key": None}
     assert w.state.comments == {}
 
@@ -1368,12 +1390,18 @@ def test_loop_execution_policy_defaults_and_strict_boundaries(settings: Settings
     loop_id = str(fast_default["id"])
     with pytest.raises(Forbidden) as update_refused:
         w.service.update(
-            AGENT, BOARD_ID, loop_id, LoopUpdate(version=1, execution_policy="autopilot")
+            AGENT,
+            BOARD_ID,
+            loop_id=loop_id,
+            payload=LoopUpdate(version=1, execution_policy="autopilot"),
         )
     assert update_refused.value.code == "human_action_required"
 
     updated = w.service.update(
-        HUMAN, BOARD_ID, loop_id, LoopUpdate(version=1, execution_policy="autopilot")
+        HUMAN,
+        BOARD_ID,
+        loop_id=loop_id,
+        payload=LoopUpdate(version=1, execution_policy="autopilot"),
     )
     assert updated["execution_policy"] == "autopilot"
     assert updated["version"] == 2
@@ -1384,10 +1412,13 @@ def test_loop_execution_policy_defaults_and_strict_boundaries(settings: Settings
     assert effective_execution_policy("fasttrack", "autopilot") == "autopilot"
     with pytest.raises(ValidationFailure, match="Strict boards only allow"):
         w.service.update(
-            HUMAN, BOARD_ID, loop_id, LoopUpdate(version=2, execution_policy="analysis_gate")
+            HUMAN,
+            BOARD_ID,
+            loop_id=loop_id,
+            payload=LoopUpdate(version=2, execution_policy="analysis_gate"),
         )
     reverted = w.service.update(
-        HUMAN, BOARD_ID, loop_id, LoopUpdate(version=2, execution_policy="gated")
+        HUMAN, BOARD_ID, loop_id=loop_id, payload=LoopUpdate(version=2, execution_policy="gated")
     )
     assert reverted["execution_policy"] == "gated"
 
@@ -1428,7 +1459,7 @@ def test_confirm_all_ready_human_tickets_confirms_ready_skips_blocked_and_qa(
         ),
     ]
     result = w.service.confirm_all_ready_human_tickets(
-        HUMAN, BOARD_ID, LOOP, BulkHumanConfirmation(note="All done")
+        HUMAN, BOARD_ID, loop_id=LOOP, payload=BulkHumanConfirmation(note="All done")
     )
     parsed = BulkHumanConfirmationOut.model_validate(result)
     assert parsed.confirmed_count == 2
@@ -1445,7 +1476,7 @@ def test_confirm_all_ready_human_tickets_confirms_ready_skips_blocked_and_qa(
     assert any(entry.action == "loop.human_tickets_bulk_confirmed" for entry in w.state.activity)
     # Calling again is idempotent with 0 confirmations.
     before_activity = len(w.state.activity)
-    again = w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, LOOP)
+    again = w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, loop_id=LOOP)
     assert again["confirmed_count"] == 0
     assert len(w.state.activity) == before_activity
 
@@ -1459,7 +1490,7 @@ def test_confirm_all_ready_human_tickets_with_the_ids_shown_confirms_only_those(
     )
     w.views.items = [readiness_item("h", human=True), readiness_item("h2", human=True)]
     result = w.service.confirm_all_ready_human_tickets(
-        HUMAN, BOARD_ID, LOOP, BulkHumanConfirmation(card_ids=["h"])
+        HUMAN, BOARD_ID, loop_id=LOOP, payload=BulkHumanConfirmation(card_ids=["h"])
     )
     parsed = BulkHumanConfirmationOut.model_validate(result)
     assert [item.id for item in parsed.confirmed] == ["h"]
@@ -1470,7 +1501,7 @@ def test_confirm_all_ready_human_tickets_with_the_ids_shown_confirms_only_those(
     for named in (["h", "h2"], ["t-unknown"]):
         with pytest.raises(Conflict) as changed:
             w.service.confirm_all_ready_human_tickets(
-                HUMAN, BOARD_ID, LOOP, BulkHumanConfirmation(card_ids=named)
+                HUMAN, BOARD_ID, loop_id=LOOP, payload=BulkHumanConfirmation(card_ids=named)
             )
         assert changed.value.code == "tickets_changed"
         assert (changed.value.details or {}).get("open") == [
@@ -1494,7 +1525,10 @@ def test_a_bulk_confirmation_with_versions_refuses_a_ticket_not_as_it_was_shown(
     w.views.items = [readiness_item("h", human=True), readiness_item("h2", human=True)]
     with pytest.raises(Conflict) as caught:
         w.service.confirm_all_ready_human_tickets(
-            HUMAN, BOARD_ID, LOOP, BulkHumanConfirmation(card_ids=["h", "h2"], versions=versions)
+            HUMAN,
+            BOARD_ID,
+            loop_id=LOOP,
+            payload=BulkHumanConfirmation(card_ids=["h", "h2"], versions=versions),
         )
     expected_changed = (
         [{"id": "h", "ticket_key": "L-1-P01-001", "title": "Card h", "version": 2}]
@@ -1506,7 +1540,9 @@ def test_a_bulk_confirmation_with_versions_refuses_a_ticket_not_as_it_was_shown(
     assert [w.state.cards[card].completed_at for card in ("h", "h2")] == [None, None]
     assert w.state.activity == []
     as_now = BulkHumanConfirmation(card_ids=["h", "h2"], versions={"h": 2, "h2": 1})
-    confirmed = w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, LOOP, as_now)
+    confirmed = w.service.confirm_all_ready_human_tickets(
+        HUMAN, BOARD_ID, loop_id=LOOP, payload=as_now
+    )
     assert confirmed["confirmed_count"] == 2
 
 
@@ -1515,12 +1551,14 @@ def test_versions_without_the_tickets_they_belong_to_are_refused(settings: Setti
     w.views.items = [readiness_item("h", human=True)]
     with pytest.raises(ValidationFailure) as caught:
         w.service.confirm_all_ready_human_tickets(
-            HUMAN, BOARD_ID, LOOP, BulkHumanConfirmation(versions={"h": 1})
+            HUMAN, BOARD_ID, loop_id=LOOP, payload=BulkHumanConfirmation(versions={"h": 1})
         )
     assert caught.value.details == {"field": "card_ids"}
     assert w.state.cards["h"].completed_at is None
     # A signed-in person who names nothing still confirms every ready Ticket, as before.
-    assert w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, LOOP)["confirmed_count"] == 1
+    assert w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, loop_id=LOOP)[
+        "confirmed_count"
+    ] == 1
 
 
 def test_confirm_all_ready_human_tickets_refuses_agents_archived_boards_and_read_only_loops(
@@ -1529,19 +1567,19 @@ def test_confirm_all_ready_human_tickets_refuses_agents_archived_boards_and_read
     w = _human_ticket(settings)
     w.views.items = [readiness_item("h", human=True)]
     with pytest.raises(Forbidden) as refused:
-        w.service.confirm_all_ready_human_tickets(AGENT, BOARD_ID, LOOP)
+        w.service.confirm_all_ready_human_tickets(AGENT, BOARD_ID, loop_id=LOOP)
     assert refused.value.code == "human_action_required"
     assert w.state.cards["h"].completed_at is None
 
     w.checks.archived = frozenset({BOARD_ID})
     with pytest.raises(Conflict) as archived:
-        w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, LOOP)
+        w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, loop_id=LOOP)
     assert archived.value.code == "board_archived"
 
     w.checks.archived = frozenset()
     w.state.loops[LOOP] = w.state.loops[LOOP].__replace__(completed_at=STAMP)
     with pytest.raises(Conflict) as read_only:
-        w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, LOOP)
+        w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, loop_id=LOOP)
     assert read_only.value.code == "loop_read_only"
 
 
@@ -1551,15 +1589,15 @@ def test_confirm_all_ready_human_tickets_needs_the_scope_a_known_loop_and_an_exe
     w = _human_ticket(settings)
     w.views.items = [readiness_item("h", human=True)]
     with pytest.raises(Forbidden) as unscoped:
-        w.service.confirm_all_ready_human_tickets(READER, BOARD_ID, LOOP)
+        w.service.confirm_all_ready_human_tickets(READER, BOARD_ID, loop_id=LOOP)
     assert unscoped.value.details == {"required_scope": "cards:write"}
     with pytest.raises(NotFound):
-        w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, "loop-missing")
+        w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, loop_id="loop-missing")
 
     w = _human_ticket(settings, stage="replanning")
     w.views.items = [readiness_item("h", human=True)]
     with pytest.raises(Conflict) as frozen:
-        w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, LOOP)
+        w.service.confirm_all_ready_human_tickets(HUMAN, BOARD_ID, loop_id=LOOP)
     assert frozen.value.code == "plan_change_required"
     assert w.state.cards["h"].completed_at is None
     assert w.state.activity == []
@@ -1584,11 +1622,15 @@ def test_fasttrack_key_confirms_human_tickets_only_on_fasttrack_boards_and_never
     # Strict board refuses fasttrack_key for both single and bulk confirmation.
     with pytest.raises(Forbidden) as strict_single:
         w.service.confirm_human_ticket(
-            fasttrack_actor, BOARD_ID, LOOP, "h", HumanConfirmation(version=1)
+            fasttrack_actor,
+            BOARD_ID,
+            loop_id=LOOP,
+            card_id="h",
+            payload=HumanConfirmation(version=1),
         )
     assert strict_single.value.code == "human_action_required"
     with pytest.raises(Forbidden) as strict_bulk:
-        w.service.confirm_all_ready_human_tickets(fasttrack_actor, BOARD_ID, LOOP)
+        w.service.confirm_all_ready_human_tickets(fasttrack_actor, BOARD_ID, loop_id=LOOP)
     assert strict_bulk.value.code == "human_action_required"
 
     # Fasttrack board allows bulk confirmation with honest taken_through + comment,
@@ -1596,24 +1638,26 @@ def test_fasttrack_key_confirms_human_tickets_only_on_fasttrack_boards_and_never
     w.checks.workflow_modes = {BOARD_ID: "fasttrack"}
     # Through the key the bulk names the Tickets the person was shown.
     with pytest.raises(ValidationFailure) as unnamed:
-        w.service.confirm_all_ready_human_tickets(fasttrack_actor, BOARD_ID, LOOP)
+        w.service.confirm_all_ready_human_tickets(fasttrack_actor, BOARD_ID, loop_id=LOOP)
     assert unnamed.value.details == {"field": "card_ids"}
     # ... and the version of each, as it was shown.
     with pytest.raises(ValidationFailure) as unversioned:
         w.service.confirm_all_ready_human_tickets(
-            fasttrack_actor, BOARD_ID, LOOP, BulkHumanConfirmation(card_ids=["h"])
+            fasttrack_actor, BOARD_ID, loop_id=LOOP, payload=BulkHumanConfirmation(card_ids=["h"])
         )
     assert unversioned.value.details == {"field": "versions"}
     assert w.state.cards["h"].completed_at is None
     with pytest.raises(Forbidden) as cancel_refused:
-        w.service.cancel(fasttrack_actor, BOARD_ID, LOOP, LoopCancel(version=1, reason="nope"))
+        w.service.cancel(
+            fasttrack_actor, BOARD_ID, loop_id=LOOP, payload=LoopCancel(version=1, reason="nope")
+        )
     assert cancel_refused.value.code == "human_action_required"
 
     result = w.service.confirm_all_ready_human_tickets(
         fasttrack_actor,
         BOARD_ID,
-        LOOP,
-        BulkHumanConfirmation(card_ids=["h"], versions={"h": 1}),
+        loop_id=LOOP,
+        payload=BulkHumanConfirmation(card_ids=["h"], versions={"h": 1}),
     )
     assert result["confirmed_count"] == 1
     assert changes(w.state.activity[-1])["taken_through"] == {

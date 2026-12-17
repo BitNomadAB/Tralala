@@ -23,7 +23,7 @@ import type { Discussion } from "@/lib/types";
 import { discussion } from "./msw/discussions";
 import { MEMBER } from "./msw/session";
 
-const RUN = discussion().runs?.[0] ?? null;
+const RUN = discussion().runs[0] ?? null;
 
 function thread(extra: Partial<Discussion> = {}): Discussion {
   return discussion(extra);
@@ -180,18 +180,26 @@ describe("the words of the view", () => {
   });
 
   it("builds the discussion's page and the Ticket over the Kanban", () => {
-    expect(discussionPagePath("b", "l", "c", "d")).toBe(
+    expect(discussionPagePath({ boardId: "b", loopId: "l", cardId: "c" }, "d")).toBe(
       "/boards/b/loops/l/tickets/c/discussions/d",
     );
-    expect(ticketOnLoopPath("b", "l", "c")).toBe("/boards/b/loops/l?card=c");
+    expect(ticketOnLoopPath({ boardId: "b", loopId: "l", cardId: "c" })).toBe(
+      "/boards/b/loops/l?card=c",
+    );
   });
 
   it("builds the page of a discussion on the board, and picks the Ticket's page when there is one", () => {
     expect(boardPagePath("b 1")).toBe("/boards/b%201");
     expect(boardDiscussionPath("b", "d 1")).toBe("/boards/b/discussions/d%201");
-    expect(discussionAddress("b", "l", "c", "d")).toBe("/boards/b/loops/l/tickets/c/discussions/d");
-    expect(discussionAddress("b", null, null, "d")).toBe("/boards/b/discussions/d");
-    expect(discussionAddress("b", null, "c", "d")).toBe("/boards/b/discussions/d");
+    expect(discussionAddress({ boardId: "b", loopId: "l", cardId: "c", discussionId: "d" })).toBe(
+      "/boards/b/loops/l/tickets/c/discussions/d",
+    );
+    expect(discussionAddress({ boardId: "b", loopId: null, cardId: null, discussionId: "d" })).toBe(
+      "/boards/b/discussions/d",
+    );
+    expect(discussionAddress({ boardId: "b", loopId: null, cardId: "c", discussionId: "d" })).toBe(
+      "/boards/b/discussions/d",
+    );
   });
 });
 

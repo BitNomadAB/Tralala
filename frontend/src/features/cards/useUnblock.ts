@@ -2,25 +2,32 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAnnounce } from "@/components/ui/useAnnounce";
 import { useToast } from "@/components/ui/useToast";
 import { ApiError, api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
-import type { Card } from "@/lib/types";
+import type { Card, TicketRef } from "@/lib/types";
 import { NEED_DONE, type TicketNeed } from "./unblock";
 
 /** What the toast says when the other Ticket changed after its row was read; it is read again. */
 export const CHANGED_ELSEWHERE = "Someone changed that Ticket. It was read again; try once more.";
 
+/** One step on another Ticket: the Ticket as its row was read, and what it needs. */
+interface UnblockStep {
+  card: Card;
+  need: TicketNeed;
+}
+
 /** The request behind each need, sent with the version of the Ticket as it was read. */
-function send(boardId: string, loopId: string, card: Card, need: TicketNeed): Promise<Card> {
+function send(boardId: string, loopId: string, { card, need }: UnblockStep): Promise<Card> {
+  const ticket: TicketRef = { boardId, loopId, cardId: card.id };
   switch (need) {
     case "restore":
-      return api.restoreCard(boardId, loopId, card.id);
+      return api.restoreCard(ticket);
     case "clear_wait":
-      return api.clearWait(boardId, loopId, card.id, { version: card.version });
+      return api.clearWait(ticket, { version: card.version });
     case "confirm":
-      return api.confirmHumanTicket(boardId, loopId, card.id, { version: card.version, note: "" });
+      return api.confirmHumanTicket(ticket, { version: card.version, note: "" });
     case "complete":
-      return api.updateCard(boardId, loopId, card.id, { version: card.version, completed: true });
+      return api.updateCard(ticket, { version: card.version, completed: true });
   }
 }
 
@@ -57,8 +64,7 @@ export function useUnblock({
   };
 
   const mutation = useMutation({
-    mutationFn: ({ card, need }: { card: Card; need: TicketNeed }) =>
-      send(boardId, loopId, card, need),
+    mutationFn: (step: UnblockStep) => send(boardId, loopId, step),
     onSuccess: (_updated, { need }) => {
       announce(NEED_DONE[need]);
       readAgain();
@@ -69,7 +75,7 @@ export function useUnblock({
       } else {
         toast.push({
           title: "Change rejected",
-          description: describeError(error, undefined),
+          description: apiErrorDescription(error),
           variant: "error",
         });
       }

@@ -73,7 +73,7 @@ export function EditPermissionsDialog(props: EditProps) {
 
 function Permissions({ credential, onClose, onUpdated, onReload }: EditProps) {
   const toast = useToast();
-  const keys = useCredentials(true);
+  const keys = useCredentials("all");
   const [selected, setSelected] = useState(credential.scopes);
   const [confirmed, setConfirmed] = useState(false);
   const choices = credential.editable_scopes ?? [];

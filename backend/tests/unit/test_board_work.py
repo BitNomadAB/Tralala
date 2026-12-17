@@ -66,7 +66,7 @@ def key(actor_id: str = "key-claude") -> ActorContext:
 
 def test_a_call_records_the_time_for_the_key_and_the_board() -> None:
     state, clock = registry(), Clock()
-    assert service(state, clock).record("key-claude", PROJECT) is True
+    assert service(state, clock).record(actor_id="key-claude", board_id=PROJECT) is True
     stored = state.board_work[("key-claude", PROJECT)]
     assert stored.worked_at == "2026-12-02T09:00:00Z"
 
@@ -74,23 +74,23 @@ def test_a_call_records_the_time_for_the_key_and_the_board() -> None:
 def test_the_same_pair_is_written_at_most_once_a_minute() -> None:
     state, clock = registry(), Clock()
     work = service(state, clock)
-    assert work.record("key-claude", PROJECT) is True
+    assert work.record(actor_id="key-claude", board_id=PROJECT) is True
     clock.advance(seconds=59)
-    assert work.record("key-claude", PROJECT) is False
+    assert work.record(actor_id="key-claude", board_id=PROJECT) is False
     assert state.board_work[("key-claude", PROJECT)].worked_at == "2026-12-02T09:00:00Z"
     # Another board, or another key, has a minute of its own.
-    assert work.record("key-claude", OTHER) is True
-    assert work.record("key-codex", PROJECT) is True
+    assert work.record(actor_id="key-claude", board_id=OTHER) is True
+    assert work.record(actor_id="key-codex", board_id=PROJECT) is True
     clock.advance(seconds=1)
-    assert work.record("key-claude", PROJECT) is True
+    assert work.record(actor_id="key-claude", board_id=PROJECT) is True
     assert state.board_work[("key-claude", PROJECT)].worked_at == "2026-12-02T09:01:00Z"
 
 
 def test_the_global_board_and_an_unknown_board_are_never_recorded() -> None:
     state, clock = registry(), Clock()
     work = service(state, clock)
-    assert work.record("key-claude", GLOBAL) is False
-    assert work.record("key-claude", "not-a-board") is False
+    assert work.record(actor_id="key-claude", board_id=GLOBAL) is False
+    assert work.record(actor_id="key-claude", board_id="not-a-board") is False
     assert state.board_work == {}
 
 
@@ -99,8 +99,8 @@ def test_a_board_id_spelled_otherwise_is_recorded_under_the_stored_id() -> None:
     docs = "4a1b2c3d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
     state.boards[docs] = board_row(docs, name="Docs")
     work = service(state, clock)
-    assert work.record("key-claude", docs.upper()) is True
-    assert work.record("key-claude", docs) is False
+    assert work.record(actor_id="key-claude", board_id=docs.upper()) is True
+    assert work.record(actor_id="key-claude", board_id=docs) is False
     assert set(state.board_work) == {("key-claude", docs)}
 
 
@@ -108,14 +108,14 @@ def test_a_failed_write_raises_and_gives_its_minute_back() -> None:
     state, clock = registry(), Clock()
     work = service(state, clock)
     with pytest.raises(ConstraintError):
-        work.record("key-unknown", PROJECT)
+        work.record(actor_id="key-unknown", board_id=PROJECT)
     state.actors["key-unknown"] = actor_row("key-unknown", type_="agent", name="Late")
-    assert work.record("key-unknown", PROJECT) is True
+    assert work.record(actor_id="key-unknown", board_id=PROJECT) is True
 
 
 def test_deleting_a_board_removes_who_worked_with_it() -> None:
     state, clock = registry(), Clock()
-    service(state, clock).record("key-claude", PROJECT)
+    service(state, clock).record(actor_id="key-claude", board_id=PROJECT)
     with FakeRegistryUnitOfWork(state).writer() as repos:
         repos.boards.delete(PROJECT)
     assert state.board_work == {}
@@ -127,9 +127,9 @@ def test_deleting_a_board_removes_who_worked_with_it() -> None:
 def test_the_window_answers_recent_keys_and_leaves_older_ones_out() -> None:
     state, clock = registry(), Clock()
     work = service(state, clock)
-    work.record("key-codex", PROJECT)
+    work.record(actor_id="key-codex", board_id=PROJECT)
     clock.advance(days=10)
-    work.record("key-claude", PROJECT)
+    work.record(actor_id="key-claude", board_id=PROJECT)
     clock.advance(days=5)
     # Codex worked 15 days ago, outside the 14-day window; Claude 5 days ago.
     assert work.workers(PROJECT) == [
@@ -141,7 +141,7 @@ def test_the_window_answers_recent_keys_and_leaves_older_ones_out() -> None:
 
 def test_the_window_is_a_setting() -> None:
     state, clock = registry(), Clock()
-    service(state, clock).record("key-codex", PROJECT)
+    service(state, clock).record(actor_id="key-codex", board_id=PROJECT)
     clock.advance(days=3)
     assert service(state, clock, window_days=2).workers(PROJECT) == []
     assert [row["name"] for row in service(state, clock, window_days=3).workers(PROJECT)] == [
@@ -151,7 +151,7 @@ def test_the_window_is_a_setting() -> None:
 
 def test_a_disabled_key_no_longer_counts() -> None:
     state, clock = registry(), Clock()
-    service(state, clock).record("key-codex", PROJECT)
+    service(state, clock).record(actor_id="key-codex", board_id=PROJECT)
     state.actors["key-codex"] = state.actors["key-codex"].__replace__(
         disabled_at="2026-12-02T10:00:00Z"
     )
@@ -161,10 +161,10 @@ def test_a_disabled_key_no_longer_counts() -> None:
 def test_recent_answers_every_board_with_its_keys() -> None:
     state, clock = registry(), Clock()
     work = service(state, clock)
-    work.record("key-codex", PROJECT)
+    work.record(actor_id="key-codex", board_id=PROJECT)
     clock.advance(minutes=5)
-    work.record("key-claude", PROJECT)
-    work.record("key-claude", OTHER)
+    work.record(actor_id="key-claude", board_id=PROJECT)
+    work.record(actor_id="key-claude", board_id=OTHER)
     found = work.recent()
     assert sorted(found) == sorted([PROJECT, OTHER])
     assert [row["name"] for row in found[PROJECT]] == ["Claude", "Codex"]
@@ -229,11 +229,11 @@ def test_active_keys_on_a_project_board_excludes_other_boards_disabled_and_users
         "key-disabled", type_="agent", name="Retired", disabled_at="2026-12-01T00:00:00Z"
     )
     work = service(state, clock)
-    work.record("key-claude", PROJECT)
+    work.record(actor_id="key-claude", board_id=PROJECT)
     clock.advance(minutes=2)
-    work.record("key-codex", OTHER)
-    work.record("key-disabled", PROJECT)
-    work.record("user-1", PROJECT)
+    work.record(actor_id="key-codex", board_id=OTHER)
+    work.record(actor_id="key-disabled", board_id=PROJECT)
+    work.record(actor_id="user-1", board_id=PROJECT)
     assert work.active_keys(PROJECT) == [
         {"id": "key-claude", "name": "Claude", "last_active_at": "2026-12-02T09:00:00Z"}
     ]
@@ -242,11 +242,11 @@ def test_active_keys_on_a_project_board_excludes_other_boards_disabled_and_users
 def test_active_keys_on_the_global_board_only_returns_keys_from_readable_boards() -> None:
     state, clock = registry(), Clock()
     work = service(state, clock)
-    work.record("key-claude", PROJECT)
+    work.record(actor_id="key-claude", board_id=PROJECT)
     clock.advance(minutes=5)
-    work.record("key-codex", OTHER)
+    work.record(actor_id="key-codex", board_id=OTHER)
     clock.advance(minutes=5)
-    work.record("key-claude", OTHER)
+    work.record(actor_id="key-claude", board_id=OTHER)
     assert work.active_keys(GLOBAL, readable_board_ids=[]) == []
     assert work.active_keys(GLOBAL, readable_board_ids=[PROJECT]) == [
         {"id": "key-claude", "name": "Claude", "last_active_at": "2026-12-02T09:00:00Z"}

@@ -141,7 +141,7 @@ def _record(
     arguments = {field: names.get(field, field) for field in fields}
     payload = validated(PocDecisionCreate, fields, arguments)
     try:
-        recorded = services.poc_decisions.record(actor, board_id, loop_id, payload)
+        recorded = services.poc_decisions.record(actor, board_id, loop_id=loop_id, payload=payload)
     except PocDecisionRefusal as refusal:
         raise refusal_for(refusal, names) from None
     deduplicated = recorded["deduplicated"]
@@ -266,7 +266,7 @@ def list_poc_decisions(
             details={"argument": "status", "choices": list(POC_STATUSES)},
         )
     found = services.poc_decisions.list(
-        actor, board_id, loop_id, card_id=_card_id(args), status=status
+        actor, board_id, loop_id=loop_id, card_id=_card_id(args), status=status
     )
     include_details = args.get("include_details") is True
     items = [listed_item(entry, include_details=include_details) for entry in found["items"]]

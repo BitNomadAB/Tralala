@@ -9,8 +9,8 @@ import { HeldButton } from "@/components/ui/held-button";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { useToast } from "@/components/ui/useToast";
 import { answered } from "@/lib/answered";
-import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { api, type BoardTemplateInput } from "@/lib/api";
+import { apiErrorDescription, describeError } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
 import type { BoardTemplate } from "@/lib/types";
 import { EditorFrame, EditorPending } from "./EditorFrame";
@@ -56,7 +56,7 @@ export function TemplateEditorPage() {
 
   const saveMutation = useMutation({
     mutationFn: () => {
-      const payload = {
+      const payload: BoardTemplateInput = {
         name: name.trim(),
         description,
         lists: lists.map((entry) => entry.trim()).filter(Boolean),
@@ -75,7 +75,7 @@ export function TemplateEditorPage() {
     onError: (error) => {
       toast.push({
         title: "Could not save template",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -92,7 +92,7 @@ export function TemplateEditorPage() {
     onError: (error) => {
       toast.push({
         title: "Could not delete template",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

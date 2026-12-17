@@ -38,7 +38,7 @@ def get_loop_agents(
     request: Request,
 ) -> dict[str, object]:
     ctx.actor.require("loops:read")
-    stored = ctx.services.loop_agents.get(board_id, loop_id)
+    stored = ctx.services.loop_agents.get(board_id, loop_id=loop_id)
     return ok(request, _agent_preferences(loop_id, stored))
 
 
@@ -59,7 +59,9 @@ def set_loop_agents(
         assignments["roadmap"] = payload.roadmap_agent_id
     if "qa_agent_id" in payload.model_fields_set:
         assignments["qa"] = payload.qa_agent_id
-    stored = ctx.services.loop_agents.set(ctx.actor, board_id, loop_id, assignments)
+    stored = ctx.services.loop_agents.set(
+        ctx.actor, board_id, loop_id=loop_id, assignments=assignments
+    )
     return ok(request, _agent_preferences(loop_id, stored))
 
 
@@ -77,7 +79,7 @@ def start_generation(
     key: Annotated[str | None, Depends(idempotency_key)] = None,
 ) -> dict[str, object]:
     run, replayed = ctx.services.loop_generation.start(
-        ctx.actor, board_id, loop_id, payload, idempotency_key=key
+        ctx.actor, board_id, loop_id=loop_id, request=payload, idempotency_key=key
     )
     if replayed:
         request.state.replayed = True
@@ -97,7 +99,7 @@ def list_generation_runs(
 ) -> dict[str, object]:
     ctx.actor.require("loops:read")
     return ok(
-        request, ctx.services.loop_generation.list_runs(board_id, loop_id, limit=limit)
+        request, ctx.services.loop_generation.list_runs(board_id, loop_id=loop_id, limit=limit)
     )
 
 
@@ -113,7 +115,7 @@ def get_generation_run(
     request: Request,
 ) -> dict[str, object]:
     ctx.actor.require("loops:read")
-    return ok(request, ctx.services.loop_generation.get(board_id, loop_id, run_id))
+    return ok(request, ctx.services.loop_generation.get(board_id, loop_id=loop_id, run_id=run_id))
 
 
 @router.post(
@@ -128,7 +130,8 @@ def cancel_generation_run(
     request: Request,
 ) -> dict[str, object]:
     return ok(
-        request, ctx.services.loop_generation.cancel(ctx.actor, board_id, loop_id, run_id)
+        request,
+        ctx.services.loop_generation.cancel(ctx.actor, board_id, loop_id=loop_id, run_id=run_id),
     )
 
 
@@ -144,7 +147,9 @@ def retry_generation_run(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    run, replayed = ctx.services.loop_generation.retry(ctx.actor, board_id, loop_id, run_id)
+    run, replayed = ctx.services.loop_generation.retry(
+        ctx.actor, board_id, loop_id=loop_id, run_id=run_id
+    )
     if replayed:
         request.state.replayed = True
     return ok(request, run)

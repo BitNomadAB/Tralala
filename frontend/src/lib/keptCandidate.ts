@@ -1,11 +1,8 @@
 import type { GenerationRun } from "@/lib/types";
+import { isRecord } from "./json";
 
 /** The error code of a run whose answer arrived after the documents it read had changed. */
 export const INPUT_CHANGED = "generation_input_changed";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /**
  * The result a run kept instead of promoting.

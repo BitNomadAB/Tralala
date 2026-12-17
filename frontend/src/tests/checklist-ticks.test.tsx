@@ -6,8 +6,9 @@ import { describe, expect, it } from "vitest";
 import { CardChecklists } from "@/features/cards/CardChecklists";
 import { useCardChecklists } from "@/features/cards/useCardChecklists";
 import { api } from "@/lib/api";
+import { isRecord } from "@/lib/json";
 import { keys } from "@/lib/queries";
-import { CARD_ID, CARD_PATH, isRecord, ticketCard } from "./msw/cards";
+import { CARD_ID, CARD_PATH, ticketCard } from "./msw/cards";
 import { apiPath, ok } from "./msw/envelope";
 import { BOARD_ID, LOOP_ID } from "./msw/loops";
 import { server } from "./msw/server";
@@ -20,7 +21,7 @@ function Checklists() {
   const queryClient = useQueryClient();
   const card = useQuery({
     queryKey: CARD_KEY,
-    queryFn: () => api.getCard(BOARD_ID, LOOP_ID, CARD_ID),
+    queryFn: () => api.getCard({ boardId: BOARD_ID, loopId: LOOP_ID, cardId: CARD_ID }),
   });
   const refresh = () => void queryClient.invalidateQueries({ queryKey: CARD_KEY });
   const lists = useCardChecklists({
@@ -98,7 +99,7 @@ function renderChecklists() {
         state.ticks.push({ completed, answer: resolve });
       });
       if (typeof completed === "boolean") state.completed = completed;
-      const item = card().checklists?.[0]?.items[0];
+      const item = card().checklists[0]?.items[0];
       return ok(item);
     }),
   );

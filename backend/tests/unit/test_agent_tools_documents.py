@@ -287,12 +287,12 @@ def test_read_loop_gives_the_stop_list_and_the_poc_decision_counts(settings: Set
         actor_name="Ada",
         scopes=frozenset({"loops:read", "loops:write", "cards:read", "cards:write"}),
     )
-    world.loop_stops.write(person, BOARD_ID, LOOP, ["Deleting data", "Money"])
+    world.loop_stops.write(person, BOARD_ID, loop_id=LOOP, lines=["Deleting data", "Money"])
     world.poc_decisions.record(
         person,
         BOARD_ID,
-        LOOP,
-        PocDecisionCreate(
+        loop_id=LOOP,
+        payload=PocDecisionCreate(
             kind="missing",
             title="No mail account",
             missing="An account for the mail service.",
@@ -324,7 +324,12 @@ def test_read_loop_gives_the_work_instruction_a_person_chose_or_the_default(
         scopes=frozenset({"loops:read", "loops:write"}),
     )
     world.loop_work_instruction.write(
-        person, BOARD_ID, LOOP, "custom", name="Merge", text="Merge to main when the gates pass."
+        person,
+        BOARD_ID,
+        loop_id=LOOP,
+        mode="custom",
+        name="Merge",
+        text="Merge to main when the gates pass.",
     )
     assert read_loop(world, READER, ask())["work_instruction"] == {
         "mode": "custom",

@@ -7,8 +7,10 @@ import { WhenAnswered } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { decidedByText } from "@/features/history/askedThrough";
 import { api } from "@/lib/api";
+import { onChoice } from "@/lib/choice";
 import { describeError } from "@/lib/describeError";
 import { keys, useLoopDocuments, useQaCycle } from "@/lib/queries";
+import type { QaStatus } from "@/lib/types";
 import { ClosingShape } from "./ClosingShape";
 import { ExternalQaFields } from "./ExternalQaFields";
 import { FasttrackCloseSection } from "./FasttrackCloseSection";
@@ -20,7 +22,9 @@ import { UnplannedWarning } from "./Unplanned";
 import { useClosingFacts } from "./useClosingFacts";
 import { useUnfinishedChoice } from "./useUnfinishedChoice";
 
-type QaStatus = "not_tested" | "tested_with_issues" | "passed";
+/** The QA a person chooses in the dialog; Fasttrack's close is its own button. */
+type ChosenQaStatus = Exclude<QaStatus, "fasttrack_verified">;
+const QA_CHOICES: readonly ChosenQaStatus[] = ["not_tested", "tested_with_issues", "passed"];
 
 /**
  * The dialog that completes a Loop: for a Loop without a plan the one decision that closes it
@@ -48,7 +52,7 @@ function PlannedCompletionDialog({
 }: CompletionDialogProps) {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [qaStatus, setQaStatus] = useState<QaStatus>("not_tested");
+  const [qaStatus, setQaStatus] = useState<ChosenQaStatus>("not_tested");
   const [scope, setScope] = useState("");
   const [results, setResults] = useState("");
   const [note, setNote] = useState("");
@@ -91,7 +95,7 @@ function PlannedCompletionDialog({
   };
 
   const accept = useMutation({
-    mutationFn: (override?: "fasttrack_verified" | "not_tested") => {
+    mutationFn: (override?: Extract<QaStatus, "fasttrack_verified" | "not_tested">) => {
       const effectiveStatus = override ?? qaStatus;
       return api.acceptImplementation(boardId, loop.id, {
         version: loop.version,
@@ -215,7 +219,7 @@ function PlannedCompletionDialog({
                         <Select
                           aria-label="QA status"
                           value={reviewing && !external ? "not_tested" : qaStatus}
-                          onChange={(event) => setQaStatus(event.target.value as QaStatus)}
+                          onChange={onChoice(QA_CHOICES, setQaStatus)}
                           disabled={!isHuman}
                         >
                           <option value="not_tested">

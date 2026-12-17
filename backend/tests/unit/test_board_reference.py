@@ -181,7 +181,7 @@ def test_a_person_approves_the_open_proposal_and_it_becomes_current() -> None:
     w = world()
     w.service.write(ADA, BOARD_ID, "Old.")
     proposal = w.service.write(WORKER, BOARD_ID, "New.")["written"]
-    approved = w.service.approve(ADA, BOARD_ID, proposal["id"])
+    approved = w.service.approve(ADA, BOARD_ID, revision_id=proposal["id"])
     assert approved["current"] is not None
     assert approved["current"]["id"] == proposal["id"]
     assert approved["current"]["decided_by_name"] == "Ada"
@@ -194,7 +194,7 @@ def test_a_person_rejects_the_open_proposal_and_the_current_text_stays() -> None
     w = world()
     current = w.service.write(ADA, BOARD_ID, "Old.")["written"]
     proposal = w.service.write(WORKER, BOARD_ID, "New.")["written"]
-    rejected = w.service.reject(ADA, BOARD_ID, proposal["id"])
+    rejected = w.service.reject(ADA, BOARD_ID, revision_id=proposal["id"])
     assert rejected["current"] is not None and rejected["current"]["id"] == current["id"]
     assert rejected["pending"] is None
     assert statuses(w) == [(1, "current"), (2, "rejected")]
@@ -210,7 +210,7 @@ def test_approve_and_reject_refuse_every_key_as_human_action_required(key: Actor
     proposal = w.service.write(WORKER, BOARD_ID, "New.")["written"]
     for decide in (w.service.approve, w.service.reject):
         with pytest.raises(Forbidden) as refused:
-            decide(key, BOARD_ID, proposal["id"])
+            decide(key, BOARD_ID, revision_id=proposal["id"])
         assert refused.value.code == "human_action_required"
     assert statuses(w) == [(1, "proposed")]
 
@@ -221,7 +221,7 @@ def test_approving_a_proposal_that_was_replaced_is_refused() -> None:
     w.service.write(WORKER, BOARD_ID, "Second idea.")
     for decide in (w.service.approve, w.service.reject):
         with pytest.raises(Conflict) as closed:
-            decide(ADA, BOARD_ID, first["id"])
+            decide(ADA, BOARD_ID, revision_id=first["id"])
         assert closed.value.code == PROPOSAL_CLOSED
         assert closed.value.status_code == 409
 
@@ -241,7 +241,7 @@ def test_approving_a_proposal_after_a_persons_edit_is_refused_as_reference_chang
     proposal = w.service.write(WORKER, BOARD_ID, "New from a key.")["written"]
     edited = w.service.write(ADA, BOARD_ID, "A person's newer text.", first["id"])["written"]
     with pytest.raises(Conflict) as changed:
-        w.service.approve(ADA, BOARD_ID, proposal["id"])
+        w.service.approve(ADA, BOARD_ID, revision_id=proposal["id"])
     assert changed.value.status_code == 409
     assert changed.value.code == REFERENCE_CHANGED
     assert changed.value.details == {
@@ -251,7 +251,7 @@ def test_approving_a_proposal_after_a_persons_edit_is_refused_as_reference_chang
     }
     # Nothing moved: the person's text stays current and the proposal stays open to reject.
     assert statuses(w) == [(1, "superseded"), (2, "proposed"), (3, "current")]
-    rejected = w.service.reject(ADA, BOARD_ID, proposal["id"])
+    rejected = w.service.reject(ADA, BOARD_ID, revision_id=proposal["id"])
     assert rejected["current"] is not None and rejected["current"]["id"] == edited["id"]
 
 
@@ -260,7 +260,7 @@ def test_a_proposal_written_over_no_material_is_refused_once_a_person_wrote_some
     proposal = w.service.write(WORKER, BOARD_ID, "New from a key.")["written"]
     w.service.write(ADA, BOARD_ID, "A person's text.")
     with pytest.raises(Conflict) as changed:
-        w.service.approve(ADA, BOARD_ID, proposal["id"])
+        w.service.approve(ADA, BOARD_ID, revision_id=proposal["id"])
     assert changed.value.code == REFERENCE_CHANGED
 
 
@@ -272,7 +272,7 @@ def test_an_unchanged_base_still_approves() -> None:
     current = w.service.read(ADA, BOARD_ID)["current"]
     assert current is not None
     w.service.write(ADA, BOARD_ID, "Old.", current["id"])
-    approved = w.service.approve(ADA, BOARD_ID, proposal["id"])
+    approved = w.service.approve(ADA, BOARD_ID, revision_id=proposal["id"])
     assert approved["current"] is not None and approved["current"]["id"] == proposal["id"]
 
 
@@ -282,7 +282,7 @@ def test_a_proposal_stored_before_its_base_was_recorded_approves_as_before() -> 
     proposal = w.service.write(WORKER, BOARD_ID, "New.")["written"]
     # As a row written before revision 0033: no base, written after the current text.
     w.state.reference[1] = w.state.reference[1].__replace__(base_revision_id=None)
-    approved = w.service.approve(ADA, BOARD_ID, proposal["id"])
+    approved = w.service.approve(ADA, BOARD_ID, revision_id=proposal["id"])
     assert approved["current"] is not None and approved["current"]["id"] == proposal["id"]
 
 
@@ -290,19 +290,19 @@ def test_a_decided_proposal_cannot_be_decided_again_and_a_current_text_is_no_pro
     w = world()
     current = w.service.write(ADA, BOARD_ID, "Old.")["written"]
     proposal = w.service.write(WORKER, BOARD_ID, "New.")["written"]
-    w.service.reject(ADA, BOARD_ID, proposal["id"])
+    w.service.reject(ADA, BOARD_ID, revision_id=proposal["id"])
     with pytest.raises(Conflict):
-        w.service.approve(ADA, BOARD_ID, proposal["id"])
+        w.service.approve(ADA, BOARD_ID, revision_id=proposal["id"])
     with pytest.raises(Conflict):
-        w.service.approve(ADA, BOARD_ID, current["id"])
+        w.service.approve(ADA, BOARD_ID, revision_id=current["id"])
     with pytest.raises(NotFound):
-        w.service.approve(ADA, BOARD_ID, "no-such-revision")
+        w.service.approve(ADA, BOARD_ID, revision_id="no-such-revision")
 
 
 def test_approving_writes_an_activity_entry_naming_the_person() -> None:
     w = world()
     proposal = w.service.write(WORKER, BOARD_ID, "New.")["written"]
-    w.service.approve(ADA, BOARD_ID, proposal["id"])
+    w.service.approve(ADA, BOARD_ID, revision_id=proposal["id"])
     entry = w.state.activity[-1]
     assert entry.action == "board.reference_approved"
     assert entry.actor_id == "actor-ada" and entry.actor_type == "user"

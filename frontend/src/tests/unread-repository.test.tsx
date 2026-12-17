@@ -3,14 +3,14 @@ import { describe, expect, it } from "vitest";
 import { RunPhases } from "@/features/loops/RunPhases";
 import { describeRunRepositories } from "@/lib/loopRuns";
 import { traceStages } from "@/lib/runTrace";
-import type { GenerationRunRepository, RunTraceStep } from "@/lib/types";
+import type { GenerationRunRepository, PlainTraceStep, RunTraceStep } from "@/lib/types";
 import { generationRun } from "./msw/loops";
 
 const AT = "2026-11-03T10:00:00Z";
 const CANNOT_SEE = "The key cannot see BitNomad: give it read access to the repository's contents";
 
-function step(stage: RunTraceStep["stage"], text: string, kind: RunTraceStep["kind"] = "step") {
-  return { stage, kind, text, at: AT } satisfies RunTraceStep;
+function step(stage: RunTraceStep["stage"], text: string, kind: PlainTraceStep["kind"] = "step") {
+  return { stage, kind, text, at: AT } satisfies PlainTraceStep;
 }
 
 const HIDDEN: GenerationRunRepository = {

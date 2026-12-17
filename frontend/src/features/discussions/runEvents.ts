@@ -72,7 +72,7 @@ export function runFailures(events: readonly DiscussionEvent[]): RunFailure[] {
 
 /** The newest run: the one under way, or else the last one the thread had. */
 export function latestRun(discussion: Discussion): DiscussionRun | null {
-  return discussion.active_run ?? discussion.runs?.[0] ?? null;
+  return discussion.active_run ?? discussion.runs[0] ?? null;
 }
 
 export interface RunView {

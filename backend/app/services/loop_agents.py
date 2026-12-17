@@ -43,7 +43,7 @@ class LoopAgentService:
         self._clock = clock
         self._new_id = new_id
 
-    def get(self, board_id: str, loop_id: str) -> dict[str, str | None]:
+    def get(self, board_id: str, *, loop_id: str) -> dict[str, str | None]:
         with self.store.reader(board_id) as repos:
             _require_loop(repos, loop_id)
             return _read(repos, loop_id)
@@ -52,6 +52,7 @@ class LoopAgentService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         assignments: Mapping[str, str | None],
     ) -> dict[str, str | None]:
@@ -86,7 +87,7 @@ class LoopAgentService:
             )
             return _read(repos, loop_id)
 
-    def resolve(self, board_id: str, loop_id: str, purpose: str) -> str | None:
+    def resolve(self, board_id: str, *, loop_id: str, purpose: str) -> str | None:
         """The stored agent for one purpose, or ``None`` when the Loop has no preference."""
         with self.store.reader(board_id) as repos:
             return repos.loop_agents.agent_for(loop_id, purpose)

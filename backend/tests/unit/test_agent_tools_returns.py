@@ -113,7 +113,9 @@ def returns_world(settings: Settings) -> ReturnsWorld:
 
 def send_back(world: ReturnsWorld, card_id: str) -> None:
     version = world.state.cards[card_id].version
-    world.returns.return_ticket(PERSON, BOARD_ID, LOOP, card_id, version=version, reason=REASON)
+    world.returns.return_ticket(
+        PERSON, BOARD_ID, loop_id=LOOP, card_id=card_id, version=version, reason=REASON
+    )
 
 
 def _is_list(value: object) -> TypeIs[list[object]]:
@@ -141,9 +143,9 @@ def test_read_ticket_holds_the_reason_the_person_and_the_time_until_completion(
     settings: Settings,
 ) -> None:
     world = returns_world(settings)
-    assert ticket_returned(world.card.get(BOARD_ID, LOOP, "a")) is None
+    assert ticket_returned(world.card.get(BOARD_ID, loop_id=LOOP, card_id="a")) is None
     send_back(world, "a")
-    entry = world.card.get(BOARD_ID, LOOP, "a")
+    entry = world.card.get(BOARD_ID, loop_id=LOOP, card_id="a")
     assert entry["returned"] == {"reason": REASON, "actor_name": "Ada", "created_at": STAMP}
     assert ticket_returned(entry) == {
         "reason": REASON,
@@ -153,11 +155,11 @@ def test_read_ticket_holds_the_reason_the_person_and_the_time_until_completion(
     world.card.update(
         PERSON,
         BOARD_ID,
-        LOOP,
-        "a",
-        CardUpdate(version=entry["version"], completed=True),
+        loop_id=LOOP,
+        card_id="a",
+        payload=CardUpdate(version=entry["version"], completed=True),
     )
-    done = world.card.get(BOARD_ID, LOOP, "a")
+    done = world.card.get(BOARD_ID, loop_id=LOOP, card_id="a")
     assert done["returned"] is None
     assert ticket_returned(done) is None
     assert "returned" in tool_catalog()["read_ticket"].description
@@ -166,7 +168,7 @@ def test_read_ticket_holds_the_reason_the_person_and_the_time_until_completion(
 def test_a_returned_ticket_without_a_wait_is_ready(settings: Settings) -> None:
     world = returns_world(settings)
     send_back(world, "a")
-    entry = world.card.get(BOARD_ID, LOOP, "a")
+    entry = world.card.get(BOARD_ID, loop_id=LOOP, card_id="a")
     assert (entry["completed_at"], entry["waiting_for"]) == (None, "nothing")
     assert entry["state"] == "ready"
     assert entry["needs_person"] is False

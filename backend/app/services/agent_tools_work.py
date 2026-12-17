@@ -128,10 +128,12 @@ def set_ticket_wait(services: WaitSetting, actor: ActorContext, args: ToolArgume
     board_id = required_text(args, "board_id")
     card_id = required_text(args, "card_id")
     for attempt in range(2):
-        loop_id, card = services.card.locate(board_id, card_id)
+        loop_id, card = services.card.locate(board_id, card_id=card_id)
         payload = _payload(card["version"], args)
         try:
-            written = services.ticket_work.set_wait(actor, board_id, loop_id, card_id, payload)
+            written = services.ticket_work.set_wait(
+                actor, board_id, loop_id=loop_id, card_id=card_id, payload=payload
+            )
         except VersionConflict:
             if attempt:
                 raise

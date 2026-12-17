@@ -79,20 +79,6 @@ export interface PocDecisionList {
   counts: PocCounts;
 }
 
-/** What `POST .../poc-decisions` records; a person may record one too. */
-export interface PocDecisionPayload {
-  kind: PocKind;
-  card_id?: string | undefined;
-  title: string;
-  chosen: string;
-  reason: string;
-  alternative?: string | undefined;
-  change_path: string;
-  missing?: string | undefined;
-  builds_on?: string | undefined;
-  details?: string | undefined;
-}
-
 /** A person's answer: OK, or feedback of 1 to 2,000 characters. */
 export type PocAnswer = { answer: "ok" } | { answer: "feedback"; feedback: string };
 

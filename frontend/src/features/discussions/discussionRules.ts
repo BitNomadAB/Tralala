@@ -3,8 +3,12 @@ import { loopPagePath, ticketPagePath } from "@/features/cards/ticketRules";
 import type {
   Discussion,
   DiscussionPosition,
+  DiscussionRef,
   DiscussionReplyAuthor,
+  DiscussionReviewDecision,
+  DiscussionRunAction,
   DiscussionSynthesis,
+  TicketRef,
 } from "@/lib/types";
 import { CLOSED_BY_SILENCE, isPrivate } from "./privateThreadRules";
 
@@ -204,13 +208,8 @@ export function noAgentsLine(facts: ReplyFacts): string {
 }
 
 /** The discussion as a page of its Ticket, where "Open as page" and "Copy link" go. */
-export function discussionPagePath(
-  boardId: string,
-  loopId: string,
-  cardId: string,
-  discussionId: string,
-): string {
-  return `${ticketPagePath(boardId, loopId, cardId)}/discussions/${encodeURIComponent(discussionId)}`;
+export function discussionPagePath(ticket: TicketRef, discussionId: string): string {
+  return `${ticketPagePath(ticket)}/discussions/${encodeURIComponent(discussionId)}`;
 }
 
 /** The board's page, where a discussion on the board goes back to. */
@@ -223,37 +222,40 @@ export function boardDiscussionPath(boardId: string, discussionId: string): stri
   return `${boardPagePath(boardId)}/discussions/${encodeURIComponent(discussionId)}`;
 }
 
+/** A discussion on its board, with its Ticket's Loop and Ticket when it has them. */
+export interface DiscussionPlace extends DiscussionRef {
+  readonly loopId: string | null;
+  readonly cardId: string | null;
+}
+
 /**
  * Where a discussion is a page: of its Ticket when it has one in a Loop, else of the board. This
  * is the address "Open as page", "Copy link" and a row of a list lead to.
  */
-export function discussionAddress(
-  boardId: string,
-  loopId: string | null,
-  cardId: string | null,
-  discussionId: string,
-): string {
+export function discussionAddress({
+  boardId,
+  loopId,
+  cardId,
+  discussionId,
+}: DiscussionPlace): string {
   return loopId && cardId
-    ? discussionPagePath(boardId, loopId, cardId, discussionId)
+    ? discussionPagePath({ boardId, loopId, cardId }, discussionId)
     : boardDiscussionPath(boardId, discussionId);
 }
 
 /** The Ticket over the Kanban (`?card=`), where the rail's Ticket fact leads. */
-export function ticketOnLoopPath(boardId: string, loopId: string, cardId: string): string {
+export function ticketOnLoopPath({ boardId, loopId, cardId }: TicketRef): string {
   return `${loopPagePath(boardId, loopId)}?card=${encodeURIComponent(cardId)}`;
 }
 
-/** A person's decision on a discussion, as the review endpoint takes it. */
-export type ReviewDecision = "approve" | "veto" | "rework";
-
-const REVIEWED: Record<ReviewDecision, string> = {
+const REVIEWED: Record<DiscussionReviewDecision, string> = {
   approve: "Discussion approved",
   veto: "Discussion vetoed",
   rework: "Rework requested",
 };
 
 /** What the toast says once a decision is recorded. */
-export function reviewedText(decision: ReviewDecision): string {
+export function reviewedText(decision: DiscussionReviewDecision): string {
   return REVIEWED[decision];
 }
 
@@ -342,8 +344,6 @@ export function failedLine(name: string): string {
   return `${name} could not answer.`;
 }
 
-export type RunAction = "pause" | "resume" | "stop";
-
 /**
  * The run's items under More: Pause while the agents answer, Resume while paused; the rail's More
  * also offers Stop the run (`withStop`), which the actions row shows as its own button.
@@ -351,7 +351,7 @@ export type RunAction = "pause" | "resume" | "stop";
 export function runControls(
   discussion: Discussion,
   withStop = false,
-): { action: RunAction; label: string }[] {
+): { action: DiscussionRunAction; label: string }[] {
   const stop = withStop ? [{ action: "stop" as const, label: "Stop the run" }] : [];
   if (discussion.run_state === "running") {
     return [{ action: "pause", label: "Pause while they talk" }, ...stop];
@@ -373,14 +373,14 @@ export function runControlBlocked(discussion: Discussion, busy: boolean): string
   return null;
 }
 
-const CONTROLLED: Record<RunAction, string> = {
+const CONTROLLED: Record<DiscussionRunAction, string> = {
   pause: "The run is paused",
   resume: "The agents go on",
   stop: "The run is stopped",
 };
 
 /** What the toast says once Pause, Resume or Stop is through. */
-export function controlledText(action: RunAction): string {
+export function controlledText(action: DiscussionRunAction): string {
   return CONTROLLED[action];
 }
 

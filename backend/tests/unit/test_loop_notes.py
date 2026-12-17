@@ -84,7 +84,9 @@ def at(minutes: int) -> datetime:
 
 def test_a_note_is_stored_with_its_author_and_logged_without_its_text() -> None:
     world = note_world()
-    note, deduplicated = world.loop_notes.add(WORKER, BOARD_ID, LOOP, "  Baseline: master 3d99  ")
+    note, deduplicated = world.loop_notes.add(
+        WORKER, BOARD_ID, loop_id=LOOP, content="  Baseline: master 3d99  "
+    )
     assert deduplicated is False
     assert note == {
         "id": "id-1",
@@ -104,12 +106,14 @@ def test_a_note_is_stored_with_its_author_and_logged_without_its_text() -> None:
 
 def test_the_same_note_a_moment_later_answers_the_first_and_later_is_a_new_one() -> None:
     world = note_world()
-    first, _ = world.loop_notes.add(WORKER, BOARD_ID, LOOP, "Gates passed")
+    first, _ = world.loop_notes.add(WORKER, BOARD_ID, loop_id=LOOP, content="Gates passed")
     world.clock.now = START + timedelta(seconds=NOTE_DEDUPE_SECONDS - 1)
-    again, deduplicated = world.loop_notes.add(WORKER, BOARD_ID, LOOP, "Gates passed")
+    again, deduplicated = world.loop_notes.add(
+        WORKER, BOARD_ID, loop_id=LOOP, content="Gates passed"
+    )
     assert (again, deduplicated) == (first, True)
     world.clock.now = START + timedelta(seconds=NOTE_DEDUPE_SECONDS)
-    _, later = world.loop_notes.add(WORKER, BOARD_ID, LOOP, "Gates passed")
+    _, later = world.loop_notes.add(WORKER, BOARD_ID, loop_id=LOOP, content="Gates passed")
     assert later is False
     assert contents(world) == ["Gates passed", "Gates passed"]
 
@@ -117,14 +121,14 @@ def test_the_same_note_a_moment_later_answers_the_first_and_later_is_a_new_one()
 def test_a_note_is_refused_on_a_read_only_loop_when_empty_or_without_the_scope() -> None:
     world = note_world()
     with pytest.raises(ValidationFailure):
-        world.loop_notes.add(WORKER, BOARD_ID, LOOP, "   ")
+        world.loop_notes.add(WORKER, BOARD_ID, loop_id=LOOP, content="   ")
     with pytest.raises(ValidationFailure):
-        world.loop_notes.add(WORKER, BOARD_ID, LOOP, "x" * 20_001)
+        world.loop_notes.add(WORKER, BOARD_ID, loop_id=LOOP, content="x" * 20_001)
     with pytest.raises(Forbidden):
-        world.loop_notes.add(READER, BOARD_ID, LOOP, "Hello")
+        world.loop_notes.add(READER, BOARD_ID, loop_id=LOOP, content="Hello")
     world.state.loops[LOOP] = loop_row(LOOP, stage="completed", completed_at=CREATED)
     with pytest.raises(Conflict) as closed:
-        world.loop_notes.add(WORKER, BOARD_ID, LOOP, "Hello")
+        world.loop_notes.add(WORKER, BOARD_ID, loop_id=LOOP, content="Hello")
     assert closed.value.code == "loop_read_only"
     assert contents(world) == []
 
@@ -133,15 +137,15 @@ def test_notes_page_oldest_first_from_the_newest_and_before_a_note() -> None:
     world = note_world()
     for number in range(5):
         world.clock.now = at(number)
-        world.loop_notes.add(WORKER, BOARD_ID, LOOP, f"note {number}")
-    newest = world.loop_notes.list(READER, BOARD_ID, LOOP, limit=2)
+        world.loop_notes.add(WORKER, BOARD_ID, loop_id=LOOP, content=f"note {number}")
+    newest = world.loop_notes.list(READER, BOARD_ID, loop_id=LOOP, limit=2)
     assert [note["content"] for note in newest["notes"]] == ["note 3", "note 4"]
     assert newest["count"] == 5
     first_id = newest["notes"][0]["id"]
-    older = world.loop_notes.list(READER, BOARD_ID, LOOP, limit=2, before=first_id)
+    older = world.loop_notes.list(READER, BOARD_ID, loop_id=LOOP, limit=2, before=first_id)
     assert [note["content"] for note in older["notes"]] == ["note 1", "note 2"]
     with pytest.raises(ValidationFailure):
-        world.loop_notes.list(READER, BOARD_ID, LOOP, limit=201)
+        world.loop_notes.list(READER, BOARD_ID, loop_id=LOOP, limit=201)
 
 
 def test_write_note_and_read_notes_run_the_service() -> None:
@@ -153,7 +157,7 @@ def test_write_note_and_read_notes_run_the_service() -> None:
         "for_you": "Deployed to production.",
     }
     written = write_note(world, WORKER, deployed)
-    stored = world.loop_notes.list(READER, BOARD_ID, LOOP)["notes"][0]
+    stored = world.loop_notes.list(READER, BOARD_ID, loop_id=LOOP)["notes"][0]
     assert written == {
         "note": {**stored, "for_ai": "Deployed", "for_you": "Deployed to production."}
     }

@@ -94,7 +94,13 @@ def test_the_owner_approves_the_analysis_through_the_key_and_history_says_so() -
     request = ApprovalRequest(
         decision="approved", version=w.loop.version, revisions=documents.shown(w, "analysis")
     )
-    w.service.review(through_key(documents.HUMAN), BOARD_ID, documents.LOOP, "analysis", request)
+    w.service.review(
+        through_key(documents.HUMAN),
+        BOARD_ID,
+        loop_id=documents.LOOP,
+        scope="analysis",
+        payload=request,
+    )
     (approval,) = w.state.approvals
     assert (approval.reviewer_actor_id, approval.decision) == ("actor-1", "approved")
     (row,) = [row for row in w.state.activity if row.action == "loop.analysis_reviewed"]
@@ -116,9 +122,9 @@ def test_a_reset_refuses_the_owners_context_of_a_key(scope: str) -> None:
         w.service.reset(
             through_key(documents.HUMAN),
             BOARD_ID,
-            documents.LOOP,
-            scope,
-            ScopeResetRequest(version=w.loop.version),
+            loop_id=documents.LOOP,
+            scope=scope,
+            payload=ScopeResetRequest(version=w.loop.version),
         )
     refused(error)
 
@@ -128,12 +134,18 @@ def test_a_reset_refuses_the_owners_context_of_a_key(scope: str) -> None:
 
 def test_the_owner_clears_a_wait_through_the_key_but_never_replaces_one(settings: Settings) -> None:
     w = work.world(settings)
-    w.ticket_work.set_wait(work.WORKER, BOARD_ID, work.LOOP, "t", work.wait("third_party", "X"))
+    w.ticket_work.set_wait(
+        work.WORKER, BOARD_ID, loop_id=work.LOOP, card_id="t", payload=work.wait("third_party", "X")
+    )
     owner = through_key(work.PERSON)
     with pytest.raises(Forbidden) as error:
-        w.ticket_work.set_wait(owner, BOARD_ID, work.LOOP, "t", work.wait(version=2))
+        w.ticket_work.set_wait(
+            owner, BOARD_ID, loop_id=work.LOOP, card_id="t", payload=work.wait(version=2)
+        )
     refused(error)
-    cleared = w.ticket_work.clear_wait(owner, BOARD_ID, work.LOOP, "t", TicketWaitClear(version=2))
+    cleared = w.ticket_work.clear_wait(
+        owner, BOARD_ID, loop_id=work.LOOP, card_id="t", payload=TicketWaitClear(version=2)
+    )
     assert cleared["waiting_for"] == "nothing"
     (row,) = [row for row in w.state.activity if row.action == "card.wait_cleared"]
     assert (row.actor_id, row.actor_type) == ("person-1", "user")
@@ -147,7 +159,9 @@ def test_the_owner_clears_a_wait_through_the_key_but_never_replaces_one(settings
 def test_the_owner_confirms_a_persons_task_through_the_key(settings: Settings) -> None:
     w = loops._human_ticket(settings)
     owner = through_key(loops.HUMAN)
-    w.service.confirm_human_ticket(owner, BOARD_ID, loops.LOOP, "h", HumanConfirmation(version=1))
+    w.service.confirm_human_ticket(
+        owner, BOARD_ID, loop_id=loops.LOOP, card_id="h", payload=HumanConfirmation(version=1)
+    )
     assert w.state.cards["h"].human_confirmed_by_actor_id == loops.HUMAN.actor_id
     (comment,) = w.state.comments.values()
     assert "in a coding session through the key Laptop" in comment.content
@@ -156,7 +170,9 @@ def test_the_owner_confirms_a_persons_task_through_the_key(settings: Settings) -
 def test_cancelling_a_loop_refuses_the_owners_context_of_a_key(settings: Settings) -> None:
     w = loops.world(settings, loops.loop_row(loops.LOOP))
     with pytest.raises(Forbidden) as error:
-        w.service.cancel(through_key(loops.HUMAN), BOARD_ID, loops.LOOP, LoopCancel(version=1))
+        w.service.cancel(
+            through_key(loops.HUMAN), BOARD_ID, loop_id=loops.LOOP, payload=LoopCancel(version=1)
+        )
     refused(error)
 
 
@@ -168,7 +184,9 @@ def test_the_owner_accepts_the_implementation_through_the_key_and_qa_begins(
 ) -> None:
     service, state, _ = qa.make(tmp_path)
     owner = through_key(qa.ADA)
-    service.accept_implementation(owner, BOARD_ID, qa.LOOP, ImplementationAcceptance(version=1))
+    service.accept_implementation(
+        owner, BOARD_ID, loop_id=qa.LOOP, payload=ImplementationAcceptance(version=1)
+    )
     (approval,) = [row for row in state.approvals if row.scope == "implementation"]
     assert json.loads(approval.revisions_json)["taken_through"] == TAKEN
     assert state.loops[qa.LOOP].completed_at is None
@@ -188,7 +206,9 @@ def test_an_acceptance_that_would_close_the_loop_refuses_the_owners_context(
     service, state, _ = qa.make(tmp_path, open_ticket="accept_unfinished" in fields)
     payload = ImplementationAcceptance.model_validate({"version": 1, **fields})
     with pytest.raises(Forbidden) as error:
-        service.accept_implementation(through_key(qa.ADA), BOARD_ID, qa.LOOP, payload)
+        service.accept_implementation(
+            through_key(qa.ADA), BOARD_ID, loop_id=qa.LOOP, payload=payload
+        )
     refused(error)
     assert state.approvals == []
 
@@ -197,7 +217,10 @@ def test_closing_a_loop_without_a_plan_refuses_the_owners_context(tmp_path: Path
     service, state, _, _ = qa.make_without_plan(tmp_path)
     with pytest.raises(Forbidden) as error:
         service.accept_implementation(
-            through_key(qa.ADA), BOARD_ID, qa.LOOP, ImplementationAcceptance(version=1)
+            through_key(qa.ADA),
+            BOARD_ID,
+            loop_id=qa.LOOP,
+            payload=ImplementationAcceptance(version=1),
         )
     refused(error)
     assert state.loops[qa.LOOP].completed_at is None
@@ -209,7 +232,7 @@ def test_qas_decision_refuses_the_owners_context_of_a_key(tmp_path: Path) -> Non
     (cycle,) = state.qa_cycles.values()
     decision = QaDecision(version=2, cycle_id=cycle.id, decision="accepted")
     with pytest.raises(Forbidden) as error:
-        service.decide(through_key(qa.ADA), BOARD_ID, qa.LOOP, decision)
+        service.decide(through_key(qa.ADA), BOARD_ID, loop_id=qa.LOOP, payload=decision)
     refused(error)
     assert state.loops[qa.LOOP].completed_at is None
 
@@ -286,8 +309,14 @@ def test_the_documents_view_marks_an_approval_taken_through_a_key() -> None:
     request = ApprovalRequest(
         decision="approved", version=w.loop.version, revisions=documents.shown(w, "analysis")
     )
-    w.service.review(through_key(documents.HUMAN), BOARD_ID, documents.LOOP, "analysis", request)
-    shown = w.service.documents(BOARD_ID, documents.LOOP)["approvals"]["analysis"]
+    w.service.review(
+        through_key(documents.HUMAN),
+        BOARD_ID,
+        loop_id=documents.LOOP,
+        scope="analysis",
+        payload=request,
+    )
+    shown = w.service.documents(BOARD_ID, loop_id=documents.LOOP)["approvals"]["analysis"]
     assert shown.get("taken_through") == TAKEN
     assert "asked_through" not in shown
     # The binding to the revisions is what it always was.
@@ -297,7 +326,7 @@ def test_the_documents_view_marks_an_approval_taken_through_a_key() -> None:
 def test_a_persons_own_approval_carries_no_mark_in_the_documents_view() -> None:
     w = documents.world()
     documents.approved_analysis(w)
-    shown = w.service.documents(BOARD_ID, documents.LOOP)["approvals"]["analysis"]
+    shown = w.service.documents(BOARD_ID, loop_id=documents.LOOP)["approvals"]["analysis"]
     assert "taken_through" not in shown and "asked_through" not in shown
 
 
@@ -308,17 +337,23 @@ def test_a_roadmap_approved_through_a_key_publishes_its_plan_marked_the_same() -
     request = ApprovalRequest(
         decision="approved", version=w.loop.version, revisions=documents.shown(w, "roadmap")
     )
-    w.service.review(through_key(documents.HUMAN), BOARD_ID, documents.LOOP, "roadmap", request)
+    w.service.review(
+        through_key(documents.HUMAN),
+        BOARD_ID,
+        loop_id=documents.LOOP,
+        scope="roadmap",
+        payload=request,
+    )
     (published,) = [row for row in w.state.activity if row.action == "loop.plan_published"]
     assert json.loads(published.changes_json or "{}")["taken_through"] == TAKEN
-    shown = w.service.documents(BOARD_ID, documents.LOOP)["approvals"]["roadmap"]
+    shown = w.service.documents(BOARD_ID, loop_id=documents.LOOP)["approvals"]["roadmap"]
     assert shown.get("taken_through") == TAKEN
 
 
 def test_the_implementations_marks_are_read_from_its_decision_row(tmp_path: Path) -> None:
     service, state, _ = qa.make(tmp_path)
     service.accept_implementation(
-        through_key(qa.ADA), BOARD_ID, qa.LOOP, ImplementationAcceptance(version=1)
+        through_key(qa.ADA), BOARD_ID, loop_id=qa.LOOP, payload=ImplementationAcceptance(version=1)
     )
     (approval,) = [row for row in state.approvals if row.scope == "implementation"]
     with qa.store_of(service).reader(BOARD_ID) as repos:

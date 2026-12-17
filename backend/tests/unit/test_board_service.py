@@ -50,7 +50,7 @@ from app.services.boards import (
     project_boards,
 )
 from app.services.boards_deletion import remove_board_files
-from app.services.lists import BoardChecks
+from app.services.boards_status import BoardChecks
 from app.services.repo_mirror import MirrorService
 from app.services.repositories import RepositoryService
 from app.services.templates import TemplateCatalogue, TemplateService
@@ -1478,7 +1478,7 @@ def test_what_would_make_the_global_board_a_project_or_remove_it_is_refused(
         "duplicate": lambda: boards.service.duplicate(ADMIN, board_id, "Mine"),
         "rename": lambda: boards.service.update(ADMIN, board_id, BoardUpdate(name="Mine")),
         "save_as_template": lambda: templates.create_from_loop(
-            ADMIN, board_id, "loop", TemplateFromBoard(name="T")
+            ADMIN, board_id, loop_id="loop", payload=TemplateFromBoard(name="T")
         ),
     }
     for action, attempt in attempts.items():

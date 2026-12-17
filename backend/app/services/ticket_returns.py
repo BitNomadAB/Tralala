@@ -37,6 +37,7 @@ from ..core.identifiers import new_uuid
 from ..db.generated.board import CardsRow, CommentsRow, ListsRow, TicketReturnsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..schemas.cards import CardUpdate
+from .boards_status import BoardChecks
 from .cards import CardEntry, CardService
 from .cards_writes import (
     apply_update,
@@ -46,7 +47,6 @@ from .cards_writes import (
     require_writable,
     ticket_in_loop,
 )
-from .lists import BoardChecks
 from .loops import require_loop
 from .ticket_completion import is_done_name, require_delivery_card, resolve_return
 
@@ -132,9 +132,9 @@ class TicketReturnService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         card_id: str,
-        *,
         version: int,
         reason: str,
     ) -> CardEntry:
@@ -147,7 +147,7 @@ class TicketReturnService:
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             require_writable(loop)
-            card = ticket_in_loop(repos, loop_id, card_id)
+            card = ticket_in_loop(repos, loop_id=loop_id, card_id=card_id)
             check_version(card, version)
             require_delivery_card(card)
             review = review_column_of(repos, card)
@@ -212,7 +212,7 @@ class TicketReturnService:
                 new_id=self._new_id,
                 now=self._clock,
             )
-        return self.tickets.get(board_id, loop_id, card_id)
+        return self.tickets.get(board_id, loop_id=loop_id, card_id=card_id)
 
 
 __all__ = [

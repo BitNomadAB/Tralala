@@ -3,9 +3,10 @@ import { useState } from "react";
 import { useAnnounce } from "@/components/ui/useAnnounce";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
+import type { DiscussionRunAction } from "@/lib/types";
 import { talkStartedNotice } from "./discussionNotices";
-import { controlledText, type RunAction, type TalkRequest } from "./discussionRules";
+import { controlledText, type TalkRequest } from "./discussionRules";
 
 /** One round, as "Ask again" starts it, or the rounds "Let them talk it out" asks for. */
 type StartRequest = { rounds: 1; background: true } | TalkRequest;
@@ -32,15 +33,15 @@ export function useDiscussionRuns(boardId: string, discussionId: string, refresh
       refresh();
       toast.push({
         title: "autonomous" in input ? "Could not start the run" : "Could not start the round",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
   });
 
   const control = useMutation({
-    mutationFn: (input: { runId: string; action: RunAction }) =>
-      api.controlDiscussionRun(boardId, discussionId, input.runId, input.action),
+    mutationFn: (input: { runId: string; action: DiscussionRunAction }) =>
+      api.controlDiscussionRun({ boardId, discussionId }, input.runId, input.action),
     onSuccess: (_summary, input) => {
       refresh();
       toast.push({ title: controlledText(input.action), variant: "success" });
@@ -49,7 +50,7 @@ export function useDiscussionRuns(boardId: string, discussionId: string, refresh
       refresh();
       toast.push({
         title: "Could not change the run",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -66,7 +67,7 @@ export function useDiscussionRuns(boardId: string, discussionId: string, refresh
       start.mutate(request);
     },
     starting: start.isPending,
-    control: (runId: string, action: RunAction) => {
+    control: (runId: string, action: DiscussionRunAction) => {
       control.mutate({ runId, action });
     },
     controlling: control.isPending,

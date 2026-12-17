@@ -18,6 +18,7 @@ from app.schemas.discussions import (
     PrivateParticipantIn,
 )
 from app.services.discussion_editing import DISCUSSION_HAS_ACTIVITY
+from app.services.discussion_reading import DiscussionFilters
 from app.services.discussion_titles import TitleRefusal
 from tests.unit.fakes.board import BOARD_ID
 from tests.unit.fakes.registry import actor_row
@@ -65,19 +66,19 @@ def test_opener_key_can_edit_and_soft_delete_before_any_reply() -> None:
     edited = w.discussions.edit(
         KEY_A,
         BOARD_ID,
-        thread_id,
-        DiscussionUpdate(
+        discussion_id=thread_id,
+        payload=DiscussionUpdate(
             title="Fixed title", goal="Fixed question", human_goal="Updated plain summary"
         ),
     )
     assert edited["title"] == "Fixed title"
     assert edited["goal"] == "Fixed question"
 
-    deleted = w.discussions.delete(KEY_A, BOARD_ID, thread_id)
+    deleted = w.discussions.delete(KEY_A, BOARD_ID, discussion_id=thread_id)
     assert deleted == {"deleted": True, "discussion_id": thread_id}
     with pytest.raises(NotFound):
-        w.discussions.get(BOARD_ID, thread_id, reader=PERSON)
-    listed = w.discussions.list(BOARD_ID, reader=PERSON)
+        w.discussions.get(BOARD_ID, discussion_id=thread_id, reader=PERSON)
+    listed = w.discussions.list(BOARD_ID, DiscussionFilters(), limit=50, reader=PERSON)
     assert all(entry["id"] != thread_id for entry in listed)
 
 
@@ -94,7 +95,7 @@ def test_an_old_title_sent_unchanged_with_a_new_question_is_kept() -> None:
     w, discussion_id = _open_by(PERSON)
     _old_title(w, discussion_id)
     update = DiscussionUpdate(title=f"  {OLD_TITLE} ", goal="A new question")
-    edited = w.discussions.edit(PERSON, BOARD_ID, discussion_id, update)
+    edited = w.discussions.edit(PERSON, BOARD_ID, discussion_id=discussion_id, payload=update)
     assert (edited["title"], edited["goal"]) == (OLD_TITLE, "A new question")
     assert w.state.discussions[discussion_id].title == OLD_TITLE
 
@@ -104,7 +105,7 @@ def test_an_old_title_changed_by_one_character_is_held_to_the_rule() -> None:
     _old_title(w, discussion_id)
     update = DiscussionUpdate(title=OLD_TITLE + "y", goal="A new question")
     with pytest.raises(TitleRefusal):
-        w.discussions.edit(PERSON, BOARD_ID, discussion_id, update)
+        w.discussions.edit(PERSON, BOARD_ID, discussion_id=discussion_id, payload=update)
     assert w.state.discussions[discussion_id].goal == "Initial question"
 
 
@@ -112,7 +113,7 @@ def test_a_new_short_title_replaces_an_old_one() -> None:
     w, discussion_id = _open_by(PERSON)
     _old_title(w, discussion_id)
     update = DiscussionUpdate(title="Session settings", goal="Initial question")
-    edited = w.discussions.edit(PERSON, BOARD_ID, discussion_id, update)
+    edited = w.discussions.edit(PERSON, BOARD_ID, discussion_id=discussion_id, payload=update)
     assert edited["title"] == "Session settings"
 
 
@@ -121,25 +122,29 @@ def test_key_cannot_edit_or_delete_after_another_actor_replies() -> None:
     w.discussions.add_message(
         KEY_B,
         BOARD_ID,
-        thread_id,
-        DiscussionMessageCreate(content="Replying now", human_content="Replying now"),
+        discussion_id=thread_id,
+        payload=DiscussionMessageCreate(content="Replying now", human_content="Replying now"),
     )
     with pytest.raises(Forbidden) as edit_refused:
-        w.discussions.edit(KEY_A, BOARD_ID, thread_id, DiscussionUpdate(title="Sneaky edit"))
+        w.discussions.edit(
+            KEY_A, BOARD_ID, discussion_id=thread_id, payload=DiscussionUpdate(title="Sneaky edit")
+        )
     assert edit_refused.value.code == DISCUSSION_HAS_ACTIVITY
     with pytest.raises(Forbidden) as delete_refused:
-        w.discussions.delete(KEY_A, BOARD_ID, thread_id)
+        w.discussions.delete(KEY_A, BOARD_ID, discussion_id=thread_id)
     assert delete_refused.value.code == DISCUSSION_HAS_ACTIVITY
     # A signed-in person may still edit and delete it.
-    edited = w.discussions.edit(PERSON, BOARD_ID, thread_id, DiscussionUpdate(title="Cleaned up"))
+    edited = w.discussions.edit(
+        PERSON, BOARD_ID, discussion_id=thread_id, payload=DiscussionUpdate(title="Cleaned up")
+    )
     assert edited["title"] == "Cleaned up"
-    assert w.discussions.delete(PERSON, BOARD_ID, thread_id)["deleted"] is True
+    assert w.discussions.delete(PERSON, BOARD_ID, discussion_id=thread_id)["deleted"] is True
 
 
 def test_non_opener_key_cannot_edit_or_delete_thread() -> None:
     w, thread_id = _open_by(KEY_A)
     with pytest.raises(Forbidden) as refused:
-        w.discussions.delete(KEY_B, BOARD_ID, thread_id)
+        w.discussions.delete(KEY_B, BOARD_ID, discussion_id=thread_id)
     assert refused.value.code == "not_opener"
 
 
@@ -147,9 +152,14 @@ def test_decided_thread_cannot_be_edited_or_deleted_even_by_person() -> None:
     w, thread_id = _open_by(PERSON)
     w.state.discussions[thread_id] = w.state.discussions[thread_id].__replace__(status="approved")
     with pytest.raises(Conflict):
-        w.discussions.edit(PERSON, BOARD_ID, thread_id, DiscussionUpdate(title="After approval"))
+        w.discussions.edit(
+            PERSON,
+            BOARD_ID,
+            discussion_id=thread_id,
+            payload=DiscussionUpdate(title="After approval"),
+        )
     with pytest.raises(Conflict):
-        w.discussions.delete(PERSON, BOARD_ID, thread_id)
+        w.discussions.delete(PERSON, BOARD_ID, discussion_id=thread_id)
 
 
 def test_deleting_parent_thread_atomically_soft_deletes_live_private_children() -> None:
@@ -165,11 +175,11 @@ def test_deleting_parent_thread_atomically_soft_deletes_live_private_children() 
         ),
     )
     child_id = str(child["id"])
-    w.discussions.delete(PERSON, BOARD_ID, parent_id)
+    w.discussions.delete(PERSON, BOARD_ID, discussion_id=parent_id)
     with pytest.raises(NotFound):
-        w.discussions.get(BOARD_ID, parent_id, reader=PERSON)
+        w.discussions.get(BOARD_ID, discussion_id=parent_id, reader=PERSON)
     with pytest.raises(NotFound):
-        w.discussions.get(BOARD_ID, child_id, reader=PERSON)
+        w.discussions.get(BOARD_ID, discussion_id=child_id, reader=PERSON)
 
 
 def _is_list(value: object) -> TypeIs[list[object]]:
@@ -193,25 +203,27 @@ def test_edit_and_delete_individual_discussion_messages_enforce_author_or_person
     after_reply = w.discussions.add_message(
         KEY_B,
         BOARD_ID,
-        thread_id,
-        DiscussionMessageCreate(content="Draft reply", human_content="Draft reply"),
+        discussion_id=thread_id,
+        payload=DiscussionMessageCreate(content="Draft reply", human_content="Draft reply"),
     )
     reply_id = str(_messages(after_reply)[-1]["id"])
     with pytest.raises(Forbidden):
         w.discussions.edit_message(
             KEY_A,
             BOARD_ID,
-            thread_id,
-            reply_id,
-            DiscussionMessageUpdate(content="Hijack", human_content="Hijack"),
+            discussion_id=thread_id,
+            message_id=reply_id,
+            payload=DiscussionMessageUpdate(content="Hijack", human_content="Hijack"),
         )
     updated = w.discussions.edit_message(
         KEY_B,
         BOARD_ID,
-        thread_id,
-        reply_id,
-        DiscussionMessageUpdate(content="Corrected reply", human_content="Corrected reply"),
+        discussion_id=thread_id,
+        message_id=reply_id,
+        payload=DiscussionMessageUpdate(content="Corrected reply", human_content="Corrected reply"),
     )
     assert _messages(updated)[-1]["content"] == "Corrected reply"
-    after_delete = w.discussions.delete_message(PERSON, BOARD_ID, thread_id, reply_id)
+    after_delete = w.discussions.delete_message(
+        PERSON, BOARD_ID, discussion_id=thread_id, message_id=reply_id
+    )
     assert all(m["id"] != reply_id for m in _messages(after_delete))

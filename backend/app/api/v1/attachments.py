@@ -63,7 +63,7 @@ def get_attachment(
     request: Request,
 ) -> dict[str, object]:
     ctx.actor.require("cards:read")
-    return ok(request, ctx.services.attachment.get(board_id, attachment_id))
+    return ok(request, ctx.services.attachment.get(board_id, attachment_id=attachment_id))
 
 
 @router.get("/boards/{board_id}/attachments/{attachment_id}/download")
@@ -73,7 +73,7 @@ def download_attachment(
     ctx: Annotated[RequestContext, Depends(get_context)],
 ) -> Response:
     ctx.actor.require("cards:read")
-    row, data = ctx.services.attachment.read_bytes(board_id, attachment_id)
+    row, data = ctx.services.attachment.read_bytes(board_id, attachment_id=attachment_id)
     filename = row["original_filename"]
     return Response(
         content=data,
@@ -95,7 +95,7 @@ def delete_attachment(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    ctx.services.attachment.delete(ctx.actor, board_id, attachment_id)
+    ctx.services.attachment.delete(ctx.actor, board_id, attachment_id=attachment_id)
     return ok(request, {"id": attachment_id, "deleted": True})
 
 

@@ -39,7 +39,7 @@ from ..schemas.loop_documents import (
     ScopeResetRequest,
 )
 from .boards import board_workflow_mode
-from .lists import BoardChecks
+from .boards_status import BoardChecks
 from .loop_documents_generated import (
     check_expected_sources,
     store_analysis_candidate,
@@ -81,6 +81,7 @@ from .loop_documents_views import (
     RevisionEntry,
     revision_entry,
 )
+from .loop_links import StartHumanView
 from .loop_plans import LoopPlanService
 from .loops import (
     DOCUMENT_KINDS,
@@ -100,10 +101,6 @@ from .loops import (
 # approvals, so the edit belongs to a signed-in person.
 WORKER_INFO_STAGES = frozenset({"draft", "analysis_review"})
 
-# Starts the run in which a board agent writes the brief for people (actor, board, Loop, and the
-# scope: analysis or roadmap).
-type HumanViewStarter = Callable[[ActorContext, str, str, str], HumanViewStart]
-
 
 class LoopDocumentService:
     def __init__(
@@ -112,7 +109,7 @@ class LoopDocumentService:
         store: BoardUnitOfWork,
         plans: LoopPlanService,
         *,
-        human_view: HumanViewStarter,
+        human_view: StartHumanView,
         clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
     ) -> None:
@@ -129,14 +126,14 @@ class LoopDocumentService:
     def _now(self) -> str:
         return iso_utc(self._clock())
 
-    def documents(self, board_id: str, loop_id: str) -> DocumentsView:
+    def documents(self, board_id: str, *, loop_id: str) -> DocumentsView:
         self.boards.require_row(board_id)
         with self.store.reader(board_id) as repos:
             loop = require_loop(repos, loop_id)
             return documents_view(repos, loop)
 
     def revision_history(
-        self, board_id: str, loop_id: str, kind: str, *, limit: int = 50, offset: int = 0
+        self, board_id: str, *, loop_id: str, kind: str, limit: int = 50, offset: int = 0
     ) -> tuple[list[RevisionEntry], int]:
         if kind not in DOCUMENT_KINDS:
             raise ValidationFailure(
@@ -149,7 +146,7 @@ class LoopDocumentService:
             records = repos.documents.page(loop_id, kind, limit=limit, offset=offset)
         return [revision_entry(record) for record in records], total
 
-    def context(self, board_id: str, loop_id: str) -> LoopContext:
+    def context(self, board_id: str, *, loop_id: str) -> LoopContext:
         """Versioned context for external agents; never contains credentials or other Loops."""
         self.boards.require_row(board_id)
         with self.store.reader(board_id) as repos:
@@ -194,7 +191,7 @@ class LoopDocumentService:
         invalidate_downstream(repos, loop_id, kind, clock=self._clock)
 
     def save_info(
-        self, actor: ActorContext, board_id: str, loop_id: str, payload: InfoRevisionWrite
+        self, actor: ActorContext, board_id: str, *, loop_id: str, payload: InfoRevisionWrite
     ) -> DocumentsView:
         actor.require("loops:write")
         self.boards.ensure_active(board_id)
@@ -239,10 +236,10 @@ class LoopDocumentService:
                 repos, actor, "loop.info_revised", loop_id, {"revision": document.revision_number}
             )
             refresh_stage(repos, loop_id, now=self._now())
-        return self.documents(board_id, loop_id)
+        return self.documents(board_id, loop_id=loop_id)
 
     def submit_candidate(
-        self, actor: ActorContext, board_id: str, loop_id: str, payload: CandidateSubmission
+        self, actor: ActorContext, board_id: str, *, loop_id: str, payload: CandidateSubmission
     ) -> DocumentsView:
         actor.require("loops:generate")
         self.boards.ensure_active(board_id)
@@ -294,23 +291,23 @@ class LoopDocumentService:
         started = (
             None
             if brief is not None or auto_published
-            else self.after_technical(actor, board_id, loop_id, payload.kind)
+            else self.after_technical(actor, board_id, loop_id=loop_id, kind=payload.kind)
         )
-        view = self.documents(board_id, loop_id)
+        view = self.documents(board_id, loop_id=loop_id)
         if started is not None:
             view["human_view"] = started
         return view
 
     def after_technical(
-        self, actor: ActorContext, board_id: str, loop_id: str, kind: str
+        self, actor: ActorContext, board_id: str, *, loop_id: str, kind: str
     ) -> HumanViewStart:
         """Have a board agent write the brief for people from the technical revision of ``kind``
         (``analysis`` or ``roadmap``) that was just stored; without one, the view rendered from the
         structure stays."""
-        return self.human_view(actor, board_id, loop_id, kind)
+        return self.human_view(actor, board_id, loop_id=loop_id, kind=kind)
 
     def write_brief(
-        self, actor: ActorContext, board_id: str, loop_id: str, write: BriefWrite, *, through: str
+        self, actor: ActorContext, board_id: str, *, loop_id: str, write: BriefWrite, through: str
     ) -> DocumentsView:
         """A brief for the current technical revision of a scope, as its human view.
 
@@ -345,7 +342,7 @@ class LoopDocumentService:
                 expected_revision_id=write.expected_revision_id,
             )
             refresh_stage(repos, loop_id, now=self._now())
-        return self.documents(board_id, loop_id)
+        return self.documents(board_id, loop_id=loop_id)
 
     @staticmethod
     def _refuse_over_approval(repos: BoardRepositories, loop: LoopsRow, kind: str) -> None:
@@ -371,6 +368,7 @@ class LoopDocumentService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         scope: str,
         payload: ApprovalRequest,
@@ -403,6 +401,7 @@ class LoopDocumentService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         scope: str,
         payload: ScopeResetRequest,

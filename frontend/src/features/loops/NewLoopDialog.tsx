@@ -7,7 +7,7 @@ import { HeldButton } from "@/components/ui/held-button";
 import { Field, Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
 import type { DefaultExecutionPolicy, ExecutionPolicy, WorkflowMode } from "@/lib/types";
 import { LoopExecutionPolicyField } from "./LoopExecutionPolicyField";
@@ -57,7 +57,7 @@ export function NewLoopDialog({
     onError: (error) => {
       toast.push({
         title: "Could not create the Loop",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

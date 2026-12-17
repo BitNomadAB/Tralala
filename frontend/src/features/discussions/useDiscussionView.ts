@@ -4,12 +4,12 @@ import { useAnnounce } from "@/components/ui/useAnnounce";
 import { useToast } from "@/components/ui/useToast";
 import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
-import { describeError, fieldErrors } from "@/lib/describeError";
+import { apiErrorDescription, fieldErrors } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
 import { ROUND_REFRESH_MS } from "@/lib/refresh";
-import type { Discussion, DiscussionEvent } from "@/lib/types";
+import type { Discussion, DiscussionEvent, DiscussionReviewDecision } from "@/lib/types";
 import { REPLY_SENT } from "./discussionNotices";
-import { replyNeedsRound, reviewedText, type ReviewDecision } from "./discussionRules";
+import { replyNeedsRound, reviewedText } from "./discussionRules";
 import { runView } from "./runEvents";
 import { useDiscussionClosing } from "./useDiscussionClosing";
 import { useDiscussionEvents } from "./useDiscussionEvents";
@@ -23,7 +23,10 @@ async function allEvents(boardId: string, discussionId: string): Promise<Discuss
   const events: DiscussionEvent[] = [];
   for (;;) {
     const after = events.at(-1)?.seq ?? 0;
-    const page = await api.listDiscussionEvents(boardId, discussionId, after, EVENT_PAGE);
+    const page = await api.listDiscussionEvents(boardId, discussionId, {
+      after,
+      limit: EVENT_PAGE,
+    });
     events.push(...page);
     if (page.length < EVENT_PAGE) return events;
   }
@@ -80,7 +83,7 @@ export function useDiscussionView(boardId: string, discussionId: string) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const announce = useAnnounce();
-  const [reviewing, setReviewing] = useState<ReviewDecision | null>(null);
+  const [reviewing, setReviewing] = useState<DiscussionReviewDecision | null>(null);
   const [reply, setReply] = useState("");
   // The Ticket the reply is about, by its key; empty for none.
   const [ticket, setTicket] = useState("");
@@ -121,7 +124,7 @@ export function useDiscussionView(boardId: string, discussionId: string) {
   const closing = useDiscussionClosing(boardId, discussionId, invalidate);
 
   const reviewMutation = useMutation({
-    mutationFn: (input: { decision: ReviewDecision; reason: string }) =>
+    mutationFn: (input: { decision: DiscussionReviewDecision; reason: string }) =>
       api.reviewDiscussion(boardId, discussionId, input),
     onSuccess: (_discussion, input) => {
       setReviewing(null);
@@ -131,7 +134,7 @@ export function useDiscussionView(boardId: string, discussionId: string) {
     onError: (error) => {
       toast.push({
         title: "Could not record the decision",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -157,7 +160,7 @@ export function useDiscussionView(boardId: string, discussionId: string) {
       if (fieldErrors(error).some((entry) => entry.field === "ticket")) return;
       toast.push({
         title: "Could not send the reply",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -177,7 +180,7 @@ export function useDiscussionView(boardId: string, discussionId: string) {
     invalidate,
     reviewing,
     setReviewing,
-    review: (decision: ReviewDecision, reason: string) => {
+    review: (decision: DiscussionReviewDecision, reason: string) => {
       reviewMutation.mutate({ decision, reason });
     },
     reviewPending: reviewMutation.isPending,

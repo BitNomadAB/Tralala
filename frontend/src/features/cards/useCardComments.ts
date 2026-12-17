@@ -4,7 +4,7 @@ import { useAnnounce } from "@/components/ui/useAnnounce";
 import { api, newIdempotencyKey } from "@/lib/api";
 import { activeMention, applyMention, matchingAgents, type MentionToken } from "@/lib/mentions";
 import { keys } from "@/lib/queries";
-import type { AgentDirectoryEntry } from "@/lib/types";
+import type { AgentDirectoryEntry, TicketRef } from "@/lib/types";
 
 /**
  * The card's comment composer with @-mention suggestions, and the agent mention jobs it starts.
@@ -30,13 +30,14 @@ export function useCardComments({
 }) {
   const queryClient = useQueryClient();
   const announce = useAnnounce();
+  const ticket: TicketRef = { boardId, loopId, cardId };
   const agentsQuery = useQuery({
     queryKey: keys.agentDirectory,
     queryFn: () => api.listAgentDirectory(),
   });
   const mentionsQuery = useQuery({
     queryKey: keys.mentions(boardId, loopId, cardId),
-    queryFn: () => api.listMentions(boardId, loopId, cardId),
+    queryFn: () => api.listMentions(ticket),
   });
   const [comment, setComment] = useState("");
   const [mentionToken, setMentionToken] = useState<MentionToken | null>(null);
@@ -49,7 +50,7 @@ export function useCardComments({
 
   const commentMutation = useMutation({
     mutationFn: ({ content, key }: { content: string; key: string }) =>
-      api.addComment(boardId, loopId, cardId, content, key),
+      api.addComment(ticket, content, key),
     onSuccess: () => {
       commentKey.current = null;
       setComment("");
@@ -71,7 +72,7 @@ export function useCardComments({
   }
 
   const retryMentionMutation = useMutation({
-    mutationFn: (jobId: string) => api.retryMention(boardId, loopId, cardId, jobId),
+    mutationFn: (jobId: string) => api.retryMention(ticket, jobId),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: keys.mentions(boardId, loopId, cardId) }),
     onError,

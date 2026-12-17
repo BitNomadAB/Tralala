@@ -1,5 +1,5 @@
 import type { FindResult } from "../types";
-import { json, request } from "./client";
+import { json, request, toQuery } from "./client";
 
 /**
  * Find across the boards a person may read (`GET /find`): the text is read as an id or as words,
@@ -8,7 +8,6 @@ import { json, request } from "./client";
  */
 export const findApi = {
   async find(text: string, signal?: AbortSignal): Promise<FindResult> {
-    const query = new URLSearchParams({ q: text });
-    return json(await request<FindResult>(`/find?${query.toString()}`, { signal }));
+    return json(await request<FindResult>(`/find?${toQuery({ q: text })}`, { signal }));
   },
 };

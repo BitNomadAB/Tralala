@@ -5,8 +5,8 @@ import { http } from "msw";
 import { describe, expect, it } from "vitest";
 import { ToastProvider } from "@/components/ui/toast";
 import { UsersCard } from "@/features/settings/UsersCard";
+import { isRecord } from "@/lib/json";
 import { ROLES, type UserAccount } from "@/lib/types";
-import { isRecord } from "./msw/cards";
 import { apiPath, ok } from "./msw/envelope";
 import { server } from "./msw/server";
 

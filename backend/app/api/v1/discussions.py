@@ -26,6 +26,7 @@ from ...schemas.discussions import (
     PrivateDiscussionCreate,
 )
 from ...schemas.envelope import Envelope, OpenObject
+from ...services.discussion_reading import DiscussionFilters
 from ..deps import RequestContext, get_context, ok
 from .streaming import STREAM_HEADERS, event_stream
 
@@ -40,27 +41,25 @@ def discussion_inbox(
     return ok(request, ctx.services.discussion.inbox(ctx.actor))
 
 
+def discussion_filters(
+    status: Annotated[str | None, Query(max_length=40)] = None,
+    card_id: Annotated[str | None, Query(max_length=64)] = None,
+    scope: Annotated[DiscussionScope | None, Query()] = None,
+    state: Annotated[DiscussionState | None, Query()] = None,
+) -> DiscussionFilters:
+    return DiscussionFilters(status=status, card_id=card_id, scope=scope, state=state)
+
+
 @router.get("/boards/{board_id}/discussions", response_model=Envelope[DiscussionListOut])
 def list_discussions(
     board_id: str,
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
-    status: Annotated[str | None, Query(max_length=40)] = None,
-    card_id: Annotated[str | None, Query(max_length=64)] = None,
+    filters: Annotated[DiscussionFilters, Depends(discussion_filters)],
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
-    scope: Annotated[DiscussionScope | None, Query()] = None,
-    state: Annotated[DiscussionState | None, Query()] = None,
 ) -> dict[str, object]:
     ctx.actor.require("discussions:read")
-    page = ctx.services.discussion.list_page(
-        board_id,
-        status=status,
-        card_id=card_id,
-        limit=limit,
-        scope=scope,
-        state=state,
-        reader=ctx.actor,
-    )
+    page = ctx.services.discussion.list_page(board_id, filters, limit=limit, reader=ctx.actor)
     return ok(request, page)
 
 
@@ -105,7 +104,10 @@ def get_discussion(
     request: Request,
 ) -> dict[str, object]:
     ctx.actor.require("discussions:read")
-    return ok(request, ctx.services.discussion.get(board_id, discussion_id, reader=ctx.actor))
+    return ok(
+        request,
+        ctx.services.discussion.get(board_id, discussion_id=discussion_id, reader=ctx.actor),
+    )
 
 
 @router.patch(
@@ -119,7 +121,10 @@ def edit_discussion(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(request, ctx.services.discussion.edit(ctx.actor, board_id, discussion_id, payload))
+    thread = ctx.services.discussion.edit(
+        ctx.actor, board_id, discussion_id=discussion_id, payload=payload
+    )
+    return ok(request, thread)
 
 
 @router.delete(
@@ -132,7 +137,9 @@ def delete_discussion(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(request, ctx.services.discussion.delete(ctx.actor, board_id, discussion_id))
+    return ok(
+        request, ctx.services.discussion.delete(ctx.actor, board_id, discussion_id=discussion_id)
+    )
 
 
 @router.post(
@@ -166,7 +173,9 @@ def list_private_discussions(
 ) -> dict[str, object]:
     """The private threads opened out of the question that the caller may read."""
     ctx.actor.require("discussions:read")
-    items = ctx.services.discussion.private_threads(board_id, discussion_id, reader=ctx.actor)
+    items = ctx.services.discussion.private_threads(
+        board_id, discussion_id=discussion_id, reader=ctx.actor
+    )
     return ok(request, {"items": items, "total": len(items)})
 
 
@@ -180,7 +189,9 @@ def mark_discussion_read(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(request, ctx.services.discussion.mark_read(ctx.actor, board_id, discussion_id))
+    return ok(
+        request, ctx.services.discussion.mark_read(ctx.actor, board_id, discussion_id=discussion_id)
+    )
 
 
 @router.post(
@@ -200,7 +211,7 @@ def start_discussion(
         ctx.services.run.start(
             ctx.actor,
             board_id,
-            discussion_id,
+            discussion_id=discussion_id,
             rounds=options.rounds,
             autonomous=options.autonomous,
             token_budget=options.token_budget,
@@ -228,7 +239,7 @@ def create_run(
         ctx.services.run.start(
             ctx.actor,
             board_id,
-            discussion_id,
+            discussion_id=discussion_id,
             rounds=payload.rounds,
             autonomous=payload.autonomous,
             token_budget=payload.token_budget,
@@ -250,7 +261,9 @@ def list_runs(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> dict[str, object]:
     ctx.actor.require("discussions:read")
-    items = ctx.services.run.list(board_id, discussion_id, reader=ctx.actor, limit=limit)
+    items = ctx.services.run.list(
+        board_id, discussion_id=discussion_id, reader=ctx.actor, limit=limit
+    )
     return ok(request, {"items": items, "total": len(items)})
 
 
@@ -266,7 +279,10 @@ def get_run(
     request: Request,
 ) -> dict[str, object]:
     ctx.actor.require("discussions:read")
-    return ok(request, ctx.services.run.get(board_id, discussion_id, run_id, reader=ctx.actor))
+    run = ctx.services.run.get(
+        board_id, discussion_id=discussion_id, run_id=run_id, reader=ctx.actor
+    )
+    return ok(request, run)
 
 
 @router.post(
@@ -280,7 +296,10 @@ def pause_run(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(request, ctx.services.run.pause(ctx.actor, board_id, discussion_id, run_id))
+    return ok(
+        request,
+        ctx.services.run.pause(ctx.actor, board_id, discussion_id=discussion_id, run_id=run_id),
+    )
 
 
 @router.post(
@@ -294,7 +313,10 @@ def resume_run(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(request, ctx.services.run.resume(ctx.actor, board_id, discussion_id, run_id))
+    return ok(
+        request,
+        ctx.services.run.resume(ctx.actor, board_id, discussion_id=discussion_id, run_id=run_id),
+    )
 
 
 @router.post(
@@ -308,7 +330,10 @@ def stop_run(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(request, ctx.services.run.stop(ctx.actor, board_id, discussion_id, run_id))
+    return ok(
+        request,
+        ctx.services.run.stop(ctx.actor, board_id, discussion_id=discussion_id, run_id=run_id),
+    )
 
 
 
@@ -328,7 +353,7 @@ def review_discussion(
         ctx.services.discussion.review(
             ctx.actor,
             board_id,
-            discussion_id,
+            discussion_id=discussion_id,
             decision=payload.decision,
             reason=payload.reason,
         ),
@@ -345,7 +370,9 @@ def close_discussion(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(request, ctx.services.discussion.close(ctx.actor, board_id, discussion_id))
+    return ok(
+        request, ctx.services.discussion.close(ctx.actor, board_id, discussion_id=discussion_id)
+    )
 
 
 @router.post(
@@ -358,7 +385,9 @@ def reopen_discussion(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(request, ctx.services.discussion.reopen(ctx.actor, board_id, discussion_id))
+    return ok(
+        request, ctx.services.discussion.reopen(ctx.actor, board_id, discussion_id=discussion_id)
+    )
 
 
 @router.put(
@@ -372,9 +401,10 @@ def set_discussion_route(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(
-        request, ctx.services.discussion.set_route(ctx.actor, board_id, discussion_id, payload)
+    thread = ctx.services.discussion.set_route(
+        ctx.actor, board_id, discussion_id=discussion_id, payload=payload
     )
+    return ok(request, thread)
 
 
 @router.post(
@@ -389,9 +419,10 @@ def post_discussion_message(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(
-        request, ctx.services.discussion.add_message(ctx.actor, board_id, discussion_id, payload)
+    thread = ctx.services.discussion.add_message(
+        ctx.actor, board_id, discussion_id=discussion_id, payload=payload
     )
+    return ok(request, thread)
 
 
 @router.patch(
@@ -409,7 +440,7 @@ def edit_discussion_message(
     return ok(
         request,
         ctx.services.discussion.edit_message(
-            ctx.actor, board_id, discussion_id, message_id, payload
+            ctx.actor, board_id, discussion_id=discussion_id, message_id=message_id, payload=payload
         ),
     )
 
@@ -427,7 +458,9 @@ def delete_discussion_message(
 ) -> dict[str, object]:
     return ok(
         request,
-        ctx.services.discussion.delete_message(ctx.actor, board_id, discussion_id, message_id),
+        ctx.services.discussion.delete_message(
+            ctx.actor, board_id, discussion_id=discussion_id, message_id=message_id
+        ),
     )
 
 
@@ -445,7 +478,7 @@ def discussion_event_history(
 ) -> dict[str, object]:
     ctx.actor.require("discussions:read")
     items = ctx.services.event.replay(
-        board_id, discussion_id, reader=ctx.actor, after=after, limit=limit
+        board_id, discussion_id=discussion_id, reader=ctx.actor, after=after, limit=limit
     )
     return ok(request, {"items": items, "total": len(items)})
 
@@ -475,7 +508,7 @@ def discussion_event_stream(
     """
     ctx.actor.require("discussions:read")
     events = ctx.services.event
-    events.ensure_discussion(board_id, discussion_id, ctx.actor)
+    events.ensure_discussion(board_id, discussion_id=discussion_id, reader=ctx.actor)
     header_id = request.headers.get("last-event-id", "").strip()
     if header_id.isdigit():
         after = max(after, int(header_id))
@@ -483,9 +516,13 @@ def discussion_event_stream(
         event_stream(
             request,
             after=after,
-            subscribe=lambda: events.subscribe(board_id, discussion_id),
-            unsubscribe=lambda listener: events.unsubscribe(board_id, discussion_id, listener),
-            replay=lambda: events.replay(board_id, discussion_id, reader=ctx.actor, after=after),
+            subscribe=lambda: events.subscribe(board_id, discussion_id=discussion_id),
+            unsubscribe=lambda listener: events.unsubscribe(
+                board_id, discussion_id=discussion_id, target=listener
+            ),
+            replay=lambda: events.replay(
+                board_id, discussion_id=discussion_id, reader=ctx.actor, after=after
+            ),
         ),
         media_type="text/event-stream",
         headers=STREAM_HEADERS,

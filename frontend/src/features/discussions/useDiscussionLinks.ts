@@ -3,6 +3,7 @@ import { useToast } from "@/components/ui/useToast";
 import { ticketPagePath } from "@/features/cards/ticketRules";
 import type { Discussion } from "@/lib/types";
 import { clipboard } from "@/lib/utils";
+import type { ViewHost } from "@/lib/viewHost";
 import { boardPagePath, discussionAddress, ticketOnLoopPath } from "./discussionRules";
 
 /**
@@ -21,14 +22,16 @@ export function useDiscussionLinks({
   boardId: string;
   loopId: string | null;
   discussion: Discussion;
-  host: "modal" | "page";
+  host: ViewHost;
   onBack: ((cardId: string) => void) | undefined;
 }) {
   const navigate = useNavigate();
   const toast = useToast();
   const cardId = discussion.card_id;
   const pagePath =
-    cardId === null || loopId ? discussionAddress(boardId, loopId, cardId, discussion.id) : null;
+    cardId === null || loopId
+      ? discussionAddress({ boardId, loopId, cardId, discussionId: discussion.id })
+      : null;
 
   let back: (() => void) | undefined;
   if (cardId === null) {
@@ -36,10 +39,8 @@ export function useDiscussionLinks({
   } else if (onBack) {
     back = () => onBack(cardId);
   } else if (loopId) {
-    const to =
-      host === "page"
-        ? ticketPagePath(boardId, loopId, cardId)
-        : ticketOnLoopPath(boardId, loopId, cardId);
+    const ticket = { boardId, loopId, cardId };
+    const to = host === "page" ? ticketPagePath(ticket) : ticketOnLoopPath(ticket);
     back = () => void navigate(to);
   }
 

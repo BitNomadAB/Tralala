@@ -1,4 +1,5 @@
 import { ApiError } from "./api";
+import { isRecord } from "./json";
 
 /** What a failed request reads as when the error did not come from the API. */
 export const TRY_AGAIN = "Please try again.";
@@ -12,10 +13,6 @@ export interface FieldError {
 
 /** Where FastAPI says a value came from: the first part of a `loc`, not part of the field. */
 const SOURCES: ReadonlySet<string> = new Set(["body", "query", "path", "header", "cookie"]);
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isList(value: unknown): value is readonly unknown[] {
   return Array.isArray(value);
@@ -77,21 +74,22 @@ export function fieldErrors(error: unknown): FieldError[] {
 }
 
 /**
- * How a failed request reads in a toast or beside a form: `"<field>: <message>"` for each field the
- * error names, else the API's message, else `fallback`. Pass `undefined` as the fallback where an
- * error that is not the API's should leave the description out.
+ * How an API refusal reads in a toast or beside a form: `"<field>: <message>"` for each field the
+ * error names, else the API's message. None for an error that is not the API's, where a toast
+ * leaves its description out.
  */
-export function describeError(error: unknown, fallback: undefined): string | undefined;
-export function describeError(error: unknown, fallback?: string): string;
-export function describeError(
-  error: unknown,
-  ...fallback: [fallback?: string | undefined]
-): string | undefined {
+export function apiErrorDescription(error: unknown): string | undefined {
   const fields = fieldErrors(error);
   if (fields.length > 0) {
     return fields.map(({ field, message }) => `${field}: ${message}`).join("; ");
   }
-  if (error instanceof ApiError) return error.message;
-  // Not a default parameter: that would also replace an explicit `undefined`, which means "none".
-  return fallback.length > 0 ? fallback[0] : TRY_AGAIN;
+  return error instanceof ApiError ? error.message : undefined;
+}
+
+/**
+ * How a failed request reads in a toast or beside a form: the API's description
+ * (`apiErrorDescription`), else `fallback`.
+ */
+export function describeError(error: unknown, fallback = TRY_AGAIN): string {
+  return apiErrorDescription(error) ?? fallback;
 }

@@ -22,12 +22,15 @@ import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import assert_never
 
 from pydantic import JsonValue
 
+from ..core.config import Settings
 from ..core.context import ActorContext
 from ..core.dates import Clock, iso_utc
 from ..core.errors import ApiError
+from ..db.generated.board import LoopGenerationRunsRow
 from ..db.generated.registry import AgentsRow
 from ..repositories.board import BoardUnitOfWork
 from ..repositories.registry import RegistryUnitOfWork
@@ -43,7 +46,10 @@ from .loop_generation_report import (
     repairs_line,
 )
 from .loop_generation_runs import (
+    Cancelled,
+    Failed,
     Outcome,
+    Produced,
     RepositorySnapshots,
     attach_repositories,
     finish,
@@ -86,7 +92,7 @@ class RunContext:
     """What executing a run needs from the service: the stores, the collaborators, the provider
     call, the system prompt of a purpose and an agent, the clock and the context window's limits."""
 
-    settings: object
+    settings: Settings
     store: BoardUnitOfWork
     registry: RegistryUnitOfWork
     documents: LoopDocumentService
@@ -105,9 +111,9 @@ def reads_with_tools(agent: AgentsRow) -> bool:
     return bool(agent.supports_tools) and agent.connection_type != "a2a"
 
 
-def execute_run(context: RunContext, board_id: str, loop_id: str, run_id: str) -> None:
+def execute_run(context: RunContext, board_id: str, *, loop_id: str, run_id: str) -> None:
     def write(trace_json: str) -> str | None:
-        return record_trace(board_id, run_id, trace_json, store=context.store)
+        return record_trace(board_id, run_id=run_id, trace_json=trace_json, store=context.store)
 
     run = _Run(context, board_id, loop_id, run_id, RunTrace(write, context.timestamp))
     try:
@@ -116,7 +122,7 @@ def execute_run(context: RunContext, board_id: str, loop_id: str, run_id: str) -
         if exc.code in CLOSED_LOOP_CODES:
             # The Loop closed or was archived while the model was working: nothing is wrong
             # with the provider, so name the real cause instead of a generic failure.
-            run.finish(Outcome(error_code="loop_closed", error_message=exc.message))
+            run.finish(Failed(error_code="loop_closed", error_message=exc.message))
             return
         # A rule refused the result (a RoadMap whose references do not resolve, say): the run
         # keeps the rule's code, message and details, so a person can read what went wrong.
@@ -151,7 +157,7 @@ class _Run:
             agent = registry.agents.get(row.agent_id) if row.agent_id else None
         if agent is None:
             self.finish(
-                Outcome(
+                Failed(
                     error_code="agent_missing",
                     error_message="The configured generation agent no longer exists",
                 )
@@ -167,26 +173,38 @@ class _Run:
             captured, workspace = self.read_repositories(captured, agent)
         self.phase("writing_for_people" if purpose in FOR_PEOPLE else "generating")
         captured, result = self.ask(purpose, captured, agent, workspace)
+        match result:
+            case Cancelled():
+                self.trace.add("saving", "step", "Not saved: the run was cancelled")
+                traced = row.__replace__(trace_json=self.trace.dumps())
+                ended = Ended("cancelled", None, iso_utc(self.context.timestamp()))
+                log_finished(traced, ended, captured)
+            case Failed():
+                self.note_repairs()
+                self.finish(result)
+            case Produced():
+                self.note_repairs()
+                self.save(purpose, row, captured, result)
+            case _:
+                assert_never(result)
+
+    def note_repairs(self) -> None:
+        """How many repair rounds the answer took, when it took any."""
         counts = self.trace.counts()
-        if counts["repairs"] and not result.cancelled:
+        if counts["repairs"]:
             self.trace.add("checking", "step", repairs_line(counts))
-        if result.cancelled:
-            self.trace.add("saving", "step", "Not saved: the run was cancelled")
-            traced = row.__replace__(trace_json=self.trace.dumps())
-            log_finished(
-                traced, Ended("cancelled", None, iso_utc(self.context.timestamp())), captured
-            )
-            return
-        if result.payload is None:
-            self.finish(result)
-            return
+
+    def save(
+        self, purpose: str, row: LoopGenerationRunsRow, captured: JsonObject, result: Produced
+    ) -> None:
+        """Promote the payload to the purpose's draft; a promoted analysis or RoadMap asks for its
+        brief for people next."""
         ended = promote(
             self.board_id,
-            self.loop_id,
-            self.run_id,
-            captured,
-            result.payload,
-            result,
+            loop_id=self.loop_id,
+            run_id=self.run_id,
+            captured=captured,
+            result=result,
             store=self.context.store,
             documents=self.context.documents,
             links=self.context.links,
@@ -201,7 +219,9 @@ class _Run:
         """A promoted analysis or RoadMap gets its brief for people next, from a run of its own;
         the person who asked for the analysis or RoadMap asked for that too."""
         actor = ActorContext(actor_id=actor_id, actor_type=actor_type, actor_name="")
-        started = self.context.documents.after_technical(actor, self.board_id, self.loop_id, kind)
+        started = self.context.documents.after_technical(
+            actor, self.board_id, loop_id=self.loop_id, kind=kind
+        )
         if started["run_id"] is not None:
             self.trace.add("saving", "note", "A board agent writes the brief for people next")
 
@@ -224,7 +244,12 @@ class _Run:
             quiet = None if self.fetched else self.trace
             return self.snapshot(captured, NO_TOOLS, fetch=False, trace=quiet), None
         captured = attach_workspace(
-            self.board_id, self.loop_id, self.run_id, captured, entries, store=self.context.store
+            self.board_id,
+            loop_id=self.loop_id,
+            run_id=self.run_id,
+            captured=captured,
+            entries=entries,
+            store=self.context.store,
         )
         return captured, workspace
 
@@ -250,9 +275,9 @@ class _Run:
 
         return attach_repositories(
             self.board_id,
-            self.loop_id,
-            self.run_id,
-            captured,
+            loop_id=self.loop_id,
+            run_id=self.run_id,
+            captured=captured,
             store=self.context.store,
             read=read,
             budget_chars=self.context.limits.context_chars,
@@ -294,7 +319,7 @@ class _Run:
                 ids=RunIds(self.loop_id, self.run_id),
                 monotonic=self.context.monotonic,
             )
-            if result.error_code != TOOLS_REFUSED_CODE:
+            if not _tools_refused(result):
                 return captured, result
             self.trace.add(
                 "repository",
@@ -318,16 +343,15 @@ class _Run:
 
     def phase(self, phase: str) -> None:
         """Record which step a run is on; best effort, it never fails the run."""
-        record_phase(self.board_id, self.run_id, phase, store=self.context.store)
+        record_phase(self.board_id, run_id=self.run_id, phase=phase, store=self.context.store)
 
-    def finish(self, result: Outcome) -> None:
+    def finish(self, result: Failed) -> None:
         """End the run without a result, and say so as the tree's last step."""
         message = result.error_message or result.error_code
         self.trace.add("saving", "error", f"Nothing was saved: {message}")
         finish(
             self.board_id,
-            self.loop_id,
-            self.run_id,
+            run_id=self.run_id,
             status="failed",
             error_code=result.error_code,
             error_message=result.error_message,
@@ -341,13 +365,19 @@ class _Run:
     def fail(self, exc: Exception) -> None:
         failure = failure_of(exc)
         self.finish(
-            Outcome(
+            Failed(
                 error_code=failure.error_code,
                 error_message=failure.error_message,
                 error_details=failure.error_details,
                 retryable=True,
             )
         )
+
+
+def _tools_refused(result: Outcome) -> bool:
+    """The provider refused the tool calls its connection test found: the run reads a fixed
+    snapshot instead."""
+    return isinstance(result, Failed) and result.error_code == TOOLS_REFUSED_CODE
 
 
 def _saved(purpose: str, ended: Ended | None) -> tuple[StepKind, str]:

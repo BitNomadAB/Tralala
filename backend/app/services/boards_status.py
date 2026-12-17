@@ -2,15 +2,26 @@
 
 from __future__ import annotations
 
+from typing import Protocol
+
 from ..core.errors import Conflict, ValidationFailure
 from ..db.generated.registry import BoardsRow
 
 ALLOWED_STATUSES = {"active", "archived", "maintenance", "error", "migration_failed"}
 
 
-def board_status(row: object) -> str | None:
-    """The board's status from its registry row, or None for anything else."""
-    return row.status if isinstance(row, BoardsRow) else None
+class BoardChecks(Protocol):
+    """What a service needs from BoardService: the board is registered, and it takes writes. Each
+    check answers the board's registry row."""
+
+    def require_row(self, board_id: str) -> BoardsRow: ...
+
+    def ensure_active(self, board_id: str) -> BoardsRow: ...
+
+
+def board_status(row: BoardsRow) -> str:
+    """The board's status from its registry row."""
+    return row.status
 
 
 def check_status_filter(status: str | None) -> None:

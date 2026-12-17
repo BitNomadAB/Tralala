@@ -76,7 +76,11 @@ export function DiscussionPage() {
             <Link key="loop" to={loopPagePath(boardId, loopId)} className={CRUMB_LINK}>
               {loop.data ? `${loop.data.key} ${loop.data.name}` : "Loop"}
             </Link>,
-            <Link key="ticket" to={ticketPagePath(boardId, loopId, cardId)} className={CRUMB_LINK}>
+            <Link
+              key="ticket"
+              to={ticketPagePath({ boardId, loopId, cardId })}
+              className={CRUMB_LINK}
+            >
               {discussion.data?.ticket_key ?? discussion.data?.card_title ?? "Ticket"}
             </Link>,
             <span key="here" aria-current="page" className={HERE} title={discussion.data?.goal}>

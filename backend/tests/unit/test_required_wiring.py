@@ -189,4 +189,4 @@ def test_every_call_of_the_workflow_links_raises_before_it_is_bound() -> None:
     with pytest.raises(ServiceUnavailable):
         _ = links.apply_qa_instructions
     with pytest.raises(ServiceUnavailable):
-        links.start_human_view(actor, "board", "loop", "analysis")
+        links.start_human_view(actor, "board", loop_id="loop", kind="analysis")

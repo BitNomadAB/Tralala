@@ -24,7 +24,7 @@ def list_card_notes(
     request: Request,
 ) -> dict[str, object]:
     """The Ticket's notes, oldest first."""
-    notes = ctx.services.card_note.list(ctx.actor, board_id, loop_id, card_id)
+    notes = ctx.services.card_note.list(ctx.actor, board_id, loop_id=loop_id, card_id=card_id)
     return ok(request, notes)
 
 
@@ -38,7 +38,9 @@ def add_card_note(
     request: Request,
 ) -> dict[str, object]:
     """A person's note (403 human_action_required for a token)."""
-    note = ctx.services.card_note.add(ctx.actor, board_id, loop_id, card_id, payload)
+    note = ctx.services.card_note.add(
+        ctx.actor, board_id, loop_id=loop_id, card_id=card_id, payload=payload
+    )
     return ok(request, note)
 
 
@@ -53,7 +55,9 @@ def edit_card_note(
     request: Request,
 ) -> dict[str, object]:
     """The author's edit of the version it read (403 note_author_only, 409 version_conflict)."""
-    note = ctx.services.card_note.edit(ctx.actor, board_id, loop_id, card_id, note_id, payload)
+    note = ctx.services.card_note.edit(
+        ctx.actor, board_id, loop_id=loop_id, card_id=card_id, note_id=note_id, payload=payload
+    )
     return ok(request, note)
 
 
@@ -67,5 +71,7 @@ def delete_card_note(
     request: Request,
 ) -> dict[str, object]:
     """The author deletes the note (403 note_author_only)."""
-    ctx.services.card_note.delete(ctx.actor, board_id, loop_id, card_id, note_id)
+    ctx.services.card_note.delete(
+        ctx.actor, board_id, loop_id=loop_id, card_id=card_id, note_id=note_id
+    )
     return ok(request, {"id": note_id, "deleted": True})

@@ -138,6 +138,34 @@ export interface DiscussionFilters {
   limit?: number | undefined;
 }
 
+/** How a thread's rounds run: by hand, a round table, or on their own. */
+export type DiscussionMode = "manual" | "roundtable" | "autonomous";
+
+/** What opening a thread sends, whether on a Ticket or on the board. */
+interface DiscussionOpening {
+  goal: string;
+  mode?: DiscussionMode;
+  participant_ids?: string[];
+  max_rounds?: number;
+}
+
+/** A thread on a Ticket, named after it unless it has a title of its own. */
+export interface TicketDiscussionInput extends DiscussionOpening {
+  card_id: string;
+  title?: string;
+}
+
+/** A thread on the board itself: no Ticket to be named after, so it needs its title. */
+export interface BoardDiscussionInput extends DiscussionOpening {
+  title: string;
+}
+
+/** A person's decision on a discussion, as the review endpoint takes it. */
+export type DiscussionReviewDecision = "approve" | "veto" | "rework";
+
+/** What a person does with a running round: pause it, go on, or stop it. */
+export type DiscussionRunAction = "pause" | "resume" | "stop";
+
 export interface DiscussionRound {
   id: string;
   run_id: string;
@@ -271,6 +299,16 @@ export interface DiscussionInbox {
   total: number;
 }
 
+/** A position a participant took in a round, with why. */
+export interface DiscussionVote {
+  participant_id: string;
+  display_name: string | null;
+  position: string;
+  justification: string;
+  round_number: number;
+  created_at: string;
+}
+
 export interface Discussion {
   id: string;
   /** The Ticket the thread is about; null for a discussion on the board itself. */
@@ -331,23 +369,17 @@ export interface Discussion {
   participants: DiscussionParticipant[];
   messages: DiscussionMessage[];
   active_run?: DiscussionRun | null;
-  runs?: DiscussionRun[];
+  runs: DiscussionRun[];
   /** Set on a message response: started, already_running, thread_closed or no_participants. */
   auto_run?: string | null;
   /** The newest round's decision support; null before the first round. */
   synthesis?: DiscussionSynthesis | null;
   /** Each participant's current position, derived from its latest structured answer. */
-  positions?: DiscussionStance[];
-  votes?: {
-    participant_id: string;
-    display_name: string | null;
-    position: string;
-    justification: string;
-    round_number: number;
-    created_at: string;
-  }[];
-  /** A global thread's: where the organisation's roles stand. Absent on any other board. */
-  roles?: DiscussionRoles;
-  /** A global thread's: where it is routed. Absent on any other board. */
-  route?: DiscussionRoute;
+  positions: DiscussionStance[];
+  /** Every position a participant took, in the order they took them. */
+  votes: DiscussionVote[];
+  /** A global thread's: where the organisation's roles stand. Null on any other board. */
+  roles: DiscussionRoles | null;
+  /** A global thread's: where it is routed. Null on any other board. */
+  route: DiscussionRoute | null;
 }

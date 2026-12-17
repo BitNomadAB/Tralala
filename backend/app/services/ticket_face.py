@@ -159,6 +159,7 @@ def face_missing(
 
 
 def face_findings(
+    *,
     ticket_id: str,
     summary: str,
     why: str,
@@ -198,7 +199,15 @@ def face_problems(
     template."""
     return [
         problem.message
-        for problem in face_findings(ticket_id, summary, why, if_skipped, pros, cons, steps)
+        for problem in face_findings(
+            ticket_id=ticket_id,
+            summary=summary,
+            why=why,
+            if_skipped=if_skipped,
+            pros=pros,
+            cons=cons,
+            steps=steps,
+        )
     ]
 
 
@@ -210,13 +219,13 @@ def plan_face_findings(payload: PlanPayload) -> list[FaceProblem]:
         for phase in payload.phases
         for ticket in phase.tickets
         for problem in face_findings(
-            ticket.id,
-            ticket.summary,
-            ticket.why,
-            ticket.if_skipped,
-            ticket.pros,
-            ticket.cons,
-            ticket.steps,
+            ticket_id=ticket.id,
+            summary=ticket.summary,
+            why=ticket.why,
+            if_skipped=ticket.if_skipped,
+            pros=ticket.pros,
+            cons=ticket.cons,
+            steps=ticket.steps,
         )
     ]
 
@@ -265,6 +274,7 @@ def refuse_face(problems: Sequence[FaceProblem]) -> None:
 
 
 def make_face(
+    *,
     why: str = "",
     if_skipped: str = "",
     pros: Sequence[str] = (),
@@ -313,7 +323,7 @@ def face_from_text(text: str) -> TicketFace | None:
         return None
     if pros is None or cons is None or steps is None:
         return None
-    return make_face(why, if_skipped, pros, cons, steps)
+    return make_face(why=why, if_skipped=if_skipped, pros=pros, cons=cons, steps=steps)
 
 
 def face_view(summary: str, text: str) -> FaceView | None:

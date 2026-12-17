@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import { keys } from "./queryKeys";
 import { LIST_REFRESH_MS } from "./refresh";
+import type { BoardListFilters, HistoryFilters, WhoseCredentials } from "./types";
 
 export { keys };
 
@@ -18,13 +19,7 @@ export function useApiMeta() {
  * The boards, as the dashboard lists them. It refetches every 30 s while the tab is visible, so a
  * board made, renamed or archived elsewhere shows without Refresh.
  */
-export function useBoards(filters: {
-  q?: string | undefined;
-  status?: string | undefined;
-  sort?: string;
-  order?: string;
-  limit?: number;
-}) {
+export function useBoards(filters: BoardListFilters) {
   return useQuery({
     queryKey: keys.boards(filters),
     queryFn: () => api.listBoards(filters),
@@ -51,14 +46,6 @@ export function useLists(boardId: string, loopId: string) {
   });
 }
 
-export function useListCards(boardId: string, loopId: string, listId: string, limit: number) {
-  return useQuery({
-    queryKey: keys.listCards(boardId, loopId, listId, limit),
-    queryFn: () => api.listCards(boardId, loopId, { list_id: listId, limit }),
-    enabled: Boolean(boardId && loopId && listId),
-  });
-}
-
 /** The most Tickets one request lists (the server's page limit). */
 const OPEN_CARDS_LIMIT = 200;
 
@@ -79,7 +66,7 @@ export function useOpenCards(boardId: string, loopId: string, enabled = true) {
   });
 }
 
-export function useLoops(boardId: string, includeCompleted = false) {
+export function useLoops(boardId: string, { includeCompleted }: { includeCompleted: boolean }) {
   return useQuery({
     queryKey: keys.loops(boardId, includeCompleted),
     queryFn: () => api.listLoops(boardId, { include_completed: includeCompleted }),
@@ -196,17 +183,10 @@ export function useWorkInstructions(enabled = true) {
   });
 }
 
-export function useHistory(
-  boardId: string,
-  params: {
-    q?: string | undefined;
-    source_kind?: string | undefined;
-    qa_status?: string | undefined;
-  },
-) {
+export function useHistory(boardId: string, filters: HistoryFilters) {
   return useQuery({
-    queryKey: keys.history(boardId, params),
-    queryFn: () => api.searchHistory(boardId, { ...params, limit: 100 }),
+    queryKey: keys.history(boardId, filters),
+    queryFn: () => api.searchHistory(boardId, { ...filters, limit: 100 }),
     enabled: Boolean(boardId),
     // A new search keeps the records found until its own answer comes: the list does not fall back
     // to its placeholder on every key the person types.
@@ -272,10 +252,10 @@ export function useRepositories(enabled = true) {
 }
 
 /** The agent access an administrator sees (every key) or a member sees (their own). */
-export function useCredentials(isAdmin: boolean, enabled = true) {
+export function useCredentials(whose: WhoseCredentials, enabled = true) {
   return useQuery({
-    queryKey: keys.credentialList(isAdmin ? "all" : "mine"),
-    queryFn: () => (isAdmin ? api.listCredentials() : api.listMyCredentials()),
+    queryKey: keys.credentialList(whose),
+    queryFn: () => (whose === "all" ? api.listCredentials() : api.listMyCredentials()),
     enabled,
   });
 }

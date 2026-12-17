@@ -51,10 +51,11 @@ from .agent_tools_discussions import (
 )
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
 from .conversation_plain import CONVERSATION_PLAIN_RULE, FOR_AI_DESCRIPTION, FOR_YOU_DESCRIPTION
+from .discussion_reading import DiscussionFilters
 from .discussion_titles import TITLE_RULE
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
-    from .discussions import DiscussionService
+    from .discussions import DiscussionEntry, DiscussionService
 
 LIST_DEFAULT = 50
 LIST_LIMIT = 100
@@ -108,7 +109,7 @@ def _choice[Value](args: ToolArguments, key: str, choices: Mapping[str, Value]) 
     return chosen
 
 
-def listed_row(entry: Mapping[str, object]) -> ToolResult:
+def listed_row(entry: DiscussionEntry) -> ToolResult:
     """One thread as list_discussions names it: where it lives and stands and whether it is
     private (a private one with its question and members, ``privacy``), never what was said; a
     global thread also says where the organisation's roles stand (``roles``). The service lists
@@ -204,8 +205,7 @@ def list_discussions(
     narrowed = unread or mine
     entries = services.discussion.list(
         board_id,
-        scope=scope,
-        state=state,
+        DiscussionFilters(scope=scope, state=state),
         limit=FILTER_WINDOW if narrowed else limit + 1,
         reader=actor,
     )
@@ -227,7 +227,7 @@ def close_discussion(
     actor.require("discussions:write")
     board_id = required_text(args, "board_id")
     discussion_id = required_text(args, "discussion_id")
-    return thread_view(services.discussion.close(actor, board_id, discussion_id))
+    return thread_view(services.discussion.close(actor, board_id, discussion_id=discussion_id))
 
 
 def reopen_discussion(
@@ -236,7 +236,7 @@ def reopen_discussion(
     actor.require("discussions:write")
     board_id = required_text(args, "board_id")
     discussion_id = required_text(args, "discussion_id")
-    return thread_view(services.discussion.reopen(actor, board_id, discussion_id))
+    return thread_view(services.discussion.reopen(actor, board_id, discussion_id=discussion_id))
 
 
 def edit_discussion(
@@ -253,7 +253,9 @@ def edit_discussion(
     if args.get("for_you") is not None:
         fields["human_goal"] = args["for_you"]
     payload = validated(DiscussionUpdate, fields, {"goal": "for_ai", "human_goal": "for_you"})
-    return thread_view(services.discussion.edit(actor, board_id, discussion_id, payload))
+    return thread_view(
+        services.discussion.edit(actor, board_id, discussion_id=discussion_id, payload=payload)
+    )
 
 
 def delete_discussion(
@@ -262,7 +264,7 @@ def delete_discussion(
     actor.require("discussions:write")
     board_id = required_text(args, "board_id")
     discussion_id = required_text(args, "discussion_id")
-    return services.discussion.delete(actor, board_id, discussion_id)
+    return services.discussion.delete(actor, board_id, discussion_id=discussion_id)
 
 
 ROUTE_ARGUMENTS: Final = ("boards", "repositories", "agents")
@@ -279,7 +281,9 @@ def route_discussion(
         {key: args[key] for key in ROUTE_ARGUMENTS if args.get(key) is not None},
         {},
     )
-    return thread_view(services.discussion.set_route(actor, board_id, discussion_id, payload))
+    return thread_view(
+        services.discussion.set_route(actor, board_id, discussion_id=discussion_id, payload=payload)
+    )
 
 
 def _names_argument(description: str) -> ArgumentSchema:

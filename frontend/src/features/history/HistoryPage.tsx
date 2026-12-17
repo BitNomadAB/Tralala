@@ -24,6 +24,11 @@ function recordCountWords(total: number): string {
   return total === 1 ? "1 record" : `${total} records`;
 }
 
+/** The search the server says it ran (`meta.engine`), "like" when it names none. */
+function searchEngine(engine: unknown): string {
+  return typeof engine === "string" ? engine : "like";
+}
+
 /**
  * A board's history: the records of its closed Loops, found by words, source and QA result. Until
  * the first answer the list is a placeholder; a new search keeps the records found until its own
@@ -118,8 +123,7 @@ export function HistoryPage() {
       ) : (
         <KeptAnswer stale={historyQuery.isPlaceholderData} className="flex flex-col gap-4">
           <p className="text-xs text-[var(--muted-foreground)]">
-            {recordCountWords(total)} ·{" "}
-            {(historyQuery.data?.meta as { engine?: string } | undefined)?.engine ?? "like"} search
+            {recordCountWords(total)} · {searchEngine(historyQuery.data?.meta?.engine)} search
           </p>
           <HistoryList items={items} onOpen={setSelected} />
         </KeptAnswer>

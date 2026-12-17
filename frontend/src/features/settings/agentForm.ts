@@ -1,4 +1,4 @@
-import type { AgentPayload } from "@/lib/api";
+import type { AgentCreateInput } from "@/lib/api";
 import { PROVIDER_PRESETS, presetById, type ProviderPreset } from "@/lib/providers";
 import type { Agent, ConnectionType } from "@/lib/types";
 
@@ -118,7 +118,7 @@ export function withProvider(form: AgentForm, providerId: string): AgentForm {
 }
 
 /** A field of the agent's request, spelled as the API names it when it refuses a save. */
-export type AgentField = Exclude<keyof AgentPayload, "clear_api_key">;
+export type AgentField = keyof AgentCreateInput;
 
 /**
  * The id of the control that sends each request field, in the order the editor shows them, so a
@@ -172,5 +172,5 @@ export function agentPayload(form: AgentForm) {
     max_output_tokens: form.maxTokens.trim() === "" ? null : Number(form.maxTokens),
     timeout_seconds: Number(form.timeoutSeconds) || DEFAULT_TIMEOUT_SECONDS,
     enabled: form.enabled,
-  } satisfies AgentPayload;
+  } satisfies AgentCreateInput;
 }

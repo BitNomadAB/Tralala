@@ -19,6 +19,7 @@ from app.schemas.discussions import (
     DiscussionScope,
     DiscussionState,
 )
+from app.services.discussion_reading import DiscussionFilters
 from app.services.events import STATUS_CHANGED, EventService
 from tests.unit.fakes.board import BOARD_ID, FakeBoardChecks, discussion_row, loop_row
 from tests.unit.test_discussion_services import (
@@ -124,21 +125,15 @@ def test_the_list_narrows_to_the_board_or_the_tickets_and_to_open_or_closed() ->
     w = world()
     listed(w)
     service = w.discussions
-    assert [e["id"] for e in service.list(BOARD_ID, scope="board", reader=GRACE)] == [
-        "board-open",
-        "board-closed",
-    ]
-    assert [e["id"] for e in service.list(BOARD_ID, scope="ticket", reader=GRACE)] == [
-        "ticket-open",
-        "ticket-closed",
-    ]
-    assert [e["id"] for e in service.list(BOARD_ID, state="open", reader=GRACE)] == [
-        "ticket-open",
-        "board-open",
-    ]
-    closed = service.list(BOARD_ID, scope="board", state="closed", reader=GRACE)
-    assert [e["id"] for e in closed] == ["board-closed"]
-    assert len(service.list(BOARD_ID, reader=GRACE)) == 4
+
+    def ids(filters: DiscussionFilters) -> list[str]:
+        return [e["id"] for e in service.list(BOARD_ID, filters, limit=50, reader=GRACE)]
+
+    assert ids(DiscussionFilters(scope="board")) == ["board-open", "board-closed"]
+    assert ids(DiscussionFilters(scope="ticket")) == ["ticket-open", "ticket-closed"]
+    assert ids(DiscussionFilters(state="open")) == ["ticket-open", "board-open"]
+    assert ids(DiscussionFilters(scope="board", state="closed")) == ["board-closed"]
+    assert len(ids(DiscussionFilters())) == 4
 
 
 def test_the_list_filters_take_only_their_named_values() -> None:
@@ -157,7 +152,7 @@ def test_a_round_on_the_board_names_the_board_and_the_title_instead_of_a_missing
         card_id=None, title="Pick a licence"
     )
     w.agents.scripts = {"alpha": [answer("Fine.")]}
-    w.runs.start(ADA, BOARD_ID, THREAD, rounds=1, background=False)
+    w.runs.start(ADA, BOARD_ID, discussion_id=THREAD, rounds=1, background=False)
     (sent,) = w.agents.prompts[0]
     content = sent["content"]
     assert content.startswith("Board: Homepage\nBoard description:\nOur web site.\n")
@@ -189,9 +184,9 @@ def test_only_the_opener_closes_a_thread_not_even_another_person() -> None:
     w = world()
     for someone in (GRACE, BOT):
         with pytest.raises(Forbidden) as refused:
-            w.discussions.close(someone, BOARD_ID, THREAD)
+            w.discussions.close(someone, BOARD_ID, discussion_id=THREAD)
         assert refused.value.code == "not_opener"
-    answered = w.discussions.close(ADA, BOARD_ID, THREAD)
+    answered = w.discussions.close(ADA, BOARD_ID, discussion_id=THREAD)
     thread = w.state.discussions[THREAD]
     assert (thread.status, thread.closed_at, thread.closed_by_actor_id) == (
         "closed",
@@ -205,11 +200,15 @@ def test_every_answer_to_a_command_carries_the_callers_view_of_the_thread() -> N
     w = world()
     assert w.discussions.create(ADA, BOARD_ID, on_the_board())["opened_by_me"] is True
     message = DiscussionMessageCreate(content="x")
-    assert w.discussions.add_message(ADA, BOARD_ID, THREAD, message)["opened_by_me"] is True
-    assert w.discussions.add_message(GRACE, BOARD_ID, THREAD, message)["opened_by_me"] is False
-    assert w.discussions.close(ADA, BOARD_ID, THREAD)["opened_by_me"] is True
-    assert w.discussions.reopen(ADA, BOARD_ID, THREAD)["opened_by_me"] is True
-    reviewed = w.discussions.review(ADA, BOARD_ID, THREAD, decision="approve")
+    assert w.discussions.add_message(ADA, BOARD_ID, discussion_id=THREAD, payload=message)[
+        "opened_by_me"
+    ] is True
+    assert w.discussions.add_message(GRACE, BOARD_ID, discussion_id=THREAD, payload=message)[
+        "opened_by_me"
+    ] is False
+    assert w.discussions.close(ADA, BOARD_ID, discussion_id=THREAD)["opened_by_me"] is True
+    assert w.discussions.reopen(ADA, BOARD_ID, discussion_id=THREAD)["opened_by_me"] is True
+    reviewed = w.discussions.review(ADA, BOARD_ID, discussion_id=THREAD, decision="approve")
     assert (reviewed["status"], reviewed["opened_by_me"]) == ("approved", True)
 
 
@@ -220,34 +219,34 @@ def test_a_key_that_opened_a_thread_closes_it_and_closing_needs_the_write_scope(
     )
     reader = BOT.__replace__(scopes=frozenset({"discussions:read"}))
     with pytest.raises(Forbidden) as refused:
-        w.discussions.close(reader, BOARD_ID, THREAD)
+        w.discussions.close(reader, BOARD_ID, discussion_id=THREAD)
     assert refused.value.details == {"required_scope": "discussions:write"}
-    assert w.discussions.close(BOT, BOARD_ID, THREAD)["status"] == "closed"
+    assert w.discussions.close(BOT, BOARD_ID, discussion_id=THREAD)["status"] == "closed"
 
 
 def test_a_closed_or_cancelled_thread_is_not_closed_again_and_a_running_one_waits() -> None:
     w = world("alpha")
     w.state.runs["run-1"] = run_row(status="running")
     with pytest.raises(Conflict, match="run is still active"):
-        w.discussions.close(ADA, BOARD_ID, THREAD)
+        w.discussions.close(ADA, BOARD_ID, discussion_id=THREAD)
     del w.state.runs["run-1"]
     # A thread a person approved or vetoed is finished too: closing and opening it again would
     # turn that decision into a thread people are talking in.
     for status in ("closed", "cancelled", "approved", "vetoed"):
         w.state.discussions[THREAD] = w.state.discussions[THREAD].__replace__(status=status)
         with pytest.raises(Conflict) as refused:
-            w.discussions.close(ADA, BOARD_ID, THREAD)
+            w.discussions.close(ADA, BOARD_ID, discussion_id=THREAD)
         assert refused.value.details == {"status": status}
     with pytest.raises(NotFound):
-        w.discussions.close(ADA, BOARD_ID, "missing")
+        w.discussions.close(ADA, BOARD_ID, discussion_id="missing")
 
 
 def test_closing_and_opening_again_are_logged_and_announced_as_status_changes() -> None:
     w = world()
     events = with_events(w)
-    listener = events.subscribe(BOARD_ID, THREAD)
-    w.discussions.close(ADA, BOARD_ID, THREAD)
-    w.discussions.reopen(ADA, BOARD_ID, THREAD)
+    listener = events.subscribe(BOARD_ID, discussion_id=THREAD)
+    w.discussions.close(ADA, BOARD_ID, discussion_id=THREAD)
+    w.discussions.reopen(ADA, BOARD_ID, discussion_id=THREAD)
     assert [(a.action, a.entity_type, a.entity_id) for a in w.state.activity] == [
         ("discussion.closed", "card", CARD),
         ("discussion.reopened", "card", CARD),
@@ -258,7 +257,7 @@ def test_closing_and_opening_again_are_logged_and_announced_as_status_changes() 
     assert listener.qsize() == 2
     # A thread on the board is logged on the thread itself.
     w.state.discussions[THREAD] = w.state.discussions[THREAD].__replace__(card_id=None)
-    w.discussions.close(ADA, BOARD_ID, THREAD)
+    w.discussions.close(ADA, BOARD_ID, discussion_id=THREAD)
     assert (w.state.activity[-1].entity_type, w.state.activity[-1].entity_id) == (
         "discussion",
         THREAD,
@@ -269,9 +268,9 @@ def test_the_opener_or_a_person_opens_a_closed_thread_again_but_not_another_key(
     w = world()
     closed(w)
     with pytest.raises(Forbidden) as refused:
-        w.discussions.reopen(OTHER_KEY, BOARD_ID, THREAD)
+        w.discussions.reopen(OTHER_KEY, BOARD_ID, discussion_id=THREAD)
     assert refused.value.code == "not_opener"
-    answered = w.discussions.reopen(GRACE, BOARD_ID, THREAD)
+    answered = w.discussions.reopen(GRACE, BOARD_ID, discussion_id=THREAD)
     thread = w.state.discussions[THREAD]
     assert (thread.status, thread.closed_at, thread.closed_by_actor_id) == (
         "discussing",
@@ -280,24 +279,24 @@ def test_the_opener_or_a_person_opens_a_closed_thread_again_but_not_another_key(
     )
     assert (answered["status"], answered["closed_at"]) == ("discussing", None)
     with pytest.raises(Conflict) as again:
-        w.discussions.reopen(ADA, BOARD_ID, THREAD)
+        w.discussions.reopen(ADA, BOARD_ID, discussion_id=THREAD)
     assert again.value.details == {"status": "discussing"}
     # The key that opened a thread opens it again.
     w.state.discussions[THREAD] = w.state.discussions[THREAD].__replace__(
         created_by_actor_id=OTHER_KEY.actor_id, status="closed"
     )
-    assert w.discussions.reopen(OTHER_KEY, BOARD_ID, THREAD)["status"] == "discussing"
+    assert w.discussions.reopen(OTHER_KEY, BOARD_ID, discussion_id=THREAD)["status"] == "discussing"
 
 
 def test_a_thread_on_a_ticket_of_a_read_only_loop_is_neither_closed_nor_opened_again() -> None:
     w = world()
     w.state.loops["loop-a"] = loop_row("loop-a", completed_at="2026-11-01T00:00:00Z")
     with pytest.raises(Conflict) as refused:
-        w.discussions.close(ADA, BOARD_ID, THREAD)
+        w.discussions.close(ADA, BOARD_ID, discussion_id=THREAD)
     assert refused.value.code == "loop_read_only"
     closed(w)
     with pytest.raises(Conflict) as refused:
-        w.discussions.reopen(ADA, BOARD_ID, THREAD)
+        w.discussions.reopen(ADA, BOARD_ID, discussion_id=THREAD)
     assert refused.value.code == "loop_read_only"
 
 
@@ -309,7 +308,10 @@ def test_a_comment_in_a_closed_thread_is_kept_after_the_close_and_starts_no_roun
     closed(w)
     w.agents.scripts = {"alpha": [answer("Never asked.")]}
     detail = w.discussions.add_message(
-        ADA, BOARD_ID, THREAD, DiscussionMessageCreate(content="@alpha one more thing")
+        ADA,
+        BOARD_ID,
+        discussion_id=THREAD,
+        payload=DiscussionMessageCreate(content="@alpha one more thing"),
     )
     (stored,) = w.state.discussion_messages
     assert stored.after_closed == 1
@@ -318,7 +320,9 @@ def test_a_comment_in_a_closed_thread_is_kept_after_the_close_and_starts_no_roun
     (message,) = entries(detail.get("messages"))
     assert message["after_closed"] is True
     # A key's comment starts nothing either, and says why.
-    keyed = w.discussions.add_message(BOT, BOARD_ID, THREAD, DiscussionMessageCreate(content="x"))
+    keyed = w.discussions.add_message(
+        BOT, BOARD_ID, discussion_id=THREAD, payload=DiscussionMessageCreate(content="x")
+    )
     assert keyed.get("auto_run") == "thread_closed"
 
 
@@ -326,16 +330,18 @@ def test_a_closed_thread_starts_no_run_and_takes_no_review() -> None:
     w = world("alpha")
     closed(w)
     with pytest.raises(Conflict) as refused:
-        w.runs.start(ADA, BOARD_ID, THREAD, background=False)
+        w.runs.start(ADA, BOARD_ID, discussion_id=THREAD, background=False)
     assert refused.value.details == {"status": "closed"}
     with pytest.raises(Conflict) as review:
-        w.discussions.review(ADA, BOARD_ID, THREAD, decision="approve")
+        w.discussions.review(ADA, BOARD_ID, discussion_id=THREAD, decision="approve")
     assert review.value.details == {"status": "closed"}
 
 
 def test_a_message_in_an_open_thread_is_not_after_the_close() -> None:
     w = world()
-    detail = w.discussions.add_message(ADA, BOARD_ID, THREAD, DiscussionMessageCreate(content="x"))
+    detail = w.discussions.add_message(
+        ADA, BOARD_ID, discussion_id=THREAD, payload=DiscussionMessageCreate(content="x")
+    )
     (message,) = entries(detail.get("messages"))
     assert (message["after_closed"], message["ref_ticket"]) == (False, None)
     assert "ref_card_id" not in message
@@ -349,10 +355,13 @@ def test_a_message_points_at_a_ticket_by_its_id_or_its_key() -> None:
     w.state.cards[CARD] = w.state.cards[CARD].__replace__(ticket_key="L-1-001", title="Licence")
     for reference in ("L-1-001", CARD):
         w.discussions.add_message(
-            ADA, BOARD_ID, THREAD, DiscussionMessageCreate(content="See this.", ticket=reference)
+            ADA,
+            BOARD_ID,
+            discussion_id=THREAD,
+            payload=DiscussionMessageCreate(content="See this.", ticket=reference),
         )
     assert [m.ref_card_id for m in w.state.discussion_messages] == [CARD, CARD]
-    detail = w.discussions.get(BOARD_ID, THREAD, reader=GRACE)
+    detail = w.discussions.get(BOARD_ID, discussion_id=THREAD, reader=GRACE)
     assert [m["ref_ticket"] for m in entries(detail.get("messages"))] == [
         {"card_id": CARD, "ticket_key": "L-1-001", "title": "Licence", "loop_id": "loop-a"}
     ] * 2
@@ -362,7 +371,10 @@ def test_a_message_that_points_at_an_unknown_ticket_is_refused() -> None:
     w = world()
     with pytest.raises(ValidationFailure) as refused:
         w.discussions.add_message(
-            ADA, BOARD_ID, THREAD, DiscussionMessageCreate(content="x", ticket="NOPE-1")
+            ADA,
+            BOARD_ID,
+            discussion_id=THREAD,
+            payload=DiscussionMessageCreate(content="x", ticket="NOPE-1"),
         )
     assert refused.value.details == {"field": "ticket", "ticket": "NOPE-1"}
     assert w.state.discussion_messages == []
@@ -371,5 +383,5 @@ def test_a_message_that_points_at_an_unknown_ticket_is_refused() -> None:
 def test_deletion_is_soft_delete_only_and_preserves_rows() -> None:
     """Deleting a thread or message stamps deleted_at rather than removing rows from SQLite."""
     w = world()
-    w.discussions.delete(ADA, BOARD_ID, THREAD)
+    w.discussions.delete(ADA, BOARD_ID, discussion_id=THREAD)
     assert w.state.discussions[THREAD].deleted_at is not None

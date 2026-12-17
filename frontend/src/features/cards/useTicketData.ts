@@ -11,6 +11,7 @@ import {
   useLoop,
   useReadiness,
 } from "@/lib/queries";
+import type { TicketRef } from "@/lib/types";
 import { useCardEvents } from "./useCardEvents";
 import { useTicketChanged } from "./useTicketChanged";
 
@@ -36,9 +37,10 @@ import { useTicketChanged } from "./useTicketChanged";
  */
 export function useTicketData(boardId: string, loopId: string, cardId: string) {
   const queryClient = useQueryClient();
+  const ticket: TicketRef = { boardId, loopId, cardId };
   const card = useQuery({
     queryKey: keys.card(boardId, loopId, cardId),
-    queryFn: () => api.getCard(boardId, loopId, cardId),
+    queryFn: () => api.getCard(ticket),
   });
   const loop = useLoop(boardId, loopId);
   const lists = useLists(boardId, loopId);
@@ -56,8 +58,8 @@ export function useTicketData(boardId: string, loopId: string, cardId: string) {
     void queryClient.invalidateQueries({ queryKey: keys.cardNotes(boardId, loopId, cardId) });
   }, [queryClient, boardId, loopId, cardId]);
 
-  const live = useCardEvents(boardId, loopId, cardId, refresh);
-  const { changed, reload } = useTicketChanged(boardId, loopId, cardId, card, () => {
+  const live = useCardEvents(ticket, refresh);
+  const { changed, reload } = useTicketChanged(ticket, card, () => {
     refresh();
     void queryClient.invalidateQueries({ queryKey: keys.readiness(boardId, loopId) });
   });

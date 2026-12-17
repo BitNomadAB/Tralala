@@ -2,6 +2,7 @@ import { ChevronLeft, ExternalLink, X } from "lucide-react";
 import type { ReactElement, ReactNode, Ref } from "react";
 import type { Discussion } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import type { ViewHost } from "@/lib/viewHost";
 import { askedLine } from "./discussionRules";
 import { PrivateMark } from "./PrivateMark";
 import { isPrivate } from "./privateThreadRules";
@@ -28,7 +29,7 @@ export function DiscussionHead({
   level,
   headingRef,
   titleWrap = (heading) => heading,
-  page,
+  host,
   onBack,
   onOpenPage,
   onClose,
@@ -41,7 +42,7 @@ export function DiscussionHead({
   level: 1 | 2;
   headingRef?: Ref<HTMLHeadingElement> | undefined;
   titleWrap?: ((heading: ReactElement) => ReactElement) | undefined;
-  page: boolean;
+  host: ViewHost;
   onBack?: (() => void) | undefined;
   onOpenPage?: (() => void) | undefined;
   onClose?: (() => void) | undefined;
@@ -56,7 +57,7 @@ export function DiscussionHead({
     <div
       className={cn(
         "border-b border-[var(--border-soft)] bg-[var(--background)] px-4 sm:px-7",
-        page ? "pt-6" : "pt-[18px]",
+        host === "page" ? "pt-6" : "pt-[18px]",
       )}
     >
       <div className="flex flex-wrap items-center gap-2.5 text-[13px]">

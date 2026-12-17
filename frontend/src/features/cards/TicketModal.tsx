@@ -82,7 +82,7 @@ export function TicketModal({
               archived.current = true;
               onClose();
             }}
-            pageHref={ticketPagePath(boardId, loopId, cardId)}
+            pageHref={ticketPagePath({ boardId, loopId, cardId })}
             titleWrap={titleWrap}
             ticketHref={ticketHref}
             focusOnOpen={swapped}

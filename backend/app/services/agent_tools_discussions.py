@@ -24,7 +24,7 @@ reopen) live in ``agent_tools_board_discussions``.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Final, Protocol, TypeIs
+from typing import TYPE_CHECKING, Final, Protocol
 
 from pydantic import BaseModel, ValidationError
 
@@ -42,10 +42,13 @@ from .agent_tools_args import (
 from .agent_tools_write import DEDUPE_WINDOW_SECONDS
 from .discussion_closing import CLOSED
 from .discussion_privacy import PRIVATE
+from .discussion_reading import DiscussionFilters
 from .runs_start import CLOSED_THREAD_STATUSES
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
     from .agents import AgentService
+    from .discussion_private_threads import MemberView, PrivateThreadView
+    from .discussion_views import MessageEntry, ThreadEntry
     from .discussions import DiscussionEntry, DiscussionService
     from .runs import RunService
 
@@ -95,62 +98,47 @@ class DiscussionAsking(Protocol):
     def run(self) -> RunService: ...
 
 
-def _is_mapping(value: object) -> TypeIs[Mapping[str, object]]:
-    return isinstance(value, Mapping)
-
-
-def _is_list(value: object) -> TypeIs[list[object]]:
-    return isinstance(value, list)
-
-
-def _rows(value: object) -> list[Mapping[str, object]]:
-    """A thread's ``messages`` or ``positions``: the rows the discussion service lists."""
-    if not _is_list(value):
-        raise TypeError(f"a thread lists rows, not {type(value).__name__}")
-    return [row for row in value if _is_mapping(row)]
-
-
 def thread_state(status: object) -> str:
     """``closed`` once its opener closed the thread, ``open`` in every other status."""
     return "closed" if status == CLOSED else "open"
 
 
-def _message(message: Mapping[str, object], *, include_prose: bool) -> ToolResult:
-    answer = message.get("answer")
+def _message(message: MessageEntry, *, include_prose: bool) -> ToolResult:
+    answer = message["answer"]
     entry: ToolResult = {
         "id": message["id"],
         "author": message["author_name"],
         "author_type": message["author_type"],
-        "round_number": message.get("round_number"),
+        "round_number": message["round_number"],
         "created_at": message["created_at"],
         # When the message was last edited; null while it never was.
-        "edited_at": message.get("edited_at"),
-        "after_closed": bool(message.get("after_closed")),
-        "ref_ticket": message.get("ref_ticket"),
+        "edited_at": message["edited_at"],
+        "after_closed": message["after_closed"],
+        "ref_ticket": message["ref_ticket"],
         "answer": answer,
     }
-    if message.get("routing") is not None:
+    if message["routing"] is not None:
         entry["routing"] = message["routing"]
-    prose_only = not _is_mapping(answer) or answer.get("format") == "prose"
+    prose_only = answer is None or answer["format"] == "prose"
     if include_prose or prose_only:
         entry["content"] = message["content"]
         entry["for_ai"] = message["content"]
-    if message.get("human_content") is not None:
+    if message["human_content"] is not None:
         entry["for_you"] = message["human_content"]
     return entry
 
 
-def members_view(value: object) -> list[ToolResult]:
+def members_view(members: list[MemberView]) -> list[ToolResult]:
     """Who takes part in a private thread, by kind (``agent``, ``key``, ``person``) and name."""
-    return [{"kind": row["kind"], "name": row["name"]} for row in _rows(value)]
+    return [{"kind": member["kind"], "name": member["name"]} for member in members]
 
 
-def privacy(thread: Mapping[str, object]) -> ToolResult:
+def privacy(thread: ThreadEntry) -> ToolResult:
     """Whether the thread is private (``private``); a private one also names the question it came
     out of (``question``: its id and title) and who takes part (``members``)."""
-    if thread.get("visibility") != PRIVATE:
+    if thread["visibility"] != PRIVATE:
         return {"private": False}
-    parent_id = thread.get("parent_discussion_id")
+    parent_id = thread["parent_discussion_id"]
     return {
         "private": True,
         "question": (
@@ -158,14 +146,14 @@ def privacy(thread: Mapping[str, object]) -> ToolResult:
             if parent_id is None
             else {
                 "discussion_id": parent_id,
-                "title": thread.get("parent_title"),
+                "title": thread["parent_title"],
             }
         ),
-        "members": members_view(thread.get("members", [])),
+        "members": members_view(thread["members"]),
     }
 
 
-def private_threads_view(value: object) -> list[ToolResult]:
+def private_threads_view(threads: list[PrivateThreadView]) -> list[ToolResult]:
     """The private threads of a question that the reader may read, as ``read_discussion`` lists
     them: never one the reader takes no part in, which the service leaves out."""
     return [
@@ -173,12 +161,12 @@ def private_threads_view(value: object) -> list[ToolResult]:
             "discussion_id": row["discussion_id"],
             "title": row["title"],
             "state": row["state"],
-            "closed_by_silence": bool(row.get("closed_by_silence")),
-            "opened_by": row.get("created_by_name"),
-            "last_activity_at": row.get("last_activity_at"),
-            "members": members_view(row.get("participants", [])),
+            "closed_by_silence": row["closed_by_silence"],
+            "opened_by": row["created_by_name"],
+            "last_activity_at": row["last_activity_at"],
+            "members": members_view(row["participants"]),
         }
-        for row in _rows(value)
+        for row in threads
     ]
 
 
@@ -214,11 +202,11 @@ def thread_view(thread: DiscussionEntry, *, include_prose: bool = False) -> Tool
                 "confidence": stance["confidence"],
                 "round_number": stance["round_number"],
             }
-            for stance in _rows(thread.get("positions", []))
+            for stance in thread.get("positions", [])
         ],
         "messages": [
             _message(message, include_prose=include_prose)
-            for message in _rows(thread.get("messages", []))
+            for message in thread.get("messages", [])
         ],
     }
     if "private_threads" in thread and not view["private"] and thread.get("card_id") is None:
@@ -284,12 +272,12 @@ def blocked_round(detail: Mapping[str, object]) -> str | None:
 
 
 def seen(
-    services: DiscussionReading, actor: ActorContext, board_id: str, discussion_id: str
+    services: DiscussionReading, actor: ActorContext, board_id: str, *, discussion_id: str
 ) -> None:
     """The caller was just handed the thread, so what it holds now is no longer new for them: an
     answer that came with the tool's own answer never comes back in ``notices``. A key without
     ``discussions:read`` keeps no marker (``DiscussionService.handed_over``)."""
-    services.discussion.handed_over(actor, board_id, discussion_id)
+    services.discussion.handed_over(actor, board_id, discussion_id=discussion_id)
 
 
 def read_discussion(
@@ -299,9 +287,9 @@ def read_discussion(
     board_id = required_text(args, "board_id")
     discussion_id = required_text(args, "discussion_id")
     include_prose = _include_prose(args)
-    thread = services.discussion.get(board_id, discussion_id, reader=actor)
+    thread = services.discussion.get(board_id, discussion_id=discussion_id, reader=actor)
     # Read means read: what is in the thread now is no longer new for the caller.
-    services.discussion.mark_read(actor, board_id, discussion_id)
+    services.discussion.mark_read(actor, board_id, discussion_id=discussion_id)
     return thread_view(thread, include_prose=include_prose)
 
 
@@ -326,7 +314,9 @@ def reply_discussion(
         },
         {"content": "for_ai", "human_content": "for_you"},
     )
-    detail = services.discussion.add_message(actor, board_id, discussion_id, message)
+    detail = services.discussion.add_message(
+        actor, board_id, discussion_id=discussion_id, payload=message
+    )
     blocked = blocked_round(detail)
     # A round by default only on a Ticket whose thread can take one: between keys on the board a
     # status answer costs no round.
@@ -335,13 +325,18 @@ def reply_discussion(
     if wanted and blocked is None:
         try:
             run = services.run.start(
-                actor, board_id, discussion_id, rounds=1, autonomous=False, background=background
+                actor,
+                board_id,
+                discussion_id=discussion_id,
+                rounds=1,
+                autonomous=False,
+                background=background,
             )
         except Conflict as error:
             # A run already active is not a failure: the message is posted and the caller can poll.
             run = {"status": "running", "stop_reason": error.code}
-    thread = services.discussion.get(board_id, discussion_id, reader=actor)
-    seen(services, actor, board_id, discussion_id)
+    thread = services.discussion.get(board_id, discussion_id=discussion_id, reader=actor)
+    seen(services, actor, board_id, discussion_id=discussion_id)
     view = thread_view(thread, include_prose=include_prose)
     view["run"] = run_view(run)
     if wanted and blocked is not None:
@@ -393,13 +388,19 @@ def ask_agents(services: DiscussionAsking, actor: ActorContext, args: ToolArgume
             code="no_agents_available",
         )
     recent = [
-        *services.discussion.list(board_id, status="open", limit=50, reader=actor),
-        *services.discussion.list(board_id, status="discussing", limit=50, reader=actor),
+        *services.discussion.list(
+            board_id, DiscussionFilters(status="open"), limit=50, reader=actor
+        ),
+        *services.discussion.list(
+            board_id, DiscussionFilters(status="discussing"), limit=50, reader=actor
+        ),
     ]
     for existing in recent:
         if _same_thread(existing, actor, card_id=card_id, title=title, question=for_ai):
-            thread = services.discussion.get(board_id, str(existing["id"]), reader=actor)
-            seen(services, actor, board_id, str(existing["id"]))
+            thread = services.discussion.get(
+                board_id, discussion_id=str(existing["id"]), reader=actor
+            )
+            seen(services, actor, board_id, discussion_id=str(existing["id"]))
             view = thread_view(thread, include_prose=include_prose)
             view["deduplicated"] = True
             return view
@@ -420,12 +421,17 @@ def ask_agents(services: DiscussionAsking, actor: ActorContext, args: ToolArgume
     created = services.discussion.create(actor, board_id, payload, start_roles=False)
     discussion_id = str(created["id"])
     run = services.run.start(
-        actor, board_id, discussion_id, rounds=1, autonomous=False, background=background
+        actor,
+        board_id,
+        discussion_id=discussion_id,
+        rounds=1,
+        autonomous=False,
+        background=background,
     )
-    thread = services.discussion.get(board_id, discussion_id, reader=actor)
+    thread = services.discussion.get(board_id, discussion_id=discussion_id, reader=actor)
     # The answers of an inline round come with this answer; those of a round in the background
     # come later and are news then.
-    seen(services, actor, board_id, discussion_id)
+    seen(services, actor, board_id, discussion_id=discussion_id)
     view = thread_view(thread, include_prose=include_prose)
     view["run"] = run_view(run)
     if background:

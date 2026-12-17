@@ -36,7 +36,7 @@ function TicketWork({
 }) {
   const [viewMode, setViewMode] = useState<"you" | "ai">("you");
   const summary = card.summary_source === "agent" && card.summary ? card.summary : null;
-  const completions = completionComments(card.comments ?? []);
+  const completions = completionComments(card.comments);
   const hasDual = completions.some((comment) => Boolean(comment.human_content));
   if (summary === null && card.completed_at === null && completions.length === 0) {
     return (
@@ -187,7 +187,7 @@ export function TicketActivity({
             mentions={comments.mentions}
             retrying={comments.retryMention.isPending}
             onRetryMention={(jobId) => comments.retryMention.mutate(jobId)}
-            comments={card.comments ?? []}
+            comments={card.comments}
             comment={comments.comment}
             onCommentChange={comments.changeComment}
             onCloseSuggestions={comments.closeSuggestions}

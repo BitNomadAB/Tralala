@@ -52,7 +52,7 @@ caller that can be asked nothing; ``ask_person_with_input`` is the one the trans
 
 from __future__ import annotations
 
-from typing import Final
+from typing import Final, assert_never
 
 from pydantic import JsonValue
 
@@ -81,6 +81,8 @@ from .agent_tools_ask_situation import (
     AskRequest,
     AskSituation,
     DecisionAsking,
+    NotPending,
+    Pending,
     pending_call,
     read_request,
     read_situation,
@@ -131,7 +133,7 @@ def _ask(
     services: DecisionAsking,
     actor: ActorContext,
     request: AskRequest,
-    situation: AskSituation,
+    situation: Pending,
     given: ToolInput,
 ) -> ToolResult | InputRequired:
     """The decision waits: ask in mode ``form`` when the person may decide in the editor, in mode
@@ -153,9 +155,9 @@ def _ask(
     services.decision_request.asked(
         actor,
         request.board_id,
-        situation.loop_id,
-        request.decision,
-        situation.card_id,
+        loop_id=situation.loop_id,
+        decision=request.decision,
+        card_id=situation.card_id,
         via=VIA_LINK,
     )
     if given.url and services.settings.public_url:
@@ -196,20 +198,24 @@ def _retry(
         return _form_retry(services, actor, request, situation, opened, given)
     taken = services.decision_outcome.taken(
         request.board_id,
-        situation.loop_id,
-        request.decision,
+        loop_id=situation.loop_id,
+        decision=request.decision,
         card_id=situation.card_id,
         subject=opened.subject,
         since=iso_utc(opened.issued_at),
     )
     if taken is not None:
         return decided(request, situation, taken)
-    if situation.pending and situation.subject == dict(opened.subject):
-        return _ask(services, actor, request, situation, given)
-    if situation.pending:
-        # The question was about a revision or a wait that is no longer the one that waits.
-        raise RequestStateRefused("wrong_call")
-    return not_pending(request, situation)
+    match situation:
+        case Pending() if situation.subject == dict(opened.subject):
+            return _ask(services, actor, request, situation, given)
+        case Pending():
+            # The question was about a revision or a wait that is no longer the one that waits.
+            raise RequestStateRefused("wrong_call")
+        case NotPending():
+            return not_pending(request, situation)
+        case _:
+            assert_never(situation)
 
 
 def _withdrawn(
@@ -225,7 +231,12 @@ def _withdrawn(
         status = "declined" if action == "decline" else "cancelled"
         # The person turned the question down: a later decision does not answer it.
         services.decision_request.withdrawn(
-            actor, request.board_id, situation.loop_id, request.decision, situation.card_id, status
+            actor,
+            request.board_id,
+            loop_id=situation.loop_id,
+            decision=request.decision,
+            card_id=situation.card_id,
+            reason=status,
         )
         return {
             "status": status,
@@ -240,7 +251,7 @@ def _ask_in_form(
     services: DecisionAsking,
     actor: ActorContext,
     request: AskRequest,
-    situation: AskSituation,
+    situation: Pending,
     decision: FormDecision,
 ) -> InputRequired:
     """Ask the person in the editor: the form, and a state sealed with what the question is about
@@ -248,9 +259,9 @@ def _ask_in_form(
     services.decision_request.asked(
         actor,
         request.board_id,
-        situation.loop_id,
-        request.decision,
-        situation.card_id,
+        loop_id=situation.loop_id,
+        decision=request.decision,
+        card_id=situation.card_id,
         via=VIA_FORM,
     )
     subject: dict[str, JsonValue] = {**situation.subject, "mode": VIA_FORM}
@@ -283,16 +294,21 @@ def _form_retry(
     person = services.auth.editor_decision_actor(actor)
     taken = services.decision_outcome.taken(
         request.board_id,
-        situation.loop_id,
-        request.decision,
+        loop_id=situation.loop_id,
+        decision=request.decision,
         card_id=situation.card_id,
         subject=opened.subject,
         since=iso_utc(opened.issued_at),
     )
     if taken is not None:
         return decided(request, situation, taken)
-    if not situation.pending:
-        return not_pending(request, situation)
+    match situation:
+        case NotPending():
+            return not_pending(request, situation)
+        case Pending():
+            pass
+        case _:
+            assert_never(situation)
     decision = form_decision(request.decision)
     answer = (
         None
@@ -304,7 +320,12 @@ def _form_retry(
     chosen, feedback = answer
     if no_decision(decision, chosen):
         services.decision_request.withdrawn(
-            actor, request.board_id, situation.loop_id, request.decision, situation.card_id, "kept"
+            actor,
+            request.board_id,
+            loop_id=situation.loop_id,
+            decision=request.decision,
+            card_id=situation.card_id,
+            reason="kept",
         )
         return {
             "status": "not_decided",
@@ -330,8 +351,8 @@ def _form_retry(
         }
     found = services.decision_outcome.taken(
         request.board_id,
-        situation.loop_id,
-        request.decision,
+        loop_id=situation.loop_id,
+        decision=request.decision,
         card_id=situation.card_id,
         subject=opened.subject,
         since=iso_utc(opened.issued_at),
@@ -349,7 +370,7 @@ def _take_in_form(
     services: DecisionAsking,
     person: ActorContext,
     request: AskRequest,
-    situation: AskSituation,
+    situation: Pending,
     opened: OpenedState,
     answer: tuple[bool, str],
 ) -> None:
@@ -366,16 +387,22 @@ def _take_in_form(
             revisions=revision_ids(opened.subject),
             feedback=feedback,
         )
-        services.loop_document.review(person, board_id, loop_id, decision, review)
+        services.loop_document.review(
+            person, board_id, loop_id=loop_id, scope=decision, payload=review
+        )
     elif decision == "wait" and card_id is not None:
         clear = TicketWaitClear(version=situation.version)
-        services.ticket_work.clear_wait(person, board_id, loop_id, card_id, clear)
+        services.ticket_work.clear_wait(
+            person, board_id, loop_id=loop_id, card_id=card_id, payload=clear
+        )
     elif decision == "confirmation" and card_id is not None:
         confirm = HumanConfirmation(version=situation.version, note=feedback)
-        services.loop.confirm_human_ticket(person, board_id, loop_id, card_id, confirm)
+        services.loop.confirm_human_ticket(
+            person, board_id, loop_id=loop_id, card_id=card_id, payload=confirm
+        )
     elif decision == "implementation":
         accept = ImplementationAcceptance(version=situation.version, note=feedback)
-        services.loop_qa.accept_implementation(person, board_id, loop_id, accept)
+        services.loop_qa.accept_implementation(person, board_id, loop_id=loop_id, payload=accept)
 
 
 def ask_person_with_input(
@@ -392,9 +419,13 @@ def ask_person_with_input(
             actor, pending_call(request, situation), given.request_state
         )
         return _retry(services, actor, request, situation, opened, given)
-    if not situation.pending:
-        return not_pending(request, situation)
-    return _ask(services, actor, request, situation, given)
+    match situation:
+        case NotPending():
+            return not_pending(request, situation)
+        case Pending():
+            return _ask(services, actor, request, situation, given)
+        case _:
+            assert_never(situation)
 
 
 def ask_person(services: DecisionAsking, actor: ActorContext, args: ToolArguments) -> ToolResult:

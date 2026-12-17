@@ -31,9 +31,9 @@ from ..db.generated.board import CardNotesRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..schemas.card_notes import CardNoteCreate, CardNoteUpdate
 from .activity import activity_entry
+from .boards_status import BoardChecks
 from .cards_writes import ticket_in_loop
 from .events import Event
-from .lists import BoardChecks
 from .loops_rules import ensure_writable, require_loop
 
 # The card events a note write records; the live Ticket view refetches on them.
@@ -102,13 +102,13 @@ class CardNoteService:
         self._new_id = new_id
 
     def list(
-        self, actor: ActorContext, board_id: str, loop_id: str, card_id: str
+        self, actor: ActorContext, board_id: str, *, loop_id: str, card_id: str
     ) -> list[CardNoteEntry]:
         """The Ticket's notes, oldest first."""
         actor.require("cards:read")
         self.boards.require_row(board_id)
         with self.store.reader(board_id) as repos:
-            ticket_in_loop(repos, loop_id, card_id)
+            ticket_in_loop(repos, loop_id=loop_id, card_id=card_id)
             rows = repos.card_notes.for_card(card_id)
         return [note_entry(row) for row in rows]
 
@@ -116,6 +116,7 @@ class CardNoteService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         card_id: str,
         payload: CardNoteCreate,
@@ -134,7 +135,7 @@ class CardNoteService:
             version=1,
         )
         with self.store.writer(board_id) as repos:
-            self._ensure_writable(repos, loop_id, card_id)
+            self._ensure_writable(repos, loop_id=loop_id, card_id=card_id)
             repos.card_notes.add(row)
             event = self._record(repos, actor, row, NOTE_ADDED, now)
         self.events.publish(board_id, event)
@@ -144,6 +145,7 @@ class CardNoteService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         card_id: str,
         note_id: str,
@@ -152,8 +154,8 @@ class CardNoteService:
         self._require_person(actor, "Editing a note on a Ticket")
         self.boards.ensure_active(board_id)
         with self.store.writer(board_id) as repos:
-            self._ensure_writable(repos, loop_id, card_id)
-            note = self._own_note(repos, actor, card_id, note_id)
+            self._ensure_writable(repos, loop_id=loop_id, card_id=card_id)
+            note = self._own_note(repos, actor, card_id=card_id, note_id=note_id)
             if note.version != payload.version:
                 raise VersionConflict(
                     "The note was changed since it was read",
@@ -169,13 +171,13 @@ class CardNoteService:
         return note_entry(edited)
 
     def delete(
-        self, actor: ActorContext, board_id: str, loop_id: str, card_id: str, note_id: str
+        self, actor: ActorContext, board_id: str, *, loop_id: str, card_id: str, note_id: str
     ) -> None:
         self._require_person(actor, "Deleting a note on a Ticket")
         self.boards.ensure_active(board_id)
         with self.store.writer(board_id) as repos:
-            self._ensure_writable(repos, loop_id, card_id)
-            note = self._own_note(repos, actor, card_id, note_id)
+            self._ensure_writable(repos, loop_id=loop_id, card_id=card_id)
+            note = self._own_note(repos, actor, card_id=card_id, note_id=note_id)
             repos.card_notes.delete(note_id)
             now = iso_utc(self._clock())
             event = self._record(repos, actor, note, NOTE_DELETED, now)
@@ -188,14 +190,14 @@ class CardNoteService:
         actor.require("cards:write")
 
     @staticmethod
-    def _ensure_writable(repos: BoardRepositories, loop_id: str, card_id: str) -> None:
+    def _ensure_writable(repos: BoardRepositories, *, loop_id: str, card_id: str) -> None:
         """The Loop owns the Ticket (``409 loop_mismatch``) and still takes writes."""
-        ticket_in_loop(repos, loop_id, card_id)
+        ticket_in_loop(repos, loop_id=loop_id, card_id=card_id)
         ensure_writable(require_loop(repos, loop_id))
 
     @staticmethod
     def _own_note(
-        repos: BoardRepositories, actor: ActorContext, card_id: str, note_id: str
+        repos: BoardRepositories, actor: ActorContext, *, card_id: str, note_id: str
     ) -> CardNotesRow:
         """The Ticket's note, which only its author changes."""
         note = repos.card_notes.get(note_id)

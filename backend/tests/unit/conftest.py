@@ -5,10 +5,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from pydantic_settings import SettingsConfigDict
 
 from app.core.config import Settings
 from app.db import freshness
+from tests.unit.unit_settings import UNIT_SECRET, UnitSettings
 
 if TYPE_CHECKING:
     from tests.unit.worker_surface.model import Code
@@ -24,16 +24,6 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     problem = freshness.problem()
     if problem is not None:
         pytest.exit(problem, returncode=1)
-
-
-# Long enough and unpublished, so nothing generates or writes a replacement secret.
-UNIT_SECRET = "unit-test-installation-secret-" + "s" * 24
-
-
-class UnitSettings(Settings):
-    """The application's settings without a `.env` file, so every machine sees the same values."""
-
-    model_config = SettingsConfigDict(env_file=None)
 
 
 @pytest.fixture(scope="session")

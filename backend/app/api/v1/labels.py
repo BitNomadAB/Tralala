@@ -41,7 +41,9 @@ def update_label(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(request, ctx.services.label.update(ctx.actor, board_id, label_id, payload))
+    return ok(
+        request, ctx.services.label.update(ctx.actor, board_id, label_id=label_id, payload=payload)
+    )
 
 
 @router.delete("/boards/{board_id}/labels/{label_id}", response_model=Envelope[OpenObject])
@@ -51,7 +53,7 @@ def delete_label(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    ctx.services.label.delete(ctx.actor, board_id, label_id)
+    ctx.services.label.delete(ctx.actor, board_id, label_id=label_id)
     return ok(request, {"id": label_id, "deleted": True})
 
 

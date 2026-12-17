@@ -1,4 +1,5 @@
 import { http } from "msw";
+import { isRecord } from "@/lib/json";
 import type { CardDetail, StopList, TicketState, WaitingFor, Workplace } from "@/lib/types";
 import { apiPath, failure, ok } from "./envelope";
 import { BOARD_ID, LOOP_ID, LOOP_PATH, NOW } from "./loops";
@@ -82,10 +83,6 @@ function stateOf(card: CardDetail, waitingFor: WaitingFor): TicketState | null {
   }
   if (waitingFor === "third_party" || !card.ready) return "blocked";
   return "ready";
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** The one card the handlers change, and every JSON body sent to them as "METHOD /path". */

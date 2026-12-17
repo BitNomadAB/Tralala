@@ -11,7 +11,7 @@ import { SectionHeader } from "@/components/ui/section";
 import { TICKET_KEY_CLASS, TICKET_KEY_TYPE } from "@/features/cards/ticketKeyStyle";
 import { answered } from "@/lib/answered";
 import { useBoard } from "@/lib/queries";
-import type { Discussion } from "@/lib/types";
+import type { Discussion, DiscussionRunAction } from "@/lib/types";
 import { cn, formatDate } from "@/lib/utils";
 import {
   boardPagePath,
@@ -21,7 +21,6 @@ import {
   stateOf,
   ticketOnLoopPath,
   tokensText,
-  type RunAction,
 } from "./discussionRules";
 import { isPrivate } from "./privateThreadRules";
 import { modifyBlockedReason } from "./useDiscussionEditing";
@@ -57,7 +56,7 @@ export function DiscussionRail({
   discussion: Discussion;
   /** Who stopped the latest run, when the events say so. */
   stoppedBy: string | null;
-  onControl: (action: RunAction) => void;
+  onControl: (action: DiscussionRunAction) => void;
   busy: boolean;
   onCopyLink: () => void;
   onEdit?: (() => void) | undefined;
@@ -98,7 +97,11 @@ export function DiscussionRail({
             <Fact label="Ticket">
               {discussion.loop_id ? (
                 <Link
-                  to={ticketOnLoopPath(boardId, discussion.loop_id, discussion.card_id)}
+                  to={ticketOnLoopPath({
+                    boardId,
+                    loopId: discussion.loop_id,
+                    cardId: discussion.card_id,
+                  })}
                   className={cn(LINK, discussion.ticket_key ? TICKET_KEY_TYPE : "font-mono")}
                 >
                   {ticket}

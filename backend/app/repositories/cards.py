@@ -75,6 +75,17 @@ class CardChanges(TypedDict, total=False):
     updated_at: str
 
 
+@dataclass(frozen=True, slots=True)
+class AssignedTo:
+    """The cards assigned to one actor."""
+
+    actor_id: str
+
+
+type AssigneeFilter = Literal["unassigned"] | AssignedTo
+"""Whom a card list keeps: the cards nobody has, or those of one actor."""
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CardQuery:
     """The cards of one Loop a list asks for; every field that is set narrows the result."""
@@ -91,8 +102,7 @@ class CardQuery:
     overdue_at: str | None = None
     """Open cards due before this moment."""
     completed: bool | None = None
-    unassigned: bool = False
-    assignee: str | None = None
+    assignee: AssigneeFilter | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

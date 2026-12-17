@@ -31,7 +31,7 @@ describe("the event streams", () => {
   });
 
   it("are addressed under the API's base, as the server routes them", () => {
-    expect(api.cardEventsUrl(BOARD_ID, LOOP_ID, "card-1")).toBe(
+    expect(api.cardEventsUrl({ boardId: BOARD_ID, loopId: LOOP_ID, cardId: "card-1" })).toBe(
       `/api/v1/boards/${BOARD_ID}/loops/${LOOP_ID}/cards/card-1/events`,
     );
     expect(api.discussionEventsUrl(BOARD_ID, "discussion-1")).toBe(

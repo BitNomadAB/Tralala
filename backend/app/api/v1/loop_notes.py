@@ -22,7 +22,9 @@ def list_notes(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     before: Annotated[str | None, Query(max_length=64)] = None,
 ) -> dict[str, object]:
-    page = ctx.services.loop_notes.list(ctx.actor, board_id, loop_id, limit=limit, before=before)
+    page = ctx.services.loop_notes.list(
+        ctx.actor, board_id, loop_id=loop_id, limit=limit, before=before
+    )
     return ok(request, page)
 
 
@@ -39,6 +41,10 @@ def add_note(
     request: Request,
 ) -> dict[str, object]:
     note, deduplicated = ctx.services.loop_notes.add(
-        ctx.actor, board_id, loop_id, payload.content, human_content=payload.human_content
+        ctx.actor,
+        board_id,
+        loop_id=loop_id,
+        content=payload.content,
+        human_content=payload.human_content,
     )
     return ok(request, {**note, "deduplicated": deduplicated})

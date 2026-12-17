@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from app.db.generated.board import DiscussionMessagesRow, DiscussionThreadsRow
 from app.repositories.board import BoardRepositories
-from app.repositories.discussions import UNROUTED, ThreadReader, ThreadState
+from app.repositories.discussions import UNROUTED, ThreadQuery, ThreadReader, ThreadState
 from tests.unit.fakes.board import (
     CREATED,
     BoardState,
@@ -135,15 +135,14 @@ def newest(
     state: ThreadState | None = None,
 ) -> list[str]:
     """``newest`` for a reader of every thread, as ids."""
-    rows = repos.threads.newest(
+    query = ThreadQuery(
         status=status,
         card_id=card_id,
-        limit=limit,
-        reader=EVERYONE,
-        silent_before=LONG_AGO,
         board_level=board_level,
         state=state,
+        silent_before=LONG_AGO,
     )
+    rows = repos.threads.newest(query, limit=limit, reader=EVERYONE)
     return ids(rows)
 
 

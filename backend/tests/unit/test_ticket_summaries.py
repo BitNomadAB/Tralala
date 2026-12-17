@@ -106,7 +106,7 @@ def world(settings: Settings) -> tuple[CardService, BoardState]:
 def test_creating_a_ticket_stores_its_summary_as_the_actors(settings: Settings) -> None:
     service, state = world(settings)
     payload = CardCreate(list_id="todo", title="Follow-up", description="Do it.", summary="Fix.")
-    created, _ = service.create(AGENT, BOARD_ID, LOOP, payload)
+    created, _ = service.create(AGENT, BOARD_ID, loop_id=LOOP, payload=payload)
     row = state.cards["new"]
     assert (row.summary, row.summary_source) == ("Fix.", "agent")
     assert row.summary_basis_sha256 == summary_basis("Follow-up", "Do it.")
@@ -115,7 +115,7 @@ def test_creating_a_ticket_stores_its_summary_as_the_actors(settings: Settings) 
 
 def test_a_ticket_created_without_a_summary_has_none(settings: Settings) -> None:
     service, state = world(settings)
-    service.create(PERSON, BOARD_ID, LOOP, CardCreate(list_id="todo", title="Bare"))
+    service.create(PERSON, BOARD_ID, loop_id=LOOP, payload=CardCreate(list_id="todo", title="Bare"))
     row = state.cards["new"]
     assert (row.summary, row.summary_source, row.summary_basis_sha256) == ("", "", "")
 
@@ -125,7 +125,11 @@ def test_a_planned_tickets_summary_is_editable_because_it_is_not_the_work_defini
 ) -> None:
     service, state = world(settings)
     answer = service.update(
-        PERSON, BOARD_ID, LOOP, "t", CardUpdate(version=1, summary="Adds the columns.")
+        PERSON,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id="t",
+        payload=CardUpdate(version=1, summary="Adds the columns."),
     )
     row = state.cards["t"]
     assert (row.summary, row.summary_source, row.version) == ("Adds the columns.", "person", 2)
@@ -137,17 +141,39 @@ def test_an_edited_description_makes_the_summary_stale_until_it_is_written_again
     settings: Settings,
 ) -> None:
     service, state = world(settings)
-    service.update(AGENT, BOARD_ID, LOOP, "m", CardUpdate(version=1, summary="Keeps notes."))
-    edited = service.update(AGENT, BOARD_ID, LOOP, "m", CardUpdate(version=2, description="New."))
+    service.update(
+        AGENT,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id="m",
+        payload=CardUpdate(version=1, summary="Keeps notes."),
+    )
+    edited = service.update(
+        AGENT,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id="m",
+        payload=CardUpdate(version=2, description="New."),
+    )
     assert (edited["summary"], edited["summary_stale"]) == ("Keeps notes.", True)
     confirmed = service.update(
-        AGENT, BOARD_ID, LOOP, "m", CardUpdate(version=3, summary="Keeps notes.")
+        AGENT,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id="m",
+        payload=CardUpdate(version=3, summary="Keeps notes."),
     )
     assert (confirmed["summary_stale"], confirmed["version"]) == (False, 4)
     unchanged = service.update(
-        AGENT, BOARD_ID, LOOP, "m", CardUpdate(version=4, summary="Keeps notes.")
+        AGENT,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id="m",
+        payload=CardUpdate(version=4, summary="Keeps notes."),
     )
     assert unchanged["version"] == 4  # the same summary on an unchanged Ticket writes nothing
-    removed = service.update(PERSON, BOARD_ID, LOOP, "m", CardUpdate(version=4, summary=""))
+    removed = service.update(
+        PERSON, BOARD_ID, loop_id=LOOP, card_id="m", payload=CardUpdate(version=4, summary="")
+    )
     assert (removed["summary"], removed["summary_source"], removed["version"]) == ("", "", 5)
     assert state.cards["m"].summary_basis_sha256 == ""

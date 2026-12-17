@@ -1,4 +1,5 @@
 import { ApiError } from "@/lib/api";
+import { isRecord } from "@/lib/json";
 import type { TicketFace } from "@/lib/types";
 
 /**
@@ -122,10 +123,6 @@ export function faceOf(draft: FaceDraft): TicketFace {
 export interface FaceErrors {
   fields: Partial<Record<FaceField, string[]>>;
   other: string[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** The field a path names ("steps[2]" is steps), or null for anything else. */

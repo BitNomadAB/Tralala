@@ -1,6 +1,7 @@
 import { http } from "msw";
+import { isRecord } from "@/lib/json";
 import type { BoardList, Card } from "@/lib/types";
-import { isRecord, ticketCard } from "./cards";
+import { ticketCard } from "./cards";
 import { apiPath, failure, ok, requestPath } from "./envelope";
 import { LOOP_PATH } from "./loops";
 

@@ -8,9 +8,9 @@ from dataclasses import dataclass
 
 from ..db.generated.board import CardsRow, LoopsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
+from .boards_status import BoardChecks
 from .cards_views import BoardTicketEntry, CardEntry, card_entry, card_record
 from .labels import label_entries
-from .lists import BoardChecks
 from .loops import is_read_only
 from .plan_views import PlanViews, ReadinessItem
 from .ticket_state import loop_closed

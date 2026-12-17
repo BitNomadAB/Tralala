@@ -29,7 +29,7 @@ from ..db.generated.board import AttachmentsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.board_files import AttachmentFiles
 from .activity import activity_entry
-from .lists import BoardChecks
+from .boards_status import BoardChecks
 from .loops import ensure_ticket_writable
 
 # extension -> (content type, magic-byte predicate name)
@@ -208,12 +208,12 @@ class AttachmentService:
             rows = repos.attachments.live(card_id=card_id or None)
         return [attachment_entry(row) for row in rows]
 
-    def get(self, board_id: str, attachment_id: str) -> AttachmentEntry:
+    def get(self, board_id: str, *, attachment_id: str) -> AttachmentEntry:
         self.boards.require_row(board_id)
         with self.store.reader(board_id) as repos:
             return attachment_entry(self._live(repos, attachment_id))
 
-    def for_ticket(self, board_id: str, card_id: str) -> list[AttachmentEntry]:
+    def for_ticket(self, board_id: str, *, card_id: str) -> list[AttachmentEntry]:
         """A Ticket's live attachments, newest first; ``404`` for a Ticket the board lacks."""
         self.boards.require_row(board_id)
         with self.store.reader(board_id) as repos:
@@ -228,15 +228,15 @@ class AttachmentService:
             raise NotFound("Attachment file is missing")
         return path.read_bytes()
 
-    def read_bytes(self, board_id: str, attachment_id: str) -> tuple[AttachmentEntry, bytes]:
-        entry = self.get(board_id, attachment_id)
+    def read_bytes(self, board_id: str, *, attachment_id: str) -> tuple[AttachmentEntry, bytes]:
+        entry = self.get(board_id, attachment_id=attachment_id)
         return entry, self._stored_bytes(board_id, entry)
 
-    def read_text(self, board_id: str, attachment_id: str) -> tuple[AttachmentEntry, str]:
+    def read_text(self, board_id: str, *, attachment_id: str) -> tuple[AttachmentEntry, str]:
         """A text file's content, decoded as the upload checked it (UTF-8, a leading byte-order
         mark dropped). Any other file, or bytes that are not UTF-8, answer
         ``422 attachment_not_text`` naming the file; nothing is ever re-encoded."""
-        entry = self.get(board_id, attachment_id)
+        entry = self.get(board_id, attachment_id=attachment_id)
         name = entry["original_filename"]
         details: dict[str, object] = {"attachment_id": entry["id"], "filename": name}
         if not is_text(entry):
@@ -316,14 +316,14 @@ class AttachmentService:
             staging.unlink(missing_ok=True)
             raise ValidationFailure("Could not store the uploaded file") from exc
         try:
-            self._insert_upload(actor, board_id, card_id, row)
+            self._insert_upload(actor, board_id, card_id=card_id, row=row)
         except Exception:
             target.unlink(missing_ok=True)
             raise
         return attachment_entry(row)
 
     def _insert_upload(
-        self, actor: ActorContext, board_id: str, card_id: str, row: AttachmentsRow
+        self, actor: ActorContext, board_id: str, *, card_id: str, row: AttachmentsRow
     ) -> None:
         with self.store.writer(board_id) as repos:
             if repos.cards.get(card_id) is None:
@@ -352,7 +352,7 @@ class AttachmentService:
                 )
             )
 
-    def delete(self, actor: ActorContext, board_id: str, attachment_id: str) -> None:
+    def delete(self, actor: ActorContext, board_id: str, *, attachment_id: str) -> None:
         actor.require("cards:write")
         self.boards.ensure_active(board_id)
         with self.store.writer(board_id) as repos:

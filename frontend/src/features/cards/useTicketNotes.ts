@@ -4,7 +4,7 @@ import { answered } from "@/lib/answered";
 import { ApiError, api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
-import type { CardNote } from "@/lib/types";
+import type { CardNote, TicketRef } from "@/lib/types";
 
 /** What a refused note write reads as. */
 export function noteErrorText(error: unknown): string {
@@ -44,10 +44,11 @@ export function useTicketNotes({
   onChanged: () => void;
 }) {
   const queryClient = useQueryClient();
+  const ticket: TicketRef = { boardId, loopId, cardId };
   const queryKey = keys.cardNotes(boardId, loopId, cardId);
   const list = useQuery({
     queryKey,
-    queryFn: () => api.listCardNotes(boardId, loopId, cardId),
+    queryFn: () => api.listCardNotes(ticket),
   });
   const [text, setText] = useState("");
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
@@ -68,7 +69,7 @@ export function useTicketNotes({
   };
 
   const add = useMutation({
-    mutationFn: (value: string) => api.addCardNote(boardId, loopId, cardId, value),
+    mutationFn: (value: string) => api.addCardNote(ticket, value),
     ...settled,
     onSuccess: (note: CardNote) => {
       queryClient.setQueryData<CardNote[]>(queryKey, (current) => [...(current ?? []), note]);
@@ -79,7 +80,7 @@ export function useTicketNotes({
 
   const edit = useMutation({
     mutationFn: (note: { id: string; text: string; version: number }) =>
-      api.editCardNote(boardId, loopId, cardId, note.id, {
+      api.editCardNote(ticket, note.id, {
         text: note.text,
         version: note.version,
       }),
@@ -94,7 +95,7 @@ export function useTicketNotes({
   });
 
   const remove = useMutation({
-    mutationFn: (noteId: string) => api.deleteCardNote(boardId, loopId, cardId, noteId),
+    mutationFn: (noteId: string) => api.deleteCardNote(ticket, noteId),
     ...settled,
     onSuccess: (_answer: unknown, noteId: string) => {
       queryClient.setQueryData<CardNote[]>(queryKey, (current) =>

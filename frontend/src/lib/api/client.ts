@@ -54,11 +54,20 @@ function readCookie(name: string): string | null {
   return match ? decodeURIComponent(match.slice(name.length + 1)) : null;
 }
 
-/**
- * A query parameter before it is sent. Optional parameters can hold `undefined` at run time, which
- * the type `Object.entries` infers for them leaves out, so the filters below name it.
- */
+/** A query parameter before it is sent; `undefined` is a parameter left out. */
 export type QueryValue = string | number | boolean | undefined;
+
+/**
+ * The query string of `params`, without its `?`, in the order they are given. A parameter that is
+ * `undefined` or the empty text is left out; `false` and `0` are sent.
+ */
+export function toQuery<T extends { readonly [K in keyof T]?: QueryValue }>(params: T): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries<QueryValue>(params)) {
+    if (value !== undefined && value !== "") query.append(key, String(value));
+  }
+  return query.toString();
+}
 
 /**
  * A new `Idempotency-Key`: 128 random bits as hex. The server answers a request that repeats a key

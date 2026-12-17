@@ -22,17 +22,12 @@ from ..repositories.registry import RegistryUnitOfWork
 from .activity import discussion_activity
 from .agents import RoleSnapshot
 from .board_work import BoardReach
+from .boards_status import BoardChecks
 from .conversation_plain import require_for_you
 from .discussion_notices import global_board_id
 from .discussion_views import DiscussionEntry
 from .events import Event, EventService
 from .organisation_overview import OrganisationOverview
-
-
-class BoardChecks(Protocol):
-    def require_row(self, board_id: str) -> object: ...
-
-    def ensure_active(self, board_id: str) -> object: ...
 
 
 class RoleSnapshots(Protocol):
@@ -44,8 +39,8 @@ class RoundStarts(Protocol):
         self,
         actor: ActorContext,
         board_id: str,
-        discussion_id: str,
         *,
+        discussion_id: str,
         rounds: int | None = None,
         autonomous: bool = False,
         background: bool | None = None,
@@ -83,7 +78,7 @@ class DiscussionHost(Protocol):
     def new_id(self) -> Callable[[], str]: ...
 
     def get(
-        self, board_id: str, discussion_id: str, *, reader: ActorContext
+        self, board_id: str, *, discussion_id: str, reader: ActorContext
     ) -> DiscussionEntry: ...
 
     def write_reach(self, actor: ActorContext, board_id: str) -> BoardReach | None: ...

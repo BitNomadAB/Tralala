@@ -37,10 +37,10 @@ from app.schemas.subresources import (
     LabelUpdate,
 )
 from app.services.boards import BoardService
+from app.services.boards_status import BoardChecks
 from app.services.checklists import ChecklistService
 from app.services.comments import CommentService, MentionQueue
 from app.services.labels import LabelService
-from app.services.lists import BoardChecks
 from app.services.loops import (
     after_completion,
     ensure_ticket_commentable,
@@ -318,14 +318,20 @@ def test_a_label_renamed_to_a_taken_name_is_refused_and_keeps_its_own() -> None:
     # Was the database's unique refusal unmapped: a 500.
     w = world()
     with pytest.raises(Conflict) as raised:
-        w.labels.update(PERSON, BOARD_ID, "bug", LabelUpdate(name="Idea", color="#0000ff"))
+        w.labels.update(
+            PERSON, BOARD_ID, label_id="bug", payload=LabelUpdate(name="Idea", color="#0000ff")
+        )
     name_taken(raised, "Idea")
     assert w.store.rollbacks == 1
     assert w.state.labels["bug"] == LabelsRow(id="bug", name="Bug", color="#ff0000")
     assert w.state.activity == []
     # Its own name is not taken by itself, and a name differing only in case is another name.
-    assert w.labels.update(PERSON, BOARD_ID, "bug", LabelUpdate(name="Bug"))["name"] == "Bug"
-    assert w.labels.update(PERSON, BOARD_ID, "bug", LabelUpdate(name="idea"))["name"] == "idea"
+    assert w.labels.update(PERSON, BOARD_ID, label_id="bug", payload=LabelUpdate(name="Bug"))[
+        "name"
+    ] == "Bug"
+    assert w.labels.update(PERSON, BOARD_ID, label_id="bug", payload=LabelUpdate(name="idea"))[
+        "name"
+    ] == "idea"
 
 
 def test_writing_labels_needs_the_card_scope_and_a_board_that_takes_writes() -> None:
@@ -333,14 +339,14 @@ def test_writing_labels_needs_the_card_scope_and_a_board_that_takes_writes() -> 
     with pytest.raises(Forbidden):
         w.labels.create(READER, BOARD_ID, LabelCreate(name="X"))
     with pytest.raises(Forbidden):
-        w.labels.update(READER, BOARD_ID, "bug", LabelUpdate(name="X"))
+        w.labels.update(READER, BOARD_ID, label_id="bug", payload=LabelUpdate(name="X"))
     with pytest.raises(Forbidden):
-        w.labels.delete(READER, BOARD_ID, "bug")
+        w.labels.delete(READER, BOARD_ID, label_id="bug")
     w.checks.archived = frozenset({BOARD_ID})
     for write in (
         lambda: w.labels.create(PERSON, BOARD_ID, LabelCreate(name="X")),
-        lambda: w.labels.update(PERSON, BOARD_ID, "bug", LabelUpdate(name="X")),
-        lambda: w.labels.delete(PERSON, BOARD_ID, "bug"),
+        lambda: w.labels.update(PERSON, BOARD_ID, label_id="bug", payload=LabelUpdate(name="X")),
+        lambda: w.labels.delete(PERSON, BOARD_ID, label_id="bug"),
     ):
         with pytest.raises(Conflict, match="archived"):
             write()
@@ -364,7 +370,7 @@ def test_a_label_edit_writes_and_logs_only_what_is_given(
     payload: LabelUpdate, after: tuple[str, str], changes: dict[str, str]
 ) -> None:
     w = world()
-    entry = w.labels.update(PERSON, BOARD_ID, "bug", payload)
+    entry = w.labels.update(PERSON, BOARD_ID, label_id="bug", payload=payload)
     assert entry == {"id": "bug", "name": after[0], "color": after[1]}
     assert w.state.labels["bug"] == LabelsRow(id="bug", name=after[0], color=after[1])
     before = {"id": "bug", "name": "Bug", "color": "#ff0000"}
@@ -376,7 +382,7 @@ def test_a_label_edit_writes_and_logs_only_what_is_given(
 
 def test_an_empty_label_edit_writes_nothing_and_answers_the_label() -> None:
     w = world()
-    entry = w.labels.update(PERSON, BOARD_ID, "bug", LabelUpdate())
+    entry = w.labels.update(PERSON, BOARD_ID, label_id="bug", payload=LabelUpdate())
     assert entry == {"id": "bug", "name": "Bug", "color": "#ff0000"}
     assert w.state.activity == []
 
@@ -384,16 +390,16 @@ def test_an_empty_label_edit_writes_nothing_and_answers_the_label() -> None:
 def test_an_unknown_label_is_not_found() -> None:
     w = world()
     with pytest.raises(NotFound, match="Label not found"):
-        w.labels.update(PERSON, BOARD_ID, "nope", LabelUpdate(name="X"))
+        w.labels.update(PERSON, BOARD_ID, label_id="nope", payload=LabelUpdate(name="X"))
     with pytest.raises(NotFound, match="Label not found"):
-        w.labels.update(PERSON, BOARD_ID, "nope", LabelUpdate())
+        w.labels.update(PERSON, BOARD_ID, label_id="nope", payload=LabelUpdate())
     with pytest.raises(NotFound, match="Label not found"):
-        w.labels.delete(PERSON, BOARD_ID, "nope")
+        w.labels.delete(PERSON, BOARD_ID, label_id="nope")
 
 
 def test_a_deleted_label_leaves_every_card_that_carried_it() -> None:
     w = world()
-    w.labels.delete(PERSON, BOARD_ID, "bug")
+    w.labels.delete(PERSON, BOARD_ID, label_id="bug")
     assert set(w.state.labels) == {"idea"}
     assert w.state.card_labels == [CardLabelsRow(card_id="c1", label_id="idea")]
     assert w.actions() == [("label.deleted", "label", "bug", {"name": "Bug"})]
@@ -423,7 +429,7 @@ def test_checklists_are_listed_in_order_with_their_own_items_in_order() -> None:
             item("x1", "other-card", 1),
         )
     }
-    listed = w.checklists.list(BOARD_ID, "c1")
+    listed = w.checklists.list(BOARD_ID, card_id="c1")
     assert [entry["id"] for entry in listed] == ["first", "a", "b"]
     assert listed[1] == {
         "id": "a",
@@ -443,13 +449,15 @@ def test_checklists_are_listed_in_order_with_their_own_items_in_order() -> None:
 
 def test_checklists_of_an_unknown_card_are_not_found() -> None:
     with pytest.raises(NotFound, match="Card not found"):
-        world().checklists.list(BOARD_ID, "nope")
+        world().checklists.list(BOARD_ID, card_id="nope")
 
 
 def test_a_new_checklist_goes_after_the_cards_others() -> None:
     w = world()
     w.state.checklists = {"a": checklist("a", "c1", 3000), "z": checklist("z", "c2", 9000)}
-    entry = w.checklists.create(PERSON, BOARD_ID, "c1", ChecklistCreate(title="Steps"))
+    entry = w.checklists.create(
+        PERSON, BOARD_ID, card_id="c1", payload=ChecklistCreate(title="Steps")
+    )
     assert entry == {
         "id": "new-1",
         "card_id": "c1",
@@ -465,20 +473,24 @@ def test_a_new_checklist_goes_after_the_cards_others() -> None:
 
 def test_the_first_checklist_of_a_card_takes_the_first_gap() -> None:
     w = world()
-    entry = w.checklists.create(PERSON, BOARD_ID, "c2", ChecklistCreate(title="Steps"))
+    entry = w.checklists.create(
+        PERSON, BOARD_ID, card_id="c2", payload=ChecklistCreate(title="Steps")
+    )
     assert entry["position"] == 1024
 
 
 def test_a_checklist_needs_a_ticket_whose_loop_takes_writes() -> None:
     w = world()
     with pytest.raises(NotFound, match="Card not found"):
-        w.checklists.create(PERSON, BOARD_ID, "nope", ChecklistCreate(title="X"))
+        w.checklists.create(PERSON, BOARD_ID, card_id="nope", payload=ChecklistCreate(title="X"))
     for card_id in READ_ONLY_CARDS:
         with pytest.raises(Conflict) as raised:
-            w.checklists.create(PERSON, BOARD_ID, card_id, ChecklistCreate(title="X"))
+            w.checklists.create(
+                PERSON, BOARD_ID, card_id=card_id, payload=ChecklistCreate(title="X")
+            )
         refused_as_read_only(raised, card_id)
     with pytest.raises(Forbidden):
-        w.checklists.create(READER, BOARD_ID, "c1", ChecklistCreate(title="X"))
+        w.checklists.create(READER, BOARD_ID, card_id="c1", payload=ChecklistCreate(title="X"))
     assert w.state.checklists == {}
     assert w.state.activity == []
 
@@ -492,7 +504,10 @@ def test_renaming_a_checklist_logs_the_titles_and_answers_its_items() -> None:
         "x": item("x", "o", 1),
     }
     entry = w.checklists.update(
-        PERSON, BOARD_ID, "k", ChecklistUpdate(title="New", expected_title="Old")
+        PERSON,
+        BOARD_ID,
+        checklist_id="k",
+        payload=ChecklistUpdate(title="New", expected_title="Old"),
     )
     assert entry["title"] == "New"
     assert [(i["id"], i["completed"]) for i in entry["items"]] == [("i1", True), ("i2", False)]
@@ -507,7 +522,7 @@ def test_a_checklist_edit_without_a_new_title_writes_nothing(title: str | None) 
     w = world()
     w.state.checklists = {"k": checklist("k", "c1", 1024, "Same")}
     payload = ChecklistUpdate(title=title, expected_title=None if title is None else "Older")
-    entry = w.checklists.update(PERSON, BOARD_ID, "k", payload)
+    entry = w.checklists.update(PERSON, BOARD_ID, checklist_id="k", payload=payload)
     assert entry == {"id": "k", "card_id": "c1", "title": "Same", "position": 1024, "items": []}
     assert w.state.activity == []
 
@@ -516,10 +531,18 @@ def test_a_checklist_renamed_meanwhile_refuses_the_second_rename_and_keeps_the_f
     # Two people read "Old"; the first rename lands, the second names the title it replaced.
     w = world()
     w.state.checklists = {"k": checklist("k", "c1", 1024, "Old")}
-    w.checklists.update(PERSON, BOARD_ID, "k", ChecklistUpdate(title="Mine", expected_title="Old"))
+    w.checklists.update(
+        PERSON,
+        BOARD_ID,
+        checklist_id="k",
+        payload=ChecklistUpdate(title="Mine", expected_title="Old"),
+    )
     with pytest.raises(VersionConflict) as refused:
         w.checklists.update(
-            WORKER, BOARD_ID, "k", ChecklistUpdate(title="Theirs", expected_title="Old")
+            WORKER,
+            BOARD_ID,
+            checklist_id="k",
+            payload=ChecklistUpdate(title="Theirs", expected_title="Old"),
         )
     assert (refused.value.status_code, refused.value.code) == (409, "checklist_stale")
     assert refused.value.details == {"expected_title": "Old", "current_title": "Mine"}
@@ -532,10 +555,14 @@ def test_a_rename_without_the_value_it_replaces_is_refused_and_writes_nothing() 
     w.state.checklists = {"k": checklist("k", "c1", 1024, "Old")}
     w.state.checklist_items = {"a": item("a", "k", 1024)}
     with pytest.raises(ValidationFailure) as untitled:
-        w.checklists.update(PERSON, BOARD_ID, "k", ChecklistUpdate(title="New"))
+        w.checklists.update(
+            PERSON, BOARD_ID, checklist_id="k", payload=ChecklistUpdate(title="New")
+        )
     assert untitled.value.details == {"field": "expected_title"}
     with pytest.raises(ValidationFailure) as untexted:
-        w.checklists.update_item(PERSON, BOARD_ID, "a", ChecklistItemUpdate(text="New"))
+        w.checklists.update_item(
+            PERSON, BOARD_ID, item_id="a", payload=ChecklistItemUpdate(text="New")
+        )
     assert untexted.value.details == {"field": "expected_text"}
     assert w.state.checklists["k"].title == "Old"
     assert w.state.checklist_items["a"].text == "a"
@@ -546,7 +573,7 @@ def test_a_deleted_checklist_takes_its_items_with_it() -> None:
     w = world()
     w.state.checklists = {"k": checklist("k", "c1", 1024), "o": checklist("o", "c1", 2048)}
     w.state.checklist_items = {"i": item("i", "k", 1), "j": item("j", "o", 1)}
-    w.checklists.delete(PERSON, BOARD_ID, "k")
+    w.checklists.delete(PERSON, BOARD_ID, checklist_id="k")
     assert set(w.state.checklists) == {"o"}
     assert set(w.state.checklist_items) == {"j"}
     assert w.actions() == [("checklist.deleted", "checklist", "k", {"card_id": "c1"})]
@@ -555,11 +582,15 @@ def test_a_deleted_checklist_takes_its_items_with_it() -> None:
 def test_an_unknown_checklist_is_not_found() -> None:
     w = world()
     with pytest.raises(NotFound, match="Checklist not found"):
-        w.checklists.update(PERSON, BOARD_ID, "nope", ChecklistUpdate(title="X"))
+        w.checklists.update(
+            PERSON, BOARD_ID, checklist_id="nope", payload=ChecklistUpdate(title="X")
+        )
     with pytest.raises(NotFound, match="Checklist not found"):
-        w.checklists.delete(PERSON, BOARD_ID, "nope")
+        w.checklists.delete(PERSON, BOARD_ID, checklist_id="nope")
     with pytest.raises(NotFound, match="Checklist not found"):
-        w.checklists.add_item(PERSON, BOARD_ID, "nope", ChecklistItemCreate(text="X"))
+        w.checklists.add_item(
+            PERSON, BOARD_ID, checklist_id="nope", payload=ChecklistItemCreate(text="X")
+        )
 
 
 def test_a_checklist_on_a_read_only_loop_takes_no_writes() -> None:
@@ -567,13 +598,21 @@ def test_a_checklist_on_a_read_only_loop_takes_no_writes() -> None:
     w.state.checklists = {"k": checklist("k", "done-card", 1024, "Same")}
     w.state.checklist_items = {"i": item("i", "k", 1024)}
     writes = (
-        lambda: w.checklists.update(PERSON, BOARD_ID, "k", ChecklistUpdate(title="New")),
-        lambda: w.checklists.update(PERSON, BOARD_ID, "k", ChecklistUpdate()),
-        lambda: w.checklists.delete(PERSON, BOARD_ID, "k"),
-        lambda: w.checklists.add_item(PERSON, BOARD_ID, "k", ChecklistItemCreate(text="X")),
-        lambda: w.checklists.update_item(PERSON, BOARD_ID, "i", ChecklistItemUpdate(text="X")),
-        lambda: w.checklists.update_item(PERSON, BOARD_ID, "i", ChecklistItemUpdate()),
-        lambda: w.checklists.delete_item(PERSON, BOARD_ID, "i"),
+        lambda: w.checklists.update(
+            PERSON, BOARD_ID, checklist_id="k", payload=ChecklistUpdate(title="New")
+        ),
+        lambda: w.checklists.update(PERSON, BOARD_ID, checklist_id="k", payload=ChecklistUpdate()),
+        lambda: w.checklists.delete(PERSON, BOARD_ID, checklist_id="k"),
+        lambda: w.checklists.add_item(
+            PERSON, BOARD_ID, checklist_id="k", payload=ChecklistItemCreate(text="X")
+        ),
+        lambda: w.checklists.update_item(
+            PERSON, BOARD_ID, item_id="i", payload=ChecklistItemUpdate(text="X")
+        ),
+        lambda: w.checklists.update_item(
+            PERSON, BOARD_ID, item_id="i", payload=ChecklistItemUpdate()
+        ),
+        lambda: w.checklists.delete_item(PERSON, BOARD_ID, item_id="i"),
     )
     for write in writes:
         with pytest.raises(Conflict) as raised:
@@ -589,13 +628,17 @@ def test_checklist_writes_need_the_card_scope_and_a_board_that_takes_writes() ->
     w.state.checklists = {"k": checklist("k", "c1", 1024)}
     w.state.checklist_items = {"i": item("i", "k", 1024)}
     writes: tuple[Callable[[ActorContext], object], ...] = (
-        lambda actor: w.checklists.update(actor, BOARD_ID, "k", ChecklistUpdate(title="New")),
-        lambda actor: w.checklists.delete(actor, BOARD_ID, "k"),
-        lambda actor: w.checklists.add_item(actor, BOARD_ID, "k", ChecklistItemCreate(text="X")),
-        lambda actor: w.checklists.update_item(
-            actor, BOARD_ID, "i", ChecklistItemUpdate(text="X")
+        lambda actor: w.checklists.update(
+            actor, BOARD_ID, checklist_id="k", payload=ChecklistUpdate(title="New")
         ),
-        lambda actor: w.checklists.delete_item(actor, BOARD_ID, "i"),
+        lambda actor: w.checklists.delete(actor, BOARD_ID, checklist_id="k"),
+        lambda actor: w.checklists.add_item(
+            actor, BOARD_ID, checklist_id="k", payload=ChecklistItemCreate(text="X")
+        ),
+        lambda actor: w.checklists.update_item(
+            actor, BOARD_ID, item_id="i", payload=ChecklistItemUpdate(text="X")
+        ),
+        lambda actor: w.checklists.delete_item(actor, BOARD_ID, item_id="i"),
     )
     for write in writes:
         with pytest.raises(Forbidden):
@@ -605,7 +648,7 @@ def test_checklist_writes_need_the_card_scope_and_a_board_that_takes_writes() ->
         with pytest.raises(Conflict, match="archived"):
             write(PERSON)
     with pytest.raises(Conflict, match="archived"):
-        w.checklists.create(PERSON, BOARD_ID, "c1", ChecklistCreate(title="X"))
+        w.checklists.create(PERSON, BOARD_ID, card_id="c1", payload=ChecklistCreate(title="X"))
     assert set(w.state.checklists) == {"k"}
     assert w.state.activity == []
 
@@ -625,7 +668,10 @@ def test_a_new_item_takes_its_place_among_the_checklists_items(
         "elsewhere": item("elsewhere", "o", 1),
     }
     entry = w.checklists.add_item(
-        PERSON, BOARD_ID, "k", ChecklistItemCreate(text="new", position=position)
+        PERSON,
+        BOARD_ID,
+        checklist_id="k",
+        payload=ChecklistItemCreate(text="new", position=position),
     )
     assert entry == {
         "id": "new-1",
@@ -646,7 +692,7 @@ def test_an_item_with_no_room_renumbers_its_siblings_first() -> None:
     w.state.checklists = {"k": checklist("k", "c1", 1024)}
     w.state.checklist_items = {"a": item("a", "k", 1), "b": item("b", "k", 2)}
     entry = w.checklists.add_item(
-        PERSON, BOARD_ID, "k", ChecklistItemCreate(text="mid", position=1)
+        PERSON, BOARD_ID, checklist_id="k", payload=ChecklistItemCreate(text="mid", position=1)
     )
     assert entry["position"] == 1536
     assert (w.state.checklist_items["a"].position, w.state.checklist_items["b"].position) == (
@@ -666,8 +712,8 @@ def test_an_item_edit_writes_and_logs_text_completion_and_place() -> None:
     entry = w.checklists.update_item(
         PERSON,
         BOARD_ID,
-        "c",
-        ChecklistItemUpdate(position=0, completed=True, text="first", expected_text="c"),
+        item_id="c",
+        payload=ChecklistItemUpdate(position=0, completed=True, text="first", expected_text="c"),
     )
     assert entry == {
         "id": "c",
@@ -698,9 +744,13 @@ def test_an_item_moves_among_its_siblings_without_itself() -> None:
         "b": item("b", "k", 2048),
         "c": item("c", "k", 3072),
     }
-    entry = w.checklists.update_item(PERSON, BOARD_ID, "a", ChecklistItemUpdate(position=1))
+    entry = w.checklists.update_item(
+        PERSON, BOARD_ID, item_id="a", payload=ChecklistItemUpdate(position=1)
+    )
     assert entry["position"] == 2560
-    entry = w.checklists.update_item(PERSON, BOARD_ID, "a", ChecklistItemUpdate(position=5))
+    entry = w.checklists.update_item(
+        PERSON, BOARD_ID, item_id="a", payload=ChecklistItemUpdate(position=5)
+    )
     assert entry["position"] == 3072 + 1024
 
 
@@ -708,7 +758,9 @@ def test_reopening_an_item_stores_zero() -> None:
     w = world()
     w.state.checklists = {"k": checklist("k", "c1", 1024)}
     w.state.checklist_items = {"a": item("a", "k", 1024, completed=1)}
-    entry = w.checklists.update_item(PERSON, BOARD_ID, "a", ChecklistItemUpdate(completed=False))
+    entry = w.checklists.update_item(
+        PERSON, BOARD_ID, item_id="a", payload=ChecklistItemUpdate(completed=False)
+    )
     assert entry["completed"] is False
     assert w.state.checklist_items["a"].completed == 0
     assert w.actions()[0][3] == {"completed": 0}
@@ -718,7 +770,7 @@ def test_an_empty_item_edit_writes_nothing_and_answers_the_item() -> None:
     w = world()
     w.state.checklists = {"k": checklist("k", "c1", 1024)}
     w.state.checklist_items = {"a": item("a", "k", 1024, completed=1)}
-    entry = w.checklists.update_item(PERSON, BOARD_ID, "a", ChecklistItemUpdate())
+    entry = w.checklists.update_item(PERSON, BOARD_ID, item_id="a", payload=ChecklistItemUpdate())
     assert entry == {
         "id": "a",
         "checklist_id": "k",
@@ -734,13 +786,13 @@ def test_an_item_renamed_meanwhile_refuses_the_second_rename_whole() -> None:
     w.state.checklists = {"k": checklist("k", "c1", 1024)}
     w.state.checklist_items = {"a": item("a", "k", 1024)}
     rename = ChecklistItemUpdate(text="Mine", expected_text="a")
-    w.checklists.update_item(PERSON, BOARD_ID, "a", rename)
+    w.checklists.update_item(PERSON, BOARD_ID, item_id="a", payload=rename)
     with pytest.raises(VersionConflict) as refused:
         w.checklists.update_item(
             WORKER,
             BOARD_ID,
-            "a",
-            ChecklistItemUpdate(text="Theirs", expected_text="a", completed=True),
+            item_id="a",
+            payload=ChecklistItemUpdate(text="Theirs", expected_text="a", completed=True),
         )
     assert refused.value.code == "checklist_stale"
     assert refused.value.details == {"expected_text": "a", "current_text": "Mine"}
@@ -754,10 +806,12 @@ def test_a_tick_and_a_rename_of_one_item_at_the_same_time_both_stay() -> None:
     w = world()
     w.state.checklists = {"k": checklist("k", "c1", 1024)}
     w.state.checklist_items = {"a": item("a", "k", 1024)}
-    w.checklists.update_item(WORKER, BOARD_ID, "a", ChecklistItemUpdate(completed=True))
+    w.checklists.update_item(
+        WORKER, BOARD_ID, item_id="a", payload=ChecklistItemUpdate(completed=True)
+    )
     rename = ChecklistItemUpdate(text="Mine", expected_text="a")
-    w.checklists.update_item(PERSON, BOARD_ID, "a", rename)
-    w.checklists.update_item(WORKER, BOARD_ID, "a", ChecklistItemUpdate(position=0))
+    w.checklists.update_item(PERSON, BOARD_ID, item_id="a", payload=rename)
+    w.checklists.update_item(WORKER, BOARD_ID, item_id="a", payload=ChecklistItemUpdate(position=0))
     stored = w.state.checklist_items["a"]
     assert (stored.text, stored.completed) == ("Mine", 1)
 
@@ -767,18 +821,23 @@ def test_a_rename_to_what_is_stored_overwrites_nothing_and_is_not_refused() -> N
     w.state.checklists = {"k": checklist("k", "c1", 1024, "Both")}
     w.state.checklist_items = {"a": item("a", "k", 1024).__replace__(text="Both")}
     entry = w.checklists.update(
-        WORKER, BOARD_ID, "k", ChecklistUpdate(title="Both", expected_title="Old")
+        WORKER,
+        BOARD_ID,
+        checklist_id="k",
+        payload=ChecklistUpdate(title="Both", expected_title="Old"),
     )
     assert entry["title"] == "Both"
     payload = ChecklistItemUpdate(text="Both", expected_text="Old")
-    assert w.checklists.update_item(WORKER, BOARD_ID, "a", payload)["text"] == "Both"
+    assert w.checklists.update_item(WORKER, BOARD_ID, item_id="a", payload=payload)[
+        "text"
+    ] == "Both"
 
 
 def test_a_deleted_item_is_logged_with_its_text() -> None:
     w = world()
     w.state.checklists = {"k": checklist("k", "c1", 1024)}
     w.state.checklist_items = {"a": item("a", "k", 1024), "b": item("b", "k", 2048)}
-    w.checklists.delete_item(PERSON, BOARD_ID, "a")
+    w.checklists.delete_item(PERSON, BOARD_ID, item_id="a")
     assert set(w.state.checklist_items) == {"b"}
     assert w.actions() == [
         ("checklist.item_deleted", "checklist_item", "a", {"checklist_id": "k", "text": "a"})
@@ -788,9 +847,11 @@ def test_a_deleted_item_is_logged_with_its_text() -> None:
 def test_an_unknown_item_is_not_found() -> None:
     w = world()
     with pytest.raises(NotFound, match="Checklist item not found"):
-        w.checklists.update_item(PERSON, BOARD_ID, "nope", ChecklistItemUpdate(text="X"))
+        w.checklists.update_item(
+            PERSON, BOARD_ID, item_id="nope", payload=ChecklistItemUpdate(text="X")
+        )
     with pytest.raises(NotFound, match="Checklist item not found"):
-        w.checklists.delete_item(PERSON, BOARD_ID, "nope")
+        w.checklists.delete_item(PERSON, BOARD_ID, item_id="nope")
 
 
 def test_an_item_whose_checklist_row_is_gone_is_still_writable() -> None:
@@ -798,7 +859,7 @@ def test_an_item_whose_checklist_row_is_gone_is_still_writable() -> None:
     w = world()
     w.state.checklist_items = {"a": item("a", "gone", 1024)}
     payload = ChecklistItemUpdate(text="still", expected_text="a")
-    entry = w.checklists.update_item(PERSON, BOARD_ID, "a", payload)
+    entry = w.checklists.update_item(PERSON, BOARD_ID, item_id="a", payload=payload)
     assert entry["text"] == "still"
 
 
@@ -816,7 +877,7 @@ def test_comments_are_listed_oldest_first_with_their_authors() -> None:
         comment("other", "c2", "person", "2026-11-01T00:00:00Z"),
     )
     w.state.comments = {row.id: row for row in rows}
-    listed = w.comments.list(BOARD_ID, "c1")
+    listed = w.comments.list(BOARD_ID, card_id="c1")
     authors = [(entry["id"], entry["actor_name"], entry["actor_type"]) for entry in listed]
     assert authors == [
         ("ghost", None, None),
@@ -844,17 +905,19 @@ def test_an_actor_row_wins_over_an_agent_profile_with_the_same_id() -> None:
     w = world()
     w.registry.agents["person"] = w.registry.agents["helper"].__replace__(id="person")
     w.state.comments = {"m": comment("m", "c1", "person", CREATED)}
-    (entry,) = w.comments.list(BOARD_ID, "c1")
+    (entry,) = w.comments.list(BOARD_ID, card_id="c1")
     assert (entry["actor_name"], entry["actor_type"]) == ("Grace", "user")
 
 
 def test_a_ticket_without_comments_lists_none() -> None:
-    assert world().comments.list(BOARD_ID, "c1") == []
+    assert world().comments.list(BOARD_ID, card_id="c1") == []
 
 
 def test_a_new_comment_is_stored_logged_and_answered_with_its_author() -> None:
     w = world()
-    entry = w.comments.create(WORKER, BOARD_ID, "c1", CommentCreate(content="Done here"))
+    entry = w.comments.create(
+        WORKER, BOARD_ID, card_id="c1", payload=CommentCreate(content="Done here")
+    )
     assert entry == {
         "id": "new-1",
         "card_id": "c1",
@@ -883,7 +946,7 @@ def test_a_new_comment_is_stored_logged_and_answered_with_its_author() -> None:
 
 def test_a_comment_that_mentions_someone_is_handed_to_the_queue() -> None:
     w = world()
-    w.comments.create(PERSON, BOARD_ID, "c1", CommentCreate(content="@Helper look"))
+    w.comments.create(PERSON, BOARD_ID, card_id="c1", payload=CommentCreate(content="@Helper look"))
     assert w.queue.calls == [("person", BOARD_ID, "c1", "new-1", "@Helper look")]
 
 
@@ -893,7 +956,9 @@ def test_a_failing_mention_queue_leaves_the_comment_saved(
     w = world()
     w.queue.failure = RuntimeError("queue is down")
     with caplog.at_level(logging.ERROR, logger="tralala.subresources"):
-        entry = w.comments.create(PERSON, BOARD_ID, "c1", CommentCreate(content="@Helper"))
+        entry = w.comments.create(
+            PERSON, BOARD_ID, card_id="c1", payload=CommentCreate(content="@Helper")
+        )
     assert entry["id"] == "new-1"
     assert "new-1" in w.state.comments
     assert [
@@ -911,9 +976,13 @@ def test_a_comment_service_cannot_be_built_without_its_mention_queue() -> None:
 def test_the_same_key_answers_the_first_comment_and_writes_no_second() -> None:
     w = world()
     text = CommentCreate(content="@Helper once")
-    first, replayed = w.comments.create_once(PERSON, BOARD_ID, "c1", text, idempotency_key="k-1")
+    first, replayed = w.comments.create_once(
+        PERSON, BOARD_ID, card_id="c1", payload=text, idempotency_key="k-1"
+    )
     assert (first["id"], replayed) == ("new-1", False)
-    again, replayed = w.comments.create_once(PERSON, BOARD_ID, "c1", text, idempotency_key="k-1")
+    again, replayed = w.comments.create_once(
+        PERSON, BOARD_ID, card_id="c1", payload=text, idempotency_key="k-1"
+    )
     assert (again, replayed) == (first, True)
     assert list(w.state.comments) == ["new-1"]
     assert w.actions() == [("comment.created", "comment", "new-1", {"card_id": "c1"})]
@@ -924,24 +993,28 @@ def test_the_same_key_answers_the_first_comment_and_writes_no_second() -> None:
 def test_a_replayed_key_answers_the_comment_as_it_is_now() -> None:
     w = world()
     text = CommentCreate(content="Draft")
-    w.comments.create_once(PERSON, BOARD_ID, "c1", text, idempotency_key="k-1")
-    w.comments.update(PERSON, BOARD_ID, "new-1", CommentCreate(content="Edited"))
-    again, replayed = w.comments.create_once(PERSON, BOARD_ID, "c1", text, idempotency_key="k-1")
+    w.comments.create_once(PERSON, BOARD_ID, card_id="c1", payload=text, idempotency_key="k-1")
+    w.comments.update(PERSON, BOARD_ID, comment_id="new-1", payload=CommentCreate(content="Edited"))
+    again, replayed = w.comments.create_once(
+        PERSON, BOARD_ID, card_id="c1", payload=text, idempotency_key="k-1"
+    )
     assert (again["id"], again["content"], replayed) == ("new-1", "Edited", True)
 
 
 def test_another_key_or_no_key_writes_another_comment() -> None:
     w = world()
     text = CommentCreate(content="Same words")
-    first, _ = w.comments.create_once(PERSON, BOARD_ID, "c1", text, idempotency_key="k-1")
+    first, _ = w.comments.create_once(
+        PERSON, BOARD_ID, card_id="c1", payload=text, idempotency_key="k-1"
+    )
     second, replayed = w.comments.create_once(
-        PERSON, BOARD_ID, "c1", text, idempotency_key="k-2"
+        PERSON, BOARD_ID, card_id="c1", payload=text, idempotency_key="k-2"
     )
     assert replayed is False
-    third = w.comments.create(PERSON, BOARD_ID, "c1", text)
+    third = w.comments.create(PERSON, BOARD_ID, card_id="c1", payload=text)
     # A key is the actor's own: another actor's same key writes its own comment.
     other, replayed = w.comments.create_once(
-        WORKER, BOARD_ID, "c1", text, idempotency_key="k-1"
+        WORKER, BOARD_ID, card_id="c1", payload=text, idempotency_key="k-1"
     )
     assert replayed is False
     written = [first["id"], second["id"], third["id"], other["id"]]
@@ -952,12 +1025,16 @@ def test_another_key_or_no_key_writes_another_comment() -> None:
 def test_a_key_sent_again_with_another_text_or_ticket_is_refused() -> None:
     w = world()
     w.comments.create_once(
-        PERSON, BOARD_ID, "c1", CommentCreate(content="First"), idempotency_key="k-1"
+        PERSON, BOARD_ID, card_id="c1", payload=CommentCreate(
+            content="First"
+        ), idempotency_key="k-1"
     )
     for card_id, content in (("c1", "Changed"), ("c2", "First")):
         with pytest.raises(Conflict) as raised:
             w.comments.create_once(
-                PERSON, BOARD_ID, card_id, CommentCreate(content=content), idempotency_key="k-1"
+                PERSON, BOARD_ID, card_id=card_id, payload=CommentCreate(
+                    content=content
+                ), idempotency_key="k-1"
             )
         assert raised.value.code == "idempotency_key_reused"
     assert list(w.state.comments) == ["new-1"]
@@ -966,24 +1043,26 @@ def test_a_key_sent_again_with_another_text_or_ticket_is_refused() -> None:
 def test_a_key_whose_comment_was_deleted_is_not_found() -> None:
     w = world()
     text = CommentCreate(content="Gone soon")
-    w.comments.create_once(PERSON, BOARD_ID, "c1", text, idempotency_key="k-1")
-    w.comments.delete(PERSON, BOARD_ID, "new-1")
+    w.comments.create_once(PERSON, BOARD_ID, card_id="c1", payload=text, idempotency_key="k-1")
+    w.comments.delete(PERSON, BOARD_ID, comment_id="new-1")
     with pytest.raises(NotFound, match="has been deleted"):
-        w.comments.create_once(PERSON, BOARD_ID, "c1", text, idempotency_key="k-1")
+        w.comments.create_once(PERSON, BOARD_ID, card_id="c1", payload=text, idempotency_key="k-1")
     assert w.state.comments == {}
 
 
 def test_an_expired_key_writes_the_comment_again() -> None:
     w = world()
     text = CommentCreate(content="Later")
-    w.comments.create_once(PERSON, BOARD_ID, "c1", text, idempotency_key="k-1")
+    w.comments.create_once(PERSON, BOARD_ID, card_id="c1", payload=text, idempotency_key="k-1")
     record = w.state.idempotency[("person", "k-1")]
     assert record.expires_at == "2026-11-04T10:00:00Z"
     # A day later the record has run out (the fixed clock stands still, so it is moved back).
     w.state.idempotency[("person", "k-1")] = record.__replace__(
         expires_at="2026-11-03T09:59:59Z"
     )
-    again, replayed = w.comments.create_once(PERSON, BOARD_ID, "c1", text, idempotency_key="k-1")
+    again, replayed = w.comments.create_once(
+        PERSON, BOARD_ID, card_id="c1", payload=text, idempotency_key="k-1"
+    )
     assert replayed is False
     assert len(w.state.comments) == 2
     assert w.state.idempotency[("person", "k-1")].response_json == json.dumps(
@@ -997,14 +1076,16 @@ def test_a_comment_needs_its_scope_a_ticket_and_a_board_that_is_not_archived() -
         actor_id="person", actor_type="user", actor_name="Grace", scopes=frozenset({"cards:write"})
     )
     with pytest.raises(Forbidden):
-        w.comments.create(no_comments, BOARD_ID, "c1", CommentCreate(content="x"))
+        w.comments.create(no_comments, BOARD_ID, card_id="c1", payload=CommentCreate(content="x"))
     for card_id in ("nope", "orphan"):
         with pytest.raises(NotFound, match="Card not found"):
-            w.comments.create(PERSON, BOARD_ID, card_id, CommentCreate(content="x"))
+            w.comments.create(PERSON, BOARD_ID, card_id=card_id, payload=CommentCreate(content="x"))
     w.checks.archived = frozenset({BOARD_ID})
     for card_id in ("c1", *READ_ONLY_CARDS):
         with pytest.raises(Conflict) as raised:
-            w.comments.create(PERSON, BOARD_ID, card_id, CommentCreate(content="@Helper"))
+            w.comments.create(
+                PERSON, BOARD_ID, card_id=card_id, payload=CommentCreate(content="@Helper")
+            )
         assert raised.value.code == "board_archived"
     assert w.state.comments == {}
     assert w.state.activity == []
@@ -1015,7 +1096,9 @@ def test_a_comment_needs_its_scope_a_ticket_and_a_board_that_is_not_archived() -
 def test_a_ticket_of_a_completed_archived_or_cancelled_loop_takes_a_comment(card_id: str) -> None:
     w = world()
     later = "Superseded by L-7, which replaced this work."
-    entry = w.comments.create(PERSON, BOARD_ID, card_id, CommentCreate(content=later))
+    entry = w.comments.create(
+        PERSON, BOARD_ID, card_id=card_id, payload=CommentCreate(content=later)
+    )
     assert (entry["id"], entry["card_id"], entry["content"]) == ("new-1", card_id, later)
     assert w.state.comments["new-1"].content == later
     assert w.actions() == [("comment.created", "comment", "new-1", {"card_id": card_id})]
@@ -1030,18 +1113,24 @@ def test_a_comment_written_after_the_loop_was_completed_is_marked() -> None:
         "open": comment("open", "c1", "person", "2026-11-03T09:30:00Z"),
         "cancelled": comment("cancelled", "cancelled-card", "person", "2026-11-03T09:30:00Z"),
     }
-    marks = [(e["id"], e["after_loop_completed"]) for e in w.comments.list(BOARD_ID, "done-card")]
+    marks = [
+        (e["id"], e["after_loop_completed"]) for e in w.comments.list(BOARD_ID, card_id="done-card")
+    ]
     assert marks == [("before", False), ("after", True)]
-    (open_entry,) = w.comments.list(BOARD_ID, "c1")
-    (cancelled_entry,) = w.comments.list(BOARD_ID, "cancelled-card")
+    (open_entry,) = w.comments.list(BOARD_ID, card_id="c1")
+    (cancelled_entry,) = w.comments.list(BOARD_ID, card_id="cancelled-card")
     assert not open_entry["after_loop_completed"]
     assert not cancelled_entry["after_loop_completed"]
-    created = w.comments.create(PERSON, BOARD_ID, "done-card", CommentCreate(content="See L-7"))
+    created = w.comments.create(
+        PERSON, BOARD_ID, card_id="done-card", payload=CommentCreate(content="See L-7")
+    )
     assert created["after_loop_completed"]
     # An earlier comment edited now no longer reads as the Loop's history holds it.
-    edited = w.comments.update(PERSON, BOARD_ID, "before", CommentCreate(content="Still true"))
+    edited = w.comments.update(
+        PERSON, BOARD_ID, comment_id="before", payload=CommentCreate(content="Still true")
+    )
     assert (edited["content"], edited["after_loop_completed"]) == ("Still true", True)
-    assert w.comments.list(BOARD_ID, "nope") == []
+    assert w.comments.list(BOARD_ID, card_id="nope") == []
 
 
 def test_a_person_edits_any_comment_and_an_agent_only_its_own() -> None:
@@ -1051,10 +1140,12 @@ def test_a_person_edits_any_comment_and_an_agent_only_its_own() -> None:
         "theirs": comment("theirs", "c1", "person", CREATED),
     }
     with pytest.raises(Forbidden, match="Agents may only modify their own comments"):
-        w.comments.update(WORKER, BOARD_ID, "theirs", CommentCreate(content="x"))
+        w.comments.update(WORKER, BOARD_ID, comment_id="theirs", payload=CommentCreate(content="x"))
     with pytest.raises(Forbidden, match="Agents may only modify their own comments"):
-        w.comments.delete(WORKER, BOARD_ID, "theirs")
-    entry = w.comments.update(WORKER, BOARD_ID, "mine", CommentCreate(content="edited"))
+        w.comments.delete(WORKER, BOARD_ID, comment_id="theirs")
+    entry = w.comments.update(
+        WORKER, BOARD_ID, comment_id="mine", payload=CommentCreate(content="edited")
+    )
     assert (entry["content"], entry["created_at"], entry["updated_at"]) == (
         "edited",
         CREATED,
@@ -1063,14 +1154,16 @@ def test_a_person_edits_any_comment_and_an_agent_only_its_own() -> None:
     assert (entry["actor_name"], entry["actor_type"]) == ("worker", "agent")
     assert w.state.comments["mine"].content == "edited"
     assert w.state.comments["mine"].updated_at == STAMP
-    entry = w.comments.update(PERSON, BOARD_ID, "mine", CommentCreate(content="by a person"))
+    entry = w.comments.update(
+        PERSON, BOARD_ID, comment_id="mine", payload=CommentCreate(content="by a person")
+    )
     assert entry["actor_id"] == "token-actor"
     assert w.actions() == [
         ("comment.updated", "comment", "mine", {"card_id": "c1"}),
         ("comment.updated", "comment", "mine", {"card_id": "c1"}),
     ]
-    w.comments.delete(PERSON, BOARD_ID, "theirs")
-    w.comments.delete(WORKER, BOARD_ID, "mine")
+    w.comments.delete(PERSON, BOARD_ID, comment_id="theirs")
+    w.comments.delete(WORKER, BOARD_ID, comment_id="mine")
     assert w.state.comments == {}
     assert w.actions()[2:] == [
         ("comment.deleted", "comment", "theirs", {"card_id": "c1"}),
@@ -1088,17 +1181,20 @@ def test_a_comment_on_a_read_only_loop_is_edited_and_deleted_by_the_same_rule(
         "mine": comment("mine", card_id, "token-actor", CREATED),
     }
     with pytest.raises(Forbidden):
-        w.comments.update(WORKER, BOARD_ID, "old", CommentCreate(content="x"))
+        w.comments.update(WORKER, BOARD_ID, comment_id="old", payload=CommentCreate(content="x"))
     with pytest.raises(Forbidden):
-        w.comments.delete(WORKER, BOARD_ID, "old")
-    assert w.comments.update(PERSON, BOARD_ID, "old", CommentCreate(content="x"))["content"] == "x"
-    w.comments.delete(WORKER, BOARD_ID, "mine")
+        w.comments.delete(WORKER, BOARD_ID, comment_id="old")
+    edited = w.comments.update(
+        PERSON, BOARD_ID, comment_id="old", payload=CommentCreate(content="x")
+    )
+    assert edited["content"] == "x"
+    w.comments.delete(WORKER, BOARD_ID, comment_id="mine")
     assert {key: row.content for key, row in w.state.comments.items()} == {"old": "x"}
     w.checks.archived = frozenset({BOARD_ID})
     with pytest.raises(Conflict, match="archived"):
-        w.comments.update(PERSON, BOARD_ID, "old", CommentCreate(content="y"))
+        w.comments.update(PERSON, BOARD_ID, comment_id="old", payload=CommentCreate(content="y"))
     with pytest.raises(Conflict, match="archived"):
-        w.comments.delete(PERSON, BOARD_ID, "old")
+        w.comments.delete(PERSON, BOARD_ID, comment_id="old")
     assert w.actions() == [
         ("comment.updated", "comment", "old", {"card_id": card_id}),
         ("comment.deleted", "comment", "mine", {"card_id": card_id}),
@@ -1108,16 +1204,16 @@ def test_a_comment_on_a_read_only_loop_is_edited_and_deleted_by_the_same_rule(
 def test_an_unknown_comment_is_not_found_and_writes_need_the_scope() -> None:
     w = world()
     with pytest.raises(NotFound, match="Comment not found"):
-        w.comments.update(PERSON, BOARD_ID, "nope", CommentCreate(content="x"))
+        w.comments.update(PERSON, BOARD_ID, comment_id="nope", payload=CommentCreate(content="x"))
     with pytest.raises(NotFound, match="Comment not found"):
-        w.comments.delete(PERSON, BOARD_ID, "nope")
+        w.comments.delete(PERSON, BOARD_ID, comment_id="nope")
     w.state.comments = {"m": comment("m", "c1", "reader", CREATED)}
     with pytest.raises(Forbidden):
-        w.comments.update(READER, BOARD_ID, "m", CommentCreate(content="x"))
+        w.comments.update(READER, BOARD_ID, comment_id="m", payload=CommentCreate(content="x"))
     with pytest.raises(Forbidden):
-        w.comments.delete(READER, BOARD_ID, "m")
+        w.comments.delete(READER, BOARD_ID, comment_id="m")
     w.checks.archived = frozenset({BOARD_ID})
     with pytest.raises(Conflict, match="archived"):
-        w.comments.update(PERSON, BOARD_ID, "m", CommentCreate(content="x"))
+        w.comments.update(PERSON, BOARD_ID, comment_id="m", payload=CommentCreate(content="x"))
     with pytest.raises(Conflict, match="archived"):
-        w.comments.delete(PERSON, BOARD_ID, "m")
+        w.comments.delete(PERSON, BOARD_ID, comment_id="m")

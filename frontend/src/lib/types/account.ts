@@ -21,6 +21,9 @@ export interface ScopeChange {
   removed: string[];
 }
 
+/** Whose agent access a list holds: every key (an administrator's view) or the person's own. */
+export type WhoseCredentials = "all" | "mine";
+
 export interface Credential {
   scope_version?: number;
   editable_scopes?: string[];

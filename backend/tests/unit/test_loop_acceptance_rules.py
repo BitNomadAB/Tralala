@@ -307,7 +307,7 @@ def test_the_service_refuses_a_fasttrack_key_that_hands_a_loop_to_its_qa(
     payload = ImplementationAcceptance.model_validate({"version": 1, **fields})
 
     with pytest.raises(Forbidden) as error:
-        service.accept_implementation(FASTTRACK_ADA, BOARD_ID, qa.LOOP, payload)
+        service.accept_implementation(FASTTRACK_ADA, BOARD_ID, loop_id=qa.LOOP, payload=payload)
 
     assert error.value.code == "human_action_required"
     assert error.value.details == {"action": ACCEPTING, "actor_type": "user"}
@@ -324,12 +324,12 @@ def test_the_service_gives_the_rule_the_boards_own_mode_and_the_loops_own_plan(
     payload = ImplementationAcceptance(version=1)
     service, state, _, _ = qa.make_without_plan(tmp_path, workflow_mode="fasttrack")
 
-    service.accept_implementation(FASTTRACK_ADA, BOARD_ID, qa.LOOP, payload)
+    service.accept_implementation(FASTTRACK_ADA, BOARD_ID, loop_id=qa.LOOP, payload=payload)
 
     assert state.loops[qa.LOOP].completed_at is not None
     strict, strict_state, _, _ = qa.make_without_plan(tmp_path, workflow_mode="strict")
     with pytest.raises(Forbidden):
-        strict.accept_implementation(FASTTRACK_ADA, BOARD_ID, qa.LOOP, payload)
+        strict.accept_implementation(FASTTRACK_ADA, BOARD_ID, loop_id=qa.LOOP, payload=payload)
     assert strict_state.loops[qa.LOOP].completed_at is None
 
 

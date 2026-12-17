@@ -155,7 +155,7 @@ def as_index(index: FakeIndex) -> FullTextIndex:
 
 
 def found(w: World, filters: Filters) -> list[str]:
-    page = w.service.board(BOARD_ID, LOOP, **filters)
+    page = w.service.board(BOARD_ID, loop_id=LOOP, **filters)
     return [hit["id"] for hit in page["items"]]
 
 
@@ -170,7 +170,7 @@ def test_a_query_is_quoted_and_prefix_matched_token_by_token() -> None:
 
 def test_a_board_with_the_index_matches_words_by_prefix() -> None:
     w = world()
-    page = w.service.board(BOARD_ID, LOOP, q="DOC bug")
+    page = w.service.board(BOARD_ID, loop_id=LOOP, q="DOC bug")
     assert [hit["id"] for hit in page["items"]] == ["c1"]
     assert page["engine"] == "fts5"
     assert w.index.asked == [BOARD_ID]
@@ -178,7 +178,7 @@ def test_a_board_with_the_index_matches_words_by_prefix() -> None:
 
 def test_a_board_without_the_index_matches_text_with_like() -> None:
     w = world(fts=False)
-    page = w.service.board(BOARD_ID, LOOP, q="100%")
+    page = w.service.board(BOARD_ID, loop_id=LOOP, q="100%")
     assert [hit["id"] for hit in page["items"]] == ["c2"]
     assert page["engine"] == "like"
     # LIKE's wildcards stay wildcards, as they always did.
@@ -188,7 +188,7 @@ def test_a_board_without_the_index_matches_text_with_like() -> None:
 
 def test_without_text_the_index_is_not_asked() -> None:
     w = world()
-    page = w.service.board(BOARD_ID, LOOP, q="")
+    page = w.service.board(BOARD_ID, loop_id=LOOP, q="")
     assert page["engine"] == "like"
     assert [hit["id"] for hit in page["items"]] == ["c2", "c1", "c0", "c3"]
     assert w.index.asked == []
@@ -199,7 +199,7 @@ def test_blank_text_is_no_text_filter_on_either_engine(fts: bool) -> None:
     # Was a 500 with the index: the blank text became an empty MATCH, which FTS5 refuses.
     w = world(fts=fts)
     for blank in ("   ", " \t\n "):
-        page = w.service.board(BOARD_ID, LOOP, q=blank)
+        page = w.service.board(BOARD_ID, loop_id=LOOP, q=blank)
         assert [hit["id"] for hit in page["items"]] == ["c2", "c1", "c0", "c3"]
         assert page["engine"] == "like"
     assert w.index.asked == []
@@ -236,16 +236,16 @@ def test_every_filter_narrows_the_loops_tickets(filters: Filters, expected: list
 
 def test_hits_are_newest_first_then_by_id_one_page_at_a_time() -> None:
     w = world()
-    page = w.service.board(BOARD_ID, LOOP, limit=2, offset=1)
+    page = w.service.board(BOARD_ID, loop_id=LOOP, limit=2, offset=1)
     assert [hit["id"] for hit in page["items"]] == ["c1", "c0"]
     assert (page["total"], page["limit"], page["offset"], page["has_more"]) == (4, 2, 1, True)
-    page = w.service.board(BOARD_ID, LOOP, limit=2, offset=2)
+    page = w.service.board(BOARD_ID, loop_id=LOOP, limit=2, offset=2)
     assert (len(page["items"]), page["has_more"]) == (2, False)
 
 
 def test_a_hit_carries_its_card_its_loop_its_labels_and_its_counts() -> None:
     w = world()
-    (hit,) = w.service.board(BOARD_ID, LOOP, q="write")["items"]
+    (hit,) = w.service.board(BOARD_ID, loop_id=LOOP, q="write")["items"]
     assert list(hit)[:8] == [
         "id",
         "list_id",
@@ -296,7 +296,7 @@ def test_a_planned_ticket_carries_its_readiness() -> None:
         readiness_item("p1", ready=False, blockers=(BLOCKER,), human=True),
         readiness_item(None),
     ]
-    hits = {hit["id"]: hit for hit in w.service.board(BOARD_ID, PLANNED)["items"]}
+    hits = {hit["id"]: hit for hit in w.service.board(BOARD_ID, loop_id=PLANNED)["items"]}
     assert (hits["p1"]["ready"], hits["p1"]["human_action_required"]) == (False, True)
     assert hits["p1"]["blockers"] == [BLOCKER]
     assert (hits["p2"]["ready"], hits["p2"]["human_action_required"]) == (True, False)
@@ -308,14 +308,14 @@ def test_the_board_the_database_and_the_loop_must_exist() -> None:
     w = world()
     w.checks.unregistered = frozenset({BOARD_ID})
     with pytest.raises(NotFound, match="Board not found"):
-        w.service.board(BOARD_ID, LOOP)
+        w.service.board(BOARD_ID, loop_id=LOOP)
     w = world()
     w.store.databases = set()
     with pytest.raises(NotFound, match="Board database not found"):
-        w.service.board(BOARD_ID, LOOP, q="docs")
+        w.service.board(BOARD_ID, loop_id=LOOP, q="docs")
     assert w.index.asked == []
     with pytest.raises(NotFound) as raised:
-        world().service.board(BOARD_ID, "nope")
+        world().service.board(BOARD_ID, loop_id="nope")
     assert raised.value.code == "loop_not_found"
 
 

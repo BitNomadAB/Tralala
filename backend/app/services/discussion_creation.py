@@ -13,7 +13,6 @@ import logging
 from ..core.context import ActorContext
 from ..core.dates import iso_utc
 from ..core.errors import ApiError, ValidationFailure
-from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories
 from ..schemas.discussions import DiscussionCreate, PrivateDiscussionCreate
 from .agents import RoleSnapshot
@@ -57,7 +56,7 @@ def create_thread(
 ) -> DiscussionEntry:
     """``DiscussionService.create`` once the actor's scope is checked."""
     board = host.board_service.ensure_active(board_id)
-    board_name = board.name if isinstance(board, BoardsRow) else ""
+    board_name = board.name
     install_names = installation_names(host) if actor.credential_id is not None else []
     on_global = is_global(host, board_id)
     participant_ids = list(payload.participant_ids)
@@ -118,8 +117,10 @@ def create_thread(
         )
     refused: RolesView | None = None
     if on_global and start_roles:
-        refused = _start_roles(host, actor, board_id, discussion_id, roles=len(snapshots))
-    entry = host.get(board_id, discussion_id, reader=actor)
+        refused = _start_roles(
+            host, actor, board_id, discussion_id=discussion_id, roles=len(snapshots)
+        )
+    entry = host.get(board_id, discussion_id=discussion_id, reader=actor)
     if refused is not None:
         entry["roles"] = refused
     return entry
@@ -135,7 +136,7 @@ def create_private_thread(
     """``DiscussionService.create_private`` once the actor's scope is checked."""
     board = host.board_service.ensure_active(board_id)
     title = checked_title(payload.title, on_ticket=False)
-    board_name = board.name if isinstance(board, BoardsRow) else ""
+    board_name = board.name
     install_names = installation_names(host) if actor.credential_id is not None else []
     human_goal = human_text(actor, payload.human_goal, known=[board_name, *install_names, title])
     reach = host.write_reach(actor, board_id) if parent_id is not None else None
@@ -208,11 +209,11 @@ def create_private_thread(
             },
             now,
         )
-    return host.get(board_id, discussion_id, reader=actor)
+    return host.get(board_id, discussion_id=discussion_id, reader=actor)
 
 
 def _start_roles(
-    host: DiscussionHost, actor: ActorContext, board_id: str, discussion_id: str, *, roles: int
+    host: DiscussionHost, actor: ActorContext, board_id: str, *, discussion_id: str, roles: int
 ) -> RolesView | None:
     """Start the round of a new thread on the global board in the background, with the
     organisation roles that take part. The run keeps the round's budgets and refuses a second
@@ -226,7 +227,12 @@ def _start_roles(
         return None
     try:
         host.runs.start(
-            actor, board_id, discussion_id, rounds=1, autonomous=False, background=True
+            actor,
+            board_id,
+            discussion_id=discussion_id,
+            rounds=1,
+            autonomous=False,
+            background=True,
         )
     except Exception as error:  # noqa: BLE001 - the question is open whatever the round does
         reason = error.code if isinstance(error, ApiError) else type(error).__name__

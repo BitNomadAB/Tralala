@@ -189,7 +189,7 @@ def _approve_scope(
     revisions = shown_revisions(args.get("revisions"))
     # The Loop's version is a concurrency token here, not what the approval binds to: writing
     # a document does not change it. The revisions are the binding.
-    docs_view = services.loop_document.documents(board_id, loop_id)
+    docs_view = services.loop_document.documents(board_id, loop_id=loop_id)
     payload = validated(
         ApprovalRequest,
         {
@@ -200,7 +200,9 @@ def _approve_scope(
         },
         _ARGUMENTS,
     )
-    return services.loop_document.review(person, board_id, loop_id, scope, payload)
+    return services.loop_document.review(
+        person, board_id, loop_id=loop_id, scope=scope, payload=payload
+    )
 
 
 def _confirm_ticket(
@@ -211,9 +213,9 @@ def _confirm_ticket(
     return services.loop.confirm_human_ticket(
         decision.person,
         decision.board_id,
-        decision.loop_id,
-        card_id,
-        validated(
+        loop_id=decision.loop_id,
+        card_id=card_id,
+        payload=validated(
             HumanConfirmation,
             {"version": shown_version(args, of="Ticket"), "note": note},
             _ARGUMENTS,
@@ -232,7 +234,7 @@ def _confirm_all_tickets(
         _ARGUMENTS,
     )
     return services.loop.confirm_all_ready_human_tickets(
-        decision.person, decision.board_id, decision.loop_id, bulk
+        decision.person, decision.board_id, loop_id=decision.loop_id, payload=bulk
     )
 
 
@@ -244,9 +246,9 @@ def _clear_wait(
     return services.ticket_work.clear_wait(
         decision.person,
         decision.board_id,
-        decision.loop_id,
-        card_id,
-        validated(
+        loop_id=decision.loop_id,
+        card_id=card_id,
+        payload=validated(
             TicketWaitClear,
             {
                 "version": shown_version(args, of="Ticket"),
@@ -265,13 +267,17 @@ def _approve_poc_decisions(
     decision_id = text_or_none(args.get("decision_id"))
     if decision_id is not None:
         return services.poc_decisions.answer(
-            person, board_id, loop_id, decision_id, PocDecisionAnswerCreate(answer="ok")
+            person,
+            board_id,
+            loop_id=loop_id,
+            decision_id=decision_id,
+            payload=PocDecisionAnswerCreate(answer="ok"),
         )
     include_missing = boolean(args.get("include_missing"), name="include_missing")
     return services.poc_decisions.answer_all_open(
         person,
         board_id,
-        loop_id,
+        loop_id=loop_id,
         include_missing=include_missing,
         only=shown_ids(args, "decision_ids", what="POC decisions"),
     )
@@ -311,7 +317,7 @@ def _close_loop(
         _ARGUMENTS,
     )
     return services.loop_qa.accept_implementation(
-        decision.person, decision.board_id, decision.loop_id, acceptance
+        decision.person, decision.board_id, loop_id=decision.loop_id, payload=acceptance
     )
 
 

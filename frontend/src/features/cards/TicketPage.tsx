@@ -26,7 +26,7 @@ export function TicketPage() {
   // The view reads the same query, so this costs no second request.
   const card = useQuery({
     queryKey: keys.card(boardId, loopId, cardId),
-    queryFn: () => api.getCard(boardId, loopId, cardId),
+    queryFn: () => api.getCard({ boardId, loopId, cardId }),
   });
   usePageTitle({
     page: "ticket",

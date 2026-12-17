@@ -45,7 +45,7 @@ class Assignee:
     name: str
 
 
-def ticket_in_loop(repos: BoardRepositories, loop_id: str, card_id: str) -> CardsRow:
+def ticket_in_loop(repos: BoardRepositories, *, loop_id: str, card_id: str) -> CardsRow:
     """The Ticket, or ``404``; a Ticket of another Loop is ``409 loop_mismatch``."""
     row = repos.cards.get(card_id)
     if row is None:
@@ -175,11 +175,11 @@ FACE_EDIT_REFUSAL = (
 def _given_face(fields: FaceFields, current: TicketFace) -> TicketFace:
     """``current`` with every face field the request gives in place of its own."""
     return make_face(
-        current["why"] if fields.why is None else fields.why,
-        current["if_skipped"] if fields.if_skipped is None else fields.if_skipped,
-        current["pros"] if fields.pros is None else fields.pros,
-        current["cons"] if fields.cons is None else fields.cons,
-        current["steps"] if fields.steps is None else fields.steps,
+        why=current["why"] if fields.why is None else fields.why,
+        if_skipped=current["if_skipped"] if fields.if_skipped is None else fields.if_skipped,
+        pros=current["pros"] if fields.pros is None else fields.pros,
+        cons=current["cons"] if fields.cons is None else fields.cons,
+        steps=current["steps"] if fields.steps is None else fields.steps,
     )
 
 
@@ -190,13 +190,13 @@ def checked_face(label: str, summary: str, face: TicketFace) -> str:
     if not face_missing("", *texts):
         refuse_face(
             face_findings(
-                label,
-                summary,
-                face["why"],
-                face["if_skipped"],
-                face["pros"],
-                face["cons"],
-                face["steps"],
+                ticket_id=label,
+                summary=summary,
+                why=face["why"],
+                if_skipped=face["if_skipped"],
+                pros=face["pros"],
+                cons=face["cons"],
+                steps=face["steps"],
             )
         )
     return face_to_text(face)
@@ -359,7 +359,7 @@ def insert_card(
         labels = label_ids(repos, payload.labels, new_id=new_id)
     if labels:
         repos.cards.set_labels(card_id, labels)
-    row = ticket_in_loop(repos, loop.id, card_id)
+    row = ticket_in_loop(repos, loop_id=loop.id, card_id=card_id)
     log_card(
         repos,
         actor,

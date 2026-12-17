@@ -1,6 +1,10 @@
 import { api } from "@/lib/api";
-import type { Card } from "@/lib/types";
+import { choiceRefusal, givenChoice } from "@/lib/choice";
+import { PRIORITIES, type GenerationPurpose } from "@/lib/types";
 import { optionalText, stringSchema, type McpTool } from "./toolSchema";
+
+/** The runs an agent may ask for through `request_generation`, as its input schema lists them. */
+const TOOL_PURPOSES: readonly GenerationPurpose[] = ["analysis", "roadmap", "qa"];
 
 export function loopTools(options: {
   boardId: string;
@@ -48,17 +52,15 @@ export function loopTools(options: {
       inputSchema: {
         type: "object",
         properties: {
-          purpose: { type: "string", enum: ["analysis", "roadmap", "qa"] },
+          purpose: { type: "string", enum: TOOL_PURPOSES },
         },
         required: ["purpose"],
         additionalProperties: false,
       },
       execute: async (input) => {
-        const run = await api.startGeneration(
-          boardId,
-          loopId,
-          String(input.purpose) as "analysis" | "roadmap" | "qa",
-        );
+        const purpose = givenChoice("purpose", TOOL_PURPOSES, input.purpose);
+        if (purpose === undefined) throw choiceRefusal("purpose", TOOL_PURPOSES);
+        const run = await api.startGeneration(boardId, loopId, { purpose });
         return { run_id: run.id, status: run.status, purpose: run.purpose };
       },
     },
@@ -124,10 +126,12 @@ export function loopTools(options: {
       },
       execute: async (input) => {
         const card = await api.createCard(boardId, loopId, {
-          list_id: String(input.list_id),
-          title: String(input.title),
-          description: optionalText(input.description) ?? "",
-          priority: (input.priority ?? "none") as Card["priority"],
+          card: {
+            list_id: String(input.list_id),
+            title: String(input.title),
+            description: optionalText(input.description) ?? "",
+            priority: givenChoice("priority", PRIORITIES, input.priority) ?? "none",
+          },
         });
         return { id: card.id, version: card.version, list_id: card.list_id };
       },
@@ -150,8 +154,8 @@ export function loopTools(options: {
         const { items } = await api.searchCards(boardId, loopId, {
           q: optionalText(input.query),
           label: optionalText(input.label),
-          priority: input.priority as Card["priority"] | undefined,
-          overdue: input.overdue === true,
+          priority: givenChoice("priority", PRIORITIES, input.priority),
+          overdue: input.overdue === true || undefined,
           limit: 50,
         });
         return {
@@ -190,11 +194,14 @@ export function loopTools(options: {
         additionalProperties: false,
       },
       execute: async (input) => {
-        const card = await api.moveCard(boardId, loopId, String(input.card_id), {
-          version: Number(input.version),
-          list_id: String(input.list_id),
-          position: typeof input.position === "number" ? input.position : 0,
-        });
+        const card = await api.moveCard(
+          { boardId, loopId, cardId: String(input.card_id) },
+          {
+            version: Number(input.version),
+            list_id: String(input.list_id),
+            position: typeof input.position === "number" ? input.position : 0,
+          },
+        );
         return { id: card.id, list_id: card.list_id, version: card.version };
       },
     },

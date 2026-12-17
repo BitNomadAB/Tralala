@@ -732,7 +732,7 @@ def note_board_work(
     if board_id is None or actor.credential_id is None:
         return
     try:
-        services.board_work.record(actor.actor_id, board_id)
+        services.board_work.record(actor_id=actor.actor_id, board_id=board_id)
     except Exception as error:  # noqa: BLE001 - remembering the work never fails the tool
         logger.warning(
             "tool_board_work_failed",

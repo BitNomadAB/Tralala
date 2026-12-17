@@ -1,3 +1,4 @@
+import type { TicketRef } from "../types";
 import { API_BASE } from "./client";
 
 /**
@@ -35,7 +36,7 @@ export const DISCUSSION_EVENT_TYPES = [
  * session cookie, so they are addresses rather than requests.
  */
 export const eventsApi = {
-  cardEventsUrl(boardId: string, loopId: string, cardId: string): string {
+  cardEventsUrl({ boardId, loopId, cardId }: TicketRef): string {
     return `${API_BASE}/boards/${boardId}/loops/${loopId}/cards/${cardId}/events`;
   },
 

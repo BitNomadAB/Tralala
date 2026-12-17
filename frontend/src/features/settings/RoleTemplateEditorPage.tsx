@@ -11,8 +11,8 @@ import { Field, Input, Textarea } from "@/components/ui/input";
 import { ReasonButton } from "@/components/ui/reason-button";
 import { useToast } from "@/components/ui/useToast";
 import { answered } from "@/lib/answered";
-import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { api, type RoleTemplateCreateInput } from "@/lib/api";
+import { apiErrorDescription, describeError } from "@/lib/describeError";
 import { keys, useRoleTemplate } from "@/lib/queries";
 import type { RoleTemplate } from "@/lib/types";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -58,7 +58,7 @@ export function RoleTemplateEditorPage() {
 
   const saveMutation = useMutation({
     mutationFn: () => {
-      const payload = {
+      const payload: RoleTemplateCreateInput = {
         name: name.trim(),
         description,
         system_prompt: systemPrompt.trim(),
@@ -74,7 +74,7 @@ export function RoleTemplateEditorPage() {
     onError: (error) => {
       toast.push({
         title: "Could not save role template",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -90,7 +90,7 @@ export function RoleTemplateEditorPage() {
     onError: (error) => {
       toast.push({
         title: "Could not duplicate role",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -106,7 +106,7 @@ export function RoleTemplateEditorPage() {
     onError: (error) => {
       toast.push({
         title: "Could not restore defaults",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -123,7 +123,7 @@ export function RoleTemplateEditorPage() {
     onError: (error) => {
       toast.push({
         title: "Could not delete role template",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

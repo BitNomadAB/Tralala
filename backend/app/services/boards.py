@@ -446,7 +446,7 @@ class BoardService:
         )
         try:
             self.files.snapshot(board_id, self.files.path(new_id))
-            self._copy_attachments(board_id, new_id)
+            self._copy_attachments(source_board_id=board_id, target_board_id=new_id)
             with self.boards.writer(new_id) as board:
                 board.metadata.claim(new_id, now=self._now())
                 changes = {"source_board_id": board_id}
@@ -479,9 +479,12 @@ class BoardService:
             self.files, self.settings, board_id, row, now=self._clock
         )
 
-    def _copy_attachments(self, source_board_id: str, target_board_id: str) -> int:
+    def _copy_attachments(self, *, source_board_id: str, target_board_id: str) -> int:
         return boards_archive.copy_attachments(
-            self.files, self.settings, source_board_id, target_board_id
+            self.files,
+            self.settings,
+            source_board_id=source_board_id,
+            target_board_id=target_board_id,
         )
 
     def import_archive(self, actor: ActorContext, data: bytes) -> BoardEntry:

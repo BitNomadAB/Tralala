@@ -22,6 +22,7 @@ from app.schemas.discussions import DiscussionCreate, DiscussionMessageCreate
 from app.services.agents import AgentService
 from app.services.board_work import BoardWorkService
 from app.services.discussion_privacy import thread_reader
+from app.services.discussion_reading import DiscussionFilters
 from app.services.discussion_route_access import WriteReach
 from app.services.discussions import DiscussionEntry, DiscussionService
 from app.services.events import EventService
@@ -57,6 +58,7 @@ from tests.unit.fakes.registry import (
 from tests.unit.log_lines import events
 from tests.unit.test_agent_tools_global_threads import Boards
 from tests.unit.test_discussion_services import Ids, ScriptedAgents, answer, run_row
+from tests.unit.unit_settings import UNIT_SETTINGS
 
 NOW = "2026-12-02T09:00:00Z"
 PROJECT = "11111111-1111-4111-8111-111111111111"
@@ -164,7 +166,7 @@ def world(settings: Settings, *, roles: bool = True, unreadable: bool = False) -
     agents = ScriptedAgents()
     ids = Ids()
     engine = Orchestrator(
-        object(),
+        UNIT_SETTINGS,
         store_of_boards,
         store,
         call_completion=agents,
@@ -309,8 +311,8 @@ def test_the_overview_reads_project_boards_open_loops_repositories_and_who_worke
     settings: Settings,
 ) -> None:
     w = world(settings)
-    w.work.record("key-codex", PROJECT)
-    w.work.record("key-codex", GLOBAL)
+    w.work.record(actor_id="key-codex", board_id=PROJECT)
+    w.work.record(actor_id="key-codex", board_id=GLOBAL)
     read = OrganisationOverviewService(
         registry_unit_of_work(w.registry), Boards(w.boards), w.work
     ).read()
@@ -388,7 +390,9 @@ def test_the_roles_prompt_carries_the_overview_in_place_of_the_board(settings: S
         "agent-coord": [answer("Billing owns it.", "yes", guidance="Ask the billing team.")],
         "agent-arch": [answer("Both call shop-api.", "yes", guidance="Ask the shop team.")],
     }
-    w.engine.run_round(GLOBAL, thread_id, run_id=run.id, round_number=1, token_budget=None)
+    w.engine.run_round(
+        GLOBAL, discussion_id=thread_id, run_id=run.id, round_number=1, token_budget=None
+    )
     assert w.agents.calls == ["agent-arch", "agent-coord"]
     prompt = str(w.agents.prompts[0])
     assert "Global thread: a question that belongs to no single project" in prompt
@@ -415,7 +419,7 @@ def test_a_caller_with_its_own_agents_and_round_starts_no_second_one(settings: S
     state = w.boards[GLOBAL].state
     assert [p.participant_id for p in state.participants] == ["agent-coord"]
     assert state.runs == {}
-    w.runs.start(OPENER, GLOBAL, str(created["id"]), rounds=1, background=True)
+    w.runs.start(OPENER, GLOBAL, discussion_id=str(created["id"]), rounds=1, background=True)
     assert len(state.runs) == 1
 
 
@@ -446,7 +450,7 @@ def test_without_an_organisation_role_the_thread_says_so_and_stays_open(
     assert created["status"] == "open"
     assert w.boards[GLOBAL].state.runs == {}
     thread_id = str(created["id"])
-    listed = w.discussions.list(GLOBAL, reader=OPENER)
+    listed = w.discussions.list(GLOBAL, DiscussionFilters(), limit=50, reader=OPENER)
     assert [entry.get("roles") for entry in listed] == [no_roles()]
     assert events(caplog.records) == [
         {"event": "global_thread_without_roles", "board_id": GLOBAL, "discussion_id": thread_id}
@@ -457,23 +461,25 @@ def test_a_round_whose_calls_all_fail_says_why(settings: Settings) -> None:
     w = world(settings)
     without_a_round(w)  # opened without a start, then asked inline as a person would
     thread_id = str(ask(w)["id"])
-    assert w.discussions.get(GLOBAL, thread_id, reader=OPENER).get("roles") == {
+    assert w.discussions.get(GLOBAL, discussion_id=thread_id, reader=OPENER).get("roles") == {
         "state": "not_started",
         "reason": None,
         "message": "The organisation's roles take part but no round has run.",
     }
-    w.runs.start(OPENER, GLOBAL, thread_id, rounds=1, background=False)
+    w.runs.start(OPENER, GLOBAL, discussion_id=thread_id, rounds=1, background=False)
     (run,) = w.boards[GLOBAL].state.runs.values()
     assert (run.status, run.stop_reason) == ("failed", "all_participants_failed")
     assert run.error == "Architect: could_not_connect; Coordinator: could_not_connect"
-    roles = w.discussions.get(GLOBAL, thread_id, reader=OPENER).get("roles")
+    roles = w.discussions.get(GLOBAL, discussion_id=thread_id, reader=OPENER).get("roles")
     assert roles == {
         "state": "failed",
         "reason": "Architect: could_not_connect; Coordinator: could_not_connect",
         "message": "The organisation's roles could not answer. The thread stays open for "
         "everyone.",
     }
-    assert w.discussions.get(GLOBAL, thread_id, reader=OPENER)["status"] == "discussing"
+    assert w.discussions.get(GLOBAL, discussion_id=thread_id, reader=OPENER)[
+        "status"
+    ] == "discussing"
 
 
 def test_a_round_with_an_answer_says_the_roles_answered(settings: Settings) -> None:
@@ -484,8 +490,8 @@ def test_a_round_with_an_answer_says_the_roles_answered(settings: Settings) -> N
         "agent-arch": [answer("Both call shop-api.", "yes", guidance="Ask the shop team.")],
         "agent-coord": [answer("Billing owns it.", "yes", guidance="Ask the billing team.")],
     }
-    w.runs.start(OPENER, GLOBAL, thread_id, rounds=1, background=False)
-    assert w.discussions.get(GLOBAL, thread_id, reader=OPENER).get("roles") == {
+    w.runs.start(OPENER, GLOBAL, discussion_id=thread_id, rounds=1, background=False)
+    assert w.discussions.get(GLOBAL, discussion_id=thread_id, reader=OPENER).get("roles") == {
         "state": "answered",
         "reason": None,
         "message": "The organisation's roles answered.",
@@ -502,14 +508,14 @@ def test_a_role_that_cannot_be_reached_says_so_under_its_name_and_fails_the_run(
     w.agents.scripts = {
         "agent-arch": [answer("Both call shop-api.", "yes", guidance="Ask the shop team.")]
     }
-    w.runs.start(OPENER, GLOBAL, thread_id, rounds=1, background=False)
+    w.runs.start(OPENER, GLOBAL, discussion_id=thread_id, rounds=1, background=False)
     (run,) = w.boards[GLOBAL].state.runs.values()
     assert (run.status, run.stop_reason, run.error) == (
         "failed",
         "participant_failed",
         "Coordinator: could_not_connect",
     )
-    detail = w.discussions.get(GLOBAL, thread_id, reader=OPENER)
+    detail = w.discussions.get(GLOBAL, discussion_id=thread_id, reader=OPENER)
     messages = [
         (m["author_name"], m["status"], m["content"], m["answer"] is None)
         for m in detail_rows(detail, "messages")
@@ -566,8 +572,8 @@ class RefusingRuns(RunService):
         self,
         actor: ActorContext,
         board_id: str,
-        discussion_id: str,
         *,
+        discussion_id: str,
         rounds: int | None = None,
         autonomous: bool = False,
         token_budget: int | None = None,
@@ -672,8 +678,8 @@ def test_a_thread_with_only_a_key_s_messages_has_no_agent_answer(settings: Setti
     w.discussions.add_message(
         OPENER,
         GLOBAL,
-        thread_id,
-        DiscussionMessageCreate(
+        discussion_id=thread_id,
+        payload=DiscussionMessageCreate(
             content="Anyone? BitNomad waits.",
             human_content="Anyone available to answer?",
         ),
@@ -682,6 +688,6 @@ def test_a_thread_with_only_a_key_s_messages_has_no_agent_answer(settings: Setti
     state.runs["run-1"] = run_row(status="completed").__replace__(discussion_id=thread_id)
     with w.boards[GLOBAL].reader(GLOBAL) as repos:
         assert repos.messages.agent_answers(thread_id) == 0
-    roles = w.discussions.get(GLOBAL, thread_id, reader=OPENER).get("roles")
+    roles = w.discussions.get(GLOBAL, discussion_id=thread_id, reader=OPENER).get("roles")
     assert isinstance(roles, dict)
     assert roles["state"] == "failed"

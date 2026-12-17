@@ -3,8 +3,9 @@ import { Placeholder, SkeletonDetail } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { useAuth } from "@/features/auth/useAuth";
 import { answered } from "@/lib/answered";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription, describeError } from "@/lib/describeError";
 import type { MarkdownOptions } from "@/lib/markdown";
+import type { ViewHost } from "@/lib/viewHost";
 import { useCardTools } from "@/webmcp/useWebMcp";
 import { CardChecklists } from "./CardChecklists";
 import { TicketLayout } from "./TicketLayout";
@@ -35,7 +36,7 @@ export function TicketView({
   boardId: string;
   loopId: string;
   cardId: string;
-  host: "modal" | "page";
+  host: ViewHost;
   /** Leaves the Ticket: closes the dialog, or goes back to the board from the page. */
   onClose: () => void;
   /** Leaves the Ticket once it is archived; `onClose` when not given. */
@@ -54,7 +55,7 @@ export function TicketView({
   const onError = (error: unknown) => {
     toast.push({
       title: "Change rejected",
-      description: describeError(error, undefined),
+      description: apiErrorDescription(error),
       variant: "error",
     });
     data.refresh();
@@ -81,7 +82,7 @@ export function TicketView({
           </Heading>,
         )}
         <Placeholder what="the Ticket">
-          <SkeletonDetail page={host === "page"} />
+          <SkeletonDetail host={host} />
         </Placeholder>
       </div>
     );
@@ -102,7 +103,7 @@ export function TicketView({
       loopId={loopId}
       card={card}
       data={data}
-      modal={host === "modal"}
+      host={host}
       onClose={onClose}
       onArchived={onArchived}
       pageHref={pageHref}
@@ -114,7 +115,7 @@ export function TicketView({
       checklists={
         <CardChecklists
           level={sectionLevel}
-          checklists={card.checklists ?? []}
+          checklists={card.checklists}
           checklistTitle={checklists.checklistTitle}
           onChecklistTitleChange={checklists.setChecklistTitle}
           onAddChecklist={checklists.addChecklist}

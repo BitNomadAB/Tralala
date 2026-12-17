@@ -101,8 +101,8 @@ def routed_world(settings: Settings) -> tuple[World, str]:
     w = world(settings, roles=False)
     for key in (SHOP_KEY, BILLING_KEY, STALE_KEY, OPENER):
         w.registry.actors[key.actor_id] = actor_row(key.actor_id, type_="agent")
-    assert w.work.record(SHOP_KEY.actor_id, PROJECT)
-    assert w.work.record(BILLING_KEY.actor_id, BILLING)
+    assert w.work.record(actor_id=SHOP_KEY.actor_id, board_id=PROJECT)
+    assert w.work.record(actor_id=BILLING_KEY.actor_id, board_id=BILLING)
     w.registry.board_work[(STALE_KEY.actor_id, PROJECT)] = BoardWorkRow(
         actor_id=STALE_KEY.actor_id, board_id=PROJECT, worked_at="2026-11-12T09:00:00Z"
     )
@@ -110,7 +110,9 @@ def routed_world(settings: Settings) -> tuple[World, str]:
 
 
 def route_to_shop(w: World, thread_id: str) -> None:
-    w.discussions.set_route(PERSON, GLOBAL, thread_id, DiscussionRouteSet(boards=["Shop"]))
+    w.discussions.set_route(
+        PERSON, GLOBAL, discussion_id=thread_id, payload=DiscussionRouteSet(boards=["Shop"])
+    )
 
 
 def global_reasons(w: World, actor: ActorContext) -> list[tuple[str, str]]:
@@ -124,8 +126,8 @@ def say(w: World, actor: ActorContext, thread_id: str, content: str = "Shop owns
     w.discussions.add_message(
         actor,
         GLOBAL,
-        thread_id,
-        DiscussionMessageCreate(content=content, human_content=content),
+        discussion_id=thread_id,
+        payload=DiscussionMessageCreate(content=content, human_content=content),
     )
 
 
@@ -149,7 +151,7 @@ def test_a_key_that_worked_with_the_routed_board_gets_the_routed_question_and_no
     # Work before the window does not count.
     assert global_reasons(w, STALE_KEY) == []
     # Read, it leaves the routed key's notices as an open question does.
-    w.discussions.mark_read(SHOP_KEY, GLOBAL, thread_id)
+    w.discussions.mark_read(SHOP_KEY, GLOBAL, discussion_id=thread_id)
     assert global_reasons(w, SHOP_KEY) == []
 
 
@@ -189,7 +191,10 @@ def test_a_route_to_repositories_or_agents_alone_names_no_board_and_narrows_noth
 ) -> None:
     w, thread_id = routed_world(settings)
     w.discussions.set_route(
-        PERSON, GLOBAL, thread_id, DiscussionRouteSet(repositories=["shop-api"])
+        PERSON,
+        GLOBAL,
+        discussion_id=thread_id,
+        payload=DiscussionRouteSet(repositories=["shop-api"]),
     )
     assert global_reasons(w, BILLING_KEY) == [(thread_id, "open_question")]
     say(w, BILLING_KEY, thread_id, "I call that API too.")
@@ -209,7 +214,10 @@ def test_a_key_outside_the_route_is_refused_with_the_routed_boards_named(
 ) -> None:
     w, thread_id = routed_world(settings)
     w.discussions.set_route(
-        PERSON, GLOBAL, thread_id, DiscussionRouteSet(boards=["Shop", "Billing"])
+        PERSON,
+        GLOBAL,
+        discussion_id=thread_id,
+        payload=DiscussionRouteSet(boards=["Shop", "Billing"]),
     )
     with pytest.raises(Forbidden) as both:
         say(w, STALE_KEY, thread_id)
@@ -246,15 +254,15 @@ def test_every_write_path_of_a_key_outside_the_route_is_refused(settings: Settin
         reply_discussion(Tools(w.discussions, w.runs), BILLING_KEY, arguments)
     assert by_tool.value.code == ROUTED_ELSEWHERE
     with pytest.raises(Forbidden) as by_round:
-        w.runs.start(BILLING_KEY, GLOBAL, thread_id, rounds=1)
+        w.runs.start(BILLING_KEY, GLOBAL, discussion_id=thread_id, rounds=1)
     assert by_round.value.code == ROUTED_ELSEWHERE
     outsider = PERSONS_KEY
     with pytest.raises(Forbidden) as by_review:
-        w.discussions.review(outsider, GLOBAL, thread_id, decision="approve")
+        w.discussions.review(outsider, GLOBAL, discussion_id=thread_id, decision="approve")
     assert by_review.value.code == ROUTED_ELSEWHERE
-    w.discussions.close(OPENER, GLOBAL, thread_id)
+    w.discussions.close(OPENER, GLOBAL, discussion_id=thread_id)
     with pytest.raises(Forbidden) as by_reopen:
-        w.discussions.reopen(outsider, GLOBAL, thread_id)
+        w.discussions.reopen(outsider, GLOBAL, discussion_id=thread_id)
     assert by_reopen.value.code == ROUTED_ELSEWHERE
 
 
@@ -264,8 +272,8 @@ def test_a_key_inside_the_route_the_opener_and_a_person_write(settings: Settings
     say(w, SHOP_KEY, thread_id, "Shop owns it.")
     say(w, OPENER, thread_id, "Thanks.")
     say(w, PERSON, thread_id, "Agreed.")
-    w.discussions.close(OPENER, GLOBAL, thread_id)
-    w.discussions.reopen(OPENER, GLOBAL, thread_id)
+    w.discussions.close(OPENER, GLOBAL, discussion_id=thread_id)
+    w.discussions.reopen(OPENER, GLOBAL, discussion_id=thread_id)
     authors = [m.author_actor_id for m in messages(w)]
     assert authors[-3:] == [SHOP_KEY.actor_id, OPENER.actor_id, PERSON.actor_id]
 
@@ -274,8 +282,8 @@ def test_a_person_is_never_refused(settings: Settings) -> None:
     w, thread_id = routed_world(settings)
     route_to_shop(w, thread_id)
     say(w, PERSON, thread_id, "I answer anyway.")
-    w.discussions.close(OPENER, GLOBAL, thread_id)
-    w.discussions.reopen(PERSON, GLOBAL, thread_id)
+    w.discussions.close(OPENER, GLOBAL, discussion_id=thread_id)
+    w.discussions.reopen(PERSON, GLOBAL, discussion_id=thread_id)
 
 
 # --- the pure rules -------------------------------------------------------------------------------

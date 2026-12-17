@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { answered, type Answerable } from "@/lib/answered";
 import { cn } from "@/lib/utils";
+import type { ViewHost } from "@/lib/viewHost";
 import { Skeleton } from "./skeleton";
 import { useAnnounceWhen } from "./useAnnounce";
 
@@ -240,16 +241,16 @@ export function SkeletonColumns({
 
 /**
  * One record on its own, as a Ticket and a discussion show it: the head (its key, the title, a line
- * under it) over the main column and the rail beside it. `page` is the record's page, whose head
- * sits lower than in the dialog over the Kanban.
+ * under it) over the main column and the rail beside it. On the record's page its head sits lower
+ * than in the dialog over the Kanban.
  */
-export function SkeletonDetail({ page = false }: { page?: boolean | undefined }) {
+export function SkeletonDetail({ host }: { host: ViewHost }) {
   return (
     <div data-shape="detail">
       <div
         className={cn(
           "flex flex-col gap-2.5 border-b border-[var(--border-soft)] px-4 pb-5 sm:px-7",
-          page ? "pt-6" : "pt-[18px]",
+          host === "page" ? "pt-6" : "pt-[18px]",
         )}
       >
         <SkeletonLine className="h-3.5 w-32" />

@@ -7,7 +7,7 @@ import { Field, Input } from "@/components/ui/input";
 import { useFieldErrors } from "@/components/ui/useFieldErrors";
 import { useToast } from "@/components/ui/useToast";
 import { api, ApiError } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
 import { MIN_PASSWORD_LENGTH, passwordProblem, problemAt } from "@/lib/fieldProblems";
 import { keys } from "@/lib/queries";
 import type { UserAccount } from "@/lib/types";
@@ -34,7 +34,7 @@ function ResetPasswordForm({ user, onDone }: { user: UserAccount; onDone: () => 
       }
       toast.push({
         title: "Could not reset the password",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

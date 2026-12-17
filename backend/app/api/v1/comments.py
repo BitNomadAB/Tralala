@@ -22,7 +22,10 @@ def update_comment(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(request, ctx.services.comment.update(ctx.actor, board_id, comment_id, payload))
+    return ok(
+        request,
+        ctx.services.comment.update(ctx.actor, board_id, comment_id=comment_id, payload=payload),
+    )
 
 
 @router.delete("/boards/{board_id}/comments/{comment_id}", response_model=Envelope[OpenObject])
@@ -32,7 +35,7 @@ def delete_comment(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    ctx.services.comment.delete(ctx.actor, board_id, comment_id)
+    ctx.services.comment.delete(ctx.actor, board_id, comment_id=comment_id)
     return ok(request, {"id": comment_id, "deleted": True})
 
 

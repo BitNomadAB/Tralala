@@ -40,7 +40,7 @@ def write_note(services: NoteKeeping, actor: ActorContext, args: ToolArguments) 
     for_ai = required_text(args, "for_ai")
     for_you = required_text(args, "for_you")
     note, deduplicated = services.loop_notes.add(
-        actor, board_id, loop_id, for_ai, human_content=for_you
+        actor, board_id, loop_id=loop_id, content=for_ai, human_content=for_you
     )
     answer: ToolResult = {"note": _note_view(note)}
     if deduplicated:
@@ -54,7 +54,7 @@ def read_notes(services: NoteKeeping, actor: ActorContext, args: ToolArguments) 
     loop_id = required_text(args, "loop_id")
     limit = whole_number(args, "limit", default=NOTES_DEFAULT, maximum=NOTES_LIMIT)
     page = services.loop_notes.list(
-        actor, board_id, loop_id, limit=limit, before=text_or_none(args.get("before"))
+        actor, board_id, loop_id=loop_id, limit=limit, before=text_or_none(args.get("before"))
     )
     notes = [_note_view(note) for note in page["notes"]]
     return {

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { ApiError, api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
-import type { Card, CardDetail, Wait } from "@/lib/types";
+import type { Card, CardDetail, TicketRef, Wait } from "@/lib/types";
 
 /** A wait as a person sets it: its kind, its reason and, optionally, the stop-list line it is for. */
 export interface WaitValue {
@@ -38,6 +38,7 @@ export function useCardWork({
 }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
+  const ticket: TicketRef = { boardId, loopId, cardId: card.id };
 
   const settled = {
     onMutate: () => {
@@ -45,7 +46,7 @@ export function useCardWork({
     },
     onSuccess: (updated: Card) => {
       queryClient.setQueryData<CardDetail>(keys.card(boardId, loopId, card.id), (current) =>
-        current ? { ...current, ...updated } : updated,
+        current ? { ...current, ...updated } : current,
       );
       void queryClient.invalidateQueries({ queryKey: keys.readiness(boardId, loopId) });
       onChanged();
@@ -57,13 +58,12 @@ export function useCardWork({
   };
 
   const wait = useMutation({
-    mutationFn: (value: WaitValue) =>
-      api.setWait(boardId, loopId, card.id, { version: card.version, ...value }),
+    mutationFn: (value: WaitValue) => api.setWait(ticket, { version: card.version, ...value }),
     ...settled,
   });
 
   const clear = useMutation({
-    mutationFn: () => api.clearWait(boardId, loopId, card.id, { version: card.version }),
+    mutationFn: () => api.clearWait(ticket, { version: card.version }),
     ...settled,
   });
 

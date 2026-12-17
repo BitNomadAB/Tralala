@@ -26,7 +26,7 @@ def list_lists(
     ctx.actor.require("cards:read")
     return ok(
         request,
-        ctx.services.list.list(board_id, loop_id, include_archived=include_archived),
+        ctx.services.list.list(board_id, loop_id=loop_id, include_archived=include_archived),
     )
 
 
@@ -38,7 +38,9 @@ def create_list(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(request, ctx.services.list.create(ctx.actor, board_id, loop_id, payload))
+    return ok(
+        request, ctx.services.list.create(ctx.actor, board_id, loop_id=loop_id, payload=payload)
+    )
 
 
 @router.get(f"{PREFIX}/{{list_id}}", response_model=Envelope[ListOut])
@@ -50,7 +52,7 @@ def get_list(
     request: Request,
 ) -> dict[str, object]:
     ctx.actor.require("cards:read")
-    return ok(request, ctx.services.list.get(board_id, loop_id, list_id))
+    return ok(request, ctx.services.list.get(board_id, loop_id=loop_id, list_id=list_id))
 
 
 @router.patch(f"{PREFIX}/{{list_id}}", response_model=Envelope[ListOut])
@@ -62,9 +64,10 @@ def update_list(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(
-        request, ctx.services.list.update(ctx.actor, board_id, loop_id, list_id, payload)
+    column = ctx.services.list.update(
+        ctx.actor, board_id, loop_id=loop_id, list_id=list_id, payload=payload
     )
+    return ok(request, column)
 
 
 @router.post(f"{PREFIX}/{{list_id}}/move", response_model=Envelope[list[ListOut]])
@@ -76,9 +79,10 @@ def move_list(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(
-        request, ctx.services.list.move(ctx.actor, board_id, loop_id, list_id, payload)
+    columns = ctx.services.list.move(
+        ctx.actor, board_id, loop_id=loop_id, list_id=list_id, payload=payload
     )
+    return ok(request, columns)
 
 
 @router.post(f"{PREFIX}/{{list_id}}/archive", response_model=Envelope[ListOut])
@@ -89,7 +93,9 @@ def archive_list(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(request, ctx.services.list.archive(ctx.actor, board_id, loop_id, list_id))
+    return ok(
+        request, ctx.services.list.archive(ctx.actor, board_id, loop_id=loop_id, list_id=list_id)
+    )
 
 
 @router.post(f"{PREFIX}/{{list_id}}/restore", response_model=Envelope[ListOut])
@@ -100,7 +106,9 @@ def restore_list(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(request, ctx.services.list.restore(ctx.actor, board_id, loop_id, list_id))
+    return ok(
+        request, ctx.services.list.restore(ctx.actor, board_id, loop_id=loop_id, list_id=list_id)
+    )
 
 
 @router.delete(f"{PREFIX}/{{list_id}}", response_model=Envelope[OpenObject])
@@ -111,7 +119,7 @@ def delete_list(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    ctx.services.list.delete(ctx.actor, board_id, loop_id, list_id)
+    ctx.services.list.delete(ctx.actor, board_id, loop_id=loop_id, list_id=list_id)
     return ok(request, {"id": list_id, "deleted": True})
 
 

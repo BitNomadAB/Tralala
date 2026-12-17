@@ -8,7 +8,7 @@ import type { CardDetail, ChecklistItem } from "@/lib/types";
 export function withItemToggled(card: CardDetail, itemId: string): CardDetail {
   return {
     ...card,
-    checklists: (card.checklists ?? []).map((checklist) => ({
+    checklists: card.checklists.map((checklist) => ({
       ...checklist,
       items: checklist.items.map((item) =>
         item.id === itemId ? { ...item, completed: !item.completed } : item,
@@ -42,7 +42,7 @@ export function useCardChecklists({
   const [itemText, setItemText] = useState<Record<string, string>>({});
 
   const checklistMutation = useMutation({
-    mutationFn: (title: string) => api.addChecklist(boardId, loopId, cardId, title),
+    mutationFn: (title: string) => api.addChecklist({ boardId, loopId, cardId }, title),
     onSuccess: () => {
       setChecklistTitle("");
       refresh();

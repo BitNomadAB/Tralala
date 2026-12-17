@@ -20,7 +20,7 @@ source are passed in, so every rule here runs in a unit test without a database.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import Protocol, TypedDict
+from typing import TypedDict
 
 from ..core.context import ActorContext
 from ..core.dates import Clock, iso_utc, utc_moment
@@ -31,19 +31,12 @@ from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.errors import ConstraintViolationError
 from ..schemas.lists import ListCreate, ListMove, ListUpdate
 from .activity import activity_entry
+from .boards_status import BoardChecks
 from .ordering import place
 from .ticket_completion import is_done_name
 
 REVIEW_COLUMN_INVALID = "review_column_invalid"
 REVIEW_COLUMN_TAKEN = "review_column_taken"
-
-
-class BoardChecks(Protocol):
-    """What ListService needs from BoardService: the board is registered, and it takes writes."""
-
-    def require_row(self, board_id: str) -> object: ...
-
-    def ensure_active(self, board_id: str) -> object: ...
 
 
 class ListEntry(TypedDict):
@@ -93,7 +86,9 @@ class ListService:
             "is_review": row.is_review == 1,
         }
 
-    def list(self, board_id: str, loop_id: str, *, include_archived: bool = False) -> ListEntries:
+    def list(
+        self, board_id: str, *, loop_id: str, include_archived: bool = False
+    ) -> ListEntries:
         self.boards.require_row(board_id)
         if not self.store.exists(board_id):
             raise NotFound("Board database not found")
@@ -103,16 +98,16 @@ class ListService:
             counts = repos.lists.active_card_counts(loop_id)
         return [self.serialize(board_id, row, counts.get(row.id, 0)) for row in lists]
 
-    def get(self, board_id: str, loop_id: str, list_id: str) -> ListEntry:
+    def get(self, board_id: str, *, loop_id: str, list_id: str) -> ListEntry:
         self.boards.require_row(board_id)
         with self.store.reader(board_id) as repos:
             self._loop(repos, loop_id)
-            row = self._list(repos, loop_id, list_id)
+            row = self._list(repos, loop_id=loop_id, list_id=list_id)
             count = repos.lists.active_card_count(list_id)
         return self.serialize(board_id, row, count)
 
     def create(
-        self, actor: ActorContext, board_id: str, loop_id: str, payload: ListCreate
+        self, actor: ActorContext, board_id: str, *, loop_id: str, payload: ListCreate
     ) -> ListEntry:
         actor.require("cards:write")
         self.boards.ensure_active(board_id)
@@ -140,13 +135,14 @@ class ListService:
                 list_id,
                 {"name": payload.name, "loop_id": loop_id},
             )
-            row = self._list(repos, loop_id, list_id)
+            row = self._list(repos, loop_id=loop_id, list_id=list_id)
         return self.serialize(board_id, row)
 
     def update(
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         list_id: str,
         payload: ListUpdate,
@@ -157,15 +153,15 @@ class ListService:
         try:
             with self.store.writer(board_id) as repos:
                 self._require_writable(self._loop(repos, loop_id))
-                existing = self._list(repos, loop_id, list_id)
+                existing = self._list(repos, loop_id=loop_id, list_id=list_id)
                 if payload.name is None and payload.is_review is None:
                     return self.serialize(board_id, existing)
                 if payload.name is not None:
                     self._rename(repos, actor, existing, payload.name, keep_mark=payload.is_review)
                 if payload.is_review is not None:
-                    row = self._list(repos, loop_id, list_id)
+                    row = self._list(repos, loop_id=loop_id, list_id=list_id)
                     self._set_review(repos, actor, row, payload.is_review)
-                row = self._list(repos, loop_id, list_id)
+                row = self._list(repos, loop_id=loop_id, list_id=list_id)
         except ConstraintViolationError as exc:
             raise Conflict(
                 "Another column of this Loop is its review column",
@@ -234,6 +230,7 @@ class ListService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         list_id: str,
         payload: ListMove,
@@ -243,35 +240,35 @@ class ListService:
         now = iso_utc(self._clock())
         with self.store.writer(board_id) as repos:
             self._require_writable(self._loop(repos, loop_id))
-            self._list(repos, loop_id, list_id)
+            self._list(repos, loop_id=loop_id, list_id=list_id)
             position = self._position(repos, loop_id, payload.position, exclude=list_id)
             repos.lists.move(list_id, position, now=now)
             self._log(repos, actor, "list.moved", list_id, {"position": payload.position})
-        return self.list(board_id, loop_id)
+        return self.list(board_id, loop_id=loop_id)
 
     def archive(
-        self, actor: ActorContext, board_id: str, loop_id: str, list_id: str
+        self, actor: ActorContext, board_id: str, *, loop_id: str, list_id: str
     ) -> ListEntry:
         actor.require("cards:write")
         self.boards.ensure_active(board_id)
         with self.store.writer(board_id) as repos:
             self._require_writable(self._loop(repos, loop_id))
-            existing = self._list(repos, loop_id, list_id)
+            existing = self._list(repos, loop_id=loop_id, list_id=list_id)
             if existing.archived_at is None:
                 repos.lists.archive(list_id, now=iso_utc(self._clock()))
             self._log(repos, actor, "list.archived", list_id)
-            row = self._list(repos, loop_id, list_id)
+            row = self._list(repos, loop_id=loop_id, list_id=list_id)
         return self.serialize(board_id, row)
 
     def restore(
-        self, actor: ActorContext, board_id: str, loop_id: str, list_id: str
+        self, actor: ActorContext, board_id: str, *, loop_id: str, list_id: str
     ) -> ListEntry:
         actor.require("cards:write")
         self.boards.ensure_active(board_id)
         now = iso_utc(self._clock())
         with self.store.writer(board_id) as repos:
             self._require_writable(self._loop(repos, loop_id))
-            existing = self._list(repos, loop_id, list_id)
+            existing = self._list(repos, loop_id=loop_id, list_id=list_id)
             changes: dict[str, object] | None = None
             if existing.archived_at is not None:
                 marked = repos.lists.review_column(loop_id)
@@ -283,15 +280,17 @@ class ListService:
                 position = self._position(repos, loop_id, None)
                 repos.lists.restore(list_id, position, now=now)
             self._log(repos, actor, "list.restored", list_id, changes)
-            row = self._list(repos, loop_id, list_id)
+            row = self._list(repos, loop_id=loop_id, list_id=list_id)
         return self.serialize(board_id, row)
 
-    def delete(self, actor: ActorContext, board_id: str, loop_id: str, list_id: str) -> None:
+    def delete(
+        self, actor: ActorContext, board_id: str, *, loop_id: str, list_id: str
+    ) -> None:
         actor.require("cards:write")
         self.boards.ensure_active(board_id)
         with self.store.writer(board_id) as repos:
             self._require_writable(self._loop(repos, loop_id))
-            existing = self._list(repos, loop_id, list_id)
+            existing = self._list(repos, loop_id=loop_id, list_id=list_id)
             if existing.archived_at is None:
                 raise Conflict("Archive the list before deleting it")
             active_cards = repos.lists.active_card_count(list_id)
@@ -318,7 +317,7 @@ class ListService:
         return loop
 
     @staticmethod
-    def _list(repos: BoardRepositories, loop_id: str, list_id: str) -> ListsRow:
+    def _list(repos: BoardRepositories, *, loop_id: str, list_id: str) -> ListsRow:
         row = repos.lists.get(list_id)
         if row is None:
             raise NotFound("List not found")

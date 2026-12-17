@@ -3,9 +3,9 @@ import { useState } from "react";
 import { useToast } from "@/components/ui/useToast";
 import type { Confirmation } from "@/features/settings/ConfirmDialog";
 import { api } from "@/lib/api";
-import { describeError, fieldErrors } from "@/lib/describeError";
+import { apiErrorDescription, fieldErrors } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
-import type { Discussion } from "@/lib/types";
+import type { Discussion, DiscussionRef } from "@/lib/types";
 
 export const DELETE_DISCUSSION_QUESTION: Confirmation = {
   title: "Delete this discussion?",
@@ -33,15 +33,16 @@ export function modifyBlockedReason(discussion: Discussion, busy: boolean): stri
 }
 
 /**
- * Editing and soft-deleting one discussion thread and its messages.
+ * Editing and soft-deleting one discussion thread and its messages. `invalidate` reads the thread
+ * again after a change; `onDeleted` runs once the thread is deleted.
  */
 export function useDiscussionEditing(
   boardId: string,
   discussionId: string,
-  invalidate: () => void,
-  onDeleted?: () => void,
+  { invalidate, onDeleted }: { invalidate: () => void; onDeleted: () => void },
 ) {
   const queryClient = useQueryClient();
+  const thread: DiscussionRef = { boardId, discussionId };
   const toast = useToast();
   const [editOpen, setEditOpen] = useState(false);
   const [deleteAsking, setDeleteAsking] = useState(false);
@@ -65,7 +66,7 @@ export function useDiscussionEditing(
       if (fieldErrors(error).some(({ field }) => field === "title" || field === "goal")) return;
       toast.push({
         title: "Could not update the discussion",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -79,13 +80,13 @@ export function useDiscussionEditing(
       void queryClient.invalidateQueries({ queryKey: keys.discussions(boardId) });
       void queryClient.invalidateQueries({ queryKey: keys.discussionInbox });
       toast.push({ title: "Discussion deleted", variant: "success" });
-      onDeleted?.();
+      onDeleted();
     },
     onError: (error: Error) => {
       setDeleteAsking(false);
       toast.push({
         title: "Could not delete the discussion",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -93,20 +94,19 @@ export function useDiscussionEditing(
 
   const editMessage = useMutation({
     mutationFn: ({ messageId, content }: { messageId: string; content: string }) =>
-      api.editDiscussionMessage(boardId, discussionId, messageId, { content }),
+      api.editDiscussionMessage(thread, messageId, { content }),
     onSuccess: settle,
     onError: (error: Error) => {
       toast.push({
         title: "Could not update the comment",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
   });
 
   const deleteMessage = useMutation({
-    mutationFn: (messageId: string) =>
-      api.deleteDiscussionMessage(boardId, discussionId, messageId),
+    mutationFn: (messageId: string) => api.deleteDiscussionMessage(thread, messageId),
     onSuccess: (saved) => {
       setDeletingMessageId(null);
       settle(saved);
@@ -115,7 +115,7 @@ export function useDiscussionEditing(
       setDeletingMessageId(null);
       toast.push({
         title: "Could not delete the comment",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

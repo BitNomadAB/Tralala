@@ -360,13 +360,13 @@ def test_the_list_holds_the_attachments_that_are_not_deleted_oldest_first(
 def test_an_attachment_is_read_with_its_bytes(settings: Settings, tmp_path: Path) -> None:
     w = world(settings, tmp_path)
     upload(w, "a.txt", b"bytes")
-    entry, data = w.service.read_bytes(BOARD_ID, "new-1")
+    entry, data = w.service.read_bytes(BOARD_ID, attachment_id="new-1")
     assert (entry["original_filename"], entry["content_type"], data) == (
         "a.txt",
         "text/plain",
         b"bytes",
     )
-    assert w.service.get(BOARD_ID, "new-1") == entry
+    assert w.service.get(BOARD_ID, attachment_id="new-1") == entry
 
 
 def test_a_deleted_or_unknown_attachment_or_a_missing_file_is_not_found(
@@ -379,9 +379,9 @@ def test_a_deleted_or_unknown_attachment_or_a_missing_file_is_not_found(
     }
     for attachment_id in ("gone", "nope"):
         with pytest.raises(NotFound, match="Attachment not found"):
-            w.service.get(BOARD_ID, attachment_id)
+            w.service.get(BOARD_ID, attachment_id=attachment_id)
     with pytest.raises(NotFound, match="Attachment file is missing"):
-        w.service.read_bytes(BOARD_ID, "lost")
+        w.service.read_bytes(BOARD_ID, attachment_id="lost")
 
 
 # --- deletion -------------------------------------------------------------------------------------
@@ -392,14 +392,14 @@ def test_a_deleted_attachment_keeps_its_row_and_loses_its_file(
 ) -> None:
     w = world(settings, tmp_path)
     upload(w, "a.txt", b"a")
-    w.service.delete(WRITER, BOARD_ID, "new-1")
+    w.service.delete(WRITER, BOARD_ID, attachment_id="new-1")
     assert w.state.attachments["new-1"].deleted_at == STAMP
     assert w.stored() == []
     assert w.actions()[1:] == [
         ("attachment.deleted", "card", "c1", {"attachment_id": "new-1", "filename": "a.txt"})
     ]
     with pytest.raises(NotFound, match="Attachment not found"):
-        w.service.delete(WRITER, BOARD_ID, "new-1")
+        w.service.delete(WRITER, BOARD_ID, attachment_id="new-1")
 
 
 def test_deleting_an_attachment_whose_file_is_gone_still_deletes_it(
@@ -407,7 +407,7 @@ def test_deleting_an_attachment_whose_file_is_gone_still_deletes_it(
 ) -> None:
     w = world(settings, tmp_path)
     w.state.attachments = {"lost": attachment("lost")}
-    w.service.delete(WRITER, BOARD_ID, "lost")
+    w.service.delete(WRITER, BOARD_ID, attachment_id="lost")
     assert w.state.attachments["lost"].deleted_at == STAMP
 
 
@@ -416,7 +416,7 @@ def test_an_attachment_outside_a_ticket_is_deleted_without_a_log(
 ) -> None:
     w = world(settings, tmp_path)
     w.state.attachments = {"thread": attachment("thread", card_id=None)}
-    w.service.delete(WRITER, BOARD_ID, "thread")
+    w.service.delete(WRITER, BOARD_ID, attachment_id="thread")
     assert w.state.attachments["thread"].deleted_at == STAMP
     assert w.state.activity == []
 
@@ -429,7 +429,7 @@ def test_an_attachment_of_a_read_only_loop_is_not_deleted(
     w.directory.mkdir(parents=True)
     (w.directory / "kept.bin").write_bytes(b"k")
     with pytest.raises(Conflict) as raised:
-        w.service.delete(WRITER, BOARD_ID, "kept")
+        w.service.delete(WRITER, BOARD_ID, attachment_id="kept")
     assert (raised.value.code, raised.value.details) == ("loop_read_only", {"card_id": "done-card"})
     assert w.state.attachments["kept"].deleted_at is None
     assert w.stored() == ["kept.bin"]
@@ -441,10 +441,10 @@ def test_deleting_needs_the_card_scope_and_a_board_that_takes_writes(
     w = world(settings, tmp_path)
     w.state.attachments = {"a": attachment("a")}
     with pytest.raises(Forbidden):
-        w.service.delete(READER, BOARD_ID, "a")
+        w.service.delete(READER, BOARD_ID, attachment_id="a")
     w.checks.archived = frozenset({BOARD_ID})
     with pytest.raises(Conflict, match="archived"):
-        w.service.delete(WRITER, BOARD_ID, "a")
+        w.service.delete(WRITER, BOARD_ID, attachment_id="a")
     assert w.state.attachments["a"].deleted_at is None
 
 

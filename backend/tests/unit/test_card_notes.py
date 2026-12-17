@@ -122,11 +122,12 @@ def note_world() -> NoteWorld:
 
 
 def add(world: NoteWorld, text: str, actor: ActorContext = ADA, card_id: str = CARD) -> str:
-    return world.notes.add(actor, BOARD_ID, LOOP, card_id, CardNoteCreate(text=text))["id"]
+    payload = CardNoteCreate(text=text)
+    return world.notes.add(actor, BOARD_ID, loop_id=LOOP, card_id=card_id, payload=payload)["id"]
 
 
 def texts(world: NoteWorld) -> list[str]:
-    return [note["text"] for note in world.notes.list(VIEWER, BOARD_ID, LOOP, CARD)]
+    return [note["text"] for note in world.notes.list(VIEWER, BOARD_ID, loop_id=LOOP, card_id=CARD)]
 
 
 def drained(listener: Subscriber) -> list[tuple[object, object]]:
@@ -142,8 +143,10 @@ def drained(listener: Subscriber) -> list[tuple[object, object]]:
 
 def test_a_person_adds_a_note_with_their_name_and_time_and_the_log_holds_no_text() -> None:
     world = note_world()
-    listener = world.events.subscribe_card(BOARD_ID, CARD)
-    note = world.notes.add(ADA, BOARD_ID, LOOP, CARD, CardNoteCreate(text="  Ask Bea first  "))
+    listener = world.events.subscribe_card(BOARD_ID, card_id=CARD)
+    note = world.notes.add(
+        ADA, BOARD_ID, loop_id=LOOP, card_id=CARD, payload=CardNoteCreate(text="  Ask Bea first  ")
+    )
     assert note == {
         "id": "id-1",
         "card_id": CARD,
@@ -181,25 +184,25 @@ def test_notes_list_oldest_first_and_only_the_tickets_own() -> None:
         "same second, written after",
     ]
     # Anyone who may read the board reads them, a token included; nobody else does.
-    assert len(world.notes.list(TOKEN, BOARD_ID, LOOP, CARD)) == 4
+    assert len(world.notes.list(TOKEN, BOARD_ID, loop_id=LOOP, card_id=CARD)) == 4
     with pytest.raises(Forbidden):
-        world.notes.list(NOBODY, BOARD_ID, LOOP, CARD)
+        world.notes.list(NOBODY, BOARD_ID, loop_id=LOOP, card_id=CARD)
 
 
 def test_a_ticket_of_another_loop_is_a_loop_mismatch_and_a_missing_one_not_found() -> None:
     world = note_world()
     with pytest.raises(Conflict) as listed:
-        world.notes.list(VIEWER, BOARD_ID, LOOP, ELSEWHERE)
+        world.notes.list(VIEWER, BOARD_ID, loop_id=LOOP, card_id=ELSEWHERE)
     assert listed.value.code == "loop_mismatch"
     with pytest.raises(Conflict) as added:
         add(world, "wrong Loop", card_id=ELSEWHERE)
     assert added.value.code == "loop_mismatch"
     with pytest.raises(NotFound):
-        world.notes.list(VIEWER, BOARD_ID, LOOP, "card-missing")
+        world.notes.list(VIEWER, BOARD_ID, loop_id=LOOP, card_id="card-missing")
     # A note addressed through another Ticket of the same Loop is not found there.
     note_id = add(world, "mine")
     with pytest.raises(NotFound) as elsewhere:
-        world.notes.delete(ADA, BOARD_ID, LOOP, OTHER_CARD, note_id)
+        world.notes.delete(ADA, BOARD_ID, loop_id=LOOP, card_id=OTHER_CARD, note_id=note_id)
     assert elsewhere.value.code == "note_not_found"
     assert texts(world) == ["mine"]
 
@@ -210,17 +213,22 @@ def test_a_ticket_of_another_loop_is_a_loop_mismatch_and_a_missing_one_not_found
 def test_the_author_edits_the_version_they_read() -> None:
     world = note_world()
     note_id = add(world, "draft")
-    listener = world.events.subscribe_card(BOARD_ID, CARD)
+    listener = world.events.subscribe_card(BOARD_ID, card_id=CARD)
     world.clock.advance(3)
     edited = world.notes.edit(
-        ADA, BOARD_ID, LOOP, CARD, note_id, CardNoteUpdate(text="final", version=1)
+        ADA,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id=CARD,
+        note_id=note_id,
+        payload=CardNoteUpdate(text="final", version=1),
     )
     assert (edited["text"], edited["version"]) == ("final", 2)
     assert (edited["written_at"], edited["updated_at"]) == (
         "2026-11-08T09:00:00Z",
         "2026-11-08T09:03:00Z",
     )
-    assert world.notes.list(VIEWER, BOARD_ID, LOOP, CARD) == [edited]
+    assert world.notes.list(VIEWER, BOARD_ID, loop_id=LOOP, card_id=CARD) == [edited]
     assert [entry.action for entry in world.state.activity] == [
         "card.note_added",
         "card.note_edited",
@@ -236,10 +244,22 @@ def test_the_author_edits_the_version_they_read() -> None:
 def test_a_stale_version_is_refused_and_changes_nothing() -> None:
     world = note_world()
     note_id = add(world, "draft")
-    world.notes.edit(ADA, BOARD_ID, LOOP, CARD, note_id, CardNoteUpdate(text="second", version=1))
+    world.notes.edit(
+        ADA,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id=CARD,
+        note_id=note_id,
+        payload=CardNoteUpdate(text="second", version=1),
+    )
     with pytest.raises(VersionConflict) as stale:
         world.notes.edit(
-            ADA, BOARD_ID, LOOP, CARD, note_id, CardNoteUpdate(text="third", version=1)
+            ADA,
+            BOARD_ID,
+            loop_id=LOOP,
+            card_id=CARD,
+            note_id=note_id,
+            payload=CardNoteUpdate(text="third", version=1),
         )
     assert stale.value.code == "version_conflict"
     assert stale.value.status_code == 409
@@ -253,29 +273,37 @@ def test_another_person_may_neither_edit_nor_delete_a_note() -> None:
     note_id = add(world, "Ada's word")
     with pytest.raises(Forbidden) as edit:
         world.notes.edit(
-            BEA, BOARD_ID, LOOP, CARD, note_id, CardNoteUpdate(text="Bea's word", version=1)
+            BEA,
+            BOARD_ID,
+            loop_id=LOOP,
+            card_id=CARD,
+            note_id=note_id,
+            payload=CardNoteUpdate(text="Bea's word", version=1),
         )
     assert edit.value.code == "note_author_only"
     with pytest.raises(Forbidden) as delete:
-        world.notes.delete(BEA, BOARD_ID, LOOP, CARD, note_id)
+        world.notes.delete(BEA, BOARD_ID, loop_id=LOOP, card_id=CARD, note_id=note_id)
     assert delete.value.code == "note_author_only"
     assert texts(world) == ["Ada's word"]
     # Bea writes a note of her own beside it.
     add(world, "Bea's word", actor=BEA)
-    assert [n["author"] for n in world.notes.list(VIEWER, BOARD_ID, LOOP, CARD)] == ["Ada", "Bea"]
+    listed = world.notes.list(VIEWER, BOARD_ID, loop_id=LOOP, card_id=CARD)
+    assert [n["author"] for n in listed] == ["Ada", "Bea"]
 
 
 def test_the_author_deletes_a_note() -> None:
     world = note_world()
     keep = add(world, "keep")
     gone = add(world, "gone")
-    listener = world.events.subscribe_card(BOARD_ID, CARD)
-    world.notes.delete(ADA, BOARD_ID, LOOP, CARD, gone)
-    assert [n["id"] for n in world.notes.list(VIEWER, BOARD_ID, LOOP, CARD)] == [keep]
+    listener = world.events.subscribe_card(BOARD_ID, card_id=CARD)
+    world.notes.delete(ADA, BOARD_ID, loop_id=LOOP, card_id=CARD, note_id=gone)
+    assert [n["id"] for n in world.notes.list(VIEWER, BOARD_ID, loop_id=LOOP, card_id=CARD)] == [
+        keep
+    ]
     assert world.state.activity[-1].action == "card.note_deleted"
     assert drained(listener) == [(NOTE_DELETED, {"note_id": gone, "version": 1})]
     with pytest.raises(NotFound):
-        world.notes.delete(ADA, BOARD_ID, LOOP, CARD, gone)
+        world.notes.delete(ADA, BOARD_ID, loop_id=LOOP, card_id=CARD, note_id=gone)
 
 
 # --- who may write, and when ---------------------------------------------------------------------
@@ -294,11 +322,16 @@ def test_a_token_never_writes_a_note_whatever_its_scopes() -> None:
     for actor in (TOKEN, as_author):
         with pytest.raises(Forbidden) as edited:
             world.notes.edit(
-                actor, BOARD_ID, LOOP, CARD, note_id, CardNoteUpdate(text="x", version=1)
+                actor,
+                BOARD_ID,
+                loop_id=LOOP,
+                card_id=CARD,
+                note_id=note_id,
+                payload=CardNoteUpdate(text="x", version=1),
             )
         assert edited.value.code == "human_action_required"
         with pytest.raises(Forbidden) as deleted:
-            world.notes.delete(actor, BOARD_ID, LOOP, CARD, note_id)
+            world.notes.delete(actor, BOARD_ID, loop_id=LOOP, card_id=CARD, note_id=note_id)
         assert deleted.value.code == "human_action_required"
     # A person without cards:write may read, not write.
     with pytest.raises(Forbidden) as viewer:
@@ -326,10 +359,15 @@ def test_a_completed_cancelled_or_archived_loop_refuses_every_write(ended: Loops
         add(world, "after the end")
     with pytest.raises(Conflict) as edited:
         world.notes.edit(
-            ADA, BOARD_ID, LOOP, CARD, note_id, CardNoteUpdate(text="changed", version=1)
+            ADA,
+            BOARD_ID,
+            loop_id=LOOP,
+            card_id=CARD,
+            note_id=note_id,
+            payload=CardNoteUpdate(text="changed", version=1),
         )
     with pytest.raises(Conflict) as deleted:
-        world.notes.delete(ADA, BOARD_ID, LOOP, CARD, note_id)
+        world.notes.delete(ADA, BOARD_ID, loop_id=LOOP, card_id=CARD, note_id=note_id)
     assert {added.value.code, edited.value.code, deleted.value.code} == {"loop_read_only"}
     # The Loop's notes stay readable, as they were.
     assert texts(world) == ["before the end"]
@@ -345,9 +383,14 @@ def test_an_archived_board_refuses_every_write_and_still_lists() -> None:
     for attempt in (
         lambda: add(archived, "after"),
         lambda: archived.notes.edit(
-            ADA, BOARD_ID, LOOP, CARD, note_id, CardNoteUpdate(text="changed", version=1)
+            ADA,
+            BOARD_ID,
+            loop_id=LOOP,
+            card_id=CARD,
+            note_id=note_id,
+            payload=CardNoteUpdate(text="changed", version=1),
         ),
-        lambda: archived.notes.delete(ADA, BOARD_ID, LOOP, CARD, note_id),
+        lambda: archived.notes.delete(ADA, BOARD_ID, loop_id=LOOP, card_id=CARD, note_id=note_id),
     ):
         with pytest.raises(Conflict) as refused:
             attempt()
@@ -378,11 +421,11 @@ def test_a_note_holds_1_to_4000_characters_and_an_edit_names_its_version() -> No
 
 def test_read_ticket_shows_a_persons_notes_oldest_first_and_no_tool_writes_one() -> None:
     world = note_world()
-    assert person_notes(world.notes.list(TOKEN, BOARD_ID, LOOP, CARD)) == []
+    assert person_notes(world.notes.list(TOKEN, BOARD_ID, loop_id=LOOP, card_id=CARD)) == []
     add(world, "Use the staging copy, not the live one")
     world.clock.advance(1)
     add(world, "I asked Bea about the wording", actor=BEA)
-    assert person_notes(world.notes.list(TOKEN, BOARD_ID, LOOP, CARD)) == [
+    assert person_notes(world.notes.list(TOKEN, BOARD_ID, loop_id=LOOP, card_id=CARD)) == [
         {
             "author": "Ada",
             "written_at": "2026-11-08T09:00:00Z",

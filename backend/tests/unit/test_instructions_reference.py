@@ -67,7 +67,7 @@ def args(purpose: str) -> dict[str, JsonValue]:
 
 
 def instructions_id(w: World, purpose: str = "analysis") -> str:
-    return w.service.instructions(ADA, BOARD_ID, LOOP, purpose)["instructions_id"]
+    return w.service.instructions(ADA, BOARD_ID, loop_id=LOOP, purpose=purpose)["instructions_id"]
 
 
 @pytest.mark.parametrize("purpose", ["analysis", "roadmap"])
@@ -88,7 +88,7 @@ def test_read_instructions_answers_the_current_material(purpose: str) -> None:
 def test_a_board_without_material_answers_none_and_keeps_its_id() -> None:
     w = make()
     before = instructions_id(w)
-    view = w.service.instructions(ADA, BOARD_ID, LOOP, "analysis")
+    view = w.service.instructions(ADA, BOARD_ID, loop_id=LOOP, purpose="analysis")
     assert view["reference_material"] is None
     reference(w).write(KEY, BOARD_ID, "Only proposed.")
     assert instructions_id(w) == before
@@ -98,7 +98,7 @@ def test_a_brief_for_people_gets_no_material_and_its_id_stays() -> None:
     w = make()
     before = instructions_id(w, "analysis_human")
     reference(w).write(PERSON, BOARD_ID, GUIDANCE)
-    view = w.service.instructions(ADA, BOARD_ID, LOOP, "analysis_human")
+    view = w.service.instructions(ADA, BOARD_ID, loop_id=LOOP, purpose="analysis_human")
     assert view["reference_material"] is None
     assert view["instructions_id"] == before
 
@@ -110,7 +110,7 @@ def test_the_id_changes_when_a_revision_becomes_current_and_not_for_a_proposal()
     first = instructions_id(w)
     proposal = service.write(KEY, BOARD_ID, "Name every column too.")["written"]
     assert instructions_id(w) == first
-    service.approve(PERSON, BOARD_ID, proposal["id"])
+    service.approve(PERSON, BOARD_ID, revision_id=proposal["id"])
     approved = instructions_id(w)
     assert approved != first
     current = service.read(PERSON, BOARD_ID)["current"]
@@ -125,7 +125,7 @@ def test_write_analysis_with_the_id_read_before_an_approval_is_refused() -> None
     service.write(PERSON, BOARD_ID, GUIDANCE)
     old = instructions_id(w)
     proposal = service.write(KEY, BOARD_ID, "Name every column too.")["written"]
-    service.approve(PERSON, BOARD_ID, proposal["id"])
+    service.approve(PERSON, BOARD_ID, revision_id=proposal["id"])
     handed_in: dict[str, JsonValue] = {
         "board_id": BOARD_ID,
         "loop_id": LOOP,

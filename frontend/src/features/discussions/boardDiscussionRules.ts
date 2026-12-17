@@ -1,5 +1,5 @@
 import type { MarkTone } from "@/components/ui/chip";
-import type { Discussion, ThreadPage } from "@/lib/types";
+import type { BoardDiscussionInput, Discussion, ThreadPage } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import {
   answersText,
@@ -83,7 +83,7 @@ export function newDiscussionRequest(
   title: string,
   question: string,
   participantIds: readonly string[],
-) {
+): BoardDiscussionInput {
   return {
     title: title.trim(),
     goal: question.trim(),

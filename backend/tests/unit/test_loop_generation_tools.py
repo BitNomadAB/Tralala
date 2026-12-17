@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 import pytest
 from pydantic import JsonValue
 
+from app.core.config import Settings
 from app.db.generated.board import LoopGenerationRunsRow
 from app.db.generated.registry import AgentsRow
 from app.schemas.loop_generation import GenerationRequest
@@ -28,8 +29,10 @@ from app.services.loop_generation_ask import repair_step
 from app.services.loop_generation_prompts import DEFAULT_CONTEXT_CHARS, REPOSITORY_TOOLS
 from app.services.loop_generation_runs import serialize_run
 from app.services.loop_generation_tools import (
+    DEFAULT_TOOL_RESULT_CHARS,
     NO_MORE_CALLS,
     SET_ASIDE_MARK,
+    ReadingLimits,
     conversation_chars,
     set_aside_oldest,
     workspace_tools,
@@ -59,7 +62,6 @@ from tests.unit.test_loop_generation_service import (
     ANALYSIS,
     LOOP,
     MOMENT,
-    SETTINGS,
     TICKET,
     TOO_MANY_STEPS,
     Boards,
@@ -69,6 +71,7 @@ from tests.unit.test_loop_generation_service import (
     long_steps_roadmap,
     roadmap,
 )
+from tests.unit.unit_settings import UNIT_SETTINGS
 
 SHA = "a" * 40
 # File content the trace must never hold: it records what was asked for, never what was read.
@@ -156,7 +159,7 @@ class ToolProvider:
 
     def __call__(
         self,
-        settings: object,
+        settings: Settings,
         agent_row: AgentsRow,
         *,
         system_prompt: str,
@@ -262,7 +265,7 @@ def make(
         new_id=ids,
     )
     service = LoopGenerationService(
-        SETTINGS,
+        UNIT_SETTINGS,
         Boards(),
         store,
         registry_unit_of_work(registry),
@@ -272,9 +275,12 @@ def make(
         None,
         repositories,
         idempotency_ttl_seconds=3600,
-        context_chars=context_chars,
-        tool_steps=tool_steps,
-        time_budget_seconds=time_budget_seconds,
+        limits=ReadingLimits(
+            context_chars=context_chars,
+            tool_steps=tool_steps,
+            tool_result_chars=DEFAULT_TOOL_RESULT_CHARS,
+            time_budget_seconds=time_budget_seconds,
+        ),
         monotonic=monotonic,
         call_completion=provider,
         clock=lambda: MOMENT,
@@ -292,7 +298,7 @@ def make(
 
 def start(w: World) -> None:
     request = GenerationRequest.model_validate({"purpose": "analysis", "agent_id": "reader"})
-    w.service.start(ADA, BOARD_ID, LOOP, request)
+    w.service.start(ADA, BOARD_ID, loop_id=LOOP, request=request)
 
 
 def stages(w: World) -> list[str]:
@@ -521,7 +527,7 @@ def test_a_face_repair_inside_the_conversation_is_logged_with_the_run(
     ]
     request = GenerationRequest.model_validate({"purpose": "roadmap", "agent_id": "reader"})
     with caplog.at_level(logging.INFO, logger="tralala.loop_generation"):
-        w.service.start(ADA, BOARD_ID, LOOP, request)
+        w.service.start(ADA, BOARD_ID, loop_id=LOOP, request=request)
     assert w.run().status == "completed"
     assert w.provider.seen[-1].messages[-1]["content"].startswith(f"{TOO_MANY_STEPS}\n")
     (repair,) = [step for step in w.steps() if step["kind"] == "repair"]

@@ -31,9 +31,10 @@ class StartGeneration(Protocol):
         self,
         actor: ActorContext,
         board_id: str,
+        /,
+        *,
         loop_id: str,
         request: GenerationRequest,
-        /,
     ) -> object: ...
 
 
@@ -57,7 +58,7 @@ class StartHumanView(Protocol):
     for people (actor, board, Loop, and the scope: ``analysis`` or ``roadmap``)."""
 
     def __call__(
-        self, actor: ActorContext, board_id: str, loop_id: str, kind: str, /
+        self, actor: ActorContext, board_id: str, /, *, loop_id: str, kind: str
     ) -> HumanViewStart: ...
 
 
@@ -94,10 +95,10 @@ class LoopWorkflowLinks:
         return self._apply_qa_instructions
 
     def start_human_view(
-        self, actor: ActorContext, board_id: str, loop_id: str, kind: str
+        self, actor: ActorContext, board_id: str, *, loop_id: str, kind: str
     ) -> HumanViewStart:
         """Start the run in which a board agent writes the brief for people
         (``LoopGenerationService.start_human_view``); the document service is given this method."""
         if self._start_human_view is None:
             raise ServiceUnavailable(NOT_BOUND)
-        return self._start_human_view(actor, board_id, loop_id, kind)
+        return self._start_human_view(actor, board_id, loop_id=loop_id, kind=kind)

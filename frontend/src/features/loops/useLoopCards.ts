@@ -2,7 +2,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { keys } from "@/lib/queries";
-import type { BoardList, Card } from "@/lib/types";
+import type { BoardList, Card, TicketSearchFilters } from "@/lib/types";
 import { LIST_LIMIT } from "./loopUi";
 import { ticketHrefResolver } from "./ticketLinks";
 
@@ -107,15 +107,15 @@ export function useLoopCards({
   );
 
   const filtersActive = Boolean(filters.q.trim() || filters.priority || filters.overdue);
+  const search: TicketSearchFilters = {
+    q: filters.q.trim() || undefined,
+    priority: filters.priority || undefined,
+    overdue: filters.overdue || undefined,
+    limit: 200,
+  };
   const searchQuery = useQuery({
-    queryKey: keys.search(boardId, loopId, { ...filters }),
-    queryFn: () =>
-      api.searchCards(boardId, loopId, {
-        q: filters.q.trim() || undefined,
-        priority: filters.priority || undefined,
-        overdue: filters.overdue || undefined,
-        limit: 200,
-      }),
+    queryKey: keys.search(boardId, loopId, search),
+    queryFn: () => api.searchCards(boardId, loopId, search),
     enabled: Boolean(boardId && loopId) && filtersActive,
   });
 

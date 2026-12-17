@@ -28,6 +28,14 @@ Read this one before upgrading an installation that a script reads:
   key now needs a key with board administration, which an administrator issues; taking a snapshot
   still needs `boards:write`. A snapshot SQLite could not check reports `unreadable` instead of
   SQLite's error text, which goes to the installation's log.
+- **Emptying a field of an AI agent clears it.** An agent's model, temperature, longest answer or
+  role template emptied in the agent form stayed stored, while the form showed the field empty
+  after **Save**. `PATCH /agents/{id}` now clears each of these four when it is sent as `null`, and
+  leaves a field that is not sent as it is. Clearing the role template is refused when the agent
+  then has no role. The role prompt override and the provider key are never in an answer, so
+  `null` leaves them as they are: a new text replaces the override, and `clear_api_key` removes
+  the key. A script that sends `null` for one of the four fields to mean "unchanged" now clears
+  it; leave the field out instead.
 
 Read this one before upgrading an installation that a coding agent connects to:
 
@@ -47,6 +55,15 @@ Read this one before upgrading an installation that a coding agent connects to:
   `error_reason`, with the plain sentence the Ticket shows. The provider's own words go to the
   installation's log. Jobs, entries and events stored earlier, a discussion's `agent_failed`
   events included, are answered with the class as well.
+- **A Loop's Ticket list reads its filters as `list_tickets` does.** `GET .../cards` takes
+  `assignee` `me` in any letter case as the caller and `none` or `unassigned` in any letter case as
+  nobody, as `list_tickets` now does too; anything else is still an id. An unknown `priority` or
+  `sort` answers `422 validation_failed` naming the allowed values, where it used to find nothing
+  or fall back to the board order.
+- **History search reads its dates as moments.** `date_from` and `date_to` of `GET
+  /boards/{id}/history` are ISO 8601 dates or timestamps, both included; a date alone as
+  `date_to` now reaches the end of that day, where it left out the records of that day. Anything
+  else answers `422 validation_failed` naming the parameter, where it was compared as text.
 - **The people a key may assign no longer carry a role.** `read_board` and `GET
   /boards/{id}/actors` answer each person with an id, a name and a type; the role, which named the
   installation's administrators to every key that reads a board, is gone. Assigning works as

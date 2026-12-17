@@ -25,6 +25,7 @@ from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import NotFound
 from ..core.identifiers import canonical_board_id, new_uuid
 from ..db.generated.board import CardEventsRow, DiscussionEventsRow
+from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.events import NewEvent
 from .discussion_privacy import readable
@@ -100,7 +101,7 @@ def _scope(board_id: str, kind: str, scope_id: str) -> tuple[str, str, str]:
 
 
 class BoardRowCheck(Protocol):
-    def require_row(self, board_id: str) -> object: ...
+    def require_row(self, board_id: str) -> BoardsRow: ...
 
 
 class _Actor(TypedDict):
@@ -201,10 +202,10 @@ class EventService:
                 with contextlib.suppress(queue.Full):
                     target.put_nowait(event)
 
-    def subscribe(self, board_id: str, discussion_id: str) -> Subscriber:
+    def subscribe(self, board_id: str, *, discussion_id: str) -> Subscriber:
         return self._subscribe(_scope(board_id, DISCUSSION, discussion_id))
 
-    def subscribe_card(self, board_id: str, card_id: str) -> Subscriber:
+    def subscribe_card(self, board_id: str, *, card_id: str) -> Subscriber:
         return self._subscribe(_scope(board_id, CARD, card_id))
 
     def _subscribe(self, key: tuple[str, str, str]) -> Subscriber:
@@ -213,10 +214,10 @@ class EventService:
             self._subscribers.setdefault(key, set()).add(target)
         return target
 
-    def unsubscribe(self, board_id: str, discussion_id: str, target: Subscriber) -> None:
+    def unsubscribe(self, board_id: str, *, discussion_id: str, target: Subscriber) -> None:
         self._unsubscribe(_scope(board_id, DISCUSSION, discussion_id), target)
 
-    def unsubscribe_card(self, board_id: str, card_id: str, target: Subscriber) -> None:
+    def unsubscribe_card(self, board_id: str, *, card_id: str, target: Subscriber) -> None:
         self._unsubscribe(_scope(board_id, CARD, card_id), target)
 
     def _unsubscribe(self, key: tuple[str, str, str], target: Subscriber) -> None:
@@ -228,11 +229,11 @@ class EventService:
             if not listeners:
                 self._subscribers.pop(key, None)
 
-    def subscriber_count(self, board_id: str, discussion_id: str) -> int:
+    def subscriber_count(self, board_id: str, *, discussion_id: str) -> int:
         with self._lock:
             return len(self._subscribers.get(_scope(board_id, DISCUSSION, discussion_id), ()))
 
-    def ensure_discussion(self, board_id: str, discussion_id: str, reader: ActorContext) -> None:
+    def ensure_discussion(self, board_id: str, *, discussion_id: str, reader: ActorContext) -> None:
         """The thread exists and the reader may read it (``discussion_privacy.readable``): the
         history and the stream of a private thread are its participants' and every signed-in
         person's. Anything else is the same ``404`` as for a thread that does not exist."""
@@ -240,7 +241,7 @@ class EventService:
         with self.store.reader(board_id) as repos:
             readable(repos, reader, discussion_id)
 
-    def ensure_card(self, board_id: str, card_id: str) -> None:
+    def ensure_card(self, board_id: str, *, card_id: str) -> None:
         self.board_service.require_row(board_id)
         with self.store.reader(board_id) as repos:
             found = repos.cards.get(card_id) is not None
@@ -250,15 +251,15 @@ class EventService:
     def replay(
         self,
         board_id: str,
-        discussion_id: str,
         *,
+        discussion_id: str,
         reader: ActorContext,
         after: int = 0,
         limit: int = 200,
     ) -> list[Event]:
         """The thread's events after ``after`` for a reader who may read it
         (``ensure_discussion``)."""
-        self.ensure_discussion(board_id, discussion_id, reader)
+        self.ensure_discussion(board_id, discussion_id=discussion_id, reader=reader)
         with self.store.reader(board_id) as repos:
             rows = repos.events.discussion_events(discussion_id, after=after, limit=limit)
         return [_replayed(row, "discussion_id", row.discussion_id) for row in rows]
@@ -266,12 +267,12 @@ class EventService:
     def replay_card(
         self,
         board_id: str,
-        card_id: str,
         *,
+        card_id: str,
         after: int = 0,
         limit: int = 200,
     ) -> list[Event]:
-        self.ensure_card(board_id, card_id)
+        self.ensure_card(board_id, card_id=card_id)
         with self.store.reader(board_id) as repos:
             rows = repos.events.card_events(card_id, after=after, limit=limit)
         return [_replayed(row, "card_id", row.card_id) for row in rows]

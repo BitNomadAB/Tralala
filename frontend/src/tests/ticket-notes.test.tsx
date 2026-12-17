@@ -174,7 +174,9 @@ describe("the card's events", () => {
     vi.useFakeTimers();
     vi.stubGlobal("EventSource", FakeEventSource);
     const onEvent = vi.fn();
-    renderHook(() => useCardEvents(BOARD_ID, LOOP_ID, "card-1", onEvent));
+    renderHook(() =>
+      useCardEvents({ boardId: BOARD_ID, loopId: LOOP_ID, cardId: "card-1" }, onEvent),
+    );
     const source = FakeEventSource.last;
     expect(source?.url).toBe(`/api/v1/boards/${BOARD_ID}/loops/${LOOP_ID}/cards/card-1/events`);
     source?.listeners.get("note_added")?.();

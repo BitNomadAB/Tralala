@@ -78,6 +78,7 @@ def deleted_payload(payload: Payload, *, deleted_at: str) -> Payload | None:
 
 def rewrite_message_events(
     repos: BoardRepositories,
+    *,
     discussion_id: str,
     message_id: str,
     rewrite: Callable[[Payload], Payload | None],
@@ -104,9 +105,9 @@ def _record_edit(
     """The edited message's stored events take its new text, and ``message_updated`` says so."""
     rewrite_message_events(
         repos,
-        message.discussion_id,
-        message.id,
-        lambda payload: edited_payload(
+        discussion_id=message.discussion_id,
+        message_id=message.id,
+        rewrite=lambda payload: edited_payload(
             payload,
             content=message.content,
             human_content=message.human_content,
@@ -351,9 +352,9 @@ def delete_thread(
 def edit_message(
     repos: BoardRepositories,
     actor: ActorContext,
+    *,
     discussion_id: str,
     message_id: str,
-    *,
     content: str,
     human_content: str | None,
     keep_human_content: bool,
@@ -390,9 +391,9 @@ def edit_message(
 def delete_message(
     repos: BoardRepositories,
     actor: ActorContext,
+    *,
     discussion_id: str,
     message_id: str,
-    *,
     now: str,
     new_id: Callable[[], str],
     events: EventService | None = None,
@@ -419,9 +420,9 @@ def delete_message(
     )
     rewrite_message_events(
         repos,
-        discussion_id,
-        message_id,
-        lambda payload: deleted_payload(payload, deleted_at=now),
+        discussion_id=discussion_id,
+        message_id=message_id,
+        rewrite=lambda payload: deleted_payload(payload, deleted_at=now),
     )
     if events is None:
         return []

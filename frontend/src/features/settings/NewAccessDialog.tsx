@@ -10,7 +10,7 @@ import { useFieldErrors } from "@/components/ui/useFieldErrors";
 import { useToast } from "@/components/ui/useToast";
 import { DECIDE_SCOPE } from "@/lib/agentAccess";
 import { api, ApiError } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription, describeError } from "@/lib/describeError";
 import { fieldProblems, problemAt, type FieldProblem } from "@/lib/fieldProblems";
 import { useApiMeta } from "@/lib/queries";
 import type { Credential } from "@/lib/types";
@@ -96,7 +96,7 @@ function NewAccessForm({
       if (fields.report(refusalProblems(error))) return;
       toast.push({
         title: "Could not create the agent access",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

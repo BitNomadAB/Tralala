@@ -15,7 +15,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Placeholder, QuietPlaceholder, SkeletonColumns } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
 import { shownOf } from "@/lib/shownOf";
 import type { BoardList, Card } from "@/lib/types";
 import { dragData } from "./dragData";
@@ -95,12 +95,12 @@ export function LoopKanban({
 
   const createCardMutation = useMutation({
     mutationFn: ({ listId, title, key }: { listId: string; title: string; key: string }) =>
-      api.createCard(boardId, loopId, { list_id: listId, title }, key),
+      api.createCard(boardId, loopId, { card: { list_id: listId, title }, idempotencyKey: key }),
     onSuccess: onCardsChanged,
     onError: (error) => {
       toast.push({
         title: "Could not create ticket",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -108,14 +108,14 @@ export function LoopKanban({
 
   const renameListMutation = useMutation({
     mutationFn: ({ listId, name }: { listId: string; name: string }) =>
-      api.renameList(boardId, loopId, listId, name),
+      api.renameList({ boardId, loopId, listId }, name),
     onSuccess: onListsChanged,
     // The column shows the stored name again, so say why the new one did not stay.
     onError: (error) => {
       onListsChanged();
       toast.push({
         title: "Could not rename column",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },
@@ -237,15 +237,13 @@ export function LoopKanban({
                     moves.moveColumn(list.id, to, { announce: true, focus: "menu" });
                   })}
                   cardActions={(card) =>
-                    cardMoveItems(
-                      state,
-                      card,
+                    cardMoveItems(state, card, {
                       readOnly,
-                      (target) => {
+                      filtered: matchingIds !== null,
+                      onMove: (target) => {
                         moves.moveCard(card, target, { announce: true, focus: "actions" });
                       },
-                      matchingIds !== null,
-                    )
+                    })
                   }
                   focusCard={focusCard}
                   onCardFocused={moves.cardFocused}

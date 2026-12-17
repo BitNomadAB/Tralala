@@ -209,14 +209,16 @@ def test_only_the_participating_keys_get_the_notice_of_a_private_thread(settings
     w.discussions.add_message(
         CODEX,
         GLOBAL,
-        thread_id,
-        DiscussionMessageCreate(content="Billing does.", human_content="Billing handles it."),
+        discussion_id=thread_id,
+        payload=DiscussionMessageCreate(
+            content="Billing does.", human_content="Billing handles it."
+        ),
     )
     w.discussions.add_message(
         OPENER,
         GLOBAL,
-        thread_id,
-        DiscussionMessageCreate(
+        discussion_id=thread_id,
+        payload=DiscussionMessageCreate(
             content="Then Billing it is.", human_content="Great, Billing will take it."
         ),
     )
@@ -308,7 +310,7 @@ def test_a_round_in_a_private_thread_on_the_global_board_routes_nothing(
         }
     )
     private_id = str(r.w.discussions.create_private(OPENER, GLOBAL, r.thread_id, payload)["id"])
-    r.w.runs.start(OPENER, GLOBAL, private_id, rounds=1, background=True)
+    r.w.runs.start(OPENER, GLOBAL, discussion_id=private_id, rounds=1, background=True)
     (run,) = [
         row for row in r.w.boards[GLOBAL].state.runs.values() if row.discussion_id == private_id
     ]
@@ -319,7 +321,9 @@ def test_a_round_in_a_private_thread_on_the_global_board_routes_nothing(
         "agent-coord": [routed("Agreed.", "Ask Lead.", {"agents": ["Lead"]})],
     }
 
-    r.w.engine.run_round(GLOBAL, private_id, run_id=run.id, round_number=1, token_budget=None)
+    r.w.engine.run_round(
+        GLOBAL, discussion_id=private_id, run_id=run.id, round_number=1, token_budget=None
+    )
 
     # Both roles answered; the routed agent was not asked and did not join.
     assert r.w.agents.calls == ["agent-arch", "agent-coord"]
@@ -327,10 +331,10 @@ def test_a_round_in_a_private_thread_on_the_global_board_routes_nothing(
     assert (stored.route_json, stored.route_source, stored.route_changed_at) == ("{}", None, None)
     members = [p.participant_id for p in r.w.boards[GLOBAL].state.participants]
     assert "agent-lead" not in members
-    thread = r.w.discussions.get(GLOBAL, private_id, reader=PERSON)
+    thread = r.w.discussions.get(GLOBAL, discussion_id=private_id, reader=PERSON)
     assert all(message["routing"] is None for message in rows(thread.get("messages")))
     # The question keeps its own route untouched.
-    question = r.w.discussions.get(GLOBAL, r.thread_id, reader=PERSON).get("route")
+    question = r.w.discussions.get(GLOBAL, discussion_id=r.thread_id, reader=PERSON).get("route")
     assert _is_mapping(question) and question["source"] is None
 
 

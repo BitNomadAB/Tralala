@@ -1,4 +1,5 @@
 import { http } from "msw";
+import { isRecord } from "@/lib/json";
 import type {
   Discussion,
   DiscussionAnswer,
@@ -9,7 +10,7 @@ import type {
   DiscussionStance,
   DiscussionSynthesis,
 } from "@/lib/types";
-import { CARD_ID, isRecord } from "./cards";
+import { CARD_ID } from "./cards";
 import { after, NOT_PRIVATE, threadHandlers, type DiscussionApiState } from "./discussionThread";
 import { apiPath, ok } from "./envelope";
 import { BOARD_ID, LOOP, LOOP_ID } from "./loops";
@@ -272,6 +273,8 @@ export function discussion(extra: Partial<Discussion> = {}): Discussion {
     },
     positions: [stance("Alpha", ALPHA_2), stance("Bravo", BRAVO_1), stance("Charlie", CHARLIE_1)],
     votes: [],
+    roles: null,
+    route: null,
     ...extra,
   };
 }

@@ -3,9 +3,13 @@ import type { Dispatch, SetStateAction } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { useAnnounceWhen } from "@/components/ui/useAnnounce";
+import { onChoice } from "@/lib/choice";
 import { describeError } from "@/lib/describeError";
 import type { Priority } from "@/lib/types";
 import { matchShownText, type TicketFilters } from "./useLoopCards";
+
+/** The priorities the filter offers, and "" for any. */
+const PRIORITY_FILTERS: readonly (Priority | "")[] = ["", "low", "medium", "high", "urgent"];
 
 /**
  * The Kanban's filters: words, a priority, overdue only. The server searches. Once it has
@@ -59,12 +63,9 @@ export function KanbanFilters({
         aria-label="Filter by priority"
         className="h-8 w-auto"
         value={filters.priority}
-        onChange={(event) =>
-          onFiltersChange((current) => ({
-            ...current,
-            priority: event.target.value as Priority | "",
-          }))
-        }
+        onChange={onChoice(PRIORITY_FILTERS, (priority) =>
+          onFiltersChange((current) => ({ ...current, priority })),
+        )}
       >
         <option value="">Any priority</option>
         <option value="low">Low</option>

@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from ..core.build import BUILD_UNKNOWN
+from ..core.config import Settings
 from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import NotFound
 from ..core.identifiers import new_uuid
@@ -109,7 +110,7 @@ class AgentCall(Protocol):
 
     def __call__(
         self,
-        settings: object,
+        settings: Settings,
         agent_row: AgentsRow,
         *,
         system_prompt: str,
@@ -180,7 +181,7 @@ class Orchestrator:
 
     def __init__(
         self,
-        settings: object,
+        settings: Settings,
         store: BoardUnitOfWork,
         registry: RegistryUnitOfWork,
         events: EventService | None = None,
@@ -210,15 +211,15 @@ class Orchestrator:
         self._new_id = new_id
         self._monotonic = monotonic
 
-    def _read_run(self, board_id: str, run_id: str) -> DiscussionRunsRow:
+    def _read_run(self, board_id: str, *, run_id: str) -> DiscussionRunsRow:
         with self.store.reader(board_id) as repos:
             run = repos.runs.get(run_id)
         if run is None:
             raise NotFound("Discussion run not found")
         return run
 
-    def _run_state(self, board_id: str, run_id: str) -> tuple[str, int]:
-        run = self._read_run(board_id, run_id)
+    def _run_state(self, board_id: str, *, run_id: str) -> tuple[str, int]:
+        run = self._read_run(board_id, run_id=run_id)
         return run.status, run.tokens_used
 
     def _time_spent(self, step: RoundStep) -> bool:
@@ -263,8 +264,8 @@ class Orchestrator:
     def run_round(
         self,
         board_id: str,
-        discussion_id: str,
         *,
+        discussion_id: str,
         run_id: str,
         round_number: int,
         token_budget: int | None,
@@ -278,7 +279,7 @@ class Orchestrator:
         thread, participants, ticket = material.thread, material.participants, material.ticket
         place = RoundPlace(ticket) if ticket is not None else self._place(board_id, thread.title)
 
-        run = self._read_run(board_id, run_id)
+        run = self._read_run(board_id, run_id=run_id)
         step = RoundStep(
             board_id=board_id,
             run_id=run_id,
@@ -355,7 +356,7 @@ class Orchestrator:
 
     def _may_ask(self, step: RoundStep, tally: Tally) -> bool:
         """Whether the run still runs and has time left; the tally says why when it does not."""
-        status, _ = self._run_state(step.board_id, step.run_id)
+        status, _ = self._run_state(step.board_id, run_id=step.run_id)
         if status != "running":
             tally.interrupted = status
             return False

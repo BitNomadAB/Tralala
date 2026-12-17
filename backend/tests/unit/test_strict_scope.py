@@ -356,3 +356,64 @@ def test_the_row_guard_flags_an_open_mapping(source: str) -> None:
 )
 def test_the_row_guard_accepts_a_typed_row(source: str) -> None:
     assert open_row_parameters(source) == []
+
+
+# The installation's settings travel as ``Settings``: typed ``object``, a wrong value passes pyright
+# and only fails where an attribute is first read.
+def settings_as_object(source: str) -> list[str]:
+    """``line:name`` for every parameter or annotated field named ``settings`` typed ``object``."""
+    found: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            arguments = node.args
+            found.extend(
+                f"{argument.lineno}:{node.name}"
+                for argument in [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]
+                if argument.arg == "settings" and _is_object(argument.annotation)
+            )
+        elif (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == "settings"
+            and _is_object(node.annotation)
+        ):
+            found.append(f"{node.lineno}:settings")
+    return found
+
+
+def _is_object(node: ast.expr | None) -> bool:
+    return isinstance(node, ast.Name) and node.id == "object"
+
+
+def test_no_module_of_the_app_takes_its_settings_as_an_object() -> None:
+    found = [
+        f"{module}:{entry}"
+        for module in app_modules()
+        for entry in settings_as_object((BACKEND_ROOT / module).read_text(encoding="utf-8"))
+    ]
+    assert found == [], "take the application's Settings"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def f(settings: object) -> None: ...\n",
+        "def f(*, settings: object) -> None: ...\n",
+        "class P:\n    def __call__(self, settings: object) -> None: ...\n",
+        "class C:\n    settings: object\n",
+    ],
+)
+def test_the_settings_guard_flags_an_object(source: str) -> None:
+    assert len(settings_as_object(source)) == 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def f(settings: Settings) -> None: ...\n",
+        "def f(value: object) -> None: ...\n",
+        "class C:\n    settings: RunSettings\n",
+    ],
+)
+def test_the_settings_guard_accepts_the_settings_type(source: str) -> None:
+    assert settings_as_object(source) == []

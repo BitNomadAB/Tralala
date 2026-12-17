@@ -28,8 +28,10 @@ from app.db.generated.board import (
     LabelsRow,
     LoopsRow,
 )
+from app.repositories.cards import AssignedTo
 from app.schemas.cards import BulkCardCreate, CardCreate, CardMove, CardUpdate
-from app.services.cards import NEW_LABEL_COLOR, CardEntry, CardService, card_sort
+from app.services.cards import NEW_LABEL_COLOR, CardEntry, CardService
+from app.services.cards_filters import CardFilters
 from tests.unit.fakes.board import (
     BOARD_ID,
     CREATED,
@@ -175,7 +177,7 @@ def test_an_entry_is_the_row_its_labels_counts_and_readiness_in_the_former_key_o
             human_content=None,
         )
     }
-    entry = w.service.get(BOARD_ID, LOOP, "c")
+    entry = w.service.get(BOARD_ID, loop_id=LOOP, card_id="c")
     assert list(entry)[:2] == ["id", "list_id"]
     assert list(entry)[-26:] == [
         "workplace",
@@ -226,7 +228,9 @@ def test_a_planned_loop_decorates_each_card_from_its_planned_ticket(settings: Se
     put(w, card_row("m", "todo", LOOP).__replace__(required_actor="human", completed_at=STAMP))
     w.views.items = [readiness_item("t", ready=False, blockers=(BLOCKER,), phase_number=2)]
     w.views.items.append(readiness_item(None))
-    manual, planned = w.service.list(BOARD_ID, LOOP)[0]
+    manual, planned = w.service.list(
+        BOARD_ID, loop_id=LOOP, filters=CardFilters(), limit=50, offset=0
+    )[0]
     assert (planned["ready"], planned["blockers"], planned["phase_number"]) == (False, [BLOCKER], 2)
     assert planned["human_action_required"] is False
     assert planned["acceptance_criteria"] == ["it works"]
@@ -251,12 +255,12 @@ def test_a_ticket_read_says_whether_it_takes_changes_and_comments(
     its board is in use (AGENTS.md rule 11b); on an archived board it takes neither."""
     w = world(settings, loop)
     put(w, card_row("c", "todo", LOOP))
-    entry = w.service.get(BOARD_ID, LOOP, "c")
+    entry = w.service.get(BOARD_ID, loop_id=LOOP, card_id="c")
     assert (entry["read_only"], entry["can_comment"]) == (read_only, True)
-    (listed,), _ = w.service.list(BOARD_ID, LOOP)
+    (listed,), _ = w.service.list(BOARD_ID, loop_id=LOOP, filters=CardFilters(), limit=50, offset=0)
     assert (listed["read_only"], listed["can_comment"]) == (read_only, True)
     w.checks.archived = frozenset({BOARD_ID})
-    entry = w.service.get(BOARD_ID, LOOP, "c")
+    entry = w.service.get(BOARD_ID, loop_id=LOOP, card_id="c")
     assert (entry["read_only"], entry["can_comment"]) == (True, False)
 
 
@@ -264,34 +268,34 @@ def test_reads_check_the_loop_the_card_and_its_owner(settings: Settings) -> None
     w = world(settings)
     put(w, card_row("c", "todo", LOOP))
     with pytest.raises(NotFound) as loop:
-        w.service.get(BOARD_ID, "missing", "c")
+        w.service.get(BOARD_ID, loop_id="missing", card_id="c")
     assert loop.value.code == "loop_not_found"
     with pytest.raises(NotFound, match="Card not found"):
-        w.service.get(BOARD_ID, LOOP, "missing")
+        w.service.get(BOARD_ID, loop_id=LOOP, card_id="missing")
     with pytest.raises(Conflict) as mismatch:
-        w.service.get(BOARD_ID, OTHER, "c")
+        w.service.get(BOARD_ID, loop_id=OTHER, card_id="c")
     assert mismatch.value.code == "loop_mismatch"
     assert mismatch.value.details == {"loop_id": OTHER, "ticket_loop_id": LOOP}
     with pytest.raises(Conflict):
-        w.service.require_membership(BOARD_ID, OTHER, "c")
-    w.service.require_membership(BOARD_ID, LOOP, "c")
+        w.service.require_membership(BOARD_ID, loop_id=OTHER, card_id="c")
+    w.service.require_membership(BOARD_ID, loop_id=LOOP, card_id="c")
     w.checks.unregistered = frozenset({BOARD_ID})
     with pytest.raises(NotFound, match="Board not found"):
-        w.service.get(BOARD_ID, LOOP, "c")
+        w.service.get(BOARD_ID, loop_id=LOOP, card_id="c")
 
 
 def test_a_ticket_is_located_by_its_id_alone(settings: Settings) -> None:
     w = world(settings)
     put(w, card_row("c", "todo", LOOP))
-    loop_id, record = w.service.locate(BOARD_ID, "c")
+    loop_id, record = w.service.locate(BOARD_ID, card_id="c")
     assert loop_id == LOOP
     assert record["version"] == 1
     assert "labels" not in record
     with pytest.raises(NotFound, match="Ticket not found"):
-        w.service.locate(BOARD_ID, "missing")
+        w.service.locate(BOARD_ID, card_id="missing")
     put(w, card_row("orphan", "todo", "gone"))
     with pytest.raises(NotFound, match="Ticket not found"):
-        w.service.locate(BOARD_ID, "orphan")
+        w.service.locate(BOARD_ID, card_id="orphan")
 
 
 def _cards(w: World) -> None:
@@ -317,27 +321,8 @@ def _cards(w: World) -> None:
     w.state.card_labels = [CardLabelsRow(card_id="a", label_id="bug")]
 
 
-def _ids(w: World, **filters: str | bool) -> list[str]:
-    def text(name: str) -> str | None:
-        value = filters.get(name)
-        return value if isinstance(value, str) else None
-
-    completed = filters.get("completed")
-    entries, total = w.service.list(
-        BOARD_ID,
-        LOOP,
-        list_id=text("list_id"),
-        q=text("q"),
-        label=text("label"),
-        priority=text("priority"),
-        due_before=text("due_before"),
-        overdue=filters.get("overdue") is True,
-        completed=completed if isinstance(completed, bool) else None,
-        assignee=text("assignee"),
-        include_archived=filters.get("include_archived") is True,
-        sort=text("sort") or "position",
-        order=text("order") or "asc",
-    )
+def _ids(w: World, filters: CardFilters) -> list[str]:
+    entries, total = w.service.list(BOARD_ID, loop_id=LOOP, filters=filters, limit=50, offset=0)
     assert total == len(entries)
     return [entry["id"] for entry in entries]
 
@@ -345,48 +330,43 @@ def _ids(w: World, **filters: str | bool) -> list[str]:
 def test_the_list_filters_by_each_field_of_the_query(settings: Settings) -> None:
     w = world(settings)
     _cards(w)
-    assert _ids(w) == ["a", "c", "b"]
-    assert _ids(w, include_archived=True) == ["a", "c", "d", "b"]
-    assert _ids(w, list_id="doing") == ["c"]
-    assert _ids(w, q="docs") == ["a", "b"]
-    assert _ids(w, q="100%") == ["b"]
-    assert _ids(w, q="_") == ["a", "c", "b"]
-    assert _ids(w, label="Bug") == ["a"]
-    assert _ids(w, label="bug") == ["a"]
-    assert _ids(w, priority="high") == ["a"]
-    assert _ids(w, due_before="2026-10-15") == ["b"]
-    assert _ids(w, overdue=True) == ["b"]
-    assert _ids(w, completed=True) == ["c"]
-    assert _ids(w, completed=False) == ["a", "b"]
-    assert _ids(w, assignee="person") == ["b"]
-    assert _ids(w, assignee="unassigned") == ["a", "c"]
+    assert _ids(w, CardFilters()) == ["a", "c", "b"]
+    assert _ids(w, CardFilters(include_archived=True)) == ["a", "c", "d", "b"]
+    assert _ids(w, CardFilters(list_id="doing")) == ["c"]
+    assert _ids(w, CardFilters(contains="docs")) == ["a", "b"]
+    assert _ids(w, CardFilters(contains="100%")) == ["b"]
+    assert _ids(w, CardFilters(contains="_")) == ["a", "c", "b"]
+    assert _ids(w, CardFilters(label="Bug")) == ["a"]
+    assert _ids(w, CardFilters(label="bug")) == ["a"]
+    assert _ids(w, CardFilters(priority="high")) == ["a"]
+    assert _ids(w, CardFilters(due_before="2026-10-15")) == ["b"]
+    assert _ids(w, CardFilters(overdue=True)) == ["b"]
+    assert _ids(w, CardFilters(completed=True)) == ["c"]
+    assert _ids(w, CardFilters(completed=False)) == ["a", "b"]
+    assert _ids(w, CardFilters(assignee=AssignedTo("person"))) == ["b"]
+    assert _ids(w, CardFilters(assignee="unassigned")) == ["a", "c"]
 
 
 def test_the_list_sorts_by_an_allowed_column_and_pages_after_counting(settings: Settings) -> None:
     w = world(settings)
     _cards(w)
-    assert _ids(w, sort="title") == ["b", "c", "a"]
-    assert _ids(w, sort="title", order="DESC") == ["a", "c", "b"]
-    assert _ids(w, sort="due_at") == ["a", "b", "c"]
-    assert _ids(w, sort="due_at", order="desc") == ["c", "b", "a"]
-    assert _ids(w, sort="bogus") == ["a", "c", "b"]
-    page, total = w.service.list(BOARD_ID, LOOP, limit=1, offset=1)
+    assert _ids(w, CardFilters(sort="title")) == ["b", "c", "a"]
+    assert _ids(w, CardFilters(sort="title", descending=True)) == ["a", "c", "b"]
+    assert _ids(w, CardFilters(sort="due_at")) == ["a", "b", "c"]
+    assert _ids(w, CardFilters(sort="due_at", descending=True)) == ["c", "b", "a"]
+    page, total = w.service.list(BOARD_ID, loop_id=LOOP, filters=CardFilters(), limit=1, offset=1)
     assert ([entry["id"] for entry in page], total) == (["c"], 3)
-    assert [card_sort(name) for name in ("title", "position", "x")] == [
-        "title",
-        "position",
-        "position",
-    ]
 
 
 def test_a_due_filter_must_be_a_date_and_a_blank_one_matches_nothing(settings: Settings) -> None:
     w = world(settings)
     _cards(w)
     with pytest.raises(ValidationFailure):
-        w.service.list(BOARD_ID, LOOP, due_before="soon")
-    assert w.service.list(BOARD_ID, LOOP, due_before="  ") == ([], 0)
+        _ids(w, CardFilters(due_before="soon"))
+    blank = CardFilters(due_before="  ")
+    assert w.service.list(BOARD_ID, loop_id=LOOP, filters=blank, limit=50, offset=0) == ([], 0)
     with pytest.raises(NotFound):
-        w.service.list(BOARD_ID, "missing", due_before="  ")
+        w.service.list(BOARD_ID, loop_id="missing", filters=blank, limit=50, offset=0)
 
 
 def test_the_board_list_shows_open_loops_cards_with_the_loop_that_owns_them(
@@ -434,7 +414,7 @@ def test_a_new_card_goes_to_the_end_of_its_list_with_its_labels(settings: Settin
         due_at="2026-11-10",
         labels=["Idea", "bug", " ", "fresh", "Idea", "idea"],
     )
-    entry, replayed = w.service.create(HUMAN, BOARD_ID, LOOP, payload)
+    entry, replayed = w.service.create(HUMAN, BOARD_ID, loop_id=LOOP, payload=payload)
     assert replayed is False
     card = w.card("new-1")
     assert (card.position, card.priority, card.due_at, card.version) == (
@@ -460,14 +440,20 @@ def test_a_new_card_goes_to_the_end_of_its_list_with_its_labels(settings: Settin
 def test_a_new_card_is_refused_where_it_cannot_belong(settings: Settings) -> None:
     w = world(settings)
     with pytest.raises(Conflict) as other:
-        w.service.create(HUMAN, BOARD_ID, LOOP, CardCreate(list_id="elsewhere", title="x"))
+        w.service.create(
+            HUMAN, BOARD_ID, loop_id=LOOP, payload=CardCreate(list_id="elsewhere", title="x")
+        )
     assert (other.value.code, other.value.details) == ("loop_mismatch", {"list_id": "elsewhere"})
     for list_id in ("shelf", "missing"):
         with pytest.raises(ValidationFailure) as invalid:
-            w.service.create(HUMAN, BOARD_ID, LOOP, CardCreate(list_id=list_id, title="x"))
+            w.service.create(
+                HUMAN, BOARD_ID, loop_id=LOOP, payload=CardCreate(list_id=list_id, title="x")
+            )
         assert invalid.value.details == {"list_id": list_id}
     with pytest.raises(Forbidden):
-        w.service.create(READER, BOARD_ID, LOOP, CardCreate(list_id="todo", title="x"))
+        w.service.create(
+            READER, BOARD_ID, loop_id=LOOP, payload=CardCreate(list_id="todo", title="x")
+        )
     assert w.state.cards == {}
     assert w.store.commits == 0
 
@@ -505,10 +491,12 @@ def test_a_planned_or_finished_loop_takes_no_new_card(
     w = world(settings, loop)
     payload = CardCreate(list_id="todo", title="x")
     with pytest.raises(Conflict) as refused:
-        w.service.create(HUMAN, BOARD_ID, LOOP, payload)
+        w.service.create(HUMAN, BOARD_ID, loop_id=LOOP, payload=payload)
     assert (refused.value.code, refused.value.message) == (code, message)
     with pytest.raises(Conflict):
-        w.service.bulk_create(HUMAN, BOARD_ID, LOOP, BulkCardCreate(cards=[payload]))
+        w.service.bulk_create(
+            HUMAN, BOARD_ID, loop_id=LOOP, payload=BulkCardCreate(cards=[payload])
+        )
     assert w.state.cards == {}
 
 
@@ -517,13 +505,19 @@ def test_an_executing_loop_takes_unplanned_work_keyed_after_every_earlier_one(
     settings: Settings, stage: str
 ) -> None:
     w = world(settings, loop_row(LOOP, stage=stage).__replace__(current_plan_id="p"))
-    first, _ = w.service.create(HUMAN, BOARD_ID, LOOP, CardCreate(list_id="todo", title="One"))
-    second, _ = w.service.create(HUMAN, BOARD_ID, LOOP, CardCreate(list_id="todo", title="Two"))
+    first, _ = w.service.create(
+        HUMAN, BOARD_ID, loop_id=LOOP, payload=CardCreate(list_id="todo", title="One")
+    )
+    second, _ = w.service.create(
+        HUMAN, BOARD_ID, loop_id=LOOP, payload=CardCreate(list_id="todo", title="Two")
+    )
     assert (first["ticket_key"], second["ticket_key"]) == ("L-1-UNP-001", "L-1-UNP-002")
     assert {w.card(str(first["id"])).kind, w.card(str(second["id"])).kind} == {"manual"}
     # An archived one keeps its key, so the next never reuses it.
-    w.service.archive(HUMAN, BOARD_ID, LOOP, str(second["id"]))
-    third, _ = w.service.create(HUMAN, BOARD_ID, LOOP, CardCreate(list_id="todo", title="Three"))
+    w.service.archive(HUMAN, BOARD_ID, loop_id=LOOP, card_id=str(second["id"]))
+    third, _ = w.service.create(
+        HUMAN, BOARD_ID, loop_id=LOOP, payload=CardCreate(list_id="todo", title="Three")
+    )
     assert third["ticket_key"] == "L-1-UNP-003"
 
 
@@ -534,15 +528,19 @@ def test_a_loop_without_a_plan_keys_its_tickets_and_leaves_an_older_one_without_
     assert w.state.loops[LOOP].current_plan_id is None
     # Added before such a Loop's Tickets got keys: it gets none afterwards and takes no number.
     older = put(w, card_row("older", "todo", LOOP).__replace__(kind="manual"))
-    first, _ = w.service.create(HUMAN, BOARD_ID, LOOP, CardCreate(list_id="todo", title="One"))
-    second, _ = w.service.create(AGENT, BOARD_ID, LOOP, CardCreate(list_id="todo", title="Two"))
+    first, _ = w.service.create(
+        HUMAN, BOARD_ID, loop_id=LOOP, payload=CardCreate(list_id="todo", title="One")
+    )
+    second, _ = w.service.create(
+        AGENT, BOARD_ID, loop_id=LOOP, payload=CardCreate(list_id="todo", title="Two")
+    )
     assert (first["ticket_key"], second["ticket_key"]) == ("L-1-UNP-001", "L-1-UNP-002")
     assert {w.card(str(first["id"])).kind, w.card(str(second["id"])).kind} == {"manual"}
     assert w.card("older") == older
     # An archived one keeps its number, and a bulk request numbers after it.
-    w.service.archive(HUMAN, BOARD_ID, LOOP, str(second["id"]))
+    w.service.archive(HUMAN, BOARD_ID, loop_id=LOOP, card_id=str(second["id"]))
     bulk = BulkCardCreate(cards=[CardCreate(list_id="todo", title="Three")])
-    w.service.bulk_create(HUMAN, BOARD_ID, LOOP, bulk)
+    w.service.bulk_create(HUMAN, BOARD_ID, loop_id=LOOP, payload=bulk)
     assert {card.title: card.ticket_key for card in w.state.cards.values()} == {
         "Card older": None,
         "One": "L-1-UNP-001",
@@ -555,18 +553,32 @@ def test_a_loop_without_a_plan_follows_its_tickets_through_its_stage(settings: S
     w = world(settings)
     assert w.state.loops[LOOP].stage == "draft"
     # A worker key adds a Ticket to a Loop without a plan as before.
-    entry, _ = w.service.create(AGENT, BOARD_ID, LOOP, CardCreate(list_id="todo", title="Fix"))
+    entry, _ = w.service.create(
+        AGENT, BOARD_ID, loop_id=LOOP, payload=CardCreate(list_id="todo", title="Fix")
+    )
     card_id = str(entry["id"])
     assert (w.state.loops[LOOP].stage, w.state.loops[LOOP].updated_at) == ("ready", STAMP)
-    w.service.update(HUMAN, BOARD_ID, LOOP, card_id, CardUpdate(version=1, completed=True))
+    w.service.update(
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id=card_id,
+        payload=CardUpdate(version=1, completed=True),
+    )
     assert w.state.loops[LOOP].stage == "in_progress"
     # Archiving the only one takes the Loop back to the stage its documents give.
-    w.service.archive(HUMAN, BOARD_ID, LOOP, card_id)
+    w.service.archive(HUMAN, BOARD_ID, loop_id=LOOP, card_id=card_id)
     assert w.state.loops[LOOP].stage == "draft"
-    w.service.restore(HUMAN, BOARD_ID, LOOP, card_id)
+    w.service.restore(HUMAN, BOARD_ID, loop_id=LOOP, card_id=card_id)
     assert w.state.loops[LOOP].stage == "in_progress"
     assert w.card(card_id).version == 4
-    w.service.update(HUMAN, BOARD_ID, LOOP, card_id, CardUpdate(version=4, completed=False))
+    w.service.update(
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id=card_id,
+        payload=CardUpdate(version=4, completed=False),
+    )
     assert w.state.loops[LOOP].stage == "ready"
     assert w.store.rollbacks == 0
 
@@ -574,38 +586,47 @@ def test_a_loop_without_a_plan_follows_its_tickets_through_its_stage(settings: S
 def test_a_bulk_request_puts_a_loop_without_a_plan_under_way(settings: Settings) -> None:
     w = world(settings)
     failing = BulkCardCreate(cards=[CardCreate(list_id="elsewhere", title="Wrong loop")])
-    w.service.bulk_create(HUMAN, BOARD_ID, LOOP, failing)
+    w.service.bulk_create(HUMAN, BOARD_ID, loop_id=LOOP, payload=failing)
     assert w.state.loops[LOOP].stage == "draft"
     payload = BulkCardCreate(
         cards=[CardCreate(list_id="todo", title="One"), CardCreate(list_id="doing", title="Two")]
     )
-    w.service.bulk_create(HUMAN, BOARD_ID, LOOP, payload)
+    w.service.bulk_create(HUMAN, BOARD_ID, loop_id=LOOP, payload=payload)
     assert w.state.loops[LOOP].stage == "ready"
 
 
 def test_a_planned_loops_stage_does_not_follow_its_manual_tickets(settings: Settings) -> None:
     # Were the stage computed here, the fakes (no active plan, no documents) would make it ready.
     w = world(settings, loop_row(LOOP, stage="in_progress").__replace__(current_plan_id="p"))
-    entry, _ = w.service.create(HUMAN, BOARD_ID, LOOP, CardCreate(list_id="todo", title="Extra"))
-    w.service.bulk_create(
-        HUMAN, BOARD_ID, LOOP, BulkCardCreate(cards=[CardCreate(list_id="todo", title="More")])
+    entry, _ = w.service.create(
+        HUMAN, BOARD_ID, loop_id=LOOP, payload=CardCreate(list_id="todo", title="Extra")
     )
-    w.service.archive(HUMAN, BOARD_ID, LOOP, str(entry["id"]))
-    w.service.restore(HUMAN, BOARD_ID, LOOP, str(entry["id"]))
+    w.service.bulk_create(
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        payload=BulkCardCreate(cards=[CardCreate(list_id="todo", title="More")]),
+    )
+    w.service.archive(HUMAN, BOARD_ID, loop_id=LOOP, card_id=str(entry["id"]))
+    w.service.restore(HUMAN, BOARD_ID, loop_id=LOOP, card_id=str(entry["id"]))
     assert (w.state.loops[LOOP].stage, w.state.loops[LOOP].updated_at) == ("in_progress", CREATED)
 
 
 def test_a_replayed_card_key_answers_the_stored_card(settings: Settings) -> None:
     w = world(settings)
     payload = CardCreate(list_id="todo", title="Once")
-    first, _ = w.service.create(HUMAN, BOARD_ID, LOOP, payload, idempotency_key="k")
-    again, replayed = w.service.create(HUMAN, BOARD_ID, LOOP, payload, idempotency_key="k")
+    first, _ = w.service.create(HUMAN, BOARD_ID, loop_id=LOOP, payload=payload, idempotency_key="k")
+    again, replayed = w.service.create(
+        HUMAN, BOARD_ID, loop_id=LOOP, payload=payload, idempotency_key="k"
+    )
     assert replayed is True
     assert again == json.loads(json.dumps(first))
     assert len(w.state.cards) == 1
     with pytest.raises(Conflict) as reused:
         w.service.create(
-            HUMAN, BOARD_ID, LOOP, CardCreate(list_id="todo", title="Twice"), idempotency_key="k"
+            HUMAN, BOARD_ID, loop_id=LOOP, payload=CardCreate(
+                list_id="todo", title="Twice"
+            ), idempotency_key="k"
         )
     assert reused.value.code == "idempotency_key_reused"
 
@@ -626,7 +647,7 @@ def test_a_bulk_request_keeps_the_cards_that_work_and_reports_the_others(
         ]
     )
     with caplog.at_level(logging.ERROR, logger="tralala.cards"):
-        result, replayed = w.service.bulk_create(HUMAN, BOARD_ID, LOOP, payload)
+        result, replayed = w.service.bulk_create(HUMAN, BOARD_ID, loop_id=LOOP, payload=payload)
     assert replayed is False
     assert isinstance(result, dict)
     assert [card.title for card in w.state.cards.values()] == ["One", "Two"]
@@ -639,7 +660,7 @@ def test_a_bulk_request_keeps_the_cards_that_work_and_reports_the_others(
     assert "bulk_card_create_failed" in caplog.text
     limited = world(settings.model_copy(update={"bulk_limit": 3}))
     with pytest.raises(ValidationFailure) as limit:
-        limited.service.bulk_create(HUMAN, BOARD_ID, LOOP, payload)
+        limited.service.bulk_create(HUMAN, BOARD_ID, loop_id=LOOP, payload=payload)
     assert limit.value.details == {"limit": 3}
     assert limited.state.cards == {}
 
@@ -647,8 +668,12 @@ def test_a_bulk_request_keeps_the_cards_that_work_and_reports_the_others(
 def test_a_replayed_bulk_key_answers_the_stored_result(settings: Settings) -> None:
     w = world(settings)
     payload = BulkCardCreate(cards=[CardCreate(list_id="todo", title="One")])
-    first, _ = w.service.bulk_create(HUMAN, BOARD_ID, LOOP, payload, idempotency_key="b")
-    again, replayed = w.service.bulk_create(HUMAN, BOARD_ID, LOOP, payload, idempotency_key="b")
+    first, _ = w.service.bulk_create(
+        HUMAN, BOARD_ID, loop_id=LOOP, payload=payload, idempotency_key="b"
+    )
+    again, replayed = w.service.bulk_create(
+        HUMAN, BOARD_ID, loop_id=LOOP, payload=payload, idempotency_key="b"
+    )
     assert replayed is True
     assert again == json.loads(json.dumps(first))
     assert len(w.state.cards) == 1
@@ -669,7 +694,7 @@ def test_an_update_writes_the_changed_fields_and_logs_them_in_order(settings: Se
         due_at="2026-11-20",
         labels=["Idea"],
     )
-    entry = w.service.update(HUMAN, BOARD_ID, LOOP, "c", update)
+    entry = w.service.update(HUMAN, BOARD_ID, loop_id=LOOP, card_id="c", payload=update)
     card = w.card("c")
     assert (card.title, card.description, card.priority, card.due_at) == (
         "Renamed",
@@ -686,7 +711,9 @@ def test_an_update_writes_the_changed_fields_and_logs_them_in_order(settings: Se
         "due_at": {"before": "2026-11-01T00:00:00Z", "after": "2026-11-20T00:00:00Z"},
         "labels": {"after": ["Idea"]},
     }
-    w.service.update(HUMAN, BOARD_ID, LOOP, "c", CardUpdate(version=2, clear_due_at=True))
+    w.service.update(
+        HUMAN, BOARD_ID, loop_id=LOOP, card_id="c", payload=CardUpdate(version=2, clear_due_at=True)
+    )
     assert w.card("c").due_at is None
     assert w.card("c").version == 3
 
@@ -696,13 +723,19 @@ def test_an_update_that_changes_nothing_writes_nothing_and_labels_alone_keep_the
 ) -> None:
     w = world(settings, loop_row(LOOP, stage="planning"))
     put(w, card_row("c", "todo", LOOP))
-    w.service.update(HUMAN, BOARD_ID, LOOP, "c", CardUpdate(version=1, title="Card c"))
+    w.service.update(
+        HUMAN, BOARD_ID, loop_id=LOOP, card_id="c", payload=CardUpdate(version=1, title="Card c")
+    )
     assert w.card("c").version == 1
     assert w.state.activity == []
-    w.service.update(HUMAN, BOARD_ID, LOOP, "c", CardUpdate(version=1, labels=["Bug"]))
+    w.service.update(
+        HUMAN, BOARD_ID, loop_id=LOOP, card_id="c", payload=CardUpdate(version=1, labels=["Bug"])
+    )
     assert w.card("c").version == 1
     assert w.actions() == [("card.updated", "c")]
-    w.service.update(HUMAN, BOARD_ID, LOOP, "c", CardUpdate(version=1, title="Renamed"))
+    w.service.update(
+        HUMAN, BOARD_ID, loop_id=LOOP, card_id="c", payload=CardUpdate(version=1, title="Renamed")
+    )
     assert w.state.loops[LOOP].stage == "planning"
 
 
@@ -710,19 +743,27 @@ def test_an_update_checks_the_version_the_owner_and_a_read_only_loop(settings: S
     w = world(settings)
     put(w, card_row("c", "todo", LOOP))
     with pytest.raises(VersionConflict) as stale:
-        w.service.update(HUMAN, BOARD_ID, LOOP, "c", CardUpdate(version=2, title="x"))
+        w.service.update(
+            HUMAN, BOARD_ID, loop_id=LOOP, card_id="c", payload=CardUpdate(version=2, title="x")
+        )
     assert stale.value.details == {"expected_version": 2, "current_version": 1}
     assert stale.value.message == "Card was modified by another actor"
     w.state.cards["c"] = w.card("c").__replace__(version=3)
     with pytest.raises(VersionConflict):
-        w.service.update(HUMAN, BOARD_ID, LOOP, "c", CardUpdate(version=1, title="x"))
+        w.service.update(
+            HUMAN, BOARD_ID, loop_id=LOOP, card_id="c", payload=CardUpdate(version=1, title="x")
+        )
     w.state.cards["c"] = w.card("c").__replace__(version=1)
     with pytest.raises(Conflict) as mismatch:
-        w.service.update(HUMAN, BOARD_ID, OTHER, "c", CardUpdate(version=1, title="x"))
+        w.service.update(
+            HUMAN, BOARD_ID, loop_id=OTHER, card_id="c", payload=CardUpdate(version=1, title="x")
+        )
     assert mismatch.value.code == "loop_mismatch"
     w.state.loops[LOOP] = loop_row(LOOP, completed_at=STAMP)
     with pytest.raises(Conflict) as done:
-        w.service.update(HUMAN, BOARD_ID, LOOP, "c", CardUpdate(version=1, title="x"))
+        w.service.update(
+            HUMAN, BOARD_ID, loop_id=LOOP, card_id="c", payload=CardUpdate(version=1, title="x")
+        )
     assert done.value.code == "loop_read_only"
     assert w.card("c").title == "Card c"
 
@@ -735,11 +776,15 @@ def test_the_approved_work_definition_is_not_edited_through_a_card(settings: Set
         (CardUpdate(version=1, description="Other"), "description"),
     ):
         with pytest.raises(Conflict) as refused:
-            w.service.update(HUMAN, BOARD_ID, LOOP, "t", update)
+            w.service.update(HUMAN, BOARD_ID, loop_id=LOOP, card_id="t", payload=update)
         assert refused.value.code == "plan_change_required"
         assert refused.value.details == {"field": field, "ticket_key": "K-1"}
     w.service.update(
-        HUMAN, BOARD_ID, LOOP, "t", CardUpdate(version=1, title="Card t", priority="low")
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id="t",
+        payload=CardUpdate(version=1, title="Card t", priority="low"),
     )
     assert w.card("t").priority == "low"
 
@@ -750,10 +795,14 @@ def test_completion_places_the_ticket_once_and_reopening_returns_it(settings: Se
     w.state.lists["doing"] = list_row("doing", LOOP, 2048, name="In Progress")
     put(w, card_row("c", "todo", LOOP))
     put(w, card_row("first", "done", LOOP).__replace__(position=23))
-    w.service.update(AGENT, BOARD_ID, LOOP, "c", CardUpdate(version=1, completed=True))
+    w.service.update(
+        AGENT, BOARD_ID, loop_id=LOOP, card_id="c", payload=CardUpdate(version=1, completed=True)
+    )
     assert (w.card("c").list_id, w.card("c").position, w.card("c").version) == ("done", 1047, 2)
     assert w.card("first").completed_at is None
-    w.service.update(HUMAN, BOARD_ID, LOOP, "c", CardUpdate(version=2, completed=False))
+    w.service.update(
+        HUMAN, BOARD_ID, loop_id=LOOP, card_id="c", payload=CardUpdate(version=2, completed=False)
+    )
     assert (w.card("c").list_id, w.card("c").completed_at) == ("doing", None)
 
 
@@ -762,7 +811,9 @@ def test_done_in_another_loop_or_archived_does_not_move_work(settings: Settings)
     for key in ("elsewhere", "shelf"):
         w.state.lists[key] = w.state.lists[key].__replace__(name="Done")
     put(w, card_row("c", "todo", LOOP))
-    w.service.update(HUMAN, BOARD_ID, LOOP, "c", CardUpdate(version=1, completed=True))
+    w.service.update(
+        HUMAN, BOARD_ID, loop_id=LOOP, card_id="c", payload=CardUpdate(version=1, completed=True)
+    )
     assert w.card("c").list_id == "todo"
 
 
@@ -771,7 +822,13 @@ def test_qa_is_decided_only_through_the_cycle(settings: Settings, done: bool) ->
     w = world(settings)
     put(w, card_row("q", "todo", LOOP).__replace__(kind="qa", completed_at=None if done else STAMP))
     with pytest.raises(Conflict, match="Review QA"):
-        w.service.update(HUMAN, BOARD_ID, LOOP, "q", CardUpdate(version=1, completed=done))
+        w.service.update(
+            HUMAN,
+            BOARD_ID,
+            loop_id=LOOP,
+            card_id="q",
+            payload=CardUpdate(version=1, completed=done),
+        )
     assert w.card("q").version == 1
 
 
@@ -781,10 +838,14 @@ def test_completing_a_card_without_a_plan_records_it_and_refreshes_the_stage(
     w = world(settings, loop_row(LOOP, stage="planning"))
     put(w, card_row("c", "todo", LOOP))
     put(w, card_row("h", "todo", LOOP).__replace__(required_actor="human"))
-    w.service.update(HUMAN, BOARD_ID, LOOP, "c", CardUpdate(version=1, completed=True))
+    w.service.update(
+        HUMAN, BOARD_ID, loop_id=LOOP, card_id="c", payload=CardUpdate(version=1, completed=True)
+    )
     assert (w.card("c").completed_at, w.card("c").human_confirmed_at) == (STAMP, None)
     assert w.state.loops[LOOP].stage == "draft"
-    w.service.update(HUMAN, BOARD_ID, LOOP, "h", CardUpdate(version=1, completed=True))
+    w.service.update(
+        HUMAN, BOARD_ID, loop_id=LOOP, card_id="h", payload=CardUpdate(version=1, completed=True)
+    )
     card = w.card("h")
     assert (card.completed_at, card.human_confirmed_at, card.human_confirmed_by_actor_id) == (
         STAMP,
@@ -795,8 +856,12 @@ def test_completing_a_card_without_a_plan_records_it_and_refreshes_the_stage(
         "completed": {"before": False, "after": True},
         "human_confirmation": {"actor_id": "actor-1"},
     }
-    w.service.update(HUMAN, BOARD_ID, LOOP, "h", CardUpdate(version=2, completed=True))
-    w.service.update(AGENT, BOARD_ID, LOOP, "h", CardUpdate(version=2, completed=True))
+    w.service.update(
+        HUMAN, BOARD_ID, loop_id=LOOP, card_id="h", payload=CardUpdate(version=2, completed=True)
+    )
+    w.service.update(
+        AGENT, BOARD_ID, loop_id=LOOP, card_id="h", payload=CardUpdate(version=2, completed=True)
+    )
     assert w.card("h").version == 2
 
 
@@ -809,29 +874,29 @@ def test_completion_faces_the_human_the_archive_the_stage_and_readiness_gates(
     put(w, card_row("old", "todo", LOOP, archived_at=CREATED))
     complete = CardUpdate(version=1, completed=True)
     with pytest.raises(Conflict) as archived:
-        w.service.update(HUMAN, BOARD_ID, LOOP, "old", complete)
+        w.service.update(HUMAN, BOARD_ID, loop_id=LOOP, card_id="old", payload=complete)
     assert (archived.value.code, archived.value.details) == (
         "ticket_blocked",
         {"ticket_id": "old"},
     )
     with pytest.raises(Conflict) as stage:
-        w.service.update(HUMAN, BOARD_ID, LOOP, "t", complete)
+        w.service.update(HUMAN, BOARD_ID, loop_id=LOOP, card_id="t", payload=complete)
     assert stage.value.code == "approval_required"
     with pytest.raises(Conflict) as manual:
-        w.service.update(HUMAN, BOARD_ID, LOOP, "h", complete)
+        w.service.update(HUMAN, BOARD_ID, loop_id=LOOP, card_id="h", payload=complete)
     assert manual.value.code == "approval_required"
     w.state.loops[LOOP] = w.state.loops[LOOP].__replace__(stage="ready")
     with pytest.raises(Forbidden) as agent:
-        w.service.update(AGENT, BOARD_ID, LOOP, "h", complete)
+        w.service.update(AGENT, BOARD_ID, loop_id=LOOP, card_id="h", payload=complete)
     assert agent.value.code == "human_action_required"
     w.views.items = [readiness_item("t", ready=False, blockers=(BLOCKER,))]
     with pytest.raises(Conflict) as blocked:
-        w.service.update(HUMAN, BOARD_ID, LOOP, "t", complete)
+        w.service.update(HUMAN, BOARD_ID, loop_id=LOOP, card_id="t", payload=complete)
     assert blocked.value.code == "ticket_blocked"
     assert blocked.value.details == {"blockers": [BLOCKER], "ticket_key": "K-2"}
     assert all(card.completed_at is None for card in w.state.cards.values())
     w.views.items = [readiness_item("t")]
-    w.service.update(AGENT, BOARD_ID, LOOP, "t", complete)
+    w.service.update(AGENT, BOARD_ID, loop_id=LOOP, card_id="t", payload=complete)
     assert w.card("t").completed_at == STAMP
 
 
@@ -843,11 +908,13 @@ def test_a_ticket_held_up_only_by_a_person_s_confirmation_is_ready_and_may_be_co
     put(w, card_row("u", "todo", LOOP, plan_item_id="item-u").__replace__(ticket_key="K-3"))
     held = readiness_item("t", ready=False, blockers=(BLOCKER,), confirmations=(CONFIRMATION,))
     w.views.items = [held, readiness_item("u", ready=False, blockers=(BLOCKER,))]
-    entry = w.service.get(BOARD_ID, LOOP, "t")
+    entry = w.service.get(BOARD_ID, loop_id=LOOP, card_id="t")
     assert (entry["state"], entry["ready"], entry["blockers"]) == ("ready", False, [BLOCKER])
     assert (entry["awaiting_confirmation"], entry["confirmations"]) == (True, [CONFIRMATION])
     # A key completes it, and a person may do the same on another one.
-    done = w.service.update(AGENT, BOARD_ID, LOOP, "t", CardUpdate(version=1, completed=True))
+    done = w.service.update(
+        AGENT, BOARD_ID, loop_id=LOOP, card_id="t", payload=CardUpdate(version=1, completed=True)
+    )
     assert w.card("t").completed_at == STAMP
     # Done, awaiting confirmation: the entry keeps the mark and has no state.
     w.views.items[0] = readiness_item(
@@ -857,7 +924,7 @@ def test_a_ticket_held_up_only_by_a_person_s_confirmation_is_ready_and_may_be_co
         confirmations=(CONFIRMATION,),
         completed_at=STAMP,
     )
-    entry = w.service.get(BOARD_ID, LOOP, "t")
+    entry = w.service.get(BOARD_ID, loop_id=LOOP, card_id="t")
     assert (entry["state"], entry["awaiting_confirmation"]) == (None, True)
     assert entry["confirmations"] == [CONFIRMATION]
     assert done["completed_at"] == STAMP
@@ -865,17 +932,31 @@ def test_a_ticket_held_up_only_by_a_person_s_confirmation_is_ready_and_may_be_co
     # the stage, which on this board without approvals leaves delivery; set it back.)
     w.state.loops[LOOP] = w.state.loops[LOOP].__replace__(stage="ready")
     with pytest.raises(Conflict) as blocked:
-        w.service.update(HUMAN, BOARD_ID, LOOP, "u", CardUpdate(version=1, completed=True))
+        w.service.update(
+            HUMAN,
+            BOARD_ID,
+            loop_id=LOOP,
+            card_id="u",
+            payload=CardUpdate(version=1, completed=True),
+        )
     assert blocked.value.code == "ticket_blocked"
     w.views.items[1] = readiness_item(
         "u", ready=False, blockers=(BLOCKER,), confirmations=(CONFIRMATION,)
     )
     w.state.cards["u"] = w.card("u").__replace__(waiting_for="decision", waiting_reason="Which?")
     with pytest.raises(Conflict) as waiting:
-        w.service.update(HUMAN, BOARD_ID, LOOP, "u", CardUpdate(version=1, completed=True))
+        w.service.update(
+            HUMAN,
+            BOARD_ID,
+            loop_id=LOOP,
+            card_id="u",
+            payload=CardUpdate(version=1, completed=True),
+        )
     assert waiting.value.code == "ticket_waiting"
     w.state.cards["u"] = w.card("u").__replace__(waiting_for="nothing", waiting_reason="")
-    w.service.update(HUMAN, BOARD_ID, LOOP, "u", CardUpdate(version=1, completed=True))
+    w.service.update(
+        HUMAN, BOARD_ID, loop_id=LOOP, card_id="u", payload=CardUpdate(version=1, completed=True)
+    )
     assert w.card("u").completed_at == STAMP
 
 
@@ -898,7 +979,9 @@ def test_reopening_work_supersedes_open_qa_and_clears_the_delivery_approvals(
         "other": qa_cycle_row("other", OTHER, 1, status="pending"),
     }
     w.state.plans = {"p": plan_row("p", LOOP)}
-    w.service.update(HUMAN, BOARD_ID, LOOP, "c", CardUpdate(version=1, completed=False))
+    w.service.update(
+        HUMAN, BOARD_ID, loop_id=LOOP, card_id="c", payload=CardUpdate(version=1, completed=False)
+    )
     card = w.card("c")
     assert (card.completed_at, card.human_confirmed_at, card.human_confirmed_by_actor_id) == (
         None,
@@ -930,7 +1013,13 @@ def test_a_person_or_an_enabled_agent_can_be_assigned(
 ) -> None:
     w = world(settings)
     put(w, card_row("c", "todo", LOOP))
-    w.service.update(HUMAN, BOARD_ID, LOOP, "c", CardUpdate(version=1, assignee_actor_id=assignee))
+    w.service.update(
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id="c",
+        payload=CardUpdate(version=1, assignee_actor_id=assignee),
+    )
     card = w.card("c")
     assert (card.assignee_actor_id, card.assignee_type, card.assignee_name) == expected
     assert (card.assigned_at, card.assigned_by_actor_id, card.version) == (STAMP, "actor-1", 2)
@@ -942,9 +1031,21 @@ def test_a_person_or_an_enabled_agent_can_be_assigned(
             "type": expected[1],
         }
     }
-    w.service.update(HUMAN, BOARD_ID, LOOP, "c", CardUpdate(version=2, assignee_actor_id=assignee))
+    w.service.update(
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id="c",
+        payload=CardUpdate(version=2, assignee_actor_id=assignee),
+    )
     assert w.card("c").version == 2
-    w.service.update(HUMAN, BOARD_ID, LOOP, "c", CardUpdate(version=2, clear_assignee=True))
+    w.service.update(
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id="c",
+        payload=CardUpdate(version=2, clear_assignee=True),
+    )
     card = w.card("c")
     assert (card.assignee_actor_id, card.assignee_type, card.assigned_at, card.version) == (
         None,
@@ -969,7 +1070,11 @@ def test_a_disabled_or_unknown_assignee_is_refused(
     put(w, card_row("c", "todo", LOOP))
     with pytest.raises(ValidationFailure) as refused:
         w.service.update(
-            HUMAN, BOARD_ID, LOOP, "c", CardUpdate(version=1, assignee_actor_id=assignee)
+            HUMAN,
+            BOARD_ID,
+            loop_id=LOOP,
+            card_id="c",
+            payload=CardUpdate(version=1, assignee_actor_id=assignee),
         )
     assert (refused.value.message, refused.value.details) == (
         message,
@@ -987,7 +1092,11 @@ def test_a_move_places_the_card_and_renumbers_when_no_gap_is_left(settings: Sett
     put(w, card_row("b", "todo", LOOP).__replace__(position=2))
     put(w, card_row("m", "doing", LOOP))
     entry = w.service.move(
-        HUMAN, BOARD_ID, LOOP, "m", CardMove(version=1, list_id="todo", position=1)
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id="m",
+        payload=CardMove(version=1, list_id="todo", position=1),
     )
     positions = {card.id: (card.list_id, card.position) for card in w.state.cards.values()}
     assert positions == {"a": ("todo", 1024), "b": ("todo", 2048), "m": ("todo", 1536)}
@@ -998,7 +1107,13 @@ def test_a_move_places_the_card_and_renumbers_when_no_gap_is_left(settings: Sett
         "to_list_id": "todo",
         "position": 1,
     }
-    w.service.move(HUMAN, BOARD_ID, LOOP, "m", CardMove(version=2, list_id="todo", position=99))
+    w.service.move(
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id="m",
+        payload=CardMove(version=2, list_id="todo", position=99),
+    )
     assert w.card("m").position == 3072
 
 
@@ -1008,7 +1123,13 @@ def test_a_move_inside_the_same_list_leaves_the_card_out_of_its_neighbours(
     w = world(settings)
     put(w, card_row("a", "todo", LOOP))
     put(w, card_row("b", "todo", LOOP).__replace__(position=2048))
-    w.service.move(HUMAN, BOARD_ID, LOOP, "a", CardMove(version=1, list_id="todo", position=1))
+    w.service.move(
+        HUMAN,
+        BOARD_ID,
+        loop_id=LOOP,
+        card_id="a",
+        payload=CardMove(version=1, list_id="todo", position=1),
+    )
     assert (w.card("a").position, w.card("b").position) == (3072, 2048)
 
 
@@ -1017,16 +1138,30 @@ def test_a_move_stays_inside_its_loop_and_checks_the_version(settings: Settings)
     put(w, card_row("c", "todo", LOOP))
     with pytest.raises(Conflict) as other:
         w.service.move(
-            HUMAN, BOARD_ID, LOOP, "c", CardMove(version=1, list_id="elsewhere", position=0)
+            HUMAN,
+            BOARD_ID,
+            loop_id=LOOP,
+            card_id="c",
+            payload=CardMove(version=1, list_id="elsewhere", position=0),
         )
     assert (other.value.code, other.value.details) == ("loop_mismatch", {"target_loop_id": OTHER})
     for list_id in ("shelf", "missing"):
         with pytest.raises(ValidationFailure):
             w.service.move(
-                HUMAN, BOARD_ID, LOOP, "c", CardMove(version=1, list_id=list_id, position=0)
+                HUMAN,
+                BOARD_ID,
+                loop_id=LOOP,
+                card_id="c",
+                payload=CardMove(version=1, list_id=list_id, position=0),
             )
     with pytest.raises(VersionConflict):
-        w.service.move(HUMAN, BOARD_ID, LOOP, "c", CardMove(version=5, list_id="doing", position=0))
+        w.service.move(
+            HUMAN,
+            BOARD_ID,
+            loop_id=LOOP,
+            card_id="c",
+            payload=CardMove(version=5, list_id="doing", position=0),
+        )
     assert w.card("c").list_id == "todo"
 
 
@@ -1034,18 +1169,18 @@ def test_archive_and_restore_are_idempotent_and_restore_appends(settings: Settin
     w = world(settings)
     put(w, card_row("c", "todo", LOOP, plan_item_id="item").__replace__(completed_at=CREATED))
     put(w, card_row("d", "todo", LOOP).__replace__(position=4096))
-    entry = w.service.archive(HUMAN, BOARD_ID, LOOP, "c")
+    entry = w.service.archive(HUMAN, BOARD_ID, loop_id=LOOP, card_id="c")
     assert (entry["archived_at"], entry["version"]) == (STAMP, 2)
-    w.service.archive(HUMAN, BOARD_ID, LOOP, "c")
+    w.service.archive(HUMAN, BOARD_ID, loop_id=LOOP, card_id="c")
     assert json.loads(w.state.activity[0].changes_json) == {
         "completed": True,
         "still_required": True,
     }
-    entry = w.service.restore(HUMAN, BOARD_ID, LOOP, "c")
+    entry = w.service.restore(HUMAN, BOARD_ID, loop_id=LOOP, card_id="c")
     assert (entry["archived_at"], entry["position"], entry["version"]) == (None, 5120, 3)
-    w.service.restore(HUMAN, BOARD_ID, LOOP, "c")
+    w.service.restore(HUMAN, BOARD_ID, loop_id=LOOP, card_id="c")
     assert w.actions() == [("card.archived", "c"), ("card.restored", "c")]
-    w.service.archive(HUMAN, BOARD_ID, LOOP, "d")
+    w.service.archive(HUMAN, BOARD_ID, loop_id=LOOP, card_id="d")
     assert json.loads(w.state.activity[-1].changes_json) == {
         "completed": False,
         "still_required": False,
@@ -1053,10 +1188,10 @@ def test_archive_and_restore_are_idempotent_and_restore_appends(settings: Settin
     w.state.loops[LOOP] = loop_row(LOOP, cancelled_at=STAMP)
     for change in (w.service.archive, w.service.restore):
         with pytest.raises(Conflict) as refused:
-            change(HUMAN, BOARD_ID, LOOP, "c")
+            change(HUMAN, BOARD_ID, loop_id=LOOP, card_id="c")
         assert refused.value.code == "loop_read_only"
     with pytest.raises(Forbidden):
-        w.service.archive(READER, BOARD_ID, LOOP, "c")
+        w.service.archive(READER, BOARD_ID, loop_id=LOOP, card_id="c")
 
 
 # --- a key reports before it takes another Ticket -------------------------------------------------
@@ -1085,7 +1220,7 @@ def taken(settings: Settings, by: ActorContext = KEY) -> World:
 def take(w: World, actor: ActorContext, card_id: str, list_id: str = "doing") -> CardEntry:
     """``actor`` moves the card to ``list_id`` at its current version."""
     move = CardMove(version=w.card(card_id).version, list_id=list_id, position=0)
-    return w.service.move(actor, BOARD_ID, LOOP, card_id, move)
+    return w.service.move(actor, BOARD_ID, loop_id=LOOP, card_id=card_id, payload=move)
 
 
 def test_a_key_is_refused_another_ticket_while_one_it_took_has_no_report(
@@ -1123,7 +1258,13 @@ def test_a_key_is_refused_another_ticket_while_one_it_took_has_no_report(
 def test_the_moves_own_checks_answer_before_the_report(settings: Settings) -> None:
     w = taken(settings)
     with pytest.raises(VersionConflict):
-        w.service.move(KEY, BOARD_ID, LOOP, "b", CardMove(version=5, list_id="doing", position=0))
+        w.service.move(
+            KEY,
+            BOARD_ID,
+            loop_id=LOOP,
+            card_id="b",
+            payload=CardMove(version=5, list_id="doing", position=0),
+        )
     with pytest.raises(Conflict) as other:
         take(w, KEY, "b", "elsewhere")
     assert other.value.code == "loop_mismatch"
@@ -1183,7 +1324,9 @@ def test_a_comment_a_wait_or_a_completion_since_the_move_lets_the_next_move_go(
             activity_row("w", "card.wait_set", "a", actor_id=KEY.actor_id, timestamp=STAMP)
         )
     else:
-        w.service.update(KEY, BOARD_ID, LOOP, "a", CardUpdate(version=2, completed=True))
+        w.service.update(
+            KEY, BOARD_ID, loop_id=LOOP, card_id="a", payload=CardUpdate(version=2, completed=True)
+        )
     take(w, KEY, "b")
     assert w.card("b").list_id == "doing"
     assert [entry["id"] for entry in w.service.unreported(BOARD_ID, KEY)] == ["b"]
@@ -1255,8 +1398,8 @@ def test_get_and_list_answer_when_a_key_took_a_ticket_with_one_read_per_listing(
 ) -> None:
     w = taken(settings)
     asked = record_unreported_reads(monkeypatch)
-    assert w.service.get(BOARD_ID, LOOP, "a")["unreported_since"] == STAMP
-    entries, _ = w.service.list(BOARD_ID, LOOP)
+    assert w.service.get(BOARD_ID, loop_id=LOOP, card_id="a")["unreported_since"] == STAMP
+    entries, _ = w.service.list(BOARD_ID, loop_id=LOOP, filters=CardFilters(), limit=50, offset=0)
     assert {entry["id"]: entry["unreported_since"] for entry in entries} == {
         "a": STAMP,
         "b": None,
@@ -1266,13 +1409,15 @@ def test_get_and_list_answer_when_a_key_took_a_ticket_with_one_read_per_listing(
     assert asked == [["a"], [entry["id"] for entry in entries]]
     # The key's comment is its report: the next read answers no mark.
     w.state.comments["m"] = comment_row("m", "a", actor_id=KEY.actor_id, created_at=STAMP)
-    assert w.service.get(BOARD_ID, LOOP, "a")["unreported_since"] is None
+    assert w.service.get(BOARD_ID, loop_id=LOOP, card_id="a")["unreported_since"] is None
 
 
 def test_a_keys_move_answers_the_mark_and_a_persons_move_does_not(settings: Settings) -> None:
     w = taken(settings, by=HUMAN)
-    assert w.service.get(BOARD_ID, LOOP, "a")["unreported_since"] is None
+    assert w.service.get(BOARD_ID, loop_id=LOOP, card_id="a")["unreported_since"] is None
     assert take(w, KEY, "b")["unreported_since"] == STAMP
     # The Ticket the key completes is no longer marked; a completion is a report.
-    done = w.service.update(KEY, BOARD_ID, LOOP, "b", CardUpdate(version=2, completed=True))
+    done = w.service.update(
+        KEY, BOARD_ID, loop_id=LOOP, card_id="b", payload=CardUpdate(version=2, completed=True)
+    )
     assert done["unreported_since"] is None

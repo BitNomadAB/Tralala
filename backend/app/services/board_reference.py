@@ -53,7 +53,7 @@ from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.board_reference import ReferenceStatus
 from ..repositories.registry import RegistryUnitOfWork
 from .activity import activity_entry
-from .lists import BoardChecks
+from .boards_status import BoardChecks
 
 REFERENCE_MAX_CHARACTERS = 20_000
 REFERENCE_TOO_LONG = "reference_too_long"
@@ -372,7 +372,7 @@ class BoardReferenceService:
                 },
             )
 
-    def approve(self, actor: ActorContext, board_id: str, revision_id: str) -> ReferenceMaterial:
+    def approve(self, actor: ActorContext, board_id: str, *, revision_id: str) -> ReferenceMaterial:
         """A person makes the open proposal ``revision_id`` the current material, while the text
         it was written over is still current (``409 reference_changed`` otherwise)."""
         actor.require_human(APPROVING)
@@ -396,7 +396,7 @@ class BoardReferenceService:
             self._log(repos, actor, "board.reference_approved", proposal, now)
             return self._material(board_id, repos)
 
-    def reject(self, actor: ActorContext, board_id: str, revision_id: str) -> ReferenceMaterial:
+    def reject(self, actor: ActorContext, board_id: str, *, revision_id: str) -> ReferenceMaterial:
         """A person turns the open proposal ``revision_id`` down; the current material stays."""
         actor.require_human(REJECTING)
         self.boards.ensure_active(board_id)

@@ -14,6 +14,7 @@ from pydantic import JsonValue
 
 from ..core.context import ActorContext
 from ..db.generated.board import ActivityLogRow
+from ..db.generated.registry import BoardsRow
 from ..repositories.activity import ActivityQuery
 from ..repositories.board import BoardUnitOfWork
 from .discussion_privacy import reads_every_thread
@@ -40,7 +41,7 @@ class ActivityEntry(TypedDict):
 class ActivityBoards(Protocol):
     """What the feed needs from BoardService: the board is registered, and its database."""
 
-    def require_row(self, board_id: str) -> object: ...
+    def require_row(self, board_id: str) -> BoardsRow: ...
 
     @property
     def boards(self) -> BoardUnitOfWork: ...

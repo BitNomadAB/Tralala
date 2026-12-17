@@ -30,6 +30,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import NamedTuple, Protocol, TypedDict, TypeGuard
 
+from ..core.config import Settings
 from ..db.generated.registry import AgentsRow
 from .discussion_answers import (
     ITEM_CHARS,
@@ -114,7 +115,7 @@ class AnswerCall(Protocol):
 
     def __call__(
         self,
-        settings: object,
+        settings: Settings,
         agent_row: AgentsRow,
         *,
         system_prompt: str,
@@ -229,7 +230,7 @@ class _Request(NamedTuple):
 
 
 def _calling(
-    call: AnswerCall, settings: object, row: AgentsRow, request: _Request
+    call: AnswerCall, settings: Settings, row: AgentsRow, request: _Request
 ) -> Completion:
     """One call; a stored key that cannot be used is that participant's failed call
     (``CREDENTIAL_UNUSABLE``), not a refusal that ends the round for everyone."""
@@ -284,7 +285,7 @@ def _repair_request(
 
 
 def ask_participant(
-    call: AnswerCall, settings: object, agent_row: AgentsRow, asking: Asking
+    call: AnswerCall, settings: Settings, agent_row: AgentsRow, asking: Asking
 ) -> Asked:
     """One participant's answer in its form, repaired once, else kept as prose. The first answer
     and the repair are judged alike, with the names ``asking`` says its sign may use."""

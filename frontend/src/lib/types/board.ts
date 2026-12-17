@@ -69,6 +69,15 @@ export interface AskableAgent {
   role_template_name: string | null;
 }
 
+/** What the boards are listed by; each one left out filters nothing. */
+export interface BoardListFilters {
+  q?: string | undefined;
+  status?: string | undefined;
+  sort?: string;
+  order?: string;
+  limit?: number;
+}
+
 export interface Label {
   id: string;
   name: string;
@@ -121,6 +130,19 @@ export interface RepositoryCheck {
   private: boolean | null;
   size_kb: number | null;
   checked_at: string;
+}
+
+/** What a board's history is searched by; each one left out filters nothing. */
+export interface HistoryFilters {
+  q?: string | undefined;
+  source_kind?: string | undefined;
+  qa_status?: string | undefined;
+}
+
+/** A page of a board's history search: the filters and where the page starts. */
+export interface HistoryQuery extends HistoryFilters {
+  limit?: number;
+  offset?: number;
 }
 
 export interface HistorySummary {

@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 
 from pydantic import JsonValue, ValidationError
 
+from ..core.config import Settings
 from ..core.errors import ValidationFailure
 from ..db.generated.registry import AgentsRow
 from ..repositories.board import BoardUnitOfWork
@@ -42,8 +43,21 @@ from .loop_generation_ask import (
     give_up,
     repair_round,
 )
-from .loop_generation_prompts import JsonObject, context_labels, parse_output, user_message
-from .loop_generation_runs import MIRROR_FIELDS, Outcome, write_input
+from .loop_generation_prompts import (
+    DEFAULT_CONTEXT_CHARS,
+    JsonObject,
+    context_labels,
+    parse_output,
+    user_message,
+)
+from .loop_generation_runs import (
+    MIRROR_FIELDS,
+    Cancelled,
+    Failed,
+    Outcome,
+    Produced,
+    write_input,
+)
 from .loop_generation_trace import (
     RunTrace,
     clip,
@@ -102,6 +116,13 @@ class ReadingLimits:
     tool_steps: int
     tool_result_chars: int
     time_budget_seconds: int = DEFAULT_TIME_BUDGET_SECONDS
+
+
+DEFAULT_READING_LIMITS = ReadingLimits(
+    context_chars=DEFAULT_CONTEXT_CHARS,
+    tool_steps=DEFAULT_TOOL_STEPS,
+    tool_result_chars=DEFAULT_TOOL_RESULT_CHARS,
+)
 
 
 def workspace_tools() -> list[ToolDefinition]:
@@ -188,11 +209,11 @@ def open_workspace(
 
 def attach_workspace(
     board_id: str,
+    *,
     loop_id: str,
     run_id: str,
     captured: JsonObject,
     entries: list[JsonValue],
-    *,
     store: BoardUnitOfWork,
 ) -> JsonObject:
     """The captured context with the repositories as the model reads them, written to the run:
@@ -209,7 +230,9 @@ def attach_workspace(
         "source_revisions": sources,
         "repository_reading": "tools",
     }
-    write_input(board_id, loop_id, run_id, captured, sources, store=store)
+    write_input(
+        board_id, loop_id=loop_id, run_id=run_id, captured=captured, sources=sources, store=store
+    )
     return captured
 
 
@@ -240,7 +263,7 @@ def read_and_answer(
     *,
     system_prompt: str,
     call_completion: CompletionCall,
-    settings: object,
+    settings: Settings,
     limits: ReadingLimits,
     trace: RunTrace,
     ids: RunIds | None = None,
@@ -283,7 +306,7 @@ class _Reading:
     workspace: RepositoryWorkspace
     system_prompt: str
     call_completion: CompletionCall
-    settings: object
+    settings: Settings
     limits: ReadingLimits
     trace: RunTrace
     messages: list[ChatMessage]
@@ -328,7 +351,7 @@ class _Reading:
                 stopped = self._check(completion["text"])
             if stopped is not None:
                 return stopped
-        return Outcome(cancelled=True)
+        return Cancelled()
 
     def _count(self, completion: Completion) -> None:
         add_usage(self.usage, completion)
@@ -336,19 +359,19 @@ class _Reading:
         if isinstance(model, str):
             self.model = model
 
-    def _failed(self, completion: Completion) -> Outcome:
+    def _failed(self, completion: Completion) -> Failed:
         error = completion["error"] or ""
         if error.startswith(TOOLS_REFUSED) and self.calls_made == 0:
             # The connection test found tool calling, and the provider refuses it now (a model
             # swapped behind the endpoint): the run reads a fixed snapshot instead.
-            return Outcome(error_code=TOOLS_REFUSED_CODE, error_message=error, retryable=True)
+            return Failed(error_code=TOOLS_REFUSED_CODE, error_message=error, retryable=True)
         note(self.trace, "writing", f"The provider call failed: {clip(error, 300)}", "error")
         return call_failed(completion)
 
     def _answer_calls(self, text: str, calls: Sequence[ToolCall]) -> Outcome | None:
         self.messages.append(assistant_message(text, calls))
         if text.strip() and not self.trace.add("repository", "note", text):
-            return Outcome(cancelled=True)
+            return Cancelled()
         for call in calls:
             if self.final or self.calls_made >= self.limits.tool_steps:
                 self.messages.append(tool_message(call, NO_MORE_CALLS))
@@ -365,14 +388,14 @@ class _Reading:
                 answer=answer.trace(),
             )
             if not recorded:
-                return Outcome(cancelled=True)
+                return Cancelled()
         if self.final:
             self.insisted += 1
             if self.insisted < 2:
                 return None
             message = "The model kept calling tools after this run's tool calls were used up"
             note(self.trace, "writing", message, "error")
-            return Outcome(error_code="invalid_output", error_message=message, retryable=True)
+            return Failed(error_code="invalid_output", error_message=message, retryable=True)
         if self.calls_made >= self.limits.tool_steps:
             self.final = True
             steps = self.limits.tool_steps
@@ -429,7 +452,7 @@ class _Reading:
             self.messages.append({"role": "user", "content": repair["content"]})
             return None
         self.trace.add("checking", "step", "The answer follows the schema and the rules")
-        return Outcome(payload=payload, usage=dict(self.usage) or None, model=self.model)
+        return Produced(payload=payload, usage=dict(self.usage) or None, model=self.model)
 
     def _fit(self) -> None:
         count = set_aside_oldest(self.messages, self.system_prompt, self.limits.context_chars)

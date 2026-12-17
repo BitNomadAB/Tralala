@@ -7,7 +7,7 @@ import { useFieldErrors } from "@/components/ui/useFieldErrors";
 import { useToast } from "@/components/ui/useToast";
 import { useAuth } from "@/features/auth/useAuth";
 import { api, ApiError } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
 import {
   confirmationProblem,
   MIN_PASSWORD_LENGTH,
@@ -53,7 +53,7 @@ export function SecurityCard() {
       if (fields.report(refusalProblems(error))) return;
       toast.push({
         title: "Could not change the password",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

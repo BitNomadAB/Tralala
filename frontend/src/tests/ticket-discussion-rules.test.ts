@@ -98,10 +98,10 @@ describe("a row of the Ticket's Discussions tab", () => {
   });
 
   it("leads to the Ticket's dialog over the Kanban, or to the discussion's page", () => {
-    expect(ticketDiscussionPath("modal", "b 1", "l1", "c1", "d1")).toBe(
-      "/boards/b%201/loops/l1?card=c1&discussion=d1",
-    );
-    expect(ticketDiscussionPath("page", "b1", "l1", "c1", "d1")).toBe(
+    expect(
+      ticketDiscussionPath("modal", { boardId: "b 1", loopId: "l1", cardId: "c1" }, "d1"),
+    ).toBe("/boards/b%201/loops/l1?card=c1&discussion=d1");
+    expect(ticketDiscussionPath("page", { boardId: "b1", loopId: "l1", cardId: "c1" }, "d1")).toBe(
       "/boards/b1/loops/l1/tickets/c1/discussions/d1",
     );
   });

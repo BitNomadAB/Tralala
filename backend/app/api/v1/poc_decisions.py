@@ -38,7 +38,7 @@ def list_poc_decisions(
 ) -> dict[str, object]:
     """The Loop's records in review order, with the counts over all of them."""
     found = ctx.services.poc_decisions.list(
-        ctx.actor, board_id, loop_id, card_id=card_id or None, status=status
+        ctx.actor, board_id, loop_id=loop_id, card_id=card_id or None, status=status
     )
     return ok(request, found)
 
@@ -53,7 +53,9 @@ def record_poc_decision(
 ) -> dict[str, object]:
     """Record a POC decision or something missing (422 poc_decision_invalid); the same open
     record again answers the first one with deduplicated true."""
-    recorded = ctx.services.poc_decisions.record(ctx.actor, board_id, loop_id, payload)
+    recorded = ctx.services.poc_decisions.record(
+        ctx.actor, board_id, loop_id=loop_id, payload=payload
+    )
     return ok(request, recorded)
 
 
@@ -69,7 +71,7 @@ def answer_all_poc_decisions(
     an unauthorized key)."""
     body = payload or PocDecisionBulkAnswerRequest()
     result = ctx.services.poc_decisions.answer_all_open(
-        ctx.actor, board_id, loop_id, include_missing=body.include_missing
+        ctx.actor, board_id, loop_id=loop_id, include_missing=body.include_missing
     )
     return ok(request, result)
 
@@ -86,7 +88,7 @@ def answer_poc_decision(
     """A person's OK or feedback (403 human_action_required for a key, 409
     poc_decision_answered once it was answered with feedback)."""
     answered = ctx.services.poc_decisions.answer(
-        ctx.actor, board_id, loop_id, decision_id, payload
+        ctx.actor, board_id, loop_id=loop_id, decision_id=decision_id, payload=payload
     )
     return ok(request, answered)
 
@@ -99,7 +101,7 @@ def read_stops(
     request: Request,
 ) -> dict[str, object]:
     """The Loop's stop list; is_default while no person has written one."""
-    return ok(request, ctx.services.loop_stops.read(ctx.actor, board_id, loop_id))
+    return ok(request, ctx.services.loop_stops.read(ctx.actor, board_id, loop_id=loop_id))
 
 
 @router.put(STOPS, response_model=Envelope[StopListOut])
@@ -111,5 +113,5 @@ def write_stops(
     request: Request,
 ) -> dict[str, object]:
     """A person's stop list (403 human_action_required for a key, 422 stops_invalid)."""
-    stops = ctx.services.loop_stops.write(ctx.actor, board_id, loop_id, payload.stops)
+    stops = ctx.services.loop_stops.write(ctx.actor, board_id, loop_id=loop_id, lines=payload.stops)
     return ok(request, stops)

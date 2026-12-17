@@ -14,6 +14,7 @@ from typing import TypeIs
 import pytest
 
 from app.core.build import BUILD_UNKNOWN
+from app.core.config import Settings as AppSettings
 from app.core.context import ActorContext
 from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailure
 from app.db.generated.board import DiscussionParticipantsRow, DiscussionRunsRow
@@ -61,6 +62,7 @@ from tests.unit.fakes.board import (
 )
 from tests.unit.fakes.registry import RegistryState, agent_row, board_row, registry_unit_of_work
 from tests.unit.log_lines import events
+from tests.unit.unit_settings import UNIT_SETTINGS
 
 NOW = "2026-11-03T10:00:00Z"
 STAMP = "2334d0f1a2b3 2026-12-03"
@@ -116,7 +118,7 @@ class ScriptedAgents:
 
     def __call__(
         self,
-        settings: object,
+        settings: AppSettings,
         agent_row: AgentsRow,
         *,
         system_prompt: str,
@@ -260,7 +262,7 @@ class SlowAgents(ScriptedAgents):
 
     def __call__(
         self,
-        settings: object,
+        settings: AppSettings,
         agent_row: AgentsRow,
         *,
         system_prompt: str,
@@ -323,7 +325,7 @@ def discussion_services(
     composition root builds them: one reading of the boards for both services, the run service
     first, and the discussion service with its rounds, events and overview."""
     engine = Orchestrator(
-        object(),
+        UNIT_SETTINGS,
         store,
         registry_store,
         call_completion=agents,
@@ -366,7 +368,7 @@ def round_of(w: World, run_id: str = "run-1", round_number: int = 1) -> RoundOut
     if run_id not in w.state.runs:
         w.state.runs[run_id] = run_row(run_id)
     return w.engine.run_round(
-        BOARD_ID, THREAD, run_id=run_id, round_number=round_number, token_budget=None
+        BOARD_ID, discussion_id=THREAD, run_id=run_id, round_number=round_number, token_budget=None
     )
 
 
@@ -476,7 +478,7 @@ def test_one_participant_that_cannot_answer_leaves_the_others_answers_and_fails_
         "alpha": [answer("Yes.")],
         "beta": [fails("HTTP 503: down at 10.0.0.9")],
     }
-    w.runs.start(ADA, BOARD_ID, THREAD, rounds=2, background=False)
+    w.runs.start(ADA, BOARD_ID, discussion_id=THREAD, rounds=2, background=False)
     alpha, beta = w.state.discussion_messages
     assert (alpha.content, alpha.status, json.loads(alpha.answer_json)["position"]) == (
         "Yes.",
@@ -517,7 +519,7 @@ def test_a_role_whose_stored_key_cannot_be_used_says_so_and_the_round_goes_on() 
     w = world("alpha", "beta", "gamma")
     w.agents.unusable_keys = {"beta"}
     w.agents.scripts = {"alpha": [answer("Yes.")], "gamma": [answer("Yes too.")]}
-    w.runs.start(ADA, BOARD_ID, THREAD, rounds=1, background=False)
+    w.runs.start(ADA, BOARD_ID, discussion_id=THREAD, rounds=1, background=False)
     assert w.agents.calls == ["alpha", "beta", "gamma"]
     assert [(m.author_actor_id, m.status, m.content) for m in w.state.discussion_messages] == [
         ("alpha", "posted", "Yes."),
@@ -545,7 +547,7 @@ def test_the_providers_words_go_to_the_log_and_every_reader_gets_the_kind_of_fai
         "beta": [fails("HTTP 401: invalid key sk-live-1234 for account acme at 10.0.0.9")],
     }
     with caplog.at_level(logging.WARNING, logger="tralala"):
-        summary = w.runs.start(ADA, BOARD_ID, THREAD, rounds=1, background=False)
+        summary = w.runs.start(ADA, BOARD_ID, discussion_id=THREAD, rounds=1, background=False)
     assert summary["failures"] == [{"agent": "Beta", "error": "error_status"}]
     [failed] = [e for e in w.state.discussion_events if e.type == AGENT_FAILED]
     assert json.loads(failed.payload_json)["error"] == "error_status"
@@ -604,7 +606,9 @@ def test_a_roundtable_cannot_agree_in_its_opening_round() -> None:
 
 def test_a_key_s_comment_is_no_earlier_answer_for_a_roundtable() -> None:
     w = world("alpha", "beta", mode="roundtable")
-    w.discussions.add_message(BOT, BOARD_ID, THREAD, DiscussionMessageCreate(content="Go on."))
+    w.discussions.add_message(
+        BOT, BOARD_ID, discussion_id=THREAD, payload=DiscussionMessageCreate(content="Go on.")
+    )
     with w.store.reader(BOARD_ID) as repos:
         assert repos.messages.agent_answers(THREAD) == 0
     w.agents.scripts = {"alpha": [answer("Yes.")], "beta": [answer("Yes too.")]}
@@ -627,7 +631,7 @@ def test_a_round_asks_no_participant_once_the_time_budget_is_spent() -> None:
     slow.scripts = {"alpha": [answer("Yes.")], "beta": [answer("Yes.")], "gamma": [answer("Yes.")]}
     w.state.runs["run-1"] = run_row().__replace__(time_budget_seconds=60)
     outcome = w.engine.run_round(
-        BOARD_ID, THREAD, run_id="run-1", round_number=1, token_budget=None
+        BOARD_ID, discussion_id=THREAD, run_id="run-1", round_number=1, token_budget=None
     )
     assert slow.calls == ["alpha"]
     assert (outcome["answers"], outcome["time_hit"], outcome["unanimous"]) == (1, True, False)
@@ -639,7 +643,7 @@ def test_the_time_a_run_spent_in_earlier_rounds_counts_before_each_participant()
     slow.scripts = {"alpha": [answer("Yes.")], "beta": [answer("Yes.")]}
     w.state.runs["run-1"] = run_row().__replace__(time_budget_seconds=60, elapsed_ms=50_000)
     outcome = w.engine.run_round(
-        BOARD_ID, THREAD, run_id="run-1", round_number=2, token_budget=None
+        BOARD_ID, discussion_id=THREAD, run_id="run-1", round_number=2, token_budget=None
     )
     assert slow.calls == ["alpha"]
     assert outcome["time_hit"] is True
@@ -649,7 +653,9 @@ def test_a_run_whose_first_round_spends_the_time_budget_ends_on_it() -> None:
     slow = SlowAgents(seconds=100.0)
     w = world("alpha", "beta", agents=slow, monotonic=slow.monotonic)
     slow.scripts = {"alpha": [answer("Yes.")], "beta": [answer("Yes.")]}
-    w.runs.start(ADA, BOARD_ID, THREAD, rounds=3, time_budget_seconds=60, background=False)
+    w.runs.start(
+        ADA, BOARD_ID, discussion_id=THREAD, rounds=3, time_budget_seconds=60, background=False
+    )
     assert slow.calls == ["alpha"]
     (run,) = w.state.runs.values()
     assert (run.status, run.stop_reason, run.rounds_completed) == (
@@ -665,7 +671,7 @@ def test_a_round_within_its_time_budget_asks_everyone() -> None:
     slow.scripts = {"alpha": [answer("Yes.")], "beta": [answer("Yes.")]}
     w.state.runs["run-1"] = run_row().__replace__(time_budget_seconds=60)
     outcome = w.engine.run_round(
-        BOARD_ID, THREAD, run_id="run-1", round_number=1, token_budget=None
+        BOARD_ID, discussion_id=THREAD, run_id="run-1", round_number=1, token_budget=None
     )
     assert slow.calls == ["alpha", "beta"]
     assert outcome["time_hit"] is False
@@ -674,7 +680,9 @@ def test_a_round_within_its_time_budget_asks_everyone() -> None:
 def test_an_unknown_thread_or_run_is_not_found() -> None:
     w = world("alpha")
     with pytest.raises(NotFound):
-        w.engine.run_round(BOARD_ID, "missing", run_id="run-1", round_number=1, token_budget=None)
+        w.engine.run_round(
+            BOARD_ID, discussion_id="missing", run_id="run-1", round_number=1, token_budget=None
+        )
 
 
 # --- run control ---------------------------------------------------------------------------------
@@ -733,7 +741,7 @@ def test_classify_names_why_a_round_ends_the_run() -> None:
 def test_a_single_round_runs_inline_and_finishes_the_run() -> None:
     w = world("alpha")
     w.agents.scripts = {"alpha": [answer("Fine.", "no")]}
-    summary = w.runs.start(ADA, BOARD_ID, THREAD, rounds=1, background=False)
+    summary = w.runs.start(ADA, BOARD_ID, discussion_id=THREAD, rounds=1, background=False)
     assert summary["run_status"] == "completed"
     assert summary["rounds_completed"] == 1
     (run,) = w.state.runs.values()
@@ -750,7 +758,7 @@ def test_a_person_s_ask_defers_its_single_round_so_the_view_opens_at_once() -> N
     assert DiscussionRunStart(background=True).background is True
     w = world("alpha")
     w.agents.scripts = {"alpha": [answer("Fine.", "no")]}
-    summary = w.runs.start(ADA, BOARD_ID, THREAD, rounds=1, background=True)
+    summary = w.runs.start(ADA, BOARD_ID, discussion_id=THREAD, rounds=1, background=True)
     # The deferred path: the answer says pending; the executor (synchronous in this world) then
     # runs the one round exactly as the inline path would.
     assert summary["pending"] is True
@@ -762,7 +770,7 @@ def test_a_person_s_ask_defers_its_single_round_so_the_view_opens_at_once() -> N
 def test_consensus_ends_the_run_and_proposes_it_on_the_thread() -> None:
     w = world("alpha")
     w.agents.scripts = {"alpha": [answer("Yes.")]}
-    w.runs.start(ADA, BOARD_ID, THREAD, rounds=1, background=False)
+    w.runs.start(ADA, BOARD_ID, discussion_id=THREAD, rounds=1, background=False)
     assert w.state.discussions[THREAD].status == "consensus_proposed"
     assert [o.summary for o in w.state.outcomes] == ["Every participant supports going ahead."]
     assert json.loads(w.state.outcomes[0].payload_json)["synthesis"]["suggestion"] == {
@@ -774,29 +782,29 @@ def test_consensus_ends_the_run_and_proposes_it_on_the_thread() -> None:
 def test_a_run_needs_participants_an_open_thread_and_no_other_active_run() -> None:
     w = world()
     with pytest.raises(ValidationFailure):
-        w.runs.start(ADA, BOARD_ID, THREAD, background=False)
+        w.runs.start(ADA, BOARD_ID, discussion_id=THREAD, background=False)
     w = world("alpha")
     w.state.runs["run-0"] = run_row("run-0", status="paused")
     with pytest.raises(Conflict) as active:
-        w.runs.start(ADA, BOARD_ID, THREAD, background=False)
+        w.runs.start(ADA, BOARD_ID, discussion_id=THREAD, background=False)
     assert active.value.details == {"run_id": "run-0", "status": "paused"}
     w.state.discussions[THREAD] = w.state.discussions[THREAD].__replace__(status="approved")
     with pytest.raises(Conflict):
-        w.runs.start(ADA, BOARD_ID, THREAD, background=False)
+        w.runs.start(ADA, BOARD_ID, discussion_id=THREAD, background=False)
 
 
 def test_pause_resume_and_stop_only_apply_in_their_states() -> None:
     w = world("alpha")
     w.state.runs["run-1"] = run_row(status="paused")
     with pytest.raises(Conflict):
-        w.runs.pause(ADA, BOARD_ID, THREAD, "run-1")
-    w.runs.stop(ADA, BOARD_ID, THREAD, "run-1")
+        w.runs.pause(ADA, BOARD_ID, discussion_id=THREAD, run_id="run-1")
+    w.runs.stop(ADA, BOARD_ID, discussion_id=THREAD, run_id="run-1")
     assert w.state.runs["run-1"].status == "stopped"
     assert w.state.discussions[THREAD].run_state == "stopped"
     with pytest.raises(Conflict):
-        w.runs.stop(ADA, BOARD_ID, THREAD, "run-1")
+        w.runs.stop(ADA, BOARD_ID, discussion_id=THREAD, run_id="run-1")
     with pytest.raises(NotFound):
-        w.runs.get(BOARD_ID, "other-thread", "run-1", reader=ADA)
+        w.runs.get(BOARD_ID, discussion_id="other-thread", run_id="run-1", reader=ADA)
 
 
 def test_recover_fails_interrupted_runs_and_settles_their_threads() -> None:
@@ -841,11 +849,17 @@ def test_a_message_reopens_an_open_thread_and_checks_its_parent() -> None:
     w = world("alpha")
     with pytest.raises(ValidationFailure):
         w.discussions.add_message(
-            ADA, BOARD_ID, THREAD, DiscussionMessageCreate(content="x", parent_message_id="nope")
+            ADA,
+            BOARD_ID,
+            discussion_id=THREAD,
+            payload=DiscussionMessageCreate(content="x", parent_message_id="nope"),
         )
     w.agents.scripts = {"alpha": [answer("Reply.")]}
     detail = w.discussions.add_message(
-        BOT, BOARD_ID, THREAD, DiscussionMessageCreate(content="@agents please")
+        BOT,
+        BOARD_ID,
+        discussion_id=THREAD,
+        payload=DiscussionMessageCreate(content="@agents please"),
     )
     assert w.state.discussions[THREAD].status == "discussing"
     # Only a person's message starts a run on its own.
@@ -856,14 +870,14 @@ def test_a_message_reopens_an_open_thread_and_checks_its_parent() -> None:
 def test_review_is_a_human_decision_with_a_reason_for_a_veto() -> None:
     w = world("alpha")
     with pytest.raises(Forbidden):
-        w.discussions.review(BOT, BOARD_ID, THREAD, decision="approve")
+        w.discussions.review(BOT, BOARD_ID, discussion_id=THREAD, decision="approve")
     with pytest.raises(ValidationFailure):
-        w.discussions.review(ADA, BOARD_ID, THREAD, decision="veto")
+        w.discussions.review(ADA, BOARD_ID, discussion_id=THREAD, decision="veto")
     with pytest.raises(Conflict):
-        w.discussions.review(ADA, BOARD_ID, THREAD, decision="approve")
+        w.discussions.review(ADA, BOARD_ID, discussion_id=THREAD, decision="approve")
     ready = w.state.discussions[THREAD].__replace__(status="consensus_proposed")
     w.state.discussions[THREAD] = ready
-    w.discussions.review(ADA, BOARD_ID, THREAD, decision="approve")
+    w.discussions.review(ADA, BOARD_ID, discussion_id=THREAD, decision="approve")
     assert w.state.discussions[THREAD].status == "approved"
     assert w.state.outcomes[-1].summary == "approve by Ada"
 
@@ -882,7 +896,7 @@ def test_a_review_records_its_events_for_the_thread() -> None:
     w.state.discussions[THREAD] = w.state.discussions[THREAD].__replace__(
         status="consensus_proposed"
     )
-    w.discussions.review(ADA, BOARD_ID, THREAD, decision="approve")
+    w.discussions.review(ADA, BOARD_ID, discussion_id=THREAD, decision="approve")
     assert [event.type for event in w.state.discussion_events] == [
         HUMAN_REVIEW_COMPLETED,
         STATUS_CHANGED,
@@ -976,7 +990,7 @@ def test_a_name_the_installation_or_the_thread_holds_passes_the_sign_and_its_rep
 def test_a_role_s_reasoning_names_nothing_but_a_key_s_message_does() -> None:
     w = world("alpha", "beta")
     key_says = DiscussionMessageCreate(content="See MatchMap.")
-    w.discussions.add_message(BOT, BOARD_ID, THREAD, key_says)
+    w.discussions.add_message(BOT, BOARD_ID, discussion_id=THREAD, payload=key_says)
     w.agents.scripts = {
         "alpha": [answer("It is loopQuestions in the code.", recommendation="Ship it.")],
         "beta": [
@@ -1032,13 +1046,13 @@ def test_each_round_stores_its_synthesis_and_the_thread_answers_the_newest() -> 
         "alpha": [answer("Go."), answer("Go again.")],
         "beta": [answer("Stop.", "no"), answer("Unsure.", "unclear")],
     }
-    w.runs.start(ADA, BOARD_ID, THREAD, rounds=2, background=False)
+    w.runs.start(ADA, BOARD_ID, discussion_id=THREAD, rounds=2, background=False)
     first, second = w.state.rounds
     assert json.loads(first.synthesis_json)["suggestion"]["reason"] == (
         "The participants differ: 1 for going ahead and 1 against."
     )
     assert json.loads(second.synthesis_json)["thread_round"] == 2
-    detail = w.discussions.get(BOARD_ID, THREAD, reader=ADA)
+    detail = w.discussions.get(BOARD_ID, discussion_id=THREAD, reader=ADA)
     synthesis = detail.get("synthesis")
     assert isinstance(synthesis, dict)
     assert synthesis["round_id"] == second.id
@@ -1058,8 +1072,10 @@ def test_each_round_stores_its_synthesis_and_the_thread_answers_the_newest() -> 
 
 def test_a_persons_message_has_no_answer_and_a_thread_without_rounds_no_synthesis() -> None:
     w = world("alpha")
-    w.discussions.add_message(BOT, BOARD_ID, THREAD, DiscussionMessageCreate(content="Note."))
-    detail = w.discussions.get(BOARD_ID, THREAD, reader=ADA)
+    w.discussions.add_message(
+        BOT, BOARD_ID, discussion_id=THREAD, payload=DiscussionMessageCreate(content="Note.")
+    )
+    detail = w.discussions.get(BOARD_ID, discussion_id=THREAD, reader=ADA)
     assert "synthesis" in detail
     assert detail["synthesis"] is None
     assert detail.get("positions") == []

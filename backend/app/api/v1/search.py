@@ -33,7 +33,7 @@ def search_board(
     ctx.actor.require("cards:read")
     result = ctx.services.search.board(
         board_id,
-        loop_id,
+        loop_id=loop_id,
         q=q,
         priority=priority,
         label=label,

@@ -3,6 +3,7 @@ import { useEffect, useRef, type ReactElement, type ReactNode, type RefObject } 
 import { Link } from "react-router-dom";
 import type { Card } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import type { ViewHost } from "@/lib/viewHost";
 import { TicketKey } from "./TicketKey";
 import { useTitleEdit } from "./useTitleEdit";
 
@@ -30,7 +31,7 @@ export function TicketHead({
   onCopyKey,
   pageHref,
   onClose,
-  page = false,
+  host,
   actions,
 }: {
   card: Card;
@@ -46,7 +47,7 @@ export function TicketHead({
   /** The Ticket's own page, linked from the dialog's head. */
   pageHref?: string | undefined;
   onClose?: (() => void) | undefined;
-  page?: boolean | undefined;
+  host: ViewHost;
   actions: ReactNode;
 }) {
   const title = useTitleEdit({ title: card.title, onSave: onSaveTitle });
@@ -64,7 +65,7 @@ export function TicketHead({
     <div
       className={cn(
         "border-b border-[var(--border-soft)] bg-[var(--background)] px-4 sm:px-7",
-        page ? "pt-6" : "pt-[18px]",
+        host === "page" ? "pt-6" : "pt-[18px]",
       )}
     >
       <div className="flex flex-wrap items-center gap-2.5 text-[13px]">

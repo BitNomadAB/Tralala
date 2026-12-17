@@ -5,7 +5,7 @@ import { http } from "msw";
 import { describe, expect, it } from "vitest";
 import { completeBlocked, doneAwaiting, stateReason } from "@/features/cards/ticketRules";
 import { TicketCard } from "@/features/loops/TicketCard";
-import type { Card, LoopReadiness } from "@/lib/types";
+import type { Card, CardDetail, LoopReadiness } from "@/lib/types";
 import { ticketCard } from "./msw/cards";
 import { apiPath, ok } from "./msw/envelope";
 import { LOOP_PATH, NOW } from "./msw/loops";
@@ -24,7 +24,7 @@ const TASK = ticketCard({
 });
 
 /** A Ticket held up only by that task: it may be worked and completed. */
-function held(extra: Partial<Card> = {}): Card {
+function held(extra: Partial<Card> = {}): CardDetail {
   return ticketCard({
     list_id: "list-2",
     ready: false,

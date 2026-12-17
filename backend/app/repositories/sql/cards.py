@@ -13,6 +13,7 @@ from ...db.generated.board import CARDS_COLUMNS, CardsRow, LabelsRow, LoopPlanIt
 from ..cards import (
     CARD_EDITABLE,
     CARD_SORTS,
+    AssignedTo,
     BoardTicket,
     CardChanges,
     CardCounts,
@@ -247,11 +248,14 @@ def _query_filters(query: CardQuery) -> tuple[list[str], dict[str, str]]:
         parameters["now"] = query.overdue_at
     if query.completed is not None:
         filters.append("completed" if query.completed else "open")
-    if query.unassigned:
-        filters.append("unassigned")
-    elif query.assignee:
-        filters.append("assignee")
-        parameters["assignee"] = query.assignee
+    match query.assignee:
+        case "unassigned":
+            filters.append("unassigned")
+        case AssignedTo(actor_id=actor_id):
+            filters.append("assignee")
+            parameters["assignee"] = actor_id
+        case None:
+            pass
     return filters, parameters
 
 

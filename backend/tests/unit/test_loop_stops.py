@@ -149,21 +149,21 @@ def test_a_stop_is_found_by_its_text_or_its_number() -> None:
 
 def test_a_loop_without_a_list_reads_the_default(settings: Settings) -> None:
     world = stop_world(settings)
-    assert world.stops.read(KEY, BOARD_ID, LOOP) == {
+    assert world.stops.read(KEY, BOARD_ID, loop_id=LOOP) == {
         "stops": list(DEFAULT_STOPS),
         "is_default": True,
     }
     with pytest.raises(Forbidden):
-        world.stops.read(KEY.__replace__(scopes=frozenset()), BOARD_ID, LOOP)
+        world.stops.read(KEY.__replace__(scopes=frozenset()), BOARD_ID, loop_id=LOOP)
 
 
 def test_a_person_writes_the_list_and_the_log_says_what_it_was(settings: Settings) -> None:
     world = stop_world(settings)
-    written = world.stops.write(ADA, BOARD_ID, LOOP, ["  Money ", "Deleting data"])
+    written = world.stops.write(ADA, BOARD_ID, loop_id=LOOP, lines=["  Money ", "Deleting data"])
     assert written == {"stops": ["Money", "Deleting data"], "is_default": False}
     assert world.state.loops[LOOP].stops_json == '["Money", "Deleting data"]'
     assert world.state.loops[LOOP].version == 1
-    assert world.stops.read(KEY, BOARD_ID, LOOP) == written
+    assert world.stops.read(KEY, BOARD_ID, loop_id=LOOP) == written
     (entry,) = world.state.activity
     assert (entry.action, entry.entity_type, entry.entity_id) == (
         "loop.stops_changed",
@@ -176,13 +176,15 @@ def test_a_person_writes_the_list_and_the_log_says_what_it_was(settings: Setting
         "was_default": True,
     }
     # The same list again changes nothing.
-    world.stops.write(ADA, BOARD_ID, LOOP, ["Money", "Deleting data"])
+    world.stops.write(ADA, BOARD_ID, loop_id=LOOP, lines=["Money", "Deleting data"])
     assert len(world.state.activity) == 1
 
 
 def test_an_empty_list_is_stored_as_a_choice_of_its_own(settings: Settings) -> None:
     world = stop_world(settings)
-    assert world.stops.write(ADA, BOARD_ID, LOOP, []) == {"stops": [], "is_default": False}
+    assert world.stops.write(ADA, BOARD_ID, loop_id=LOOP, lines=[]) == {
+        "stops": [], "is_default": False
+    }
     assert world.state.loops[LOOP].stops_json == "[]"
 
 
@@ -193,9 +195,9 @@ def test_a_person_writes_the_list_at_every_stage_and_a_key_never_does(
     world = stop_world(settings, loop_row(LOOP, stage=stage))
     for actor in (KEY, EDITOR):
         with pytest.raises(Forbidden) as refused:
-            world.stops.write(actor, BOARD_ID, LOOP, ["Money"])
+            world.stops.write(actor, BOARD_ID, loop_id=LOOP, lines=["Money"])
         assert refused.value.code == "human_action_required"
-    assert world.stops.write(ADA, BOARD_ID, LOOP, ["Money"])["stops"] == ["Money"]
+    assert world.stops.write(ADA, BOARD_ID, loop_id=LOOP, lines=["Money"])["stops"] == ["Money"]
 
 
 def test_writing_the_list_needs_loops_write_a_writable_loop_and_valid_lines(
@@ -203,13 +205,15 @@ def test_writing_the_list_needs_loops_write_a_writable_loop_and_valid_lines(
 ) -> None:
     world = stop_world(settings)
     with pytest.raises(Forbidden):
-        world.stops.write(ADA.__replace__(scopes=frozenset({"loops:read"})), BOARD_ID, LOOP, [])
+        world.stops.write(
+            ADA.__replace__(scopes=frozenset({"loops:read"})), BOARD_ID, loop_id=LOOP, lines=[]
+        )
     with pytest.raises(ValidationFailure) as invalid:
-        world.stops.write(ADA, BOARD_ID, LOOP, ["Money", "money"])
+        world.stops.write(ADA, BOARD_ID, loop_id=LOOP, lines=["Money", "money"])
     assert invalid.value.code == "stops_invalid"
     closed = stop_world(settings, loop_row(LOOP, stage="completed", completed_at=STAMP))
     with pytest.raises(Conflict) as read_only:
-        closed.stops.write(ADA, BOARD_ID, LOOP, ["Money"])
+        closed.stops.write(ADA, BOARD_ID, loop_id=LOOP, lines=["Money"])
     assert read_only.value.code == "loop_read_only"
     assert world.state.loops[LOOP].stops_json is None
 
@@ -227,7 +231,9 @@ def test_the_update_schema_bounds_what_a_request_carries() -> None:
 
 def test_a_wait_names_its_stop_by_text_or_number_and_stores_the_line(settings: Settings) -> None:
     world = stop_world(settings)
-    entry = world.work.set_wait(KEY, BOARD_ID, LOOP, CARD, wait(stop=" money "))
+    entry = world.work.set_wait(
+        KEY, BOARD_ID, loop_id=LOOP, card_id=CARD, payload=wait(stop=" money ")
+    )
     assert (entry["waiting_for"], entry["waiting_stop"]) == ("decision", "Money")
     (logged,) = world.state.activity
     assert logged.action == "card.wait_set"
@@ -238,32 +244,34 @@ def test_a_wait_names_its_stop_by_text_or_number_and_stores_the_line(settings: S
         "Ship it?",
     )
     other = stop_world(settings)
-    other.stops.write(ADA, BOARD_ID, LOOP, STOPS)
-    numbered = other.work.set_wait(KEY, BOARD_ID, LOOP, CARD, wait(stop="2"))
+    other.stops.write(ADA, BOARD_ID, loop_id=LOOP, lines=STOPS)
+    numbered = other.work.set_wait(
+        KEY, BOARD_ID, loop_id=LOOP, card_id=CARD, payload=wait(stop="2")
+    )
     assert numbered["waiting_stop"] == "Deleting data"
 
 
 def test_a_wait_naming_something_not_on_the_list_is_not_a_stop(settings: Settings) -> None:
     world = stop_world(settings)
-    world.stops.write(ADA, BOARD_ID, LOOP, STOPS)
+    world.stops.write(ADA, BOARD_ID, loop_id=LOOP, lines=STOPS)
     for given in ("Pick a colour", "4"):
         with pytest.raises(ValidationFailure) as refused:
-            world.work.set_wait(KEY, BOARD_ID, LOOP, CARD, wait(stop=given))
+            world.work.set_wait(KEY, BOARD_ID, loop_id=LOOP, card_id=CARD, payload=wait(stop=given))
         assert (refused.value.status_code, refused.value.code) == (422, "not_a_stop")
         assert refused.value.message == NOT_A_STOP_MESSAGE
         assert refused.value.details == {"stops": STOPS}
     card = world.state.cards[CARD]
     assert (card.waiting_for, card.waiting_stop, card.version) == ("nothing", None, 1)
     empty = stop_world(settings)
-    empty.stops.write(ADA, BOARD_ID, LOOP, [])
+    empty.stops.write(ADA, BOARD_ID, loop_id=LOOP, lines=[])
     with pytest.raises(ValidationFailure) as nothing_stops:
-        empty.work.set_wait(KEY, BOARD_ID, LOOP, CARD, wait(stop="1"))
+        empty.work.set_wait(KEY, BOARD_ID, loop_id=LOOP, card_id=CARD, payload=wait(stop="1"))
     assert nothing_stops.value.details == {"stops": []}
 
 
 def test_a_wait_without_a_stop_works_as_it_always_did(settings: Settings) -> None:
     world = stop_world(settings)
-    entry = world.work.set_wait(KEY, BOARD_ID, LOOP, CARD, wait())
+    entry = world.work.set_wait(KEY, BOARD_ID, loop_id=LOOP, card_id=CARD, payload=wait())
     assert (entry["waiting_for"], entry["waiting_reason"], entry["waiting_stop"]) == (
         "decision",
         "Ship it?",
@@ -275,19 +283,25 @@ def test_a_wait_without_a_stop_works_as_it_always_did(settings: Settings) -> Non
     } == {"waiting_for": "decision", "reason": "Ship it?"}
     # The same wait again changes nothing, an empty stop is no stop, and a key still may not
     # replace a wait.
-    again = world.work.set_wait(KEY, BOARD_ID, LOOP, CARD, wait(version=2, stop=""))
+    again = world.work.set_wait(
+        KEY, BOARD_ID, loop_id=LOOP, card_id=CARD, payload=wait(version=2, stop="")
+    )
     assert again["version"] == 2
     with pytest.raises(Forbidden):
-        world.work.set_wait(KEY, BOARD_ID, LOOP, CARD, wait(version=2, reason="Other"))
+        world.work.set_wait(
+            KEY, BOARD_ID, loop_id=LOOP, card_id=CARD, payload=wait(version=2, reason="Other")
+        )
 
 
 def test_the_stop_is_cleared_with_the_wait(settings: Settings) -> None:
     world = stop_world(settings)
-    world.work.set_wait(KEY, BOARD_ID, LOOP, CARD, wait(stop="Money"))
+    world.work.set_wait(KEY, BOARD_ID, loop_id=LOOP, card_id=CARD, payload=wait(stop="Money"))
     # The same wait without naming its stop again keeps it.
-    kept = world.work.set_wait(KEY, BOARD_ID, LOOP, CARD, wait(version=2))
+    kept = world.work.set_wait(KEY, BOARD_ID, loop_id=LOOP, card_id=CARD, payload=wait(version=2))
     assert (kept["version"], kept["waiting_stop"]) == (2, "Money")
-    cleared = world.work.clear_wait(ADA, BOARD_ID, LOOP, CARD, TicketWaitClear(version=2))
+    cleared = world.work.clear_wait(
+        ADA, BOARD_ID, loop_id=LOOP, card_id=CARD, payload=TicketWaitClear(version=2)
+    )
     assert (cleared["waiting_for"], cleared["waiting_stop"]) == ("nothing", None)
     assert world.state.cards[CARD].waiting_stop is None
 

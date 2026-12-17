@@ -3,6 +3,7 @@ import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import { HeldButton } from "@/components/ui/held-button";
 import { Field, Input } from "@/components/ui/input";
+import type { PlanReviewDecision } from "@/lib/types";
 import { ticketsText } from "./roadmapPlan";
 import { useFocusBack } from "./useFocusBack";
 
@@ -58,7 +59,7 @@ export function ScopeReview({
   approveInBrief?: boolean | undefined;
   approved: boolean;
   reviewPending: boolean;
-  onDecision: (decision: "approved" | "changes_requested") => void;
+  onDecision: (decision: PlanReviewDecision) => void;
   /** The approve button's words when they say more than "Approve RoadMap" ("· 3 Tickets"). */
   approveLabel?: string | undefined;
   /** The line under the decision: the revision it binds to and what approving does. */

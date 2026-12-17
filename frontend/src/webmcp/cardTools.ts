@@ -1,5 +1,6 @@
 import { api } from "@/lib/api";
-import type { Card } from "@/lib/types";
+import { givenChoice } from "@/lib/choice";
+import { PRIORITIES, type TicketRef } from "@/lib/types";
 import { optionalText, stringSchema, type McpTool } from "./toolSchema";
 
 export function cardTools(options: {
@@ -9,6 +10,7 @@ export function cardTools(options: {
   onClose: () => void;
 }): McpTool[] {
   const { boardId, loopId, cardId } = options;
+  const ticket: TicketRef = { boardId, loopId, cardId };
   return [
     {
       name: "get_card_details",
@@ -16,7 +18,7 @@ export function cardTools(options: {
       requiredScope: "cards:read",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       execute: async () => {
-        const card = await api.getCard(boardId, loopId, cardId);
+        const card = await api.getCard(ticket);
         return {
           id: card.id,
           title: card.title,
@@ -25,7 +27,7 @@ export function cardTools(options: {
           due_at: card.due_at,
           completed: Boolean(card.completed_at),
           labels: card.labels.map((label) => label.name),
-          checklists: (card.checklists ?? []).map((checklist) => ({
+          checklists: card.checklists.map((checklist) => ({
             id: checklist.id,
             title: checklist.title,
             items: checklist.items.map((item) => ({
@@ -34,7 +36,7 @@ export function cardTools(options: {
               completed: item.completed,
             })),
           })),
-          comments: (card.comments ?? []).map((comment) => ({
+          comments: card.comments.map((comment) => ({
             id: comment.id,
             actor: comment.actor_name,
             content: comment.content,
@@ -60,12 +62,12 @@ export function cardTools(options: {
         additionalProperties: false,
       },
       execute: async (input) => {
-        const card = await api.updateCard(boardId, loopId, cardId, {
+        const card = await api.updateCard(ticket, {
           version: Number(input.version),
           title: optionalText(input.title),
           // An empty string is kept here: it clears the description.
           description: typeof input.description === "string" ? input.description : undefined,
-          priority: input.priority as Card["priority"] | undefined,
+          priority: givenChoice("priority", PRIORITIES, input.priority),
           completed: typeof input.completed === "boolean" ? input.completed : undefined,
         });
         return { id: card.id, version: card.version };
@@ -82,7 +84,7 @@ export function cardTools(options: {
         additionalProperties: false,
       },
       execute: async (input) => {
-        const comment = await api.addComment(boardId, loopId, cardId, String(input.content));
+        const comment = await api.addComment(ticket, String(input.content));
         return { id: comment.id };
       },
     },
@@ -114,7 +116,7 @@ export function cardTools(options: {
       requiredScope: "cards:write",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       execute: async () => {
-        const card = await api.archiveCard(boardId, loopId, cardId);
+        const card = await api.archiveCard(ticket);
         options.onClose();
         return { id: card.id, archived: true };
       },

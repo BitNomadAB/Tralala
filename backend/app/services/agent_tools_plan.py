@@ -78,13 +78,14 @@ class Instructions(Protocol):
     under, and the check that holds a worker's document to them."""
 
     def instructions(
-        self, actor: ActorContext, board_id: str, loop_id: str, purpose: str
+        self, actor: ActorContext, board_id: str, *, loop_id: str, purpose: str
     ) -> WritingInstructions: ...
 
     def require_instructions(
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         purpose: str,
         given: str | None,
@@ -133,9 +134,9 @@ def _instructions(
     return services.loop_generation.require_instructions(
         actor,
         required_text(args, "board_id"),
-        required_text(args, "loop_id"),
-        purpose,
-        text_or_none(args.get("instructions_id")),
+        loop_id=required_text(args, "loop_id"),
+        purpose=purpose,
+        given=text_or_none(args.get("instructions_id")),
     )
 
 
@@ -157,7 +158,9 @@ def write_analysis(services: PlanWriting, actor: ActorContext, args: ToolArgumen
         }
     )
     try:
-        view = services.loop_document.submit_candidate(actor, board_id, loop_id, submission)
+        view = services.loop_document.submit_candidate(
+            actor, board_id, loop_id=loop_id, payload=submission
+        )
     except ApiError as refusal:
         if refusal.code != "human_action_required":
             raise
@@ -206,7 +209,9 @@ def write_roadmap(services: PlanWriting, actor: ActorContext, args: ToolArgument
         }
     )
     try:
-        view = services.loop_document.submit_candidate(actor, board_id, loop_id, submission)
+        view = services.loop_document.submit_candidate(
+            actor, board_id, loop_id=loop_id, payload=submission
+        )
     except ValidationFailure as error:
         if error.code == FACE_INVALID:
             raise original_face_error(error, id_map) from None
@@ -285,7 +290,9 @@ def write_brief(services: PlanWriting, actor: ActorContext, args: ToolArguments)
         }
     )
     try:
-        view = services.loop_document.write_brief(actor, board_id, loop_id, write, through="mcp")
+        view = services.loop_document.write_brief(
+            actor, board_id, loop_id=loop_id, write=write, through="mcp"
+        )
     except ApiError as refusal:
         if refusal.code != "human_action_required":
             raise
@@ -318,7 +325,7 @@ def read_instructions(
     board_id = required_text(args, "board_id")
     loop_id = required_text(args, "loop_id")
     purpose = required_text(args, "purpose")
-    view = services.loop_generation.instructions(actor, board_id, loop_id, purpose)
+    view = services.loop_generation.instructions(actor, board_id, loop_id=loop_id, purpose=purpose)
     answer: ToolResult = {}
     if view["repositories"] is not None:
         answer["check_first"] = CHECK_FIRST

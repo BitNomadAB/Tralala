@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
 import { threadListInterval } from "@/lib/refresh";
 import {
@@ -59,7 +59,7 @@ export function useNewDiscussion(boardId: string, onCreated: (id: string) => voi
       } catch (error) {
         toast.push({
           title: ASK_NOT_STARTED,
-          description: describeError(error, undefined),
+          description: apiErrorDescription(error),
           variant: "error",
         });
       }

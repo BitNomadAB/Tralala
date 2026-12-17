@@ -48,6 +48,7 @@ from .log_store import LogStore
 from .loop_agents import LoopAgentService
 from .loop_documents import LoopDocumentService
 from .loop_generation import LoopGenerationService
+from .loop_generation_tools import ReadingLimits
 from .loop_history import LoopHistoryService
 from .loop_links import LoopWorkflowLinks
 from .loop_notes import LoopNoteService
@@ -228,10 +229,12 @@ class Services:
             self.loop_agents,
             snapshots=self.repo_snapshot,
             idempotency_ttl_seconds=settings.idempotency_ttl_seconds,
-            context_chars=settings.generation_context_chars,
-            tool_steps=settings.generation_tool_steps,
-            tool_result_chars=settings.generation_tool_result_chars,
-            time_budget_seconds=settings.generation_time_budget_seconds,
+            limits=ReadingLimits(
+                context_chars=settings.generation_context_chars,
+                tool_steps=settings.generation_tool_steps,
+                tool_result_chars=settings.generation_tool_result_chars,
+                time_budget_seconds=settings.generation_time_budget_seconds,
+            ),
             repositories=self.repository,
             build=settings.build,
         )

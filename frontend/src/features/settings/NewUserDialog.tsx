@@ -7,7 +7,7 @@ import { Field, Input, Select } from "@/components/ui/input";
 import { useFieldErrors } from "@/components/ui/useFieldErrors";
 import { useToast } from "@/components/ui/useToast";
 import { api, ApiError } from "@/lib/api";
-import { describeError } from "@/lib/describeError";
+import { apiErrorDescription } from "@/lib/describeError";
 import {
   fieldProblems,
   MIN_PASSWORD_LENGTH,
@@ -53,7 +53,7 @@ function NewUserForm({ onDone }: { onDone: () => void }) {
       if (fields.report(newUserRefusal(error))) return;
       toast.push({
         title: "Could not create the user",
-        description: describeError(error, undefined),
+        description: apiErrorDescription(error),
         variant: "error",
       });
     },

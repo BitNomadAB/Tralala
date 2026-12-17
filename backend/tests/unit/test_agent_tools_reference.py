@@ -132,7 +132,7 @@ def test_no_catalogue_entry_approves_or_rejects_a_revision() -> None:
     revision_id = w.state.reference[-1].id
     for decide in (w.board_reference.approve, w.board_reference.reject):
         with pytest.raises(Forbidden) as refused:
-            decide(ADMIN_KEY, BOARD_ID, revision_id)
+            decide(ADMIN_KEY, BOARD_ID, revision_id=revision_id)
         assert refused.value.code == "human_action_required"
 
 

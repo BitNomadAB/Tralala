@@ -9,7 +9,7 @@ import { describeError } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
 import type { Loop, QaCycle } from "@/lib/types";
 import { NO_SCENARIOS, qaRefusal } from "./qaRefusal";
-import { recordedResults, type ResultStatus } from "./qaResults";
+import { qaScenarios, recordedResults, type ResultStatus } from "./qaResults";
 import { QaScenarioResults } from "./QaScenarioResults";
 
 interface CycleProps {
@@ -84,11 +84,7 @@ function CycleDecision({
   const [refusal, setRefusal] = useState<string[] | null>(null);
   const reasonId = useId();
 
-  const scenarios = useMemo(() => {
-    const instructions = cycle.human_instructions as
-      { scenarios?: { id: string; title: string }[] } | undefined;
-    return instructions?.scenarios ?? [];
-  }, [cycle]);
+  const scenarios = useMemo(() => qaScenarios(cycle), [cycle]);
   const saved = recordedResults(cycle);
   const unsaved = draftResults.size;
   const waived = scenarios.filter(({ id }) => saved.get(id) === "not_applicable");

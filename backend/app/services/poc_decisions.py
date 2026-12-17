@@ -47,10 +47,10 @@ from ..schemas.cards import CardCreate
 from ..schemas.poc_decisions import PocDecisionAnswerCreate, PocDecisionCreate
 from .activity import activity_entry
 from .boards import board_workflow_mode
+from .boards_status import BoardChecks
 from .cards import CardService
 from .cards_writes import ticket_in_loop
 from .decision_requests import with_asked_through
-from .lists import BoardChecks
 from .loops_rules import ensure_writable, require_loop
 from .plan_views import PlanViews, unplanned_tickets
 from .poc_decision_rules import (
@@ -121,8 +121,8 @@ class PocDecisionService:
         self,
         actor: ActorContext,
         board_id: str,
-        loop_id: str,
         *,
+        loop_id: str,
         card_id: str | None = None,
         status: str | None = None,
     ) -> PocDecisionList:
@@ -162,7 +162,7 @@ class PocDecisionService:
         return grouped
 
     def record(
-        self, actor: ActorContext, board_id: str, loop_id: str, payload: PocDecisionCreate
+        self, actor: ActorContext, board_id: str, *, loop_id: str, payload: PocDecisionCreate
     ) -> PocDecisionRecorded:
         """Record a POC decision or something missing, and go on."""
         actor.require("cards:write")
@@ -172,7 +172,7 @@ class PocDecisionService:
             loop = require_loop(repos, loop_id)
             ensure_writable(loop)
             if payload.card_id is not None:
-                ticket_in_loop(repos, loop_id, payload.card_id)
+                ticket_in_loop(repos, loop_id=loop_id, card_id=payload.card_id)
             rows = repos.poc_decisions.for_loop(loop_id)
             same = duplicate_of(
                 rows, kind=payload.kind, title=payload.title, chosen=payload.chosen
@@ -226,6 +226,7 @@ class PocDecisionService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         loop_id: str,
         decision_id: str,
         payload: PocDecisionAnswerCreate,
@@ -290,8 +291,8 @@ class PocDecisionService:
         self,
         actor: ActorContext,
         board_id: str,
-        loop_id: str,
         *,
+        loop_id: str,
         include_missing: bool = False,
         only: Sequence[str] | None = None,
     ) -> PocDecisionBulkResult:

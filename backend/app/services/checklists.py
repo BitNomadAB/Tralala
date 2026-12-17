@@ -139,7 +139,7 @@ class ChecklistService(BoardParts):
         if checklist is not None:
             ensure_ticket_writable(repos, checklist.card_id)
 
-    def list(self, board_id: str, card_id: str) -> list[ChecklistEntry]:
+    def list(self, board_id: str, *, card_id: str) -> list[ChecklistEntry]:
         self.boards.require_row(board_id)
         with self.store.reader(board_id) as repos:
             self._card(repos, card_id)
@@ -148,7 +148,7 @@ class ChecklistService(BoardParts):
             )
 
     def create(
-        self, actor: ActorContext, board_id: str, card_id: str, payload: ChecklistCreate
+        self, actor: ActorContext, board_id: str, *, card_id: str, payload: ChecklistCreate
     ) -> ChecklistEntry:
         actor.require("cards:write")
         self.boards.ensure_active(board_id)
@@ -175,7 +175,7 @@ class ChecklistService(BoardParts):
         return checklist_entries([row], [])[0]
 
     def update(
-        self, actor: ActorContext, board_id: str, checklist_id: str, payload: ChecklistUpdate
+        self, actor: ActorContext, board_id: str, *, checklist_id: str, payload: ChecklistUpdate
     ) -> ChecklistEntry:
         actor.require("cards:write")
         self.boards.ensure_active(board_id)
@@ -197,7 +197,7 @@ class ChecklistService(BoardParts):
             items = repos.checklist_items.for_checklist(checklist_id)
         return checklist_entries([checklist], items)[0]
 
-    def delete(self, actor: ActorContext, board_id: str, checklist_id: str) -> None:
+    def delete(self, actor: ActorContext, board_id: str, *, checklist_id: str) -> None:
         actor.require("cards:write")
         self.boards.ensure_active(board_id)
         with self.store.writer(board_id) as repos:
@@ -217,6 +217,7 @@ class ChecklistService(BoardParts):
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         checklist_id: str,
         payload: ChecklistItemCreate,
     ) -> ChecklistItemEntry:
@@ -252,6 +253,7 @@ class ChecklistService(BoardParts):
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         item_id: str,
         payload: ChecklistItemUpdate,
     ) -> ChecklistItemEntry:
@@ -286,7 +288,7 @@ class ChecklistService(BoardParts):
                 )
         return checklist_item_entry(item.__replace__(**changes))
 
-    def delete_item(self, actor: ActorContext, board_id: str, item_id: str) -> None:
+    def delete_item(self, actor: ActorContext, board_id: str, *, item_id: str) -> None:
         actor.require("cards:write")
         self.boards.ensure_active(board_id)
         with self.store.writer(board_id) as repos:

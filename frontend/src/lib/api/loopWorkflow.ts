@@ -1,14 +1,19 @@
 import type {
+  AcceptImplementationInput,
   Card,
-  DocumentKind,
-  GenerationPurpose,
   GenerationRun,
   LoopAgentPreferences,
   LoopApproval,
   LoopDocuments,
   LoopPlanView,
+  LoopRef,
   LoopReadiness,
+  PlanReviewInput,
   QaCycle,
+  ScopeReset,
+  ScopeResetInput,
+  StartGenerationInput,
+  TicketRef,
 } from "../types";
 import { json, request } from "./client";
 
@@ -31,40 +36,10 @@ export const loopWorkflowApi = {
     );
   },
 
-  async listDocumentRevisions(
-    boardId: string,
-    loopId: string,
-    kind: DocumentKind,
-  ): Promise<Record<string, unknown>[]> {
-    return json(
-      await request<Record<string, unknown>[]>(
-        `/boards/${boardId}/loops/${loopId}/documents/${kind}/revisions`,
-      ),
-    );
-  },
-
-  async submitCandidate(
-    boardId: string,
-    loopId: string,
-    payload: Record<string, unknown>,
-  ): Promise<LoopDocuments> {
-    return json(
-      await request<LoopDocuments>(`/boards/${boardId}/loops/${loopId}/candidates`, {
-        method: "POST",
-        body: payload,
-      }),
-    );
-  },
-
   async reviewAnalysis(
     boardId: string,
     loopId: string,
-    payload: {
-      decision: "approved" | "changes_requested";
-      version: number;
-      revisions: Record<string, string>;
-      feedback?: string;
-    },
+    payload: PlanReviewInput,
   ): Promise<LoopApproval> {
     return json(
       await request<LoopApproval>(`/boards/${boardId}/loops/${loopId}/reviews/analysis`, {
@@ -77,12 +52,7 @@ export const loopWorkflowApi = {
   async reviewRoadmap(
     boardId: string,
     loopId: string,
-    payload: {
-      decision: "approved" | "changes_requested";
-      version: number;
-      revisions: Record<string, string>;
-      feedback?: string;
-    },
+    payload: PlanReviewInput,
   ): Promise<LoopApproval> {
     return json(
       await request<LoopApproval>(`/boards/${boardId}/loops/${loopId}/reviews/roadmap`, {
@@ -95,18 +65,12 @@ export const loopWorkflowApi = {
   async resetScope(
     boardId: string,
     loopId: string,
-    scope: "analysis" | "roadmap",
-    payload: { version: number },
-  ): Promise<{ scope: string; approval_id: string | null; cleared: string[]; version: number }> {
+    { scope, version }: ScopeResetInput,
+  ): Promise<ScopeReset> {
     return json(
-      await request<{
-        scope: string;
-        approval_id: string | null;
-        cleared: string[];
-        version: number;
-      }>(`/boards/${boardId}/loops/${loopId}/reviews/${scope}/reset`, {
+      await request<ScopeReset>(`/boards/${boardId}/loops/${loopId}/reviews/${scope}/reset`, {
         method: "POST",
-        body: payload,
+        body: { version },
       }),
     );
   },
@@ -119,13 +83,11 @@ export const loopWorkflowApi = {
     return json(await request<LoopReadiness>(`/boards/${boardId}/loops/${loopId}/readiness`));
   },
 
-  /** A run for `purpose`; `instructions` is what a person adds to it (a RoadMap written again). */
+  /** A run for `purpose`; an empty agent or text is left out of the request. */
   async startGeneration(
     boardId: string,
     loopId: string,
-    purpose: GenerationPurpose,
-    agentId?: string,
-    instructions?: string,
+    { purpose, agentId, instructions }: StartGenerationInput,
   ): Promise<GenerationRun> {
     return json(
       await request<GenerationRun>(`/boards/${boardId}/loops/${loopId}/generation-runs`, {
@@ -166,18 +128,14 @@ export const loopWorkflowApi = {
     );
   },
 
-  async getGenerationRun(boardId: string, loopId: string, runId: string): Promise<GenerationRun> {
+  async getGenerationRun({ boardId, loopId }: LoopRef, runId: string): Promise<GenerationRun> {
     return json(
       await request<GenerationRun>(`/boards/${boardId}/loops/${loopId}/generation-runs/${runId}`),
     );
   },
 
   /** Stops a queued or running run; a run that already finished is returned unchanged. */
-  async cancelGenerationRun(
-    boardId: string,
-    loopId: string,
-    runId: string,
-  ): Promise<GenerationRun> {
+  async cancelGenerationRun({ boardId, loopId }: LoopRef, runId: string): Promise<GenerationRun> {
     return json(
       await request<GenerationRun>(
         `/boards/${boardId}/loops/${loopId}/generation-runs/${runId}/cancel`,
@@ -189,29 +147,7 @@ export const loopWorkflowApi = {
   async acceptImplementation(
     boardId: string,
     loopId: string,
-    payload: {
-      version: number;
-      accepted: boolean;
-      /** Not read for a Loop without a plan, which has no QA; the server's default is not_tested. */
-      qa_status?: "not_tested" | "tested_with_issues" | "passed" | "fasttrack_verified";
-      attestation?: Record<string, string>;
-      note?: string;
-      /** Atomically approve all open POC decisions (kind 'decision') on the Loop before closing. */
-      accept_open_poc_decisions?: boolean;
-      /**
-       * The ids of the Tickets not completed that the person says are done: the acceptance
-       * completes them. A signed-in person only.
-       */
-      completed_tickets?: string[];
-      /** Accept although delivery Tickets are not completed; each then reads `not_done`. */
-      accept_unfinished?: boolean;
-      /**
-       * With `accept_unfinished`, the ids of the Tickets the person saw as not done. With
-       * `completed_tickets` they must be every Ticket not completed; another set on the server is
-       * `409 unfinished_changed` with the current list.
-       */
-      unfinished_ids?: string[];
-    },
+    payload: AcceptImplementationInput,
   ): Promise<Record<string, unknown>> {
     return json(
       await request<Record<string, unknown>>(`/boards/${boardId}/loops/${loopId}/completion`, {
@@ -223,19 +159,6 @@ export const loopWorkflowApi = {
 
   async getQaCycle(boardId: string, loopId: string): Promise<QaCycle> {
     return json(await request<QaCycle>(`/boards/${boardId}/loops/${loopId}/qa`));
-  },
-
-  async submitQaInstructions(
-    boardId: string,
-    loopId: string,
-    payload: Record<string, unknown>,
-  ): Promise<QaCycle> {
-    return json(
-      await request<QaCycle>(`/boards/${boardId}/loops/${loopId}/qa/instructions`, {
-        method: "PUT",
-        body: payload,
-      }),
-    );
   },
 
   async submitQaResults(
@@ -271,9 +194,7 @@ export const loopWorkflowApi = {
   },
 
   async confirmHumanTicket(
-    boardId: string,
-    loopId: string,
-    cardId: string,
+    { boardId, loopId, cardId }: TicketRef,
     payload: { version: number; note?: string },
   ): Promise<Card> {
     return json(

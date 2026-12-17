@@ -1,5 +1,6 @@
 import { ApiError } from "./api";
 import { describeError } from "./describeError";
+import { isRecord } from "./json";
 
 /** The server's limits (`services/loop_work_instruction.py`, `services/work_instructions.py`). */
 export const WORK_INSTRUCTION_NAME_MAX = 60;
@@ -13,10 +14,6 @@ export interface WorkInstructionProblems {
   text: string | null;
   /** What belongs to no field shown: a full list, a read-only Loop, a network error. */
   other: string | null;
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** The sentences of a `422 work_instruction_invalid`, paired with the fields they name. */

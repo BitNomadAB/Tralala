@@ -1,3 +1,5 @@
+import { isRecord } from "@/lib/json";
+
 /**
  * A decision that answered a question a coding session asked its person carries `asked_through`
  * in its history: one entry per key that asked (`decision_requests.py`). These are the words the
@@ -116,9 +118,7 @@ function decisionText(action: string, decision: unknown): string | null {
 }
 
 function fields(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  return isRecord(value) ? value : {};
 }
 
 function entries(value: unknown): SnapshotEntry[] {

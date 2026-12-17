@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from app.core.build import BUILD_UNKNOWN
+from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import Conflict, NotFound
 from app.db.generated.board import (
@@ -41,6 +42,7 @@ from tests.unit.fakes.board import (
 )
 from tests.unit.fakes.registry import RegistryState, actor_row, agent_row, registry_unit_of_work
 from tests.unit.log_lines import events
+from tests.unit.unit_settings import UNIT_SETTINGS
 
 NOW = "2026-11-03T10:00:00Z"
 STAMP = "2334d0f1a2b3 2026-12-03"
@@ -92,7 +94,7 @@ class Calls:
 
     def __call__(
         self,
-        settings: object,
+        settings: Settings,
         agent_row: AgentsRow,
         *,
         system_prompt: str,
@@ -144,7 +146,7 @@ def world(tmp_path: Path, *, build: str = BUILD_UNKNOWN) -> World:
     calls = Calls()
     agents = Agents()
     service = MentionService(
-        object(),
+        UNIT_SETTINGS,
         FakeBoardChecks(),
         agents,
         FakeBoardUnitOfWork(state),
@@ -181,7 +183,9 @@ def test_a_mention_queues_one_job_per_agent_and_answers_inline(tmp_path: Path) -
     w = world(tmp_path)
     w.calls.answers = [ok("Here."), ok("There.")]
     comment(w, "c-1", "@Alpha and @[Beta], have a look")
-    created = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha and @[Beta], have a look")
+    created = w.service.queue(
+        ADA, BOARD_ID, card_id=CARD, comment_id="c-1", content="@Alpha and @[Beta], have a look"
+    )
     assert len(created) == 2
     jobs = w.state.mention_jobs
     assert {job.status for job in jobs.values()} == {"completed"}
@@ -198,7 +202,7 @@ def test_a_completed_mention_records_the_model_that_answered(tmp_path: Path) -> 
     w = world(tmp_path)
     w.calls.answers = [{**ok("Here."), "model": "qwen3-coder-30b"}]
     comment(w, "c-1", "@Alpha")
-    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, card_id=CARD, comment_id="c-1", content="@Alpha")
     job = w.state.mention_jobs[job_id]
     assert (job.status, job.model) == ("completed", "qwen3-coder-30b")
     assert serialize_job(job)["model"] == "qwen3-coder-30b"
@@ -212,7 +216,7 @@ def test_a_completed_mention_records_its_instructions_version_and_the_build(
     w = world(tmp_path, build=STAMP)
     w.calls.answers = [ok("Here.")]
     comment(w, "c-1", "@Alpha")
-    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, card_id=CARD, comment_id="c-1", content="@Alpha")
     snapshot = json.loads(w.state.mention_jobs[job_id].role_snapshot_json)
     assert (snapshot["instructions_version"], snapshot["build"]) == (
         MENTION_INSTRUCTIONS_VERSION,
@@ -233,7 +237,7 @@ def test_the_mention_instruction_is_the_text_of_its_version() -> None:
 def test_a_failed_mention_names_no_model(tmp_path: Path) -> None:
     w = world(tmp_path)
     comment(w, "c-1", "@Alpha")
-    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, card_id=CARD, comment_id="c-1", content="@Alpha")
     assert w.state.mention_jobs[job_id].model is None
 
 
@@ -243,7 +247,7 @@ def test_an_empty_answer_posts_no_comment_and_fails_the_job_with_its_own_kind(
     w = world(tmp_path)
     w.calls.answers = [ok("   \n  ")]
     comment(w, "c-1", "@Alpha")
-    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, card_id=CARD, comment_id="c-1", content="@Alpha")
     job = w.state.mention_jobs[job_id]
     assert (job.status, job.error, job.response_comment_id) == ("failed", "empty_answer", None)
     assert [c.id for c in w.state.comments.values() if c.actor_id == "alpha"] == []
@@ -258,7 +262,7 @@ def test_an_answer_without_any_text_is_an_empty_answer(tmp_path: Path) -> None:
     w = world(tmp_path)
     w.calls.answers = [{"ok": True, "text": None, "usage": {}}]
     comment(w, "c-1", "@Alpha")
-    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, card_id=CARD, comment_id="c-1", content="@Alpha")
     assert w.state.mention_jobs[job_id].error == "empty_answer"
 
 
@@ -266,7 +270,7 @@ def test_an_over_long_answer_is_cut_to_a_comment_and_says_so(tmp_path: Path) -> 
     w = world(tmp_path)
     w.calls.answers = [ok("x" * 300_000)]
     comment(w, "c-1", "@Alpha")
-    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, card_id=CARD, comment_id="c-1", content="@Alpha")
     job = w.state.mention_jobs[job_id]
     assert job.status == "completed"
     answer = w.state.comments[job.response_comment_id or ""].content
@@ -281,7 +285,7 @@ def test_an_answer_that_fits_a_comment_is_kept_whole(tmp_path: Path) -> None:
     w = world(tmp_path)
     w.calls.answers = [ok("y" * COMMENT_MAX_CHARS)]
     comment(w, "c-1", "@Alpha")
-    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, card_id=CARD, comment_id="c-1", content="@Alpha")
     job = w.state.mention_jobs[job_id]
     assert w.state.comments[job.response_comment_id or ""].content == "y" * COMMENT_MAX_CHARS
 
@@ -291,8 +295,9 @@ def test_a_comment_without_a_known_agent_or_on_another_ticket_queues_nothing(
 ) -> None:
     w = world(tmp_path)
     comment(w, "c-1", "mail me at x@Alpha.com")
-    assert w.service.queue(ADA, BOARD_ID, CARD, "c-1", "mail me at x@Alpha.com") == []
-    assert w.service.queue(ADA, BOARD_ID, "other", "c-1", "@Alpha") == []
+    content = "mail me at x@Alpha.com"
+    assert w.service.queue(ADA, BOARD_ID, card_id=CARD, comment_id="c-1", content=content) == []
+    assert w.service.queue(ADA, BOARD_ID, card_id="other", comment_id="c-1", content="@Alpha") == []
     assert w.state.mention_jobs == {}
 
 
@@ -300,8 +305,8 @@ def test_the_same_comment_mentions_an_agent_once(tmp_path: Path) -> None:
     w = world(tmp_path)
     w.calls.answers = [ok("Once.")]
     comment(w, "c-1", "@Alpha")
-    w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
-    assert w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha") == []
+    w.service.queue(ADA, BOARD_ID, card_id=CARD, comment_id="c-1", content="@Alpha")
+    assert w.service.queue(ADA, BOARD_ID, card_id=CARD, comment_id="c-1", content="@Alpha") == []
     assert len(w.state.mention_jobs) == 1
 
 
@@ -309,32 +314,32 @@ def test_an_agent_without_a_usable_role_is_skipped(tmp_path: Path) -> None:
     w = world(tmp_path)
     w.agents.broken.add("alpha")
     comment(w, "c-1", "@Alpha")
-    assert w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha") == []
+    assert w.service.queue(ADA, BOARD_ID, card_id=CARD, comment_id="c-1", content="@Alpha") == []
 
 
 def test_a_failed_call_fails_the_job_and_a_person_may_retry_it(tmp_path: Path) -> None:
     w = world(tmp_path)
     comment(w, "c-1", "@Alpha")
-    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, card_id=CARD, comment_id="c-1", content="@Alpha")
     failed = w.state.mention_jobs[job_id]
     # The call reported an exception's name; the job keeps the class of the failure.
     assert (failed.status, failed.error) == ("failed", "could_not_connect")
     assert serialize_job(failed)["can_retry"] is True
     w.calls.answers = [ok("Second try.")]
-    retried = w.service.retry(ADA, BOARD_ID, CARD, job_id)
+    retried = w.service.retry(ADA, BOARD_ID, card_id=CARD, job_id=job_id)
     assert retried["status"] == "completed"
     assert w.state.mention_jobs[job_id].attempts == 2
     with pytest.raises(Conflict):
-        w.service.retry(ADA, BOARD_ID, CARD, job_id)
+        w.service.retry(ADA, BOARD_ID, card_id=CARD, job_id=job_id)
     with pytest.raises(NotFound):
-        w.service.retry(ADA, BOARD_ID, "other", job_id)
+        w.service.retry(ADA, BOARD_ID, card_id="other", job_id=job_id)
 
 
 def test_a_disabled_agent_fails_its_job(tmp_path: Path) -> None:
     w = world(tmp_path)
     w.registry.agents["alpha"] = agent_row("alpha", name="Alpha", enabled=False)
     comment(w, "c-1", "@Alpha")
-    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, card_id=CARD, comment_id="c-1", content="@Alpha")
     assert w.state.mention_jobs[job_id].error == "agent_missing"
     assert w.calls.prompts == []
 
@@ -368,7 +373,7 @@ def test_the_prompt_carries_the_ticket_its_lists_checklists_and_recent_comments(
     comment(w, "c-0", "earlier words")
     comment(w, "c-1", "@Alpha what now?")
     w.calls.answers = [ok("Next.")]
-    w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha what now?")
+    w.service.queue(ADA, BOARD_ID, card_id=CARD, comment_id="c-1", content="@Alpha what now?")
     (prompt,) = w.calls.prompts
     assert "List: Doing" in prompt
     assert "- Steps: [x] Do it" in prompt
@@ -380,7 +385,7 @@ def test_the_prompt_carries_the_ticket_its_lists_checklists_and_recent_comments(
 def test_recover_fails_running_jobs_and_resumes_queued_ones(tmp_path: Path) -> None:
     w = world(tmp_path)
     comment(w, "c-1", "@Alpha @Beta")
-    w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha @Beta")
+    w.service.queue(ADA, BOARD_ID, card_id=CARD, comment_id="c-1", content="@Alpha @Beta")
     first, second = list(w.state.mention_jobs)
     w.state.mention_jobs[first] = w.state.mention_jobs[first].__replace__(status="running")
     w.state.mention_jobs[second] = w.state.mention_jobs[second].__replace__(
@@ -395,8 +400,8 @@ def test_recover_fails_running_jobs_and_resumes_queued_ones(tmp_path: Path) -> N
 def test_list_needs_the_ticket(tmp_path: Path) -> None:
     w = world(tmp_path)
     with pytest.raises(NotFound):
-        w.service.list(BOARD_ID, "missing")
-    assert w.service.list(BOARD_ID, CARD) == []
+        w.service.list(BOARD_ID, card_id="missing")
+    assert w.service.list(BOARD_ID, card_id=CARD) == []
 
 
 PROVIDER_WORDS = "HTTP 401: invalid key sk-live-1234 for account acme at 10.0.0.9"
@@ -414,7 +419,7 @@ def test_a_failed_call_stores_and_sends_its_kind_and_logs_the_providers_words(
     w.calls.answers = [{"ok": False, "error": PROVIDER_WORDS}]
     comment(w, "c-1", "@Alpha")
     with caplog.at_level(logging.WARNING, logger="tralala"):
-        (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+        (job_id,) = w.service.queue(ADA, BOARD_ID, card_id=CARD, comment_id="c-1", content="@Alpha")
     job = w.state.mention_jobs[job_id]
     assert (job.status, job.error) == ("failed", "error_status")
     answered = serialize_job(job)
@@ -445,7 +450,7 @@ def test_a_job_stored_with_the_providers_words_is_answered_with_its_kind(tmp_pat
     answered its class, and an error Tralala wrote itself as it is."""
     w = world(tmp_path)
     comment(w, "c-1", "@Alpha")
-    (job_id,) = w.service.queue(ADA, BOARD_ID, CARD, "c-1", "@Alpha")
+    (job_id,) = w.service.queue(ADA, BOARD_ID, card_id=CARD, comment_id="c-1", content="@Alpha")
     stored = w.state.mention_jobs[job_id]
     old = serialize_job(stored.__replace__(error=PROVIDER_WORDS))
     assert (old["error"], old["error_reason"]) == (
@@ -459,4 +464,4 @@ def test_a_job_stored_with_the_providers_words_is_answered_with_its_kind(tmp_pat
     )
     running = serialize_job(stored.__replace__(status="running", error=None))
     assert (running["error"], running["error_reason"]) == (None, None)
-    assert [w.service.list(BOARD_ID, CARD)[0]["error"]] == ["could_not_connect"]
+    assert [w.service.list(BOARD_ID, card_id=CARD)[0]["error"]] == ["could_not_connect"]

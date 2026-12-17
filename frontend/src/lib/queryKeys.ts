@@ -1,3 +1,11 @@
+import type {
+  BoardListFilters,
+  HistoryFilters,
+  LogQuery,
+  TicketSearchFilters,
+  WhoseCredentials,
+} from "./types";
+
 /**
  * Every query key of the app, one place: a query, an invalidation and a cache write all take their
  * key from here (re-exported by `@/lib/queries`), so a prefix matches the keys it is meant to.
@@ -7,7 +15,7 @@ export const keys = {
   apiMeta: ["api-meta"] as const,
   /** Every board list, whatever its filters: what a change to a board invalidates. */
   boardsPrefix: ["boards"] as const,
-  boards: (filters: Record<string, string | number | undefined>) => ["boards", filters] as const,
+  boards: (filters: BoardListFilters) => ["boards", filters] as const,
   board: (boardId: string) => ["board", boardId] as const,
   /** The board of global threads (`GET /boards/global`), whose id the Discussions page lists by. */
   globalBoard: ["global-board"] as const,
@@ -47,8 +55,7 @@ export const keys = {
   referenceMaterial: (boardId: string) => ["reference-material", boardId] as const,
   /** Across the boards: the proposals that wait for a person ("Waits for you"). */
   referenceProposals: ["reference-proposals"] as const,
-  history: (boardId: string, params: Record<string, unknown>) =>
-    ["history", boardId, params] as const,
+  history: (boardId: string, filters: HistoryFilters) => ["history", boardId, filters] as const,
   historyRecord: (boardId: string, historyId: string) =>
     ["history-record", boardId, historyId] as const,
   lists: (boardId: string, loopId: string) => ["lists", boardId, loopId] as const,
@@ -66,8 +73,8 @@ export const keys = {
     ["card-notes", boardId, loopId, cardId] as const,
   mentions: (boardId: string, loopId: string, cardId: string) =>
     ["mentions", boardId, loopId, cardId] as const,
-  search: (boardId: string, loopId: string, params: Record<string, unknown>) =>
-    ["search", boardId, loopId, params] as const,
+  search: (boardId: string, loopId: string, filters: TicketSearchFilters) =>
+    ["search", boardId, loopId, filters] as const,
   attachments: (boardId: string, cardId: string) => ["attachments", boardId, cardId] as const,
   labels: (boardId: string) => ["labels", boardId] as const,
   boardPeople: (boardId: string) => ["board-people", boardId] as const,
@@ -76,7 +83,7 @@ export const keys = {
     ["activity", boardId, entityId ?? "board"] as const,
   credentials: ["credentials"] as const,
   /** Every key (an administrator's view) or the person's own; under `credentials`. */
-  credentialList: (whose: "all" | "mine") => ["credentials", whose] as const,
+  credentialList: (whose: WhoseCredentials) => ["credentials", whose] as const,
   /** A key's history of permissions at one version; under `credentials`. */
   credentialHistory: (credentialId: string, version: number) =>
     ["credentials", "history", credentialId, version] as const,
@@ -84,7 +91,7 @@ export const keys = {
   repositories: ["repositories"] as const,
   /** Every page of the installation's log. */
   logPrefix: ["log"] as const,
-  log: (query: object) => ["log", query] as const,
+  log: (query: LogQuery) => ["log", query] as const,
   logSettings: ["log-settings"] as const,
   /** What the search box finds for a text. */
   find: (asked: string | null) => ["find", asked] as const,

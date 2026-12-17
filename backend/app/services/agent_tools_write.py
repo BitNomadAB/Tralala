@@ -80,10 +80,10 @@ def _outcome(payload: JsonValue) -> JsonValue:
 
 
 def _resolve_list(
-    services: TicketMoving, board_id: str, loop_id: str, wanted: str
+    services: TicketMoving, board_id: str, *, loop_id: str, wanted: str
 ) -> ListEntry:
     """Accept a list id or its name, because a model knows columns by name, not by uuid."""
-    available = services.list.list(board_id, loop_id)
+    available = services.list.list(board_id, loop_id=loop_id)
     for entry in available:
         if entry["id"] == wanted:
             return entry
@@ -110,13 +110,15 @@ def _assign_ticket(
             "Pass assignee_id to assign a person, or clear=true to empty the field",
             details={"argument": "assignee_id"},
         )
-    loop_id, card = _ticket_location(services, board_id, card_id)
+    loop_id, card = _ticket_location(services, board_id, card_id=card_id)
     payload = (
         CardUpdate(version=card["version"], clear_assignee=True)
         if clear
         else CardUpdate(version=card["version"], assignee_actor_id=assignee)
     )
-    updated = services.card.update(actor, board_id, loop_id, card_id, payload)
+    updated = services.card.update(
+        actor, board_id, loop_id=loop_id, card_id=card_id, payload=payload
+    )
     return {
         "id": updated["id"],
         "assignee": (
@@ -139,21 +141,21 @@ def _move_ticket(
     board_id = required_text(args, "board_id")
     card_id = required_text(args, "card_id")
     target = required_text(args, "column")
-    loop_id, _ = services.card.locate(board_id, card_id)
-    column = _resolve_list(services, board_id, loop_id, target)
+    loop_id, _ = services.card.locate(board_id, card_id=card_id)
+    column = _resolve_list(services, board_id, loop_id=loop_id, wanted=target)
     expected = args.get("version")
     position = _as_int(args.get("position") or 0)
     attempts = 1 if expected else 2
     for attempt in range(attempts):
-        card = services.card.get(board_id, loop_id, card_id)
+        card = services.card.get(board_id, loop_id=loop_id, card_id=card_id)
         version = _as_int(expected) if expected else card["version"]
         try:
             moved = services.card.move(
                 actor,
                 board_id,
-                loop_id,
-                card_id,
-                CardMove(version=version, list_id=column["id"], position=position),
+                loop_id=loop_id,
+                card_id=card_id,
+                payload=CardMove(version=version, list_id=column["id"], position=position),
             )
         except VersionConflict:
             if attempt + 1 >= attempts:
@@ -210,7 +212,7 @@ def _write_info(
     board_id = required_text(args, "board_id")
     loop_id = required_text(args, "loop_id")
     content = required_text(args, "content")
-    current = services.loop_document.documents(board_id, loop_id)["documents"]["info"]
+    current = services.loop_document.documents(board_id, loop_id=loop_id)["documents"]["info"]
     if current["current_content"] == content:
         return {
             "loop_id": loop_id,
@@ -224,8 +226,8 @@ def _write_info(
         documents = services.loop_document.save_info(
             actor,
             board_id,
-            loop_id,
-            InfoRevisionWrite(
+            loop_id=loop_id,
+            payload=InfoRevisionWrite(
                 content=content,
                 note=text_or_none(args.get("note")) or "",
                 expected_revision_id=text_or_none(args.get("expected_revision_id")),
@@ -259,8 +261,8 @@ def _run_analysis(
     run, _ = services.loop_generation.start(
         actor,
         board_id,
-        loop_id,
-        GenerationRequest(
+        loop_id=loop_id,
+        request=GenerationRequest(
             purpose="analysis",
             agent_id=text_or_none(args.get("agent_id")),
             instructions=text_or_none(args.get("instructions")) or "",
@@ -271,13 +273,13 @@ def _run_analysis(
     deadline = time.monotonic() + wait
     while wait and run["status"] in {"queued", "running"} and time.monotonic() < deadline:
         time.sleep(0.5)
-        run = services.loop_generation.get(board_id, loop_id, run_id)
-    documents = services.loop_document.documents(board_id, loop_id)
+        run = services.loop_generation.get(board_id, loop_id=loop_id, run_id=run_id)
+    documents = services.loop_document.documents(board_id, loop_id=loop_id)
     analysis = documents["documents"]["analysis_ai"]
     # A completed analysis is written for people by a run of its own (loop_generation), listed
     # before this one because it started after it.
     human: GenerationRunEntry | None = None
-    for entry in services.loop_generation.list_runs(board_id, loop_id, limit=10):
+    for entry in services.loop_generation.list_runs(board_id, loop_id=loop_id, limit=10):
         if entry.get("id") == run_id:
             break
         if entry.get("purpose") == "analysis_human":
@@ -316,8 +318,8 @@ def _run_roadmap(
     run, _ = services.loop_generation.start(
         actor,
         board_id,
-        loop_id,
-        GenerationRequest(
+        loop_id=loop_id,
+        request=GenerationRequest(
             purpose="roadmap",
             agent_id=text_or_none(args.get("agent_id")),
             instructions=text_or_none(args.get("instructions")) or "",
@@ -328,8 +330,8 @@ def _run_roadmap(
     deadline = time.monotonic() + wait
     while wait and run["status"] in {"queued", "running"} and time.monotonic() < deadline:
         time.sleep(0.5)
-        run = services.loop_generation.get(board_id, loop_id, run_id)
-    documents = services.loop_document.documents(board_id, loop_id)
+        run = services.loop_generation.get(board_id, loop_id=loop_id, run_id=run_id)
+    documents = services.loop_document.documents(board_id, loop_id=loop_id)
     roadmap = documents["documents"]["roadmap_ai"]
     return {
         "run": {

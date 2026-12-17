@@ -8,14 +8,12 @@ from ..core.errors import NotFound
 from ..core.identifiers import new_uuid
 from ..db.generated.board import DiscussionThreadsRow
 from ..repositories.board import BoardUnitOfWork
-from ..repositories.discussions import ThreadState
 from ..repositories.registry import RegistryUnitOfWork
 from ..schemas.discussions import (
     DiscussionCreate,
     DiscussionMessageCreate,
     DiscussionMessageUpdate,
     DiscussionRouteSet,
-    DiscussionScope,
     DiscussionUpdate,
     PrivateDiscussionCreate,
     PrivateDiscussionNamed,
@@ -24,12 +22,13 @@ from ..schemas.discussions import (
 from . import discussion_messages, discussion_reading, discussion_thread_changes
 from .board_work import BoardReach, RouteKey
 from .boards_global import GLOBAL_BOARD_MISSING
+from .boards_status import BoardChecks
 from .discussion_closing import close_thread, reopen_thread
 from .discussion_creation import create_private_thread, create_thread
 from .discussion_editing import delete_thread as soft_delete_thread
 from .discussion_inbox import InboxPage, read_inbox
 from .discussion_notices import Notices, global_board_id, read_global_notices, read_notices
-from .discussion_parts import BoardChecks, RoleSnapshots, is_global, publish, stored_thread
+from .discussion_parts import RoleSnapshots, is_global, publish, stored_thread
 from .discussion_privacy import (
     effective,
     ensure_may_write,
@@ -39,7 +38,7 @@ from .discussion_privacy import (
 )
 from .discussion_private_names import resolve_named
 from .discussion_private_threads import PrivateThreadView
-from .discussion_reading import ReadMarker, unread_for
+from .discussion_reading import DiscussionFilters, ReadMarker, unread_for
 from .discussion_route_access import WriteReach, routed_boards
 from .discussion_routes import route_view
 from .discussion_views import DiscussionEntry, DiscussionPage, private_views, serialize
@@ -100,18 +99,18 @@ class DiscussionService:
         self,
         actor: ActorContext,
         board_id: str,
-        discussion_id: str,
         *,
+        discussion_id: str,
         decision: str,
         reason: str = "",
     ) -> DiscussionEntry:
         """Human-only final decision. Approving never executes ticket changes."""
         actor.require("discussions:admin")
         return discussion_thread_changes.review(
-            self, actor, board_id, discussion_id, decision=decision, reason=reason
+            self, actor, board_id, discussion_id=discussion_id, decision=decision, reason=reason
         )
 
-    def close(self, actor: ActorContext, board_id: str, discussion_id: str) -> DiscussionEntry:
+    def close(self, actor: ActorContext, board_id: str, *, discussion_id: str) -> DiscussionEntry:
         """The opener closes the thread, and a signed-in person a private one
         (``discussion_closing``). A private thread the actor may not read is ``404``, as a thread
         that does not exist (``discussion_privacy``)."""
@@ -128,9 +127,9 @@ class DiscussionService:
                 events=self.events,
             )
         publish(self, board_id, event)
-        return self.get(board_id, discussion_id, reader=actor)
+        return self.get(board_id, discussion_id=discussion_id, reader=actor)
 
-    def reopen(self, actor: ActorContext, board_id: str, discussion_id: str) -> DiscussionEntry:
+    def reopen(self, actor: ActorContext, board_id: str, *, discussion_id: str) -> DiscussionEntry:
         """The opener, or a signed-in person, opens a closed thread again
         (``discussion_closing``). A key outside a routed global thread's route is ``403
         routed_elsewhere`` (``discussion_route_access``), and a private thread the actor may not
@@ -149,10 +148,10 @@ class DiscussionService:
                 events=self.events,
             )
         publish(self, board_id, event)
-        return self.get(board_id, discussion_id, reader=actor)
+        return self.get(board_id, discussion_id=discussion_id, reader=actor)
 
     def set_route(
-        self, actor: ActorContext, board_id: str, discussion_id: str, payload: DiscussionRouteSet
+        self, actor: ActorContext, board_id: str, *, discussion_id: str, payload: DiscussionRouteSet
     ) -> DiscussionEntry:
         """The opener or a signed-in person points a global thread at project boards, code
         repositories and registered agents, by name or id (``discussion_routes``); no name at all
@@ -161,59 +160,25 @@ class DiscussionService:
         the overview does not hold ``422 route_unknown``. A routed agent with an address of its own
         joins the thread, so the next round asks it."""
         actor.require("discussions:write")
-        return discussion_thread_changes.set_route(self, actor, board_id, discussion_id, payload)
+        return discussion_thread_changes.set_route(
+            self, actor, board_id, discussion_id=discussion_id, payload=payload
+        )
 
     def list(
-        self,
-        board_id: str,
-        *,
-        status: str | None = None,
-        card_id: str | None = None,
-        limit: int = 50,
-        scope: DiscussionScope | None = None,
-        state: ThreadState | None = None,
-        reader: ActorContext,
+        self, board_id: str, filters: DiscussionFilters, *, limit: int, reader: ActorContext
     ) -> list[DiscussionEntry]:
         """The threads of ``list_page`` without their count."""
-        return discussion_reading.list_threads(
-            self,
-            board_id,
-            status=status,
-            card_id=card_id,
-            limit=limit,
-            scope=scope,
-            state=state,
-            reader=reader,
-            counted=False,
-        )["items"]
+        return discussion_reading.list_threads(self, board_id, filters, limit=limit, reader=reader)
 
     def list_page(
-        self,
-        board_id: str,
-        *,
-        status: str | None = None,
-        card_id: str | None = None,
-        limit: int = 50,
-        scope: DiscussionScope | None = None,
-        state: ThreadState | None = None,
-        reader: ActorContext,
+        self, board_id: str, filters: DiscussionFilters, *, limit: int, reader: ActorContext
     ) -> DiscussionPage:
         """At most ``limit`` threads as ``list`` reads them, and ``total``: how many the same
         filters find for the same reader, counted in the same reader by the same condition, so a
         private thread the reader may not read is neither listed nor counted."""
-        return discussion_reading.list_threads(
-            self,
-            board_id,
-            status=status,
-            card_id=card_id,
-            limit=limit,
-            scope=scope,
-            state=state,
-            reader=reader,
-            counted=True,
-        )
+        return discussion_reading.thread_page(self, board_id, filters, limit=limit, reader=reader)
 
-    def get(self, board_id: str, discussion_id: str, *, reader: ActorContext) -> DiscussionEntry:
+    def get(self, board_id: str, *, discussion_id: str, reader: ActorContext) -> DiscussionEntry:
         """One thread with its detail, ``unread`` and ``opened_by_me`` as ``list`` reads them; a
         question also lists the private threads opened out of it that the reader may read
         (``private_threads``). A private thread the reader may not read is ``404``, as a thread
@@ -244,7 +209,7 @@ class DiscussionService:
         return self.board_work.route_keys({point["id"]: point["name"] for point in boards})
 
     def private_threads(
-        self, board_id: str, discussion_id: str, *, reader: ActorContext
+        self, board_id: str, *, discussion_id: str, reader: ActorContext
     ) -> list[PrivateThreadView]:
         """The private threads opened out of the question that the reader may read, oldest
         first, each as it stands now with who takes part. A question the reader may not read is
@@ -309,21 +274,21 @@ class DiscussionService:
             self.store, actor, self._reach(actor), now=iso_utc(self._clock())
         )
 
-    def mark_read(self, actor: ActorContext, board_id: str, discussion_id: str) -> ReadMarker:
+    def mark_read(self, actor: ActorContext, board_id: str, *, discussion_id: str) -> ReadMarker:
         """The actor has read the thread now: its marker moves to now and to the thread's newest
         message (made if it is new), so only what someone else writes after that message is new
         for the actor, in the same second too. It is the reader's own bookkeeping, so it needs
         ``discussions:read`` and is kept on an archived board too. A private thread the actor may
         not read is ``404``, as a thread that does not exist."""
         actor.require("discussions:read")
-        return discussion_reading.mark_read(self, actor, board_id, discussion_id)
+        return discussion_reading.mark_read(self, actor, board_id, discussion_id=discussion_id)
 
-    def handed_over(self, actor: ActorContext, board_id: str, discussion_id: str) -> None:
+    def handed_over(self, actor: ActorContext, board_id: str, *, discussion_id: str) -> None:
         """The actor was just handed the thread in an answer (a worker tool that answers the
         whole thread), so what it holds now is read for them. The marker is kept only for an
         actor who may read discussions, and its absence is never a refusal: the answer the
         actor asked for has already been given."""
-        return discussion_reading.handed_over(self, actor, board_id, discussion_id)
+        return discussion_reading.handed_over(self, actor, board_id, discussion_id=discussion_id)
 
     def create_global(
         self, actor: ActorContext, payload: DiscussionCreate
@@ -408,17 +373,21 @@ class DiscussionService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         discussion_id: str,
         payload: DiscussionUpdate,
     ) -> DiscussionEntry:
         """Edit a discussion thread's title and/or opening question."""
         actor.require("discussions:write")
-        return discussion_thread_changes.edit(self, actor, board_id, discussion_id, payload)
+        return discussion_thread_changes.edit(
+            self, actor, board_id, discussion_id=discussion_id, payload=payload
+        )
 
     def delete(
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         discussion_id: str,
     ) -> dict[str, object]:
         """Soft-delete a discussion thread (and its live private follow-up threads)."""
@@ -443,6 +412,7 @@ class DiscussionService:
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         discussion_id: str,
         message_id: str,
         payload: DiscussionMessageUpdate,
@@ -450,24 +420,33 @@ class DiscussionService:
         """Edit one live message in a discussion thread."""
         actor.require("discussions:write")
         return discussion_messages.edit_message(
-            self, actor, board_id, discussion_id, message_id, payload
+            self,
+            actor,
+            board_id,
+            discussion_id=discussion_id,
+            message_id=message_id,
+            payload=payload,
         )
 
     def delete_message(
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         discussion_id: str,
         message_id: str,
     ) -> DiscussionEntry:
         """Soft-delete one live message in a discussion thread."""
         actor.require("discussions:write")
-        return discussion_messages.delete_message(self, actor, board_id, discussion_id, message_id)
+        return discussion_messages.delete_message(
+            self, actor, board_id, discussion_id=discussion_id, message_id=message_id
+        )
 
     def add_message(
         self,
         actor: ActorContext,
         board_id: str,
+        *,
         discussion_id: str,
         payload: DiscussionMessageCreate,
     ) -> DiscussionEntry:
@@ -477,4 +456,6 @@ class DiscussionService:
         ``403 routed_elsewhere`` (``discussion_route_access``), and a private thread the actor may
         not read is ``404``, as a thread that does not exist (``discussion_privacy``)."""
         actor.require("discussions:write")
-        return discussion_messages.add_message(self, actor, board_id, discussion_id, payload)
+        return discussion_messages.add_message(
+            self, actor, board_id, discussion_id=discussion_id, payload=payload
+        )

@@ -59,7 +59,13 @@ class Face:
 
     def findings(self) -> list[FaceProblem]:
         return face_findings(
-            TICKET, self.summary, self.why, self.if_skipped, self.pros, self.cons, self.steps
+            ticket_id=TICKET,
+            summary=self.summary,
+            why=self.why,
+            if_skipped=self.if_skipped,
+            pros=self.pros,
+            cons=self.cons,
+            steps=self.steps,
         )
 
 
@@ -297,7 +303,9 @@ def test_a_payload_stored_before_the_face_still_parses_with_an_empty_face() -> N
 
 
 def test_the_face_is_stored_as_json_and_an_empty_one_is_no_face() -> None:
-    face = make_face("Why.", "Skipped.", ["for"], ["against"], ["One", "Två"])
+    face = make_face(
+        why="Why.", if_skipped="Skipped.", pros=["for"], cons=["against"], steps=["One", "Två"]
+    )
     text = face_to_text(face)
     assert json.loads(text) == face
     assert "Två" in text

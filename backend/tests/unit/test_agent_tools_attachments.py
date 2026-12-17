@@ -329,9 +329,9 @@ def test_read_attachment_refuses_a_deleted_or_unknown_file(
 def test_the_service_reads_only_a_text_type_as_text(settings: Settings, tmp_path: Path) -> None:
     world = attachment_world(settings, tmp_path)
     with pytest.raises(ValidationFailure, match="not a text file") as refused:
-        world.attachment.read_text(BOARD_ID, "image")
+        world.attachment.read_text(BOARD_ID, attachment_id="image")
     assert refused.value.code == "attachment_not_text"
-    entry, content = world.attachment.read_text(BOARD_ID, "notes")
+    entry, content = world.attachment.read_text(BOARD_ID, attachment_id="notes")
     assert (entry["id"], content) == ("notes", NOTES)
 
 

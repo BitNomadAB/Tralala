@@ -318,9 +318,11 @@ def test_the_list_shows_what_the_person_answered_and_the_ticket_feedback_became(
     world.poc_decisions.answer(
         ADA,
         BOARD_ID,
-        LOOP,
-        str(first["id"]),
-        PocDecisionAnswerCreate(answer="feedback", feedback="Keep it on the server instead."),
+        loop_id=LOOP,
+        decision_id=str(first["id"]),
+        payload=PocDecisionAnswerCreate(
+            answer="feedback", feedback="Keep it on the server instead."
+        ),
     )
     answer = list_poc_decisions(world, READER, {"board_id": BOARD_ID, "loop_id": LOOP})
     listed = items(answer)
@@ -377,7 +379,7 @@ def test_read_ticket_names_the_records_taken_on_it(settings: Settings) -> None:
     world = poc_tool_world(settings)
     record_poc_decision(world, KEY, decision())
     report_missing(world, KEY, missing(card_id=CARD))
-    listing = world.poc_decisions.list(READER, BOARD_ID, LOOP, card_id=CARD)
+    listing = world.poc_decisions.list(READER, BOARD_ID, loop_id=LOOP, card_id=CARD)
     assert ticket_poc_decisions(listing) == {
         "count": 2,
         "open": 2,
@@ -406,7 +408,9 @@ def test_a_wait_names_its_stop_by_its_text_or_its_number(settings: Settings) -> 
     assert answer["next_step"] == f"{OLD_NEXT_STEP} Work on other Tickets meanwhile."
     assert world.state.cards[CARD].waiting_stop == "Deleting data"
     # read_ticket shows the stop with the wait; a wait without one has no such key.
-    shown = ticket_wait(world.card.get(BOARD_ID, LOOP, CARD), loop_read_only=False, public_url=None)
+    shown = ticket_wait(
+        world.card.get(BOARD_ID, loop_id=LOOP, card_id=CARD), loop_read_only=False, public_url=None
+    )
     assert shown is not None and shown["stop"] == "Deleting data"
     other = poc_tool_world(settings)
     by_number = set_ticket_wait(other, KEY, wait(stop="1"))
@@ -427,7 +431,9 @@ def test_a_wait_without_a_stop_answers_as_it_always_did(settings: Settings) -> N
     }
     assert answer["next_step"] == OLD_NEXT_STEP
     assert world.state.cards[CARD].waiting_stop is None
-    shown = ticket_wait(world.card.get(BOARD_ID, LOOP, CARD), loop_read_only=False, public_url=None)
+    shown = ticket_wait(
+        world.card.get(BOARD_ID, loop_id=LOOP, card_id=CARD), loop_read_only=False, public_url=None
+    )
     assert shown is not None and "stop" not in shown
     # An empty stop is no stop.
     fresh = poc_tool_world(settings)
@@ -451,12 +457,12 @@ def test_a_stop_the_list_does_not_name_is_refused_with_the_list_and_what_to_use(
     assert world.state.cards[CARD].waiting_for == "nothing"
     # A person's list is the one the refusal names; an empty one stops nothing.
     their_list = ["Changing a customer's invoice"]
-    world.loop_stops.write(ADA, BOARD_ID, LOOP, their_list)
+    world.loop_stops.write(ADA, BOARD_ID, loop_id=LOOP, lines=their_list)
     with pytest.raises(ValidationFailure) as theirs:
         set_ticket_wait(world, KEY, wait(stop="2"))
     assert theirs.value.details is not None
     assert theirs.value.details["stops"] == their_list
-    world.loop_stops.write(ADA, BOARD_ID, LOOP, [])
+    world.loop_stops.write(ADA, BOARD_ID, loop_id=LOOP, lines=[])
     with pytest.raises(ValidationFailure) as empty:
         set_ticket_wait(world, KEY, wait(stop="1"))
     assert "This Loop's stop list is empty: nothing stops its work." in empty.value.message

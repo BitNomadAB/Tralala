@@ -171,9 +171,9 @@ class DecisionOutcomeService:
     def taken(
         self,
         board_id: str,
+        *,
         loop_id: str,
         decision: AskedDecision,
-        *,
         card_id: str | None,
         subject: Mapping[str, JsonValue],
         since: str,

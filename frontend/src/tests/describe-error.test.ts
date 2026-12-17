@@ -1,14 +1,15 @@
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
 import { api, ApiError } from "@/lib/api";
-import { describeError, fieldErrors, TRY_AGAIN } from "@/lib/describeError";
+import { apiErrorDescription, describeError, fieldErrors, TRY_AGAIN } from "@/lib/describeError";
 import { apiPath, failure } from "./msw/envelope";
 import { server } from "./msw/server";
 
 /** The error creating an agent rejects with when the server answers with `answer`. */
 async function refusal(answer: () => ReturnType<typeof failure>): Promise<ApiError> {
   server.use(http.post(apiPath("/agents"), answer));
-  const error = await api.createAgent({ name: "Otter" }).then(
+  const agent = { name: "Otter", connection_type: "a2a", base_url: "http://localhost:9" } as const;
+  const error = await api.createAgent(agent).then(
     () => null,
     (rejected: unknown) => rejected,
   );
@@ -81,7 +82,7 @@ describe("describeError", () => {
     });
 
     expect(describeError(plain)).toBe("An agent with this name already exists");
-    expect(describeError(plain, undefined)).toBe("An agent with this name already exists");
+    expect(apiErrorDescription(plain)).toBe("An agent with this name already exists");
     expect(describeError(unnamed)).toBe("An agent with this name already exists");
     expect(fieldErrors(plain)).toEqual([]);
   });
@@ -91,7 +92,7 @@ describe("describeError", () => {
 
     expect(describeError(offline)).toBe(TRY_AGAIN);
     expect(describeError(offline, "Agent unavailable.")).toBe("Agent unavailable.");
-    expect(describeError(offline, undefined)).toBeUndefined();
+    expect(apiErrorDescription(offline)).toBeUndefined();
     expect(fieldErrors(offline)).toEqual([]);
   });
 });

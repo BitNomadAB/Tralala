@@ -30,7 +30,12 @@ def update_checklist(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(request, ctx.services.checklist.update(ctx.actor, board_id, checklist_id, payload))
+    return ok(
+        request,
+        ctx.services.checklist.update(
+            ctx.actor, board_id, checklist_id=checklist_id, payload=payload
+        ),
+    )
 
 
 @router.delete(
@@ -42,7 +47,7 @@ def delete_checklist(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    ctx.services.checklist.delete(ctx.actor, board_id, checklist_id)
+    ctx.services.checklist.delete(ctx.actor, board_id, checklist_id=checklist_id)
     return ok(request, {"id": checklist_id, "deleted": True})
 
 
@@ -58,7 +63,12 @@ def add_checklist_item(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(request, ctx.services.checklist.add_item(ctx.actor, board_id, checklist_id, payload))
+    return ok(
+        request,
+        ctx.services.checklist.add_item(
+            ctx.actor, board_id, checklist_id=checklist_id, payload=payload
+        ),
+    )
 
 
 @router.patch(
@@ -71,7 +81,10 @@ def update_checklist_item(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(request, ctx.services.checklist.update_item(ctx.actor, board_id, item_id, payload))
+    return ok(
+        request,
+        ctx.services.checklist.update_item(ctx.actor, board_id, item_id=item_id, payload=payload),
+    )
 
 
 @router.delete(
@@ -83,7 +96,7 @@ def delete_checklist_item(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    ctx.services.checklist.delete_item(ctx.actor, board_id, item_id)
+    ctx.services.checklist.delete_item(ctx.actor, board_id, item_id=item_id)
     return ok(request, {"id": item_id, "deleted": True})
 
 

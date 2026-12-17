@@ -7,6 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 
+from ...core.context import ActorContext
 from ...schemas.cards import (
     BoardTicketOut,
     BulkCardCreate,
@@ -29,7 +30,23 @@ from ...schemas.subresources import (
     CommentMentionOut,
     CommentOut,
 )
-from ..deps import Pagination, RequestContext, get_context, idempotency_key, ok, pagination
+from ...services.cards_filters import (
+    PRIORITIES,
+    SORTS,
+    CardFilters,
+    assignee_filter,
+    card_sort,
+    priority_filter,
+)
+from ..deps import (
+    Pagination,
+    RequestContext,
+    get_context,
+    idempotency_key,
+    ok,
+    pagination,
+    request_actor,
+)
 from .streaming import STREAM_HEADERS, event_stream
 
 router = APIRouter(tags=["cards"])
@@ -51,6 +68,43 @@ def list_board_tickets(
     return ok(request, items)
 
 
+def card_filters(
+    actor: Annotated[ActorContext, Depends(request_actor)],
+    list_id: Annotated[str | None, Query()] = None,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    label: Annotated[str | None, Query()] = None,
+    priority: Annotated[str | None, Query(description=f"One of {', '.join(PRIORITIES)}")] = None,
+    due_before: Annotated[str | None, Query()] = None,
+    overdue: Annotated[bool, Query()] = False,
+    completed: Annotated[bool | None, Query()] = None,
+    assignee: Annotated[
+        str | None,
+        Query(
+            max_length=64,
+            description="me (the caller), none or unassigned (nobody), in any letter case; "
+            "anything else is an actor id",
+        ),
+    ] = None,
+    include_archived: Annotated[bool, Query()] = False,
+    sort: Annotated[str, Query(description=f"One of {', '.join(SORTS)}")] = "position",
+    order: Annotated[str, Query(pattern="^(asc|desc)$")] = "asc",
+) -> CardFilters:
+    """The list's filters as the query gives them (422 for an unknown priority or sort)."""
+    return CardFilters(
+        list_id=list_id,
+        contains=q,
+        label=label,
+        priority=priority_filter(priority),
+        due_before=due_before,
+        overdue=overdue,
+        completed=completed,
+        assignee=assignee_filter(assignee, actor_id=actor.actor_id),
+        include_archived=include_archived,
+        sort=card_sort(sort),
+        descending=order == "desc",
+    )
+
+
 @router.get(PREFIX, response_model=Envelope[list[CardOut]])
 def list_cards(
     board_id: str,
@@ -58,35 +112,11 @@ def list_cards(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
     page: Annotated[Pagination, Depends(pagination)],
-    list_id: Annotated[str | None, Query()] = None,
-    q: Annotated[str | None, Query(max_length=200)] = None,
-    label: Annotated[str | None, Query()] = None,
-    priority: Annotated[str | None, Query()] = None,
-    due_before: Annotated[str | None, Query()] = None,
-    overdue: Annotated[bool, Query()] = False,
-    completed: Annotated[bool | None, Query()] = None,
-    assignee: Annotated[str | None, Query(max_length=64)] = None,
-    include_archived: Annotated[bool, Query()] = False,
-    sort: Annotated[str, Query()] = "position",
-    order: Annotated[str, Query(pattern="^(asc|desc)$")] = "asc",
+    filters: Annotated[CardFilters, Depends(card_filters)],
 ) -> dict[str, object]:
     ctx.actor.require("cards:read")
     items, total = ctx.services.card.list(
-        board_id,
-        loop_id,
-        list_id=list_id,
-        q=q,
-        label=label,
-        priority=priority,
-        due_before=due_before,
-        overdue=overdue,
-        completed=completed,
-        assignee=ctx.actor.actor_id if assignee == "me" else assignee,
-        include_archived=include_archived,
-        sort=sort,
-        order=order,
-        limit=page.limit,
-        offset=page.offset,
+        board_id, loop_id=loop_id, filters=filters, limit=page.limit, offset=page.offset
     )
     return ok(
         request,
@@ -110,7 +140,7 @@ def create_card(
     key: Annotated[str | None, Depends(idempotency_key)] = None,
 ) -> dict[str, object]:
     card, replayed = ctx.services.card.create(
-        ctx.actor, board_id, loop_id, payload, idempotency_key=key
+        ctx.actor, board_id, loop_id=loop_id, payload=payload, idempotency_key=key
     )
     if replayed:
         request.state.replayed = True
@@ -127,7 +157,7 @@ def bulk_create_cards(
     key: Annotated[str | None, Depends(idempotency_key)] = None,
 ) -> dict[str, object]:
     result, replayed = ctx.services.card.bulk_create(
-        ctx.actor, board_id, loop_id, payload, idempotency_key=key
+        ctx.actor, board_id, loop_id=loop_id, payload=payload, idempotency_key=key
     )
     if replayed:
         request.state.replayed = True
@@ -144,12 +174,12 @@ def get_card(
     include: Annotated[str | None, Query(description="Comma list: checklists,comments")] = None,
 ) -> dict[str, object]:
     ctx.actor.require("cards:read")
-    card = ctx.services.card.get(board_id, loop_id, card_id)
+    card = ctx.services.card.get(board_id, loop_id=loop_id, card_id=card_id)
     requested = {part.strip() for part in (include or "").split(",") if part.strip()}
     if "checklists" in requested:
-        card["checklists"] = ctx.services.checklist.list(board_id, card_id)
+        card["checklists"] = ctx.services.checklist.list(board_id, card_id=card_id)
     if "comments" in requested:
-        card["comments"] = ctx.services.comment.list(board_id, card_id)
+        card["comments"] = ctx.services.comment.list(board_id, card_id=card_id)
     return ok(request, card)
 
 
@@ -162,9 +192,10 @@ def update_card(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(
-        request, ctx.services.card.update(ctx.actor, board_id, loop_id, card_id, payload)
+    card = ctx.services.card.update(
+        ctx.actor, board_id, loop_id=loop_id, card_id=card_id, payload=payload
     )
+    return ok(request, card)
 
 
 @router.post(f"{PREFIX}/{{card_id}}/move", response_model=Envelope[CardOut])
@@ -176,7 +207,10 @@ def move_card(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(request, ctx.services.card.move(ctx.actor, board_id, loop_id, card_id, payload))
+    card = ctx.services.card.move(
+        ctx.actor, board_id, loop_id=loop_id, card_id=card_id, payload=payload
+    )
+    return ok(request, card)
 
 
 @router.post(f"{PREFIX}/{{card_id}}/archive", response_model=Envelope[CardOut])
@@ -187,7 +221,9 @@ def archive_card(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(request, ctx.services.card.archive(ctx.actor, board_id, loop_id, card_id))
+    return ok(
+        request, ctx.services.card.archive(ctx.actor, board_id, loop_id=loop_id, card_id=card_id)
+    )
 
 
 @router.post(f"{PREFIX}/{{card_id}}/restore", response_model=Envelope[CardOut])
@@ -198,7 +234,9 @@ def restore_card(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    return ok(request, ctx.services.card.restore(ctx.actor, board_id, loop_id, card_id))
+    return ok(
+        request, ctx.services.card.restore(ctx.actor, board_id, loop_id=loop_id, card_id=card_id)
+    )
 
 
 @router.patch(f"{PREFIX}/{{card_id}}/workplace", response_model=Envelope[CardOut])
@@ -212,7 +250,10 @@ def set_ticket_workplace(
 ) -> dict[str, object]:
     """Where the work is done (codebase, outside, unknown); it describes the work."""
     work = ctx.services.ticket_work
-    return ok(request, work.set_workplace(ctx.actor, board_id, loop_id, card_id, payload))
+    return ok(
+        request,
+        work.set_workplace(ctx.actor, board_id, loop_id=loop_id, card_id=card_id, payload=payload),
+    )
 
 
 @router.patch(f"{PREFIX}/{{card_id}}/wait", response_model=Envelope[CardOut])
@@ -226,7 +267,10 @@ def set_ticket_wait(
 ) -> dict[str, object]:
     """Set what the Ticket waits for, with a reason; replacing another wait is a person's act."""
     work = ctx.services.ticket_work
-    return ok(request, work.set_wait(ctx.actor, board_id, loop_id, card_id, payload))
+    return ok(
+        request,
+        work.set_wait(ctx.actor, board_id, loop_id=loop_id, card_id=card_id, payload=payload),
+    )
 
 
 @router.post(f"{PREFIX}/{{card_id}}/wait/clear", response_model=Envelope[CardOut])
@@ -240,7 +284,10 @@ def clear_ticket_wait(
 ) -> dict[str, object]:
     """Clear the wait: a person's act (403 human_action_required for a token)."""
     work = ctx.services.ticket_work
-    return ok(request, work.clear_wait(ctx.actor, board_id, loop_id, card_id, payload))
+    return ok(
+        request,
+        work.clear_wait(ctx.actor, board_id, loop_id=loop_id, card_id=card_id, payload=payload),
+    )
 
 
 @router.post(f"{PREFIX}/{{card_id}}/return", response_model=Envelope[CardOut])
@@ -256,7 +303,12 @@ def return_ticket(
     person's act (403 human_action_required for a key, 409 ticket_not_in_review outside the review
     column)."""
     returned = ctx.services.ticket_returns.return_ticket(
-        ctx.actor, board_id, loop_id, card_id, version=payload.version, reason=payload.reason
+        ctx.actor,
+        board_id,
+        loop_id=loop_id,
+        card_id=card_id,
+        version=payload.version,
+        reason=payload.reason,
     )
     return ok(request, returned)
 
@@ -270,8 +322,8 @@ def list_comments(
     request: Request,
 ) -> dict[str, object]:
     ctx.actor.require("cards:read")
-    ctx.services.card.require_membership(board_id, loop_id, card_id)
-    return ok(request, ctx.services.comment.list(board_id, card_id))
+    ctx.services.card.require_membership(board_id, loop_id=loop_id, card_id=card_id)
+    return ok(request, ctx.services.comment.list(board_id, card_id=card_id))
 
 
 @router.post(
@@ -289,9 +341,9 @@ def add_comment(
     key: Annotated[str | None, Depends(idempotency_key)] = None,
 ) -> dict[str, object]:
     """A comment; with an ``Idempotency-Key`` the same key and text answer the first one."""
-    ctx.services.card.require_membership(board_id, loop_id, card_id)
+    ctx.services.card.require_membership(board_id, loop_id=loop_id, card_id=card_id)
     comment, replayed = ctx.services.comment.create_once(
-        ctx.actor, board_id, card_id, payload, idempotency_key=key
+        ctx.actor, board_id, card_id=card_id, payload=payload, idempotency_key=key
     )
     if replayed:
         request.state.replayed = True
@@ -309,8 +361,8 @@ def list_mentions(
     request: Request,
 ) -> dict[str, object]:
     ctx.actor.require("cards:read")
-    ctx.services.card.require_membership(board_id, loop_id, card_id)
-    return ok(request, ctx.services.mention.list(board_id, card_id))
+    ctx.services.card.require_membership(board_id, loop_id=loop_id, card_id=card_id)
+    return ok(request, ctx.services.mention.list(board_id, card_id=card_id))
 
 
 @router.post(
@@ -326,8 +378,10 @@ def retry_mention(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    ctx.services.card.require_membership(board_id, loop_id, card_id)
-    return ok(request, ctx.services.mention.retry(ctx.actor, board_id, card_id, job_id))
+    ctx.services.card.require_membership(board_id, loop_id=loop_id, card_id=card_id)
+    return ok(
+        request, ctx.services.mention.retry(ctx.actor, board_id, card_id=card_id, job_id=job_id)
+    )
 
 
 @router.get(
@@ -343,8 +397,8 @@ def card_event_history(
     limit: Annotated[int, Query(ge=1, le=500)] = 200,
 ) -> dict[str, object]:
     ctx.actor.require("cards:read")
-    ctx.services.card.require_membership(board_id, loop_id, card_id)
-    items = ctx.services.event.replay_card(board_id, card_id, after=after, limit=limit)
+    ctx.services.card.require_membership(board_id, loop_id=loop_id, card_id=card_id)
+    items = ctx.services.event.replay_card(board_id, card_id=card_id, after=after, limit=limit)
     return ok(request, {"items": items, "total": len(items)})
 
 
@@ -368,9 +422,9 @@ def card_event_stream(
 ) -> StreamingResponse:
     """Replay missed ticket events, then stream live ones; see the discussion stream."""
     ctx.actor.require("cards:read")
-    ctx.services.card.require_membership(board_id, loop_id, card_id)
+    ctx.services.card.require_membership(board_id, loop_id=loop_id, card_id=card_id)
     events = ctx.services.event
-    events.ensure_card(board_id, card_id)
+    events.ensure_card(board_id, card_id=card_id)
     header_id = request.headers.get("last-event-id", "").strip()
     if header_id.isdigit():
         after = max(after, int(header_id))
@@ -378,9 +432,11 @@ def card_event_stream(
         event_stream(
             request,
             after=after,
-            subscribe=lambda: events.subscribe_card(board_id, card_id),
-            unsubscribe=lambda listener: events.unsubscribe_card(board_id, card_id, listener),
-            replay=lambda: events.replay_card(board_id, card_id, after=after),
+            subscribe=lambda: events.subscribe_card(board_id, card_id=card_id),
+            unsubscribe=lambda listener: events.unsubscribe_card(
+                board_id, card_id=card_id, target=listener
+            ),
+            replay=lambda: events.replay_card(board_id, card_id=card_id, after=after),
         ),
         media_type="text/event-stream",
         headers=STREAM_HEADERS,
@@ -396,8 +452,8 @@ def list_checklists(
     request: Request,
 ) -> dict[str, object]:
     ctx.actor.require("cards:read")
-    ctx.services.card.require_membership(board_id, loop_id, card_id)
-    return ok(request, ctx.services.checklist.list(board_id, card_id))
+    ctx.services.card.require_membership(board_id, loop_id=loop_id, card_id=card_id)
+    return ok(request, ctx.services.checklist.list(board_id, card_id=card_id))
 
 
 @router.post(
@@ -413,8 +469,11 @@ def create_checklist(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
 ) -> dict[str, object]:
-    ctx.services.card.require_membership(board_id, loop_id, card_id)
-    return ok(request, ctx.services.checklist.create(ctx.actor, board_id, card_id, payload))
+    ctx.services.card.require_membership(board_id, loop_id=loop_id, card_id=card_id)
+    return ok(
+        request,
+        ctx.services.checklist.create(ctx.actor, board_id, card_id=card_id, payload=payload),
+    )
 
 
 __all__ = ["router"]

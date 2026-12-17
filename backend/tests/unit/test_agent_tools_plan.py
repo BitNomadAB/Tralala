@@ -201,7 +201,7 @@ class World:
     def info(self, content: str = "Users must confirm their address.") -> None:
         read = self.repos.documents.current(LOOP, "info")
         write = InfoRevisionWrite(content=content, expected_revision_id=read.id if read else None)
-        self.loop_document.save_info(HUMAN, BOARD_ID, LOOP, write)
+        self.loop_document.save_info(HUMAN, BOARD_ID, loop_id=LOOP, payload=write)
 
     def review(self, scope: str, decision: str = "approved") -> None:
         """A person's review, naming the revisions on screen as the Plan tab does."""
@@ -215,7 +215,7 @@ class World:
         request = ApprovalRequest.model_validate(
             {"decision": decision, "version": version, "revisions": revisions}
         )
-        self.loop_document.review(HUMAN, BOARD_ID, LOOP, scope, request)
+        self.loop_document.review(HUMAN, BOARD_ID, loop_id=LOOP, scope=scope, payload=request)
 
 
 def world(*, approved_analysis: bool = False) -> World:

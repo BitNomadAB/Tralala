@@ -44,7 +44,7 @@ export function BoardLoopsPage() {
   const actor = auth?.actor ?? null;
   const boardQuery = useBoard(boardId);
   usePageTitle({ page: "board", board: boardQuery.data?.name });
-  const loopsQuery = useLoops(boardId, true);
+  const loopsQuery = useLoops(boardId, { includeCompleted: true });
   const summariesAsked =
     boardQuery.data?.status === "active" || boardQuery.data?.status === "archived";
   const summariesQuery = useLoopSummaries(boardId, summariesAsked);

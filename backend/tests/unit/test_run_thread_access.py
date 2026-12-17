@@ -31,6 +31,7 @@ from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import Conflict, Forbidden, NotFound
 from app.db.generated.board import DiscussionRunsRow
+from app.db.generated.registry import BoardsRow
 from app.repositories.board import BoardRepositories, BoardUnitOfWork
 from app.services import runs as runs_module
 from app.services.board_work import BoardReach
@@ -47,7 +48,7 @@ from app.services.orchestrator_round import RoundOutcome
 from app.services.runs import ACCESS_ENDED, WRITE_SCOPE, RunService, Standing, ThreadWriteReach
 from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import BoardState, FakeBoardChecks
-from tests.unit.fakes.registry import actor_row
+from tests.unit.fakes.registry import actor_row, board_row
 from tests.unit.test_discussion_route_access import (
     BILLING_KEY,
     PERSON,
@@ -151,9 +152,9 @@ class InlineRuns(RunService):
         """The runs somebody stands behind now."""
         return set(self._behind)
 
-    def _submit(self, board_id: str, discussion_id: str, run_id: str) -> None:
+    def _submit(self, board_id: str, *, discussion_id: str, run_id: str) -> None:
         self.submitted += 1
-        self._worker(board_id, discussion_id, run_id)
+        self._worker(board_id, discussion_id=discussion_id, run_id=run_id)
 
     def _publish(self, board_id: str, *events: Event | None) -> None:
         super()._publish(board_id, *events)
@@ -245,15 +246,15 @@ class Boards:
     archived: set[str] = field(default_factory=set[str])
     gone: set[str] = field(default_factory=set[str])
 
-    def require_row(self, board_id: str) -> object:
-        return board_id
+    def require_row(self, board_id: str) -> BoardsRow:
+        return board_row(board_id)
 
-    def ensure_active(self, board_id: str) -> object:
+    def ensure_active(self, board_id: str) -> BoardsRow:
         if board_id in self.gone:
             raise NotFound("Board not found")
         if board_id in self.archived:
             raise Conflict("Board is archived", code="board_archived")
-        return board_id
+        return board_row(board_id)
 
 
 def run_service(
@@ -284,8 +285,8 @@ def routed_scene(settings: Settings) -> tuple[World, str]:
     w = world(settings)
     for key in (SHOP_KEY, BILLING_KEY, OPENER):
         w.registry.actors[key.actor_id] = actor_row(key.actor_id, type_="agent")
-    assert w.work.record(SHOP_KEY.actor_id, PROJECT)
-    assert w.work.record(BILLING_KEY.actor_id, BILLING)
+    assert w.work.record(actor_id=SHOP_KEY.actor_id, board_id=PROJECT)
+    assert w.work.record(actor_id=BILLING_KEY.actor_id, board_id=BILLING)
     without_a_round(w)
     return w, str(ask(w)["id"])
 
@@ -392,13 +393,13 @@ def test_a_route_committed_as_the_write_opens_still_refuses_the_run_action(
 
     with pytest.raises(Forbidden) as refused:
         if action == "start":
-            runs.start(BILLING_KEY, GLOBAL, thread_id, rounds=1, background=False)
+            runs.start(BILLING_KEY, GLOBAL, discussion_id=thread_id, rounds=1, background=False)
         elif action == "pause":
-            runs.pause(BILLING_KEY, GLOBAL, thread_id, "run-1")
+            runs.pause(BILLING_KEY, GLOBAL, discussion_id=thread_id, run_id="run-1")
         elif action == "resume":
-            runs.resume(BILLING_KEY, GLOBAL, thread_id, "run-1")
+            runs.resume(BILLING_KEY, GLOBAL, discussion_id=thread_id, run_id="run-1")
         else:
-            runs.stop(BILLING_KEY, GLOBAL, thread_id, "run-1")
+            runs.stop(BILLING_KEY, GLOBAL, discussion_id=thread_id, run_id="run-1")
 
     assert store.changed
     assert refused.value.code == ROUTED_ELSEWHERE
@@ -416,7 +417,7 @@ def test_a_key_that_takes_no_part_as_the_write_opens_is_answered_as_for_no_threa
     store = ChangedAsTheWriterOpens(w.boards, lambda: leave(state, thread_id, CODEX.actor_id))
     runs = run_service(store, engine, w.discussions.write_reach)
     with pytest.raises(NotFound) as refused:
-        runs.start(CODEX, GLOBAL, thread_id, rounds=1, background=False)
+        runs.start(CODEX, GLOBAL, discussion_id=thread_id, rounds=1, background=False)
     assert refused.value.message == NOT_FOUND
     assert state.runs == {}
     assert engine.asked == []
@@ -430,7 +431,7 @@ def test_a_key_that_a_new_route_leaves_out_gets_no_further_round(settings: Setti
     engine = Rounds(during=lambda number: route_to_shop(w, thread_id) if number == 1 else None)
     runs = run_service(w.runs.store, engine, w.discussions.write_reach)
 
-    summary = runs.start(BILLING_KEY, GLOBAL, thread_id, rounds=3, background=False)
+    summary = runs.start(BILLING_KEY, GLOBAL, discussion_id=thread_id, rounds=3, background=False)
 
     assert engine.asked == [1]
     assert (summary["run_status"], summary["stop_reason"]) == ("stopped", ACCESS_ENDED)
@@ -439,7 +440,7 @@ def test_a_key_that_a_new_route_leaves_out_gets_no_further_round(settings: Setti
     assert (run.status, run.stop_reason, run.finished_at) == ("stopped", ACCESS_ENDED, NOW)
     assert state_of(w).discussions[thread_id].run_state == "stopped"
     # The thread takes a new run from someone who may write in it.
-    again = runs.start(SHOP_KEY, GLOBAL, thread_id, rounds=1, background=False)
+    again = runs.start(SHOP_KEY, GLOBAL, discussion_id=thread_id, rounds=1, background=False)
     assert again["run_status"] == "completed"
 
 
@@ -448,7 +449,7 @@ def test_a_run_a_key_inside_the_route_or_a_person_started_goes_on(settings: Sett
         w, thread_id = routed_scene(settings)
         engine = Rounds(during=lambda number: route_to_shop(w, thread_id) if number == 1 else None)  # noqa: B023 - called inside this pass of the loop
         runs = run_service(w.runs.store, engine, w.discussions.write_reach)
-        summary = runs.start(starter, GLOBAL, thread_id, rounds=3, background=True)
+        summary = runs.start(starter, GLOBAL, discussion_id=thread_id, rounds=3, background=True)
         assert engine.asked == [1, 2, 3], starter.actor_name
         assert (summary["run_status"], summary["stop_reason"]) == ("completed", "rounds_completed")
 
@@ -459,7 +460,7 @@ def test_a_resumed_run_goes_on_the_word_of_the_one_who_resumed_it(settings: Sett
     state_of(w).runs["run-1"] = stored_run(thread_id, status="paused", by=PERSON)
     engine = Rounds(during=lambda number: route_to_shop(w, thread_id) if number == 1 else None)
     runs = run_service(w.runs.store, engine, w.discussions.write_reach)
-    runs.resume(BILLING_KEY, GLOBAL, thread_id, "run-1")
+    runs.resume(BILLING_KEY, GLOBAL, discussion_id=thread_id, run_id="run-1")
     assert engine.asked == [1]
     run = state_of(w).runs["run-1"]
     assert (run.status, run.stop_reason) == ("stopped", ACCESS_ENDED)
@@ -471,7 +472,7 @@ def test_a_resumed_run_goes_on_the_word_of_the_one_who_resumed_it(settings: Sett
     route_to_shop(w, thread_id)
     engine = Rounds()
     runs = run_service(w.runs.store, engine, w.discussions.write_reach)
-    runs.resume(PERSON, GLOBAL, thread_id, "run-1")
+    runs.resume(PERSON, GLOBAL, discussion_id=thread_id, run_id="run-1")
     assert engine.asked == [1, 2, 3]
     run = state_of(w).runs["run-1"]
     assert (run.status, run.stop_reason) == ("completed", "rounds_completed")
@@ -492,12 +493,12 @@ def test_a_run_resumed_during_a_round_goes_on_the_word_of_the_one_who_resumed_it
             if number != 1:
                 return
             (run,) = state_of(w).runs.values()
-            runs.pause(resumer, GLOBAL, thread_id, run.id)
-            runs.resume(resumer, GLOBAL, thread_id, run.id)
+            runs.pause(resumer, GLOBAL, discussion_id=thread_id, run_id=run.id)
+            runs.resume(resumer, GLOBAL, discussion_id=thread_id, run_id=run.id)
             route_to_shop(w, thread_id)
 
         engine.during = during
-        runs.start(starter, GLOBAL, thread_id, rounds=3, background=False)
+        runs.start(starter, GLOBAL, discussion_id=thread_id, rounds=3, background=False)
         (run,) = state_of(w).runs.values()
         return engine, f"{run.status}/{run.stop_reason}"
 
@@ -523,7 +524,7 @@ def test_a_thread_that_is_gone_fails_the_run_and_is_not_an_access_that_ended(
 
     engine = Rounds()
     runs = run_service(w.runs.store, engine, reach)
-    runs.start(BILLING_KEY, GLOBAL, thread_id, rounds=2, background=False)
+    runs.start(BILLING_KEY, GLOBAL, discussion_id=thread_id, rounds=2, background=False)
     assert engine.asked == [1]
     (run,) = state.runs.values()
     assert (run.status, run.stop_reason, run.error) == ("failed", "error", "round_failed:NotFound")
@@ -539,7 +540,7 @@ def test_a_key_that_no_longer_takes_part_in_a_private_thread_gets_no_further_rou
     )
     runs = run_service(w.boards, engine, w.discussions.write_reach)
 
-    summary = runs.start(CODEX, GLOBAL, thread_id, rounds=2, background=False)
+    summary = runs.start(CODEX, GLOBAL, discussion_id=thread_id, rounds=2, background=False)
 
     assert engine.asked == [1]
     assert (summary["run_status"], summary["stop_reason"]) == ("stopped", ACCESS_ENDED)
@@ -567,7 +568,7 @@ def test_one_the_registry_no_longer_lets_in_gets_no_further_round(
     engine = Rounds(during=lambda number: withdrawn.add(starter.actor_id) if number == 1 else None)
     runs = run_service(w.runs.store, engine, w.discussions.write_reach, standing=standing)
 
-    summary = runs.start(starter, GLOBAL, thread_id, rounds=3, background=False)
+    summary = runs.start(starter, GLOBAL, discussion_id=thread_id, rounds=3, background=False)
 
     assert engine.asked == [1]
     assert (summary["run_status"], summary["stop_reason"]) == ("stopped", ACCESS_ENDED)
@@ -587,7 +588,7 @@ def test_a_resumed_run_asks_the_registry_about_the_one_who_resumed_it(settings: 
         return actor.actor_id != BILLING_KEY.actor_id
 
     runs = run_service(w.runs.store, engine, w.discussions.write_reach, standing=standing)
-    runs.resume(PERSON, GLOBAL, thread_id, "run-1")
+    runs.resume(PERSON, GLOBAL, discussion_id=thread_id, run_id="run-1")
     assert engine.asked == [1, 2, 3]
     assert asked == [PERSON.actor_id] * 3
 
@@ -598,7 +599,7 @@ def test_a_board_that_stops_taking_writes_gets_no_further_round(settings: Settin
     engine = Rounds(during=lambda number: boards.archived.add(GLOBAL) if number == 1 else None)
     runs = run_service(w.runs.store, engine, w.discussions.write_reach, boards=boards)
 
-    summary = runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+    summary = runs.start(PERSON, GLOBAL, discussion_id=thread_id, rounds=3, background=False)
 
     assert engine.asked == [1]
     assert (summary["run_status"], summary["stop_reason"]) == ("stopped", ACCESS_ENDED)
@@ -613,7 +614,7 @@ def test_a_board_that_is_gone_fails_the_run_and_is_not_an_access_that_ended(
     engine = Rounds(during=lambda number: boards.gone.add(GLOBAL) if number == 1 else None)
     runs = run_service(w.runs.store, engine, w.discussions.write_reach, boards=boards)
 
-    runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+    runs.start(PERSON, GLOBAL, discussion_id=thread_id, rounds=3, background=False)
 
     assert engine.asked == [1]
     (run,) = state_of(w).runs.values()
@@ -637,11 +638,11 @@ def test_a_run_paused_and_resumed_while_a_round_is_answered_goes_on(settings: Se
             return
         (run,) = state_of(w).runs.values()
         for _ in range(3):
-            runs.pause(PERSON, GLOBAL, thread_id, run.id)
-            runs.resume(PERSON, GLOBAL, thread_id, run.id)
+            runs.pause(PERSON, GLOBAL, discussion_id=thread_id, run_id=run.id)
+            runs.resume(PERSON, GLOBAL, discussion_id=thread_id, run_id=run.id)
 
     engine.during = during
-    summary = runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+    summary = runs.start(PERSON, GLOBAL, discussion_id=thread_id, rounds=3, background=False)
 
     assert engine.asked == [1, 2, 3]
     assert (summary["run_status"], summary["stop_reason"]) == ("completed", "rounds_completed")
@@ -663,15 +664,15 @@ def test_a_run_resumed_just_as_its_worker_leaves_goes_on_in_that_worker(
         if number != 1:
             return
         (run,) = state_of(w).runs.values()
-        runs.pause(PERSON, GLOBAL, thread_id, run.id)
+        runs.pause(PERSON, GLOBAL, discussion_id=thread_id, run_id=run.id)
 
         def resume() -> None:
-            runs.resume(PERSON, GLOBAL, thread_id, run.id)
+            runs.resume(PERSON, GLOBAL, discussion_id=thread_id, run_id=run.id)
 
         runs.leaving = resume
 
     engine.during = during
-    summary = runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+    summary = runs.start(PERSON, GLOBAL, discussion_id=thread_id, rounds=3, background=False)
 
     assert engine.asked == [1, 2, 3]
     assert (summary["run_status"], summary["stop_reason"]) == ("completed", "rounds_completed")
@@ -686,17 +687,17 @@ def test_a_run_paused_while_a_round_is_answered_stays_paused(settings: Settings)
     def during(number: int) -> None:
         if number == 1:
             (run,) = state_of(w).runs.values()
-            runs.pause(PERSON, GLOBAL, thread_id, run.id)
+            runs.pause(PERSON, GLOBAL, discussion_id=thread_id, run_id=run.id)
 
     engine.during = during
-    summary = runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+    summary = runs.start(PERSON, GLOBAL, discussion_id=thread_id, rounds=3, background=False)
 
     assert engine.asked == [1]
     assert (summary["run_status"], summary["stop_reason"]) == ("paused", "paused_by_user")
     assert state_of(w).discussions[thread_id].run_state == "paused"
     # Resumed later, when no worker has it, it gets one worker, which answers what is left.
     assert runs.submitted == 0
-    runs.resume(PERSON, GLOBAL, thread_id, str(summary["run_id"]))
+    runs.resume(PERSON, GLOBAL, discussion_id=thread_id, run_id=str(summary["run_id"]))
     assert (engine.asked, runs.submitted) == ([1, 2, 3], 1)
 
 
@@ -714,15 +715,15 @@ def test_a_run_resumed_just_after_its_worker_left_gets_one_worker_and_the_first_
         if number != 1:
             return
         (run,) = state_of(w).runs.values()
-        runs.pause(PERSON, GLOBAL, thread_id, run.id)
+        runs.pause(PERSON, GLOBAL, discussion_id=thread_id, run_id=run.id)
 
         def resume() -> None:
-            runs.resume(PERSON, GLOBAL, thread_id, run.id)
+            runs.resume(PERSON, GLOBAL, discussion_id=thread_id, run_id=run.id)
 
         runs.left = resume
 
     engine.during = during
-    runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+    runs.start(PERSON, GLOBAL, discussion_id=thread_id, rounds=3, background=False)
 
     assert (engine.asked, runs.submitted) == ([1, 2, 3], 1)
     (run,) = state_of(w).runs.values()
@@ -749,11 +750,11 @@ def test_a_run_paused_and_resumed_as_it_starts_has_one_worker(
 
     def started() -> None:
         (run,) = state_of(w).runs.values()
-        runs.pause(PERSON, GLOBAL, thread_id, run.id)
-        runs.resume(PERSON, GLOBAL, thread_id, run.id)
+        runs.pause(PERSON, GLOBAL, discussion_id=thread_id, run_id=run.id)
+        runs.resume(PERSON, GLOBAL, discussion_id=thread_id, run_id=run.id)
 
     runs.started = started
-    runs.start(BILLING_KEY, GLOBAL, thread_id, rounds=3, background=background)
+    runs.start(BILLING_KEY, GLOBAL, discussion_id=thread_id, rounds=3, background=background)
 
     # In the back the start itself asks for the one worker; answered at once, nobody is asked.
     assert (engine.asked, runs.submitted) == ([1, 2, 3], 1 if background else 0)
@@ -769,7 +770,7 @@ def test_a_run_that_cannot_start_leaves_no_claim_and_nobody_behind_it(
     runs = run_service(w.runs.store, Rounds(), w.discussions.write_reach)
 
     with pytest.raises(Conflict):
-        runs.start(PERSON, GLOBAL, thread_id, rounds=1, background=False)
+        runs.start(PERSON, GLOBAL, discussion_id=thread_id, rounds=1, background=False)
 
     assert (runs.claimed, runs.behind) == (set(), set())
     assert set(state_of(w).runs) == {"run-1"}
@@ -780,7 +781,7 @@ def test_a_round_that_breaks_fails_the_run_and_lets_it_go(settings: Settings) ->
     engine = Rounds(broken=frozenset({2}))
     runs = run_service(w.runs.store, engine, w.discussions.write_reach)
 
-    runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+    runs.start(PERSON, GLOBAL, discussion_id=thread_id, rounds=3, background=False)
 
     (run,) = state_of(w).runs.values()
     assert (run.status, run.error) == ("failed", "round_failed:RuntimeError")
@@ -804,7 +805,7 @@ def test_a_run_no_worker_can_be_asked_for_is_let_go(settings: Settings) -> None:
     )
     runs.shutdown()
 
-    summary = runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=True)
+    summary = runs.start(PERSON, GLOBAL, discussion_id=thread_id, rounds=3, background=True)
 
     assert summary["run_status"] == "running"
     assert (runs.claimed, runs.behind) == (set(), set())
@@ -828,7 +829,7 @@ def test_a_resumed_run_whose_worker_is_refused_is_let_go(settings: Settings) -> 
     runs.close_the_pool()
 
     with pytest.raises(RuntimeError):
-        runs.resume(PERSON, GLOBAL, thread_id, "run-1")
+        runs.resume(PERSON, GLOBAL, discussion_id=thread_id, run_id="run-1")
 
     assert state_of(w).runs["run-1"].status == "running"
     assert (runs.claimed, runs.behind) == (set(), set())
@@ -851,16 +852,16 @@ def test_an_agreement_ends_the_run_also_when_it_was_paused_while_the_round_was_a
     def during(number: int) -> None:
         del number
         (run,) = state_of(w).runs.values()
-        runs.pause(PERSON, GLOBAL, thread_id, run.id)
+        runs.pause(PERSON, GLOBAL, discussion_id=thread_id, run_id=run.id)
 
     engine.during = during
-    summary = runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+    summary = runs.start(PERSON, GLOBAL, discussion_id=thread_id, rounds=3, background=False)
 
     assert engine.asked == [1]
     assert (summary["run_status"], summary["stop_reason"]) == ("completed", "consensus")
     assert state_of(w).discussions[thread_id].run_state == "idle"
     with pytest.raises(Conflict):
-        runs.resume(PERSON, GLOBAL, thread_id, str(summary["run_id"]))
+        runs.resume(PERSON, GLOBAL, discussion_id=thread_id, run_id=str(summary["run_id"]))
     assert engine.asked == [1]
 
 
@@ -872,10 +873,10 @@ def test_a_run_a_person_stopped_is_not_ended_again_by_its_round(settings: Settin
     def during(number: int) -> None:
         del number
         (run,) = state_of(w).runs.values()
-        runs.stop(PERSON, GLOBAL, thread_id, run.id)
+        runs.stop(PERSON, GLOBAL, discussion_id=thread_id, run_id=run.id)
 
     engine.during = during
-    summary = runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+    summary = runs.start(PERSON, GLOBAL, discussion_id=thread_id, rounds=3, background=False)
 
     assert (summary["run_status"], summary["stop_reason"]) == ("stopped", "human_stop")
 
@@ -930,11 +931,11 @@ def test_a_round_that_arrives_after_a_stop_leaves_the_thread_as_it_is_by_then(
         del number
         state = state_of(w)
         (run,) = state.runs.values()
-        runs.stop(PERSON, GLOBAL, thread_id, run.id)
+        runs.stop(PERSON, GLOBAL, discussion_id=thread_id, run_id=run.id)
         state.discussions[thread_id] = state.discussions[thread_id].__replace__(status="closed")
 
     engine.during = during
-    summary = runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+    summary = runs.start(PERSON, GLOBAL, discussion_id=thread_id, rounds=3, background=False)
 
     state = state_of(w)
     thread = state.discussions[thread_id]
@@ -955,7 +956,7 @@ def test_a_round_of_a_run_that_goes_on_tells_the_threads_status_and_the_agreemen
         run_service(w.runs.store, Rounds(agreed=frozenset({1})), w.discussions.write_reach), w
     )
 
-    summary = runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+    summary = runs.start(PERSON, GLOBAL, discussion_id=thread_id, rounds=3, background=False)
 
     assert told_of_the_round(w, str(summary["run_id"])) == [STATUS_CHANGED, CONSENSUS_PROPOSED]
 
@@ -979,11 +980,11 @@ def test_a_stopped_runs_late_ending_does_not_touch_the_run_that_came_after_it(
             return
         (run,) = state_of(w).runs.values()
         first.append(run.id)
-        runs.stop(PERSON, GLOBAL, thread_id, run.id)
-        runs.start(PERSON, GLOBAL, thread_id, rounds=1, background=False)
+        runs.stop(PERSON, GLOBAL, discussion_id=thread_id, run_id=run.id)
+        runs.start(PERSON, GLOBAL, discussion_id=thread_id, rounds=1, background=False)
 
     engine.during = during
-    runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+    runs.start(PERSON, GLOBAL, discussion_id=thread_id, rounds=3, background=False)
 
     state = state_of(w)
     thread = state.discussions[thread_id]
@@ -1004,10 +1005,10 @@ def test_a_round_that_breaks_after_a_stop_fails_nothing(settings: Settings) -> N
     def during(number: int) -> None:
         del number
         (run,) = state_of(w).runs.values()
-        runs.stop(PERSON, GLOBAL, thread_id, run.id)
+        runs.stop(PERSON, GLOBAL, discussion_id=thread_id, run_id=run.id)
 
     engine.during = during
-    summary = runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+    summary = runs.start(PERSON, GLOBAL, discussion_id=thread_id, rounds=3, background=False)
 
     state = state_of(w)
     (run,) = state.runs.values()
@@ -1028,11 +1029,11 @@ def test_a_round_that_saw_a_pause_tells_nothing_of_a_run_stopped_since(settings:
     def during(number: int) -> None:
         del number
         (run,) = state_of(w).runs.values()
-        runs.pause(PERSON, GLOBAL, thread_id, run.id)
-        runs.stop(PERSON, GLOBAL, thread_id, run.id)
+        runs.pause(PERSON, GLOBAL, discussion_id=thread_id, run_id=run.id)
+        runs.stop(PERSON, GLOBAL, discussion_id=thread_id, run_id=run.id)
 
     engine.during = during
-    summary = runs.start(PERSON, GLOBAL, thread_id, rounds=3, background=False)
+    summary = runs.start(PERSON, GLOBAL, discussion_id=thread_id, rounds=3, background=False)
 
     assert (summary["run_status"], summary["stop_reason"]) == ("stopped", "human_stop")
     assert state_of(w).discussions[thread_id].run_state == "stopped"
@@ -1061,12 +1062,12 @@ def test_a_run_someone_else_resumed_while_access_was_asked_goes_on_for_them(
         if engine.asked == [1] and not took_over:
             (run,) = state_of(w).runs.values()
             took_over.append(run.id)
-            runs.pause(PERSON, GLOBAL, thread_id, run.id)
-            runs.resume(PERSON, GLOBAL, thread_id, run.id)
+            runs.pause(PERSON, GLOBAL, discussion_id=thread_id, run_id=run.id)
+            runs.resume(PERSON, GLOBAL, discussion_id=thread_id, run_id=run.id)
         return not took_over
 
     runs = run_service(w.runs.store, engine, w.discussions.write_reach, standing=standing)
-    summary = runs.start(SHOP_KEY, GLOBAL, thread_id, rounds=3, background=False)
+    summary = runs.start(SHOP_KEY, GLOBAL, discussion_id=thread_id, rounds=3, background=False)
 
     assert engine.asked == [1, 2, 3]
     assert (summary["run_status"], summary["stop_reason"]) == ("completed", "rounds_completed")
@@ -1090,17 +1091,17 @@ def test_a_run_paused_while_access_was_asked_ends_when_that_access_ended(
         if engine.asked == [1] and not paused:
             (run,) = state_of(w).runs.values()
             paused.append(run.id)
-            runs.pause(PERSON, GLOBAL, thread_id, run.id)
+            runs.pause(PERSON, GLOBAL, discussion_id=thread_id, run_id=run.id)
         return not paused
 
     runs = run_service(w.runs.store, engine, w.discussions.write_reach, standing=standing)
-    summary = runs.start(SHOP_KEY, GLOBAL, thread_id, rounds=3, background=False)
+    summary = runs.start(SHOP_KEY, GLOBAL, discussion_id=thread_id, rounds=3, background=False)
 
     assert engine.asked == [1]
     assert (summary["run_status"], summary["stop_reason"]) == ("stopped", ACCESS_ENDED)
     assert state_of(w).discussions[thread_id].run_state == "stopped"
     with pytest.raises(Conflict):
-        runs.resume(PERSON, GLOBAL, thread_id, paused[0])
+        runs.resume(PERSON, GLOBAL, discussion_id=thread_id, run_id=paused[0])
 
 
 def test_a_run_someone_else_resumed_before_the_ending_was_written_goes_on_for_them(
@@ -1128,12 +1129,12 @@ def test_a_run_someone_else_resumed_before_the_ending_was_written_goes_on_for_th
         if ended and not took_over:
             (run,) = state_of(w).runs.values()
             took_over.append(run.id)
-            runs.pause(PERSON, GLOBAL, thread_id, run.id)
-            runs.resume(PERSON, GLOBAL, thread_id, run.id)
+            runs.pause(PERSON, GLOBAL, discussion_id=thread_id, run_id=run.id)
+            runs.resume(PERSON, GLOBAL, discussion_id=thread_id, run_id=run.id)
 
     store = WatchedWrites(w.runs.store, before)
     runs = run_service(store, engine, w.discussions.write_reach, standing=standing)
-    summary = runs.start(SHOP_KEY, GLOBAL, thread_id, rounds=3, background=False)
+    summary = runs.start(SHOP_KEY, GLOBAL, discussion_id=thread_id, rounds=3, background=False)
 
     assert took_over
     assert engine.asked == [1, 2, 3]

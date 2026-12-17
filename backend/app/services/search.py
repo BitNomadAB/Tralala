@@ -19,10 +19,10 @@ from ..repositories.cards import CardCounts
 from ..repositories.registry import RegistryUnitOfWork
 from ..repositories.search import CardSearch, FullTextIndex
 from .activity import activity_feed
+from .boards_status import BoardChecks
 from .cards import CardRecord, card_record
 from .find import searchable_boards
 from .labels import LabelEntry, label_entries
-from .lists import BoardChecks
 from .loops import require_loop
 from .plan_views import Blocker, PlanViews, ReadinessItem
 from .search_query import fts_query
@@ -131,8 +131,8 @@ class SearchService:
     def board(
         self,
         board_id: str,
-        loop_id: str,
         *,
+        loop_id: str,
         q: str | None = None,
         priority: str | None = None,
         label: str | None = None,
@@ -228,7 +228,7 @@ class SearchService:
                 try:
                     found = self.board(
                         board.id,
-                        loop.id,
+                        loop_id=loop.id,
                         q=q,
                         limit=min(limit_per_loop, room),
                         include_archived=False,

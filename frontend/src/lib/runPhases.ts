@@ -18,6 +18,11 @@ const ORDER: readonly [RunPhaseKey, ...RunPhaseKey[]] = [
   "generating",
 ];
 
+/** Whether a run's recorded phase is one of the steps the panel shows. */
+function isRunPhaseKey(value: unknown): value is RunPhaseKey {
+  return ORDER.some((key) => key === value);
+}
+
 /** Only status and phase are always known; the recorded sources arrive once the step has run. */
 type RunFacts = Pick<GenerationRun, "status" | "phase"> &
   Partial<Pick<GenerationRun, "source_revisions">>;
@@ -49,8 +54,8 @@ const CAPTIONS: Record<RunPhaseKey, string> = {
  */
 export function runSteps(purpose: GenerationPurpose, run?: RunFacts | null): RunStep[] {
   const names = labels(purpose === "roadmap" ? "roadmap" : "analysis");
-  const reached =
-    run?.phase && ORDER.includes(run.phase as RunPhaseKey) ? (run.phase as RunPhaseKey) : null;
+  const phase = run?.phase;
+  const reached = isRunPhaseKey(phase) ? phase : null;
   const reachedIndex = reached ? ORDER.indexOf(reached) : -1;
   const failed = run?.status === "failed";
   const finished = run?.status === "completed";
@@ -125,9 +130,7 @@ export function runFailureJson(
 /** The step that shows the failure JSON, or null when nothing failed. */
 export function failedStepKey(run: Pick<GenerationRun, "status" | "phase">): RunPhaseKey | null {
   if (run.status !== "failed") return null;
-  return run.phase && ORDER.includes(run.phase as RunPhaseKey)
-    ? (run.phase as RunPhaseKey)
-    : ORDER[0];
+  return isRunPhaseKey(run.phase) ? run.phase : ORDER[0];
 }
 
 /** What the repository step actually got, so a fast step cannot read as "it read the code". */

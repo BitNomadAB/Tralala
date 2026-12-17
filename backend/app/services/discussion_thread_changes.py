@@ -15,7 +15,6 @@ from ..core.context import ActorContext
 from ..core.dates import iso_utc
 from ..core.errors import Conflict, Forbidden, ValidationFailure
 from ..db.generated.board import DiscussionOutcomesRow
-from ..db.generated.registry import BoardsRow
 from ..schemas.discussions import DiscussionRouteSet, DiscussionUpdate
 from .conversation_plain import require_for_you
 from .discussion_editing import edit_thread as update_thread
@@ -55,8 +54,8 @@ def review(
     host: DiscussionHost,
     actor: ActorContext,
     board_id: str,
-    discussion_id: str,
     *,
+    discussion_id: str,
     decision: str,
     reason: str,
 ) -> DiscussionEntry:
@@ -129,13 +128,14 @@ def review(
             actor,
         )
     publish(host, board_id, review_event, status_event)
-    return host.get(board_id, discussion_id, reader=actor)
+    return host.get(board_id, discussion_id=discussion_id, reader=actor)
 
 
 def set_route(
     host: DiscussionHost,
     actor: ActorContext,
     board_id: str,
+    *,
     discussion_id: str,
     payload: DiscussionRouteSet,
 ) -> DiscussionEntry:
@@ -199,13 +199,14 @@ def set_route(
             actor,
         )
     publish(host, board_id, event)
-    return host.get(board_id, discussion_id, reader=actor)
+    return host.get(board_id, discussion_id=discussion_id, reader=actor)
 
 
 def edit(
     host: DiscussionHost,
     actor: ActorContext,
     board_id: str,
+    *,
     discussion_id: str,
     payload: DiscussionUpdate,
 ) -> DiscussionEntry:
@@ -220,7 +221,7 @@ def edit(
             details={"fields": ["title", "goal"]},
         )
     board = host.board_service.ensure_active(board_id)
-    board_name = board.name if isinstance(board, BoardsRow) else ""
+    board_name = board.name
     install_names = installation_names(host) if actor.credential_id is not None else []
     reach = host.write_reach(actor, board_id)
     with host.store.writer(board_id) as repos:
@@ -263,4 +264,4 @@ def edit(
             events=host.events,
         )
     publish(host, board_id, *recorded)
-    return host.get(board_id, discussion_id, reader=actor)
+    return host.get(board_id, discussion_id=discussion_id, reader=actor)
