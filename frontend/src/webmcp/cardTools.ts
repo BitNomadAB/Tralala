@@ -1,5 +1,6 @@
 import { api } from "@/lib/api";
-import type { Card, TicketRef } from "@/lib/types";
+import { givenChoice } from "@/lib/choice";
+import { PRIORITIES, type TicketRef } from "@/lib/types";
 import { optionalText, stringSchema, type McpTool } from "./toolSchema";
 
 export function cardTools(options: {
@@ -66,7 +67,7 @@ export function cardTools(options: {
           title: optionalText(input.title),
           // An empty string is kept here: it clears the description.
           description: typeof input.description === "string" ? input.description : undefined,
-          priority: input.priority as Card["priority"] | undefined,
+          priority: givenChoice("priority", PRIORITIES, input.priority),
           completed: typeof input.completed === "boolean" ? input.completed : undefined,
         });
         return { id: card.id, version: card.version };

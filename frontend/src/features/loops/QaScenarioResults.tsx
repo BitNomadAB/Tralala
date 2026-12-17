@@ -1,5 +1,12 @@
 import { Select } from "@/components/ui/input";
+import { onChoice } from "@/lib/choice";
 import { RESULT_OPTIONS, type ResultStatus } from "./qaResults";
+
+/** A result, or "" for none recorded yet. */
+const RESULT_CHOICES: readonly (ResultStatus | "")[] = [
+  "",
+  ...RESULT_OPTIONS.map((option) => option.value),
+];
 
 /** The QA scenarios of the Loop's cycle, each with the result a person records for it. */
 export function QaScenarioResults({
@@ -30,9 +37,7 @@ export function QaScenarioResults({
             aria-label={`Result for ${scenario.id}`}
             disabled={pending}
             value={results.get(scenario.id) ?? ""}
-            onChange={(event) =>
-              onResultChange(scenario.id, event.target.value as ResultStatus | "")
-            }
+            onChange={onChoice(RESULT_CHOICES, (result) => onResultChange(scenario.id, result))}
           >
             <option value="">Not recorded</option>
             {RESULT_OPTIONS.map((option) => (

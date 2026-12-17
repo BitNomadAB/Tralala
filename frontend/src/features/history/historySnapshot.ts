@@ -1,3 +1,5 @@
+import { records } from "@/lib/json";
+
 /**
  * The documents and notes of a record's snapshot, read from its envelope. The envelope is stored
  * JSON from whenever the Loop was completed or imported, so each entry is checked rather than
@@ -16,15 +18,6 @@ export interface SnapshotNote {
   id: string;
   author_name: string;
   content: string | null;
-}
-
-function records(value: unknown): Record<string, unknown>[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((item: unknown) =>
-    typeof item === "object" && item !== null && !Array.isArray(item)
-      ? [item as Record<string, unknown>]
-      : [],
-  );
 }
 
 function text(value: unknown): string | null {

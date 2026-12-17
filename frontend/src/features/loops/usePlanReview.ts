@@ -13,6 +13,12 @@ import type {
 } from "@/lib/types";
 import type { PlanScope } from "./loopUi";
 
+/** The revisions a review of each scope binds to: what the decision was taken on. */
+const REVIEWED_KINDS: Record<PlanScope, readonly DocumentKind[]> = {
+  analysis: ["info", "analysis_ai", "analysis"],
+  roadmap: ["info", "analysis_ai", "analysis", "roadmap_ai", "roadmap"],
+};
+
 /** Said when a save of Info is refused because someone else saved Info since the draft began. */
 export const INFO_STALE_TITLE = "Info changed since you started writing";
 export const INFO_STALE_TEXT =
@@ -92,11 +98,7 @@ export function usePlanReview({
         return Promise.reject(new Error("The planning documents have not been read yet."));
       }
       const revisions: Record<string, string> = {};
-      const kinds =
-        args.scope === "analysis"
-          ? (["info", "analysis_ai", "analysis"] as DocumentKind[])
-          : (["info", "analysis_ai", "analysis", "roadmap_ai", "roadmap"] as DocumentKind[]);
-      kinds.forEach((kind) => {
+      REVIEWED_KINDS[args.scope].forEach((kind) => {
         const revision = documents[kind].current_revision_id;
         if (revision) revisions[kind] = revision;
       });

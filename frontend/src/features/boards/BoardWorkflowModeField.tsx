@@ -1,6 +1,9 @@
 import { Field, Select } from "@/components/ui/input";
+import { onChoice } from "@/lib/choice";
 import type { DefaultExecutionPolicy, WorkflowMode } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+const DEFAULT_POLICIES: readonly DefaultExecutionPolicy[] = ["analysis_gate", "autopilot"];
 
 const MODES: readonly {
   value: WorkflowMode;
@@ -98,12 +101,9 @@ export function BoardWorkflowModeField({
               id={policyId}
               value={defaultExecutionPolicy}
               disabled={disabled}
-              onChange={(event) =>
-                onChange({
-                  workflowMode,
-                  defaultExecutionPolicy: event.target.value as DefaultExecutionPolicy,
-                })
-              }
+              onChange={onChoice(DEFAULT_POLICIES, (defaultExecutionPolicy) =>
+                onChange({ workflowMode, defaultExecutionPolicy }),
+              )}
             >
               <option value="analysis_gate">
                 Analysis gate (approve analysis, auto-publish plan)

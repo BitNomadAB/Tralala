@@ -1,7 +1,10 @@
 import { Field, Input, Select } from "@/components/ui/input";
+import { onChoice } from "@/lib/choice";
 import { PROVIDER_PRESETS, type PresetRequirements, type ProviderPreset } from "@/lib/providers";
 import type { Agent, ConnectionType } from "@/lib/types";
 import { fieldMark, MAX_TIMEOUT_SECONDS, type AgentForm } from "./agentForm";
+
+const CONNECTION_TYPES: readonly ConnectionType[] = ["openai_compatible", "a2a"];
 
 /** How Tralala reaches the agent: transport, provider preset, endpoint, model and credential. */
 export function AgentConnectionFields({
@@ -44,7 +47,7 @@ export function AgentConnectionFields({
           id="agent-connection"
           {...fieldMark(refused, "connection_type")}
           value={connectionType}
-          onChange={(event) => onChange({ connectionType: event.target.value as ConnectionType })}
+          onChange={onChoice(CONNECTION_TYPES, (connectionType) => onChange({ connectionType }))}
         >
           <option value="openai_compatible">OpenAI-compatible API — a model you point at</option>
           <option value="a2a">A2A agent — an agent that already exists</option>

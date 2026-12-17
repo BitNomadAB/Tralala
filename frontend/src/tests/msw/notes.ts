@@ -1,6 +1,7 @@
 import { http } from "msw";
+import { isRecord } from "@/lib/json";
 import type { CardNote } from "@/lib/types";
-import { CARD_ID, CARD_PATH, isRecord } from "./cards";
+import { CARD_ID, CARD_PATH } from "./cards";
 import { apiPath, failure, ok, requestPath } from "./envelope";
 import { NOW } from "./loops";
 import { MEMBER } from "./session";

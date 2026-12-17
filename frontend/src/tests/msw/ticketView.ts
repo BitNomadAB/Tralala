@@ -1,4 +1,5 @@
 import { http } from "msw";
+import { isRecord } from "@/lib/json";
 import {
   PRIORITIES,
   type ActivityEntry,
@@ -15,7 +16,7 @@ import {
   type PlanTicketView,
   type TicketFace,
 } from "@/lib/types";
-import { CARD_ID, CARD_PATH, changeCard, isRecord, ticketCard, ticketWorkHandlers } from "./cards";
+import { CARD_ID, CARD_PATH, changeCard, ticketCard, ticketWorkHandlers } from "./cards";
 import { apiPath, failure, ok, requestPath } from "./envelope";
 import { BOARD_ID, LOOP, LOOP_ID, LOOP_PATH, NOW } from "./loops";
 import { META } from "./meta";

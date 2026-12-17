@@ -1,4 +1,5 @@
 import { ApiError } from "./api";
+import { isRecord } from "./json";
 
 /** What a failed request reads as when the error did not come from the API. */
 export const TRY_AGAIN = "Please try again.";
@@ -12,10 +13,6 @@ export interface FieldError {
 
 /** Where FastAPI says a value came from: the first part of a `loc`, not part of the field. */
 const SOURCES: ReadonlySet<string> = new Set(["body", "query", "path", "header", "cookie"]);
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isList(value: unknown): value is readonly unknown[] {
   return Array.isArray(value);

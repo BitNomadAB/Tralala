@@ -1,3 +1,4 @@
+import { isRecord, records } from "@/lib/json";
 import type { LoopDocument, TicketFace, WaitingFor, Workplace } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 
@@ -28,14 +29,6 @@ export interface ReviewPhase {
   name: string;
   objective: string;
   tickets: ReviewTicket[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function records(value: unknown): Record<string, unknown>[] {
-  return Array.isArray(value) ? value.filter(isRecord) : [];
 }
 
 function text(value: unknown): string {

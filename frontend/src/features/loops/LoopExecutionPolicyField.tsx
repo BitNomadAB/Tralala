@@ -1,5 +1,8 @@
 import { Field, Select } from "@/components/ui/input";
+import { onChoice } from "@/lib/choice";
 import type { ExecutionPolicy } from "@/lib/types";
+
+const POLICIES: readonly ExecutionPolicy[] = ["analysis_gate", "autopilot", "gated"];
 
 /**
  * Lets a signed-in person choose how planning transitions behave for a Loop on a Fasttrack board.
@@ -22,12 +25,7 @@ export function LoopExecutionPolicyField({
       htmlFor={id}
       hint="Controls how planning transitions run on this Fasttrack board. Stop rules are always respected."
     >
-      <Select
-        id={id}
-        value={value}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.value as ExecutionPolicy)}
-      >
+      <Select id={id} value={value} disabled={disabled} onChange={onChoice(POLICIES, onChange)}>
         <option value="analysis_gate">
           Analysis gate (approve analysis, auto-publish RoadMap)
         </option>

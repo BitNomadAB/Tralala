@@ -7,6 +7,8 @@ import { ReasonButton } from "@/components/ui/reason-button";
 import type { GenerationCandidates } from "@/lib/boardAgents";
 import type { PlanScope, PlanTab } from "./loopUi";
 
+const TABS: readonly PlanTab[] = ["info", "analysis", "roadmap"];
+
 /**
  * The Info / Analysis / RoadMap switch, with the switch between the analysis brief for people and
  * the technical version for AI, and the generation controls. Each switch is a group of toggle
@@ -60,7 +62,7 @@ export function LoopPlanTabs({
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-2">
       <div role="group" aria-label="Planning document" className="flex flex-wrap gap-2">
-        {(["info", "analysis", "roadmap"] as PlanTab[]).map((entry) => (
+        {TABS.map((entry) => (
           <Button
             key={entry}
             size="sm"

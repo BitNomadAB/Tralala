@@ -5,9 +5,9 @@ import { http } from "msw";
 import { describe, expect, it } from "vitest";
 import { ToastProvider } from "@/components/ui/toast";
 import { LoopNotesPanel } from "@/features/loops/LoopNotesPanel";
+import { isRecord } from "@/lib/json";
 import { keys } from "@/lib/queries";
 import type { Agent, DocumentKind, GenerationRun, LoopDocument } from "@/lib/types";
-import { isRecord } from "./msw/cards";
 import { apiPath, ok } from "./msw/envelope";
 import { heldAnswers, type HeldAnswers } from "./msw/held";
 import {

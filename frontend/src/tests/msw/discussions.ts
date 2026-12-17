@@ -1,4 +1,5 @@
 import { http } from "msw";
+import { isRecord } from "@/lib/json";
 import type {
   Discussion,
   DiscussionAnswer,
@@ -9,7 +10,7 @@ import type {
   DiscussionStance,
   DiscussionSynthesis,
 } from "@/lib/types";
-import { CARD_ID, isRecord } from "./cards";
+import { CARD_ID } from "./cards";
 import { after, NOT_PRIVATE, threadHandlers, type DiscussionApiState } from "./discussionThread";
 import { apiPath, ok } from "./envelope";
 import { BOARD_ID, LOOP, LOOP_ID } from "./loops";

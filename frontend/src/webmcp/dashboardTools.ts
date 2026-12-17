@@ -13,7 +13,7 @@ export function dashboardTools(options: { onOpenBoard: (boardId: string) => void
         additionalProperties: false,
       },
       execute: async (input) => {
-        const { items } = await api.listBoards({ status: input.status as string | undefined });
+        const { items } = await api.listBoards({ status: optionalText(input.status) });
         return {
           boards: items.map((board) => ({
             id: board.id,

@@ -7,6 +7,7 @@ import { WhenAnswered } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { decidedByText } from "@/features/history/askedThrough";
 import { api } from "@/lib/api";
+import { onChoice } from "@/lib/choice";
 import { describeError } from "@/lib/describeError";
 import { keys, useLoopDocuments, useQaCycle } from "@/lib/queries";
 import type { QaStatus } from "@/lib/types";
@@ -23,6 +24,7 @@ import { useUnfinishedChoice } from "./useUnfinishedChoice";
 
 /** The QA a person chooses in the dialog; Fasttrack's close is its own button. */
 type ChosenQaStatus = Exclude<QaStatus, "fasttrack_verified">;
+const QA_CHOICES: readonly ChosenQaStatus[] = ["not_tested", "tested_with_issues", "passed"];
 
 /**
  * The dialog that completes a Loop: for a Loop without a plan the one decision that closes it
@@ -217,7 +219,7 @@ function PlannedCompletionDialog({
                         <Select
                           aria-label="QA status"
                           value={reviewing && !external ? "not_tested" : qaStatus}
-                          onChange={(event) => setQaStatus(event.target.value as ChosenQaStatus)}
+                          onChange={onChoice(QA_CHOICES, setQaStatus)}
                           disabled={!isHuman}
                         >
                           <option value="not_tested">

@@ -1,3 +1,4 @@
+import { records } from "@/lib/json";
 import type { QaCycle } from "@/lib/types";
 
 export type ResultStatus = "passed" | "failed" | "blocked" | "not_run" | "not_applicable";
@@ -20,4 +21,17 @@ export function recordedResults(cycle: QaCycle) {
     }
   }
   return saved;
+}
+
+/** A scenario of the cycle's instructions for people, which a person records a result for. */
+export interface QaScenario {
+  id: string;
+  title: string;
+}
+
+/** The cycle's scenarios, read from its instructions; an entry without an id and a title is left out. */
+export function qaScenarios(cycle: Pick<QaCycle, "human_instructions">): QaScenario[] {
+  return records(cycle.human_instructions.scenarios).flatMap(({ id, title }) =>
+    typeof id === "string" && typeof title === "string" ? [{ id, title }] : [],
+  );
 }

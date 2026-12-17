@@ -45,6 +45,12 @@ function allErrors(configs) {
  * @type {{ selector: string; message: string }[]}
  */
 const SHARED_SYNTAX_RESTRICTIONS = [
+  // The JSON guards isRecord and records have one definition, in src/lib/json.ts: a copy in a
+  // module is a check that can drift from the others unnoticed. First, so json.ts can leave it out.
+  {
+    selector: "FunctionDeclaration[id.name=/^(isRecord|records)$/]",
+    message: "Import isRecord and records from @/lib/json instead of declaring a copy.",
+  },
   // One sign-out path, AuthProvider's signOutLocally(), with no file exempt. Clearing the query
   // cache drops `me` from under AuthProvider's observer, which then keeps a dead session on screen
   // while the pages keep asking with it.
@@ -182,6 +188,19 @@ const LOADING_TEXT_RESTRICTIONS = [
 ];
 
 /**
+ * The `no-restricted-syntax` entries of an app file: the shared ones, the app's own, no loading text
+ * of a view's own and no path of the API outside the client.
+ *
+ * @type {{ selector: string; message: string }[]}
+ */
+const APP_FILE_RESTRICTIONS = [
+  ...SHARED_SYNTAX_RESTRICTIONS,
+  ...APP_SYNTAX_RESTRICTIONS,
+  ...LOADING_TEXT_RESTRICTIONS,
+  ...API_PATH_RESTRICTIONS,
+];
+
+/**
  * The files that still write a loading text of their own, from before the shared placeholder.
  * Each Ticket of the roll-out draws the Placeholder in its area and takes its files off this list;
  * src/tests/loading-text-list.test.ts fails on a listed file that no longer has one.
@@ -283,16 +302,14 @@ export default allErrors(
         ],
         // On: the browser console is not the app's log; the one reporter is allowed below.
         "no-console": "error",
-        // On: the shared restrictions (sign-out, MSW), the app's own (APP_SYNTAX_RESTRICTIONS), no
-        // loading text of a view's own (LOADING_TEXT_RESTRICTIONS) and no path of the API outside
-        // the client (API_PATH_RESTRICTIONS).
-        "no-restricted-syntax": [
-          "error",
-          ...SHARED_SYNTAX_RESTRICTIONS,
-          ...APP_SYNTAX_RESTRICTIONS,
-          ...LOADING_TEXT_RESTRICTIONS,
-          ...API_PATH_RESTRICTIONS,
-        ],
+        // On: the shared restrictions (JSON guards, sign-out, MSW), the app's own
+        // (APP_SYNTAX_RESTRICTIONS), no loading text of a view's own (LOADING_TEXT_RESTRICTIONS) and
+        // no path of the API outside the client (API_PATH_RESTRICTIONS).
+        "no-restricted-syntax": ["error", ...APP_FILE_RESTRICTIONS],
+        // On: a value from outside (an agent's tool input, a <select>, stored JSON) is checked, not
+        // asserted to be of a type, so a value the type does not allow cannot pass unnoticed.
+        // `as const` stays allowed. Off below for the envelope, the feature detection and tests.
+        "@typescript-eslint/consistent-type-assertions": ["error", { assertionStyle: "never" }],
         // On: Radix's dialog and alert dialog are reached only through src/components/ui/dialog.tsx
         // (exempt below), so every dialog closes on Escape, keeps Tab inside and returns the focus
         // (WCAG 2.1.1, 2.1.2, 2.4.3), and an element inside that keeps Escape gives it back.
@@ -364,23 +381,29 @@ export default allErrors(
       // On here, at three: ids that travel together go as one ref (LoopRef, TicketRef, ListRef,
       // DiscussionRef in src/lib/types/refs.ts) and the rest as a named object, so a swapped id is a
       // type error instead of a request to another Ticket. Only the folders that already keep it.
-      files: [
-        "src/lib/api/**/*.ts",
-        "src/webmcp/**/*.ts",
-        "src/features/discussions/**/*.{ts,tsx}",
-      ],
-      rules: {
-        "@typescript-eslint/max-params": ["error", { max: 3 }],
-      },
+      files: ["src/{lib/api,webmcp,features/discussions}/**/*.{ts,tsx}"],
+      rules: { "@typescript-eslint/max-params": ["error", { max: 3 }] },
     },
     {
       // Without the dialog entries in tests: a test of a hook that looks for any open dialog
       // (useFocusRescue, useBoardChanges) draws a bare role="dialog" as its stand-in. Every other
-      // entry still holds there.
+      // entry still holds there. A test builds its fixtures with type assertions.
       files: ["src/**/*.test.{ts,tsx}"],
       rules: {
         "no-restricted-syntax": ["error", ...SHARED_SYNTAX_RESTRICTIONS],
+        "@typescript-eslint/consistent-type-assertions": "off",
       },
+    },
+    {
+      // Without the first entry, the JSON guards': this file is where isRecord and records live.
+      files: ["src/lib/json.ts"],
+      rules: { "no-restricted-syntax": ["error", ...APP_FILE_RESTRICTIONS.slice(1)] },
+    },
+    {
+      // Off here and in test files: client.ts reads the server's envelope and capability.ts detects
+      // the browser's WebMCP, where an assertion is the honest tool; the test helpers build fixtures.
+      files: ["src/lib/api/client.ts", "src/webmcp/capability.ts", "src/tests/**/*.{ts,tsx}"],
+      rules: { "@typescript-eslint/consistent-type-assertions": "off" },
     },
     {
       // console.error is how the root reports an error a boundary caught (main.tsx's onCaughtError).
