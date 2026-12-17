@@ -33,7 +33,7 @@ from app.schemas.boards import (
     RestoredFilesOut,
 )
 from app.schemas.common import DeclaredOutModel
-from app.services.agents import AskableAgent, AssignablePerson
+from app.services.agents_views import AskableAgent, AssignablePerson
 from app.services.backups import (
     ArchivedFiles,
     BackupCreated,

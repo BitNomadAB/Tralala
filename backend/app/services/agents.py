@@ -8,13 +8,14 @@ they are stored; a response carries only ``has_api_key`` and the hint.
 
 This module is the public import path. It keeps ``AgentService`` and re-exports the use cases that
 live beside it: role templates (``agents_roles``), connection tests (``agents_probe``) and the
-sealing of provider keys (``agents_credentials``).
+sealing of provider keys (``agents_credentials``). What the service answers with is built in
+``agents_views``.
 """
 
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import TypedDict
 
 from ..core.config import Settings
@@ -22,71 +23,25 @@ from ..core.context import ActorContext
 from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import Conflict, NotFound, ValidationFailure
 from ..core.identifiers import new_uuid
-from ..db.generated.registry import AgentsRow, BoardAgentsRow, RoleTemplatesRow
+from ..db.generated.registry import AgentsRow, BoardAgentsRow
 from ..repositories.agents import AgentChanges
 from ..repositories.errors import ConstraintViolationError
-from ..repositories.registry import RegistryRepositories, RegistryUnitOfWork
+from ..repositories.registry import RegistryUnitOfWork
 from ..schemas.agents import AgentCreate, AgentDuplicate, AgentTestRequest, AgentUpdate
 from . import connections
 from .agents_credentials import credential_changes, reseal_provider_keys
 from .agents_probe import AgentEndpoints, ProbeOutcome, probe_connection
 from .agents_roles import RoleTemplateEntry, RoleTemplateService
+from .agents_views import (
+    AgentEntry,
+    AskableAgent,
+    AssignablePerson,
+    DirectoryEntry,
+    agent_entry,
+    role_map,
+)
 
 ROLE_PROMPT_LIMIT = 20_000
-
-
-class AgentEntry(TypedDict):
-    """An agent as the API returns it: never the sealed key or the override text."""
-
-    id: str
-    name: str
-    description: str
-    role_template_id: str | None
-    connection_type: str
-    base_url: str
-    model: str | None
-    api_key_hint: str | None
-    temperature: float | None
-    max_output_tokens: int | None
-    timeout_seconds: int
-    enabled: bool
-    last_test_status: str | None
-    last_test_message: str | None
-    last_tested_at: str | None
-    supports_json_schema: bool
-    supports_tools: bool
-    created_at: str
-    updated_at: str
-    role_template_name: str | None
-    role_template_scope: str
-    role_template_updated_at: str | None
-    has_role_override: bool
-    has_api_key: bool
-
-
-class DirectoryEntry(TypedDict):
-    """An enabled agent as an autocomplete needs it: no endpoint, model or credential hint."""
-
-    id: str
-    name: str
-    role_template_id: str | None
-    role_template_name: str | None
-    role_template_scope: str
-
-
-class AskableAgent(TypedDict):
-    id: str
-    name: str
-    role_template_name: str | None
-
-
-class AssignablePerson(TypedDict):
-    """A person a Ticket may be given to: who, never their role (which would name the
-    installation's administrators to every key that reads a board)."""
-
-    id: str
-    name: str
-    type: str
 
 
 class EffectiveRole(TypedDict):
@@ -113,40 +68,6 @@ class RoleSnapshot(TypedDict):
     system_prompt: str
     system_prompt_sha256: str
     snapshot_at: str
-
-
-def _agent_entry(row: AgentsRow, roles: Mapping[str, RoleTemplatesRow]) -> AgentEntry:
-    role = roles.get(row.role_template_id or "")
-    return {
-        "id": row.id,
-        "name": row.name,
-        "description": row.description,
-        "role_template_id": row.role_template_id,
-        "connection_type": row.connection_type,
-        "base_url": row.base_url,
-        "model": row.model,
-        "api_key_hint": row.api_key_hint,
-        "temperature": row.temperature,
-        "max_output_tokens": row.max_output_tokens,
-        "timeout_seconds": row.timeout_seconds,
-        "enabled": bool(row.enabled),
-        "last_test_status": row.last_test_status,
-        "last_test_message": row.last_test_message,
-        "last_tested_at": row.last_tested_at,
-        "supports_json_schema": bool(row.supports_json_schema),
-        "supports_tools": bool(row.supports_tools),
-        "created_at": row.created_at,
-        "updated_at": row.updated_at,
-        "role_template_name": role.name if role else None,
-        "role_template_scope": (role.scope if role else "") or "board",
-        "role_template_updated_at": role.updated_at if role else None,
-        "has_role_override": bool(row.role_prompt_override),
-        "has_api_key": bool(row.api_key_ciphertext),
-    }
-
-
-def _role_map(repos: RegistryRepositories) -> dict[str, RoleTemplatesRow]:
-    return {row.id: row for row in repos.role_templates.all()}
 
 
 class AgentService:
@@ -180,22 +101,22 @@ class AgentService:
     def get(self, agent_id: str) -> AgentEntry:
         with self.store.reader() as repos:
             row = repos.agents.get(agent_id)
-            roles = _role_map(repos) if row is not None else {}
+            roles = role_map(repos) if row is not None else {}
         if row is None:
             raise NotFound("Agent not found")
-        return _agent_entry(row, roles)
+        return agent_entry(row, roles)
 
     def list(self, *, q: str | None = None, enabled: bool | None = None) -> list[AgentEntry]:
         with self.store.reader() as repos:
             rows = repos.agents.listing(contains=q or None, enabled=enabled)
-            roles = _role_map(repos)
-        return [_agent_entry(row, roles) for row in rows]
+            roles = role_map(repos)
+        return [agent_entry(row, roles) for row in rows]
 
     def directory(self) -> list[DirectoryEntry]:
         """Enabled agents as an autocomplete needs them: no endpoint, model or credential hint."""
         with self.store.reader() as repos:
             rows = repos.agents.listing(contains=None, enabled=True)
-            roles = _role_map(repos)
+            roles = role_map(repos)
         entries: list[DirectoryEntry] = []
         for row in rows:
             role = roles.get(row.role_template_id or "")
@@ -545,11 +466,7 @@ class AgentService:
 __all__ = [
     "ROLE_PROMPT_LIMIT",
     "AgentEndpoints",
-    "AgentEntry",
     "AgentService",
-    "AskableAgent",
-    "AssignablePerson",
-    "DirectoryEntry",
     "EffectiveRole",
     "ProbeOutcome",
     "RoleSnapshot",
