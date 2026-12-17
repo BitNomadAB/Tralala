@@ -38,7 +38,6 @@ class Registry:
         with self.engine.connect() as conn:
             yield conn
 
-    # --- boards ---------------------------------------------------------------------------------
     # The Migration Manager reads and writes board rows through these; the SQL is the board-row
     # repository's, so it exists once.
 

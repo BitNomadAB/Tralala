@@ -96,9 +96,6 @@ def store_check(store: RegistryUnitOfWork, repository_id: str, result: CheckOutc
         )
 
 
-# --- the check ------------------------------------------------------------------------------------
-
-
 def _remote_head(
     mirror: MirrorControl | None, row: RepositoriesRow, token: str | None
 ) -> RemoteHead:
@@ -138,9 +135,6 @@ def check_remote(
             }
     store_check(store, row.id, result)
     return result
-
-
-# --- the mirror's life ----------------------------------------------------------------------------
 
 
 def remove_mirror(

@@ -236,9 +236,6 @@ def parse_arguments(tool: str, arguments: JsonValue) -> CallArguments:
     return CallArguments(tool, {key: item for key, item in value.items() if item is not None})
 
 
-# --- regular expressions ---------------------------------------------------------------------
-
-
 def _quantifier(pattern: str, index: int) -> int:
     """The length of a repetition (``*``, ``+``, ``{m,n}``) starting at ``index``, else 0."""
     if index >= len(pattern):

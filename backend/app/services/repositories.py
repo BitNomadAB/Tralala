@@ -186,8 +186,6 @@ class RepositoryService:
         self._github_get = github_get
         self._mirror = mirror
 
-    # --- parsing and serialization ---------------------------------------------------------------
-
     @staticmethod
     def parse(url: str) -> tuple[str, str]:
         """Return ``(owner, name)`` for a GitHub https URL and reject everything else."""
@@ -327,8 +325,6 @@ class RepositoryService:
         row = self._row(repository_id)
         return None if row is None else self._open_token(row)
 
-    # --- queries ---------------------------------------------------------------------------------
-
     def list(
         self, *, board_id: str | None = None, with_health: bool = True
     ) -> list[RepositoryEntry]:
@@ -362,8 +358,6 @@ class RepositoryService:
                 entry["exclude_paths"] = paths["exclude_paths"]
         return entries
 
-    # --- board links -----------------------------------------------------------------------------
-
     def validate_ids(
         self, repository_ids: list[str], paths: Mapping[str, RepositoryPaths] | None = None
     ) -> None:
@@ -386,8 +380,6 @@ class RepositoryService:
         self.validate_ids(repository_ids, paths)
         dropped = replace_links(self.store, board_id, repository_ids, paths, now=self._clock())
         release_unlinked(self.store, self._mirror, dropped)
-
-    # --- commands --------------------------------------------------------------------------------
 
     def create(self, actor: ActorContext, payload: RepositoryCreate) -> RepositoryEntry:
         actor.require("boards:admin")
@@ -504,8 +496,6 @@ class RepositoryService:
         """At startup: remove every mirror whose repository has no row; the ids that went."""
         return sweep(self.store, self._mirror)
 
-    # --- verification ----------------------------------------------------------------------------
-
     def check(self, actor: ActorContext, repository_id: str) -> CheckOutcome:
         """Ask the host whether the token can read the repository; store a sanitized outcome."""
         actor.require("boards:admin")
@@ -559,8 +549,6 @@ class RepositoryService:
             result = outcome("unreachable", detail, now)
         store_check(self.store, repository_id, result)
         return result
-
-    # --- the mirror's outcome on the row ----------------------------------------------------------
 
     def record_fetch(self, repository_id: str, record: MirrorRecord) -> None:
         """A good fetch of the repository's mirror, for the list to show."""

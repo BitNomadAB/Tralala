@@ -214,8 +214,6 @@ class LoopGenerationService:
     def _now(self) -> str:
         return iso_utc(self._clock())
 
-    # --- queries ---------------------------------------------------------------
-
     def _run_row(self, board_id: str, loop_id: str, run_id: str) -> LoopGenerationRunsRow:
         with self.store.reader(board_id) as repos:
             require_loop(repos, loop_id)
@@ -235,8 +233,6 @@ class LoopGenerationService:
             records = repos.generation_runs.recent(loop_id, limit=limit)
         return [serialize_run(row) for row in records]
 
-    # --- agent resolution ------------------------------------------------------
-
     def _resolve_agent(
         self, agent_id: str | None, board_id: str, loop_id: str, purpose: str
     ) -> AgentsRow:
@@ -249,8 +245,6 @@ class LoopGenerationService:
             store=self.registry,
             loop_agents=self.loop_agents,
         )
-
-    # --- start -----------------------------------------------------------------
 
     @staticmethod
     def _precondition(
@@ -626,8 +620,6 @@ class LoopGenerationService:
                 raise NotFound("Generation run not found")
         return serialize_run(cancelled)
 
-    # --- execution -------------------------------------------------------------
-
     def _role_prompt(self, agent: AgentsRow) -> RolePrompt:
         """Resolve the agent's role the same way a discussion does, without joining it later."""
         return role_prompt(agent, agents=self.agents)
@@ -663,8 +655,6 @@ class LoopGenerationService:
     def _run(self, board_id: str, loop_id: str, run_id: str) -> None:
         """Execute a queued run (``loop_generation_execute``); it never raises."""
         execute_run(self._run_context(), board_id, loop_id, run_id)
-
-    # --- recovery --------------------------------------------------------------
 
     def recover(self, board_id: str) -> int:
         """Interrupted runs are marked failed and retryable; they are never replayed blindly."""

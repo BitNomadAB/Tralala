@@ -82,9 +82,6 @@ class _Findings:
         }
 
 
-# --- visible text --------------------------------------------------------------------------------
-
-
 def _analysis_texts(brief: HumanBrief) -> Iterator[tuple[str, str]]:
     yield "verdict_line", brief.verdict_line
     yield "verdict_reason", brief.verdict_reason
@@ -100,9 +97,6 @@ def _analysis_texts(brief: HumanBrief) -> Iterator[tuple[str, str]]:
     if brief.size is not None:
         yield "size.text", brief.size.text
     yield "recommendation", brief.recommendation
-
-
-# --- the analysis brief --------------------------------------------------------------------------
 
 
 def brief_finding_ids(payload: AnalysisPayload) -> list[str]:
@@ -154,9 +148,6 @@ def check_analysis_brief(brief: HumanBrief, payload: AnalysisPayload) -> BriefCh
         for problem in text_problems(text, ids):
             found.wording(path, problem)
     return found.result()
-
-
-# --- the RoadMap brief ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,9 +221,6 @@ def refuse_problems(check: BriefCheck) -> None:
             "missing_ids": [*check["missing_ids"]],
         },
     )
-
-
-# --- storing a brief -----------------------------------------------------------------------------
 
 
 def _technical(repos: BoardRepositories, loop_id: str, kind: str) -> LoopDocumentsRow:

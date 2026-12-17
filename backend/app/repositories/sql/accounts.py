@@ -37,8 +37,6 @@ _SIGN_IN = "credentials__"
 _ROLE = "user__role"
 _OWNER_NAME = "owner__name"
 
-# --- actors --------------------------------------------------------------------------------------
-
 _ANY_USER = text("SELECT id FROM actors WHERE type = 'user' LIMIT 1")
 _ENABLED_ACTOR = text(
     f"SELECT {sql.column_list(ACTORS_COLUMNS)}"  # noqa: S608 - from generated columns
@@ -60,8 +58,6 @@ _DISABLE_ACTOR = text(
     "UPDATE actors SET disabled_at = :now WHERE id = :id AND disabled_at IS NULL"
 )
 _ENABLE_ACTOR = text("UPDATE actors SET disabled_at = NULL WHERE id = :id")
-
-# --- users ---------------------------------------------------------------------------------------
 
 _USER = (
     f"SELECT {sql.column_list(ACTORS_COLUMNS, 'a')},"  # noqa: S608 - from generated columns
@@ -101,8 +97,6 @@ _COUNT_ENABLED_ADMINS = text(
     " AND a.id != :exclude"
 )
 
-# --- sessions ------------------------------------------------------------------------------------
-
 _SESSION_BY_HASH = text(
     f"SELECT {sql.column_list(SESSIONS_COLUMNS, 's')},"  # noqa: S608 - from generated columns
     f" {sql.column_list(ACTORS_COLUMNS, 'a', _ACTOR)}, c.role AS {_ROLE}"
@@ -126,8 +120,6 @@ _REVOKE_ACTOR_SESSIONS = text(
 )
 _PURGE_SESSIONS = text("DELETE FROM sessions WHERE expires_at < :now OR revoked_at IS NOT NULL")
 
-# --- invitations ---------------------------------------------------------------------------------
-
 _INVITATION_BY_HASH = text(
     f"SELECT {sql.column_list(USER_INVITES_COLUMNS, 'i')},"  # noqa: S608 - from generated columns
     f" {sql.column_list(ACTORS_COLUMNS, 'a', _ACTOR)}"
@@ -143,8 +135,6 @@ _DELETE_UNUSED_INVITES = text(
     "DELETE FROM user_invites WHERE actor_id = :id AND used_at IS NULL"
 )
 _MARK_INVITE_USED = text("UPDATE user_invites SET used_at = :now WHERE id = :id")
-
-# --- API tokens ----------------------------------------------------------------------------------
 
 _TOKEN = (
     f"SELECT {sql.column_list(API_CREDENTIALS_COLUMNS, 'c')},"  # noqa: S608 - from generated columns

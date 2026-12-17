@@ -135,9 +135,6 @@ class RunGit(Protocol):
         ...
 
 
-# --- arguments and environment --------------------------------------------------------------------
-
-
 def git_args(*command: str, git_dir: str | None = None) -> list[str]:
     """``command`` behind the safety options, run on the mirror at ``git_dir`` when one is named."""
     location = [] if git_dir is None else [GIT_DIR_OPTION + git_dir]
@@ -186,9 +183,6 @@ def git_environment(token: str | None) -> dict[str, str]:
         env["GIT_CONFIG_KEY_0"] = "http.extraHeader"
         env["GIT_CONFIG_VALUE_0"] = authorization_header(token)
     return env
-
-
-# --- what git is given and what it answers --------------------------------------------------------
 
 
 def git_url_problem(url: str, hosts: frozenset[str]) -> str | None:
@@ -273,9 +267,6 @@ def failure_detail(stderr: str) -> str:
     if cut >= 0:
         chosen = chosen[:cut] + "[redacted]"
     return chosen[:_DETAIL_CHARS]
-
-
-# --- the real runner ------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)

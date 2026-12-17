@@ -102,8 +102,6 @@ class CardNoteService:
         self._clock = clock
         self._new_id = new_id
 
-    # --- reading -----------------------------------------------------------------------------
-
     def list(
         self, actor: ActorContext, board_id: str, loop_id: str, card_id: str
     ) -> list[CardNoteEntry]:
@@ -114,8 +112,6 @@ class CardNoteService:
             ticket_in_loop(repos, loop_id, card_id)
             rows = repos.card_notes.for_card(card_id)
         return [note_entry(row) for row in rows]
-
-    # --- writing -----------------------------------------------------------------------------
 
     def add(
         self,
@@ -185,8 +181,6 @@ class CardNoteService:
             now = iso_utc(self._clock())
             event = self._record(repos, actor, note, NOTE_DELETED, now)
         self.events.publish(board_id, event)
-
-    # --- rules -------------------------------------------------------------------------------
 
     @staticmethod
     def _require_person(actor: ActorContext, action: str) -> None:

@@ -94,9 +94,6 @@ _TEXT_RULES: tuple[tuple[str, str, str], ...] = (
 )
 
 
-# --- counting ------------------------------------------------------------------------------------
-
-
 def word_count(text: str) -> int:
     """The whitespace-separated tokens of ``text``."""
     return len(text.split())
@@ -113,9 +110,6 @@ def sentence_count(text: str) -> int:
     ends = list(_SENTENCE_END.finditer(stripped))
     tail = stripped[ends[-1].end() :] if ends else stripped
     return len(ends) + (1 if tail.strip() else 0)
-
-
-# --- code symbols and the shared check -----------------------------------------------------------
 
 
 def _tokens(text: str) -> Iterator[str]:

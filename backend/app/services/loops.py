@@ -108,9 +108,6 @@ if TYPE_CHECKING:
     from .cards import CardEntry
 
 
-# --- the service ---------------------------------------------------------------------------------
-
-
 class LoopBoards(BoardChecks, Protocol):
     """What LoopService needs from BoardService: the board checks, and that a new Loop goes on a
     project board (the global board holds threads, never a Loop)."""
@@ -202,8 +199,6 @@ class LoopService:
     def _now(self) -> str:
         return iso_utc(self._clock())
 
-    # --- reads -----------------------------------------------------------------------------------
-
     def list(
         self,
         board_id: str,
@@ -265,8 +260,6 @@ class LoopService:
                 "unplanned": unplanned_tickets(repos, loop),
                 "open_delivery": open_delivery(repos, loop),
             }
-
-    # --- writes ----------------------------------------------------------------------------------
 
     def create(
         self,

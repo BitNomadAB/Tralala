@@ -293,8 +293,6 @@ class MentionService:
             self._submit(board_id, job_id)
         return failed + len(queued)
 
-    # --- reads ---------------------------------------------------------------
-
     def list(self, board_id: str, card_id: str) -> list[MentionJobEntry]:
         self.board_service.require_row(board_id)
         with self.store.reader(board_id) as repos:
@@ -309,8 +307,6 @@ class MentionService:
         if job is None or job.card_id != card_id:
             raise NotFound("Mention job not found")
         return job
-
-    # --- queueing ------------------------------------------------------------
 
     def queue(
         self,
@@ -410,8 +406,6 @@ class MentionService:
             )
         self._submit(board_id, job_id)
         return serialize_job(self._read(board_id, card_id, job_id))
-
-    # --- execution -----------------------------------------------------------
 
     def _submit(self, board_id: str, job_id: str) -> None:
         if not self._background:
@@ -622,8 +616,6 @@ class MentionService:
             )
         self._publish(board_id, event)
 
-    # --- context -------------------------------------------------------------
-
     def _messages(
         self, repos: BoardRepositories, job: CommentMentionJobsRow, board_id: str
     ) -> list[dict[str, str]] | None:
@@ -650,8 +642,6 @@ class MentionService:
                 timestamp=now,
             )
         )
-
-    # --- events --------------------------------------------------------------
 
     def _record(
         self,

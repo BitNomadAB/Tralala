@@ -193,8 +193,6 @@ class AttachmentService:
     def _now(self) -> str:
         return iso_utc(self._clock())
 
-    # --- storage -------------------------------------------------------------
-
     def file_path(self, board_id: str, stored_filename: str) -> Path:
         return attachment_path(self.files, board_id, stored_filename)
 
@@ -204,8 +202,6 @@ class AttachmentService:
         if row is None:
             raise NotFound("Attachment not found")
         return row
-
-    # --- queries -------------------------------------------------------------
 
     def list(self, board_id: str, *, card_id: str | None = None) -> list[AttachmentEntry]:
         self.boards.require_row(board_id)
@@ -259,8 +255,6 @@ class AttachmentService:
                 code="attachment_not_text",
                 details=details | {"byte_offset": exc.start},
             ) from exc
-
-    # --- commands ------------------------------------------------------------
 
     def upload(
         self,

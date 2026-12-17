@@ -103,9 +103,6 @@ class WorkInstructionProblem:
         return {"field": self.field, "rule": self.rule}
 
 
-# --- pure: reading and checking ------------------------------------------------------------------
-
-
 def default_work_instruction() -> WorkInstruction:
     return {"mode": "default", "name": None, "text": DEFAULT_WORK_INSTRUCTION, "is_default": True}
 
@@ -265,9 +262,6 @@ def checked_work_instruction(mode: str, name: str | None, text: str | None) -> W
     if mode == "temporary" and text is not None:
         return {"mode": "temporary", "name": None, "text": text.strip(), "is_default": False}
     return default_work_instruction()
-
-
-# --- the service ---------------------------------------------------------------------------------
 
 
 class LoopWorkInstructionService:

@@ -16,8 +16,6 @@ from ...db.generated.board import (
 )
 from ..checklists import CHECKLIST_ITEM_EDITABLE, ChecklistItemChanges
 
-# --- checklists ----------------------------------------------------------------------------------
-
 _CHECKLIST = (
     f"SELECT {sql.column_list(CHECKLISTS_COLUMNS)}"  # noqa: S608 - from CHECKLISTS_COLUMNS
     " FROM checklists"
@@ -31,8 +29,6 @@ _ADD_CHECKLIST = text(
 )
 _RENAME_CHECKLIST = text("UPDATE checklists SET title = :title WHERE id = :id")
 _DELETE_CHECKLIST = text("DELETE FROM checklists WHERE id = :id")
-
-# --- items ---------------------------------------------------------------------------------------
 
 _ITEM = (
     f"SELECT {sql.column_list(CHECKLIST_ITEMS_COLUMNS)}"  # noqa: S608 - from CHECKLIST_ITEMS_COLUMNS

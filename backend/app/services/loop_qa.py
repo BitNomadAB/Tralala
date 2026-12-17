@@ -198,8 +198,6 @@ class LoopQaService:
     ) -> None:
         log_loop_activity(repos, actor, action, loop_id, changes, now, new_id=self._new_id)
 
-    # --- helpers ---------------------------------------------------------------
-
     def ensure_cycle(
         self, repos: BoardRepositories, loop: LoopsRow, actor: ActorContext
     ) -> LoopQaCyclesRow:
@@ -259,8 +257,6 @@ class LoopQaService:
                 {"tickets": _keys(unfinished)},
                 self._now(),
             )
-
-    # --- implementation acceptance ---------------------------------------------
 
     def accept_implementation(
         self,
@@ -698,8 +694,6 @@ class LoopQaService:
         repos.approvals.supersede_others(loop.id, scope, keep=approval_id, now=now)
         return approval_id
 
-    # --- instructions ----------------------------------------------------------
-
     def apply_instructions(
         self,
         repos: BoardRepositories,
@@ -746,8 +740,6 @@ class LoopQaService:
                 },
             )
         return self.cycle(board_id, loop_id)
-
-    # --- results ---------------------------------------------------------------
 
     def submit_results(
         self,
@@ -803,8 +795,6 @@ class LoopQaService:
                 now,
             )
         return self.cycle(board_id, loop_id)
-
-    # --- final decision --------------------------------------------------------
 
     def decide(
         self,
@@ -938,8 +928,6 @@ class LoopQaService:
         approved_not_applicable: list[str],
     ) -> list[dict[str, str | None]]:
         return qa_acceptance_blockers(repos, cycle, approved_not_applicable)
-
-    # --- views -----------------------------------------------------------------
 
     _serialize_cycle = staticmethod(serialize_cycle)
 

@@ -82,16 +82,10 @@ class SummaryWriting(Protocol):
     def card(self) -> CardService: ...
 
 
-# --- naming a Loop -------------------------------------------------------------------------------
-
-
 def loop_id_of(services: LoopFinding, args: ToolArguments) -> str:
     """The id of the Loop ``loop_id`` names, by its id or by its key."""
     board_id = required_text(args, "board_id")
     return find_loop(services, board_id, required_text(args, "loop_id"))["id"]
-
-
-# --- list_tickets --------------------------------------------------------------------------------
 
 
 def ticket_row(card: CardEntry, *, loop_key: str, column: str, brief: bool = False) -> ToolResult:
@@ -260,9 +254,6 @@ def empty_advice(filters: ToolResult, *, loop_named: bool) -> str:
     return " ".join(sentences)
 
 
-# --- write_ticket_summaries ----------------------------------------------------------------------
-
-
 def _is_entries(value: JsonValue) -> TypeIs[list[JsonValue]]:
     return isinstance(value, list)
 
@@ -351,9 +342,6 @@ def write_ticket_summaries(
             "Tickets that still need one."
         ),
     }
-
-
-# --- the catalogue -------------------------------------------------------------------------------
 
 
 def _boolean(description: str) -> ArgumentSchema:

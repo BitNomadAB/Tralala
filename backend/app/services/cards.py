@@ -129,8 +129,6 @@ class CardService:
     def _now(self) -> str:
         return iso_utc(self._clock())
 
-    # --- rules -----------------------------------------------------------------------------------
-
     @staticmethod
     def _card(repos: BoardRepositories, loop_id: str, card_id: str) -> CardsRow:
         return ticket_in_loop(repos, loop_id, card_id)
@@ -212,8 +210,6 @@ class CardService:
         changes: Mapping[str, object] | None = None,
     ) -> None:
         log_card(repos, actor, action, card_id, changes, new_id=self._new_id, now=self._now)
-
-    # --- reads -----------------------------------------------------------------------------------
 
     def require_membership(self, board_id: str, loop_id: str, card_id: str) -> None:
         """Cheap ownership check for routes that address a Ticket through its Loop."""
@@ -327,8 +323,6 @@ class CardService:
         with self.store.reader(board_id) as repos:
             tickets = repos.cards.unreported_by(actor.actor_id)
         return [unreported_entry(ticket) for ticket in tickets]
-
-    # --- writes ----------------------------------------------------------------------------------
 
     def _insert_card(
         self,

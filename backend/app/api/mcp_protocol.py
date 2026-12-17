@@ -262,9 +262,6 @@ def unsupported_version(message_id: RequestId, requested: str) -> Reply:
     )
 
 
-# --- Origin --------------------------------------------------------------------------------------
-
-
 def _origin_key(value: str, *, exact: bool) -> str | None:
     """An origin as a browser sends it: ``scheme://host[:port]`` in lower case, without a default
     port. ``exact`` refuses anything more (a path, a query, a user), as an ``Origin`` header never
@@ -303,9 +300,6 @@ def origin_refusal(origin: str | None, trusted: frozenset[str]) -> Reply | None:
     return _error(
         403, None, INVALID_REQUEST, f"Forbidden: the Origin {_shown(origin)} is not allowed"
     )
-
-
-# --- headers -------------------------------------------------------------------------------------
 
 
 def header_values(headers: Iterable[tuple[str, str]]) -> dict[str, list[str]]:
@@ -357,9 +351,6 @@ def header_problem(
             f"{_shown(expected)}"
         )
     return None
-
-
-# --- the request ---------------------------------------------------------------------------------
 
 
 def _request_id(value: JsonValue) -> RequestId | None:

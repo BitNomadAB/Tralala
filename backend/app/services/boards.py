@@ -161,8 +161,6 @@ class BoardService:
         self._clock = clock
         self._new_id = new_id
 
-    # --- helpers ---------------------------------------------------------------------------------
-
     def _now(self) -> str:
         return iso_utc(self._clock())
 
@@ -268,8 +266,6 @@ class BoardService:
             board, actor, action, board_id, changes, new_id=self._new_id, now=self._now
         )
 
-    # --- queries ---------------------------------------------------------------------------------
-
     def list(
         self,
         *,
@@ -316,8 +312,6 @@ class BoardService:
 
     def get(self, board_id: str) -> BoardEntry:
         return self.serialize(self.require_row(board_id))
-
-    # --- the global board ------------------------------------------------------------------------
 
     def global_board_row(self) -> BoardsRow | None:
         """The installation's board for global threads; None only before the first start."""
@@ -375,8 +369,6 @@ class BoardService:
             raise
         logger.info("global_board_created", extra={"board_id": board_id, "action": action})
         return self.require_row(board_id)
-
-    # --- lifecycle -------------------------------------------------------------------------------
 
     def create(
         self,
@@ -655,8 +647,6 @@ class BoardService:
         with self.store.writer() as repos:
             repos.boards.delete(board_id)
 
-    # --- export / import -------------------------------------------------------------------------
-
     def export_archive(self, actor: ActorContext, board_id: str) -> bytes:
         actor.require("boards:write")
         row = self.require_project_board(board_id, "export")
@@ -686,8 +676,6 @@ class BoardService:
         )
         return self.get(board_id)
 
-    # --- recovery --------------------------------------------------------------------------------
-
     def recover(self) -> list[str]:
         """Repair registry rows left in an intermediate state by an interrupted operation."""
         with self.store.reader() as repos:
@@ -698,8 +686,6 @@ class BoardService:
             self._update_row(row.id, {"status": status})
             recovered.append(row.id)
         return recovered
-
-    # --- checks other services use ---------------------------------------------------------------
 
     def ensure_active(self, board_id: str) -> BoardsRow:
         row = self.require_row(board_id)

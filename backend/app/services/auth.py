@@ -166,8 +166,6 @@ class AuthService:
         """Now, or ``seconds`` from now, as the registry stores time."""
         return iso_utc(self._clock() + timedelta(seconds=seconds))
 
-    # --- first start ---------------------------------------------------------------------------
-
     def bootstrap_admin(self) -> None:
         """Create the first administrator when the registry has no person yet.
 
@@ -230,8 +228,6 @@ class AuthService:
         with self.store.writer() as repos:
             return repos.sessions.purge(now=self._stamp())
 
-    # --- sessions ------------------------------------------------------------------------------
-
     def login(self, username: str, password: str) -> SignIn:
         return auth_sessions.login(
             self.store,
@@ -254,8 +250,6 @@ class AuthService:
 
     def actor_from_token(self, token: str) -> ActorContext:
         return auth_tokens.actor_from_token(self.store, token, stamp=self._stamp)
-
-    # --- accounts ------------------------------------------------------------------------------
 
     def preferences(self, actor: ActorContext) -> Preferences:
         """Per-account appearance. Agents and tokens have no personal preferences."""
@@ -498,8 +492,6 @@ class AuthService:
             )
         return user
 
-    # --- enrolment invites ---------------------------------------------------------------------
-
     def create_invite(
         self, actor: ActorContext, user_id: str, *, expires_in_hours: int | None = None
     ) -> InviteIssued:
@@ -555,8 +547,6 @@ class AuthService:
             repos.invites.mark_used(found.invite.id, now=now)
             repos.sessions.revoke_for_actor(found.actor.id, now=now)
         return self.login(found.actor.name, password)
-
-    # --- API credentials -----------------------------------------------------------------------
 
     def create_credential(
         self, actor: ActorContext, payload: CredentialCreate

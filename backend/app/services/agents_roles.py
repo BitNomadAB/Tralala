@@ -68,8 +68,6 @@ class RoleTemplateService:
         self._clock = clock
         self._new_id = new_id
 
-    # --- seeding ---------------------------------------------------------------------------------
-
     def seed_defaults(self) -> int:
         """Insert missing built-ins and keep unedited ones in step with the seed.
 
@@ -110,8 +108,6 @@ class RoleTemplateService:
                 created += 1
         return created
 
-    # --- queries ---------------------------------------------------------------------------------
-
     def list(self) -> list[RoleTemplateEntry]:
         with self.store.reader() as repos:
             rows = repos.role_templates.all()
@@ -131,8 +127,6 @@ class RoleTemplateService:
         if role is None:
             raise NotFound("Role template not found")
         return role
-
-    # --- commands --------------------------------------------------------------------------------
 
     def create(self, actor: ActorContext, payload: RoleTemplateCreate) -> RoleTemplateEntry:
         actor.require("agents:write")

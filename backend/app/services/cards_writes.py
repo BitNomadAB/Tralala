@@ -44,9 +44,6 @@ class Assignee:
     name: str
 
 
-# --- shared ------------------------------------------------------------------------------------
-
-
 def ticket_in_loop(repos: BoardRepositories, loop_id: str, card_id: str) -> CardsRow:
     """The Ticket, or ``404``; a Ticket of another Loop is ``409 loop_mismatch``."""
     row = repos.cards.get(card_id)
@@ -168,8 +165,6 @@ def known_label_ids(
     return resolved
 
 
-# --- the face for people ------------------------------------------------------------------------
-
 FACE_EDIT_REFUSAL = (
     "A Ticket's face for people is changed by a person; a token changes it through a new RoadMap "
     "revision"
@@ -230,9 +225,6 @@ def _face_changes(
     if face != existing.face:
         changes["face"] = face
         logged["face"] = {"changed": True, "removed": face == ""}
-
-
-# --- creating ----------------------------------------------------------------------------------
 
 
 def _summary_changes(
@@ -362,9 +354,6 @@ def insert_card(
         now=now,
     )
     return row
-
-
-# --- editing -----------------------------------------------------------------------------------
 
 
 def resolve_assignee(accounts: RegistryUnitOfWork, assignee_id: str) -> Assignee:

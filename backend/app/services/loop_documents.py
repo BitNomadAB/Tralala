@@ -146,8 +146,6 @@ class LoopDocumentService:
     def _now(self) -> str:
         return iso_utc(self._clock())
 
-    # --- reads -----------------------------------------------------------------------------------
-
     def documents(self, board_id: str, loop_id: str) -> DocumentsView:
         self.boards.require_row(board_id)
         with self.store.reader(board_id) as repos:
@@ -253,8 +251,6 @@ class LoopDocumentService:
             },
             "labels": [label.name for label in repos.labels.all()],
         }
-
-    # --- writing revisions -----------------------------------------------------------------------
 
     def _write_revision(
         self,
@@ -462,8 +458,6 @@ class LoopDocumentService:
                 details={"stage": loop.stage, "action": f"Replacing an approved {what}"},
             )
 
-    # --- approvals -------------------------------------------------------------------------------
-
     def review(
         self,
         actor: ActorContext,
@@ -529,8 +523,6 @@ class LoopDocumentService:
                 plans=self.plans,
                 stamps=Stamps(self._now, self._new_id),
             )
-
-    # --- generation results ----------------------------------------------------------------------
 
     def store_generated_analysis(
         self,

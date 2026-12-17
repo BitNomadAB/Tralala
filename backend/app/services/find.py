@@ -133,9 +133,6 @@ def read_text(text: str) -> Reading:
     return Reading(text=trimmed, kind="words", value=trimmed)
 
 
-# --- the boards a search reads -------------------------------------------------------------------
-
-
 @dataclass(frozen=True, slots=True, kw_only=True)
 class BoardSelection:
     """The boards to read, the most recently updated first, and whether more were left out."""
@@ -165,9 +162,6 @@ def named_board(accounts: RegistryUnitOfWork, board_id: str) -> BoardSelection:
     if row is None:
         raise NotFound("Board not found")
     return BoardSelection(boards=[row], truncated=False)
-
-
-# --- the answer ----------------------------------------------------------------------------------
 
 
 class DirectHit(TypedDict):
@@ -347,9 +341,6 @@ def direct_hits(
             return hits
         case "words":
             return []
-
-
-# --- what the text is mentioned in ---------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

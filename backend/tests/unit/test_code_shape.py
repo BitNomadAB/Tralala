@@ -17,6 +17,8 @@
    ``pyproject.toml`` exempts by name each still hold such a function, so the list only shrinks.
 6. A service takes its default clock and id source from ``app.core.dates.utc_moment`` and
    ``app.core.identifiers.new_uuid``; no service module defines its own ``_now`` or ``_new_id``.
+7. No section-banner comment (``# --- reads ---``): a module that needs one to be read holds
+   more than one thing, and is split instead.
 
 A route declared ``async def`` that blocks the event loop is refused by ``test_async_routes.py``
 (GCS-T14), and hand-built JSON log lines by the logging guard (GCS-T13).
@@ -440,3 +442,37 @@ def test_the_default_guard_flags_a_module_level_copy_only() -> None:
     assert own_default_findings("def _now():\n    return datetime.now(UTC)\n")
     assert own_default_findings("def _new_id():\n    return str(uuid4())\n")
     assert not own_default_findings("class S:\n    def _now(self):\n        return 1\n")
+
+
+BANNER = re.compile(r"^\s*# ?(---|===)")
+
+
+def banner_findings(source: str) -> list[str]:
+    """The lines of ``source`` that are a section-banner comment."""
+    return [
+        f"line {number}: {line.strip()}"
+        for number, line in enumerate(source.splitlines(), start=1)
+        if BANNER.match(line)
+    ]
+
+
+@pytest.mark.parametrize("path", _modules(), ids=_relative)
+def test_no_section_banner(path: Path) -> None:
+    found = banner_findings(path.read_text(encoding="utf-8"))
+    assert not found, f"{_relative(path)} is cut into sections by banners: {found}"
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["# --- reads ---\n", "    # --- helpers -----\n", "#=== QA ===\n", "# ---\n"],
+)
+def test_the_banner_guard_flags_a_banner(source: str) -> None:
+    assert banner_findings(source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["# A comment that says why.\n", "x = 1  # --- trailing\n", "# -- two dashes\n"],
+)
+def test_the_banner_guard_accepts_a_comment(source: str) -> None:
+    assert not banner_findings(source)

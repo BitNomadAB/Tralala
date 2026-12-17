@@ -181,8 +181,6 @@ class TemplateService:
         self._clock = clock
         self._new_id = new_id
 
-    # --- helpers ---------------------------------------------------------------------------------
-
     def find(self, template_id: str) -> TemplateEntry | None:
         return self.catalogue.find(template_id)
 
@@ -228,8 +226,6 @@ class TemplateService:
                 details={"name": name},
             ) from exc
         return self.get(row.id)
-
-    # --- commands --------------------------------------------------------------------------------
 
     def list(self) -> list[TemplateEntry]:
         with self.store.reader() as repos:

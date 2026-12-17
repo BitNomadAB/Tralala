@@ -12,8 +12,6 @@ from typing import TypedDict
 
 from ..schemas.loop_documents import PlanPhase, PlanTicket
 
-# --- the canonical plan --------------------------------------------------------------------------
-
 
 class CanonicalTicket(TypedDict):
     """A planned Ticket as the plan revision stores it: the model's fields in their declared

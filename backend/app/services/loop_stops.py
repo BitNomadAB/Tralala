@@ -64,9 +64,6 @@ class StopList(TypedDict):
     is_default: bool
 
 
-# --- pure: reading, checking and matching --------------------------------------------------------
-
-
 def parse_stops(stops_json: str | None) -> StopList:
     """The list ``loops.stops_json`` stores: NULL is the default list. A value that is not a JSON
     array of strings, which only a hand-edited database can hold, reads as the default too."""
@@ -158,9 +155,6 @@ def require_stop(loop: LoopsRow, given: str) -> str:
     if line is None:
         raise ValidationFailure(NOT_A_STOP_MESSAGE, code=NOT_A_STOP, details={"stops": stops})
     return line
-
-
-# --- the service ---------------------------------------------------------------------------------
 
 
 class LoopStopService:

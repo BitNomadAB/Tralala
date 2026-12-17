@@ -48,8 +48,6 @@ from ..loop_history import (
     NativeHistory,
 )
 
-# --- the snapshot's sources ----------------------------------------------------------------------
-
 _DOCUMENTS = text(
     f"SELECT {sql.column_list(LOOP_DOCUMENTS_COLUMNS)} FROM loop_documents"  # noqa: S608 - generated
     " WHERE loop_id = :id ORDER BY kind, revision_number"
@@ -178,8 +176,6 @@ class SqlLoopArchiveRepository:
         result = self._connection.execute(_ATTACHMENTS, {"id": loop_id}).mappings()
         return [AttachmentsRow.from_mapping(row) for row in result]
 
-
-# --- the stored snapshots ------------------------------------------------------------------------
 
 _HISTORY = sql.column_list(LOOP_HISTORY_COLUMNS)
 _HISTORY_H = sql.column_list(LOOP_HISTORY_COLUMNS, "h")

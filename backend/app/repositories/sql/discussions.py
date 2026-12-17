@@ -60,8 +60,6 @@ _ROUND = "round__"
 _OUTCOME = "outcome__"
 
 
-# --- threads -------------------------------------------------------------------------------------
-
 # Whether the reader reads the thread ``t`` (``ThreadReader.admits``): it is not private, the reader
 # reads every private thread (``:everyone``), or the reader (``:reader``) takes part in it. Every
 # statement that lists threads ends its condition on ``t`` with it.
@@ -425,8 +423,6 @@ class SqlDiscussionThreadRepository:
         self._connection.execute(_SETTLE)
 
 
-# --- messages ------------------------------------------------------------------------------------
-
 _LIVE = "discussion_id = :id AND deleted_at IS NULL"
 _FOR_THREAD = text(
     f"SELECT {_MESSAGES} FROM discussion_messages"  # noqa: S608 - generated
@@ -552,8 +548,6 @@ class SqlDiscussionMessageRepository:
     def soft_delete(self, message_id: str, *, now: str) -> None:
         self._connection.execute(_SOFT_DELETE_MESSAGE, {"id": message_id, "now": now})
 
-
-# --- read markers --------------------------------------------------------------------------------
 
 _READ = text(
     f"SELECT {_READS} FROM discussion_reads"  # noqa: S608 - generated
@@ -698,8 +692,6 @@ class SqlDiscussionReadRepository:
         return [_notice_thread(row) for row in result.mappings()]
 
 
-# --- participants and votes ----------------------------------------------------------------------
-
 _PARTICIPANTS_OF = text(
     f"SELECT {_PARTICIPANTS} FROM discussion_participants"  # noqa: S608 - generated
     " WHERE discussion_id = :id AND participant_type = 'agent' ORDER BY joined_at"
@@ -791,8 +783,6 @@ class SqlDiscussionVoteRepository:
     def add(self, row: DiscussionVotesRow) -> None:
         self._connection.execute(_ADD_VOTE, asdict(row))
 
-
-# --- runs, rounds, outcomes ----------------------------------------------------------------------
 
 _RUN = text(f"SELECT {_RUNS} FROM discussion_runs WHERE id = :id")  # noqa: S608 - generated
 _RECENT_RUNS = text(

@@ -267,8 +267,6 @@ class PocDecisionService:
         self._clock = clock
         self._new_id = new_id
 
-    # --- reading -----------------------------------------------------------------------------
-
     def _context(
         self, repos: BoardRepositories, loop: LoopsRow
     ) -> tuple[dict[str, CardsRow], LoopProgress]:
@@ -321,8 +319,6 @@ class PocDecisionService:
         for mark in marks:
             grouped.setdefault(mark.loop_id, []).append(mark)
         return grouped
-
-    # --- writing -----------------------------------------------------------------------------
 
     def record(
         self, actor: ActorContext, board_id: str, loop_id: str, payload: PocDecisionCreate

@@ -108,9 +108,6 @@ class _StoredPlan(TypedDict):
 _STORED_PLAN = TypeAdapter(_StoredPlan)
 
 
-# --- the service ---------------------------------------------------------------------------------
-
-
 class LoopPlanService(PlanViews):
     """Registers, publishes and reads a Loop's plans; subclasses ``PlanViews`` so pyright checks
     the two views against the Protocol the other services take (PEP 544)."""
@@ -126,8 +123,6 @@ class LoopPlanService(PlanViews):
 
     def _now(self) -> str:
         return iso_utc(self._clock())
-
-    # --- identity reservation --------------------------------------------------------------------
 
     def register_draft(
         self,
@@ -258,8 +253,6 @@ class LoopPlanService(PlanViews):
             roadmap_revision_id=roadmap_revision_id,
         )
 
-    # --- publication -----------------------------------------------------------------------------
-
     def publish(
         self,
         repos: BoardRepositories,
@@ -351,8 +344,6 @@ class LoopPlanService(PlanViews):
                 repos.cards.archive(card.id, now=now)
                 archived.append(entry)
         return {"removed": removed, "archived": archived}
-
-    # --- views -----------------------------------------------------------------------------------
 
     def plan_view(self, repos: BoardRepositories, loop: LoopsRow) -> PlanView:
         plan = repos.plans.active(loop.id)

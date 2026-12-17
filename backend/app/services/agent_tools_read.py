@@ -266,9 +266,6 @@ def refused_at(refusal: ApiError, link: str, where: str) -> ApiError:
     )
 
 
-# --- handlers ---------------------------------------------------------------
-
-
 def list_boards(services: BoardListing, actor: ActorContext, args: ToolArguments) -> ToolResult:
     """The project boards a worker may start from, by name; archived ones only on request. The
     global board (threads that belong to no project) is never one of them; ``global_board`` names

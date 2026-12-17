@@ -102,9 +102,6 @@ def _resolve_list(
     )
 
 
-# --- handlers ---------------------------------------------------------------
-
-
 def _assign_ticket(
     services: Services, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:

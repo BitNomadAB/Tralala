@@ -264,9 +264,6 @@ def refuse_face(problems: Sequence[FaceProblem]) -> None:
         raise FaceRefusal(problems)
 
 
-# --- storage -------------------------------------------------------------------------------------
-
-
 def make_face(
     why: str = "",
     if_skipped: str = "",

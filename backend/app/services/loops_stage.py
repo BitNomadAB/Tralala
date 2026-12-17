@@ -29,9 +29,6 @@ _PLANNED_PATH_KINDS = ("analysis_ai", "analysis", "roadmap_ai", "roadmap")
 _WITHOUT_PLAN_STAGES = frozenset({"ready", "in_progress", "completed"})
 
 
-# --- the documents, approvals and stage of a Loop ------------------------------------------------
-
-
 @dataclass(slots=True)
 class DocumentSlot:
     """A document kind's current revision and its approved one (often the same row)."""
@@ -240,9 +237,6 @@ def without_plan(loop: LoopsRow) -> bool:
     """Whether the Loop runs its Tickets without a plan: it has none and its stage is ``ready``,
     ``in_progress`` or ``completed`` (the stage ``compute_stage`` gives such a Loop)."""
     return loop.current_plan_id is None and loop.stage in _WITHOUT_PLAN_STAGES
-
-
-# --- a document's state --------------------------------------------------------------------------
 
 
 class DocumentEntry(TypedDict):

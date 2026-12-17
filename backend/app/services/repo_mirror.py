@@ -164,8 +164,6 @@ class MirrorService:
         if problem is not None:
             raise MirrorError(problem)
 
-    # --- the remote -------------------------------------------------------------------------------
-
     def ls_remote_default_branch(
         self, url: str, token: str | None, *, branch: str | None = None
     ) -> RemoteHead:
@@ -181,8 +179,6 @@ class MirrorService:
             raise MirrorError("fetch_failed")
         found = None if branch is None else branch in refs.branches
         return RemoteHead(default_branch=refs.head, branch_found=found)
-
-    # --- fetch ------------------------------------------------------------------------------------
 
     def fetch_latest(self, request: MirrorRequest, token: str | None) -> MirrorHead:
         """Bring the mirror to the branch's latest commit: clone on the first read, fetch and
@@ -363,8 +359,6 @@ class MirrorService:
             fetch_error=exc.code,
         )
 
-    # --- archive ----------------------------------------------------------------------------------
-
     def archive(self, repository_id: str, branch: str) -> MirrorArchive:
         """The branch's files as a gzip tarball, in the shape ``read_snapshot`` reads."""
         with self._lock(repository_id):
@@ -392,8 +386,6 @@ class MirrorService:
         if state is not None and state["last_sha"] != commit_sha:
             state["last_sha"] = commit_sha
             self._files.write_state(repository_id, state)
-
-    # --- removal ----------------------------------------------------------------------------------
 
     def _discard(self, repository_id: str, *, quietly: bool = False) -> None:
         try:

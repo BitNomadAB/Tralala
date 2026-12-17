@@ -246,8 +246,6 @@ class RunService:
             repos.threads.settle_run_states()
         return failed
 
-    # --- serialization -------------------------------------------------------
-
     def list(
         self, board_id: str, discussion_id: str, *, reader: ActorContext, limit: int = 20
     ) -> list[RunEntry]:
@@ -267,8 +265,6 @@ class RunService:
         with self.store.reader(board_id) as repos:
             readable(repos, reader, discussion_id)
             return serialize_run(repos, require_run(repos, discussion_id, run_id))
-
-    # --- helpers -------------------------------------------------------------
 
     def _read_run(self, board_id: str, run_id: str) -> DiscussionRunsRow:
         with self.store.reader(board_id) as repos:
@@ -304,8 +300,6 @@ class RunService:
         now: str,
     ) -> None:
         log_run_activity(repos, actor, action, discussion_id, changes, now, new_id=self._new_id)
-
-    # --- commands ------------------------------------------------------------
 
     def start(
         self,
@@ -425,8 +419,6 @@ class RunService:
         self._publish(board_id, stopped_event, status_event)
         return self._summary(board_id, discussion_id, run_id)
 
-    # --- preparation ---------------------------------------------------------
-
     def _prepare(
         self,
         actor: ActorContext,
@@ -525,8 +517,6 @@ class RunService:
             )
         self._publish(board_id, started_event)
         return deferred
-
-    # --- execution -----------------------------------------------------------
 
     def _claim(self, run_id: str) -> bool:
         """Take the run for one worker; False while another has it."""
@@ -754,8 +744,6 @@ class RunService:
                     },
                 )
         self._publish(board_id, failed_event)
-
-    # --- summaries -----------------------------------------------------------
 
     def _summary(self, board_id: str, discussion_id: str, run_id: str) -> RunSummary:
         with self.store.reader(board_id) as repos:

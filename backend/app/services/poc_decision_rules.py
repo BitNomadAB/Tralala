@@ -78,9 +78,6 @@ TICKET_TITLE_MAX_CHARS: Final = 200
 TICKET_DESCRIPTION_MAX_CHARS: Final = 20_000
 
 
-# --- validation ----------------------------------------------------------------------------------
-
-
 class PocProblemEntry(TypedDict):
     field: str
     rule: str
@@ -157,9 +154,6 @@ def check_record(kind: str, texts: Mapping[str, str]) -> None:
         raise PocDecisionRefusal(problems)
 
 
-# --- numbering and the same record again ---------------------------------------------------------
-
-
 def next_sequence(rows: Iterable[PocDecisionsRow]) -> int:
     """One more than the highest sequence of the Loop's records, so a key is never reused."""
     return max((row.sequence for row in rows), default=0) + 1
@@ -188,9 +182,6 @@ def duplicate_of(
         ),
         None,
     )
-
-
-# --- review order, due and counts ----------------------------------------------------------------
 
 
 def mark_of(row: PocDecisionsRow) -> PocDecisionMark:
@@ -288,9 +279,6 @@ def poc_counts(marks: Iterable[PocDecisionMark], progress: LoopProgress) -> PocC
         counts["missing_open"] += int(mark.kind == "missing")
         counts["due"] += int(is_due(mark, progress))
     return counts
-
-
-# --- the Ticket feedback becomes -----------------------------------------------------------------
 
 
 def feedback_title(row: PocDecisionsRow) -> str:

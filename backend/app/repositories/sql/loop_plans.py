@@ -22,8 +22,6 @@ from ...db.generated.board import (
 )
 from ..loop_plans import PlannedItem, PlanTotals
 
-# --- plans ---------------------------------------------------------------------------------------
-
 _PLANS = sql.column_list(LOOP_PLANS_COLUMNS)
 _GET = text(f"SELECT {_PLANS} FROM loop_plans WHERE id = :id")  # noqa: S608 - from LOOP_PLANS_COLUMNS
 _ACTIVE = text(
@@ -99,8 +97,6 @@ _RETIRE = text(
     " WHERE loop_id = :loop_id AND status = 'active'"
 )
 
-# --- Phases --------------------------------------------------------------------------------------
-
 _PHASE = f"SELECT {sql.column_list(LOOP_PHASES_COLUMNS)} FROM loop_phases"  # noqa: S608 - from LOOP_PHASES_COLUMNS
 _GET_PHASE = text(f"{_PHASE} WHERE loop_id = :loop_id AND id = :id")
 _ACTIVE_PHASES = text(
@@ -128,8 +124,6 @@ _UPDATE_PHASE = text(
     " objective = :objective, entry_conditions_json = :entry_conditions_json,"
     " exit_conditions_json = :exit_conditions_json WHERE id = :id"
 )
-
-# --- plan items ----------------------------------------------------------------------------------
 
 _ITEM = f"SELECT {sql.column_list(LOOP_PLAN_ITEMS_COLUMNS)} FROM loop_plan_items"  # noqa: S608 - from LOOP_PLAN_ITEMS_COLUMNS
 _GET_ITEM = text(f"{_ITEM} WHERE loop_id = :loop_id AND id = :id")
@@ -190,8 +184,6 @@ _APPROVED_FACES = text(
     " ORDER BY a.created_at DESC, a.id DESC, i.phase_number, i.ticket_sequence, i.key"
     " LIMIT :limit"
 )
-
-# --- dependencies --------------------------------------------------------------------------------
 
 _DEPENDENCIES = text(
     f"SELECT {sql.column_list(LOOP_DEPENDENCIES_COLUMNS)} FROM loop_dependencies"  # noqa: S608 - from LOOP_DEPENDENCIES_COLUMNS

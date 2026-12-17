@@ -167,8 +167,6 @@ class AgentService:
         self._new_id = new_id
         self._endpoints = endpoints
 
-    # --- queries ---------------------------------------------------------------------------------
-
     def find_row(self, agent_id: str) -> AgentsRow | None:
         with self.store.reader() as repos:
             return repos.agents.get(agent_id)
@@ -256,8 +254,6 @@ class AgentService:
             and (not selected or entry["id"] in selected)
         ]
 
-    # --- role resolution (the architecture seam) -------------------------------------------------
-
     def effective_role(self, agent_id: str) -> EffectiveRole:
         """Current effective role for an agent.
 
@@ -303,8 +299,6 @@ class AgentService:
             "system_prompt_sha256": digest,
             "snapshot_at": self._clock(),
         }
-
-    # --- commands --------------------------------------------------------------------------------
 
     def _credential_changes(self, api_key: str | None) -> AgentChanges:
         return credential_changes(self.settings, api_key)
@@ -452,8 +446,6 @@ class AgentService:
         with self.store.writer() as repos:
             repos.agents.delete(agent_id)
 
-    # --- board membership ------------------------------------------------------------------------
-
     def validate_ids(self, agent_ids: list[str], *, global_board: bool = False) -> None:
         """Every id must exist and fit the board before it is written to it: a project board takes
         board profiles only, and the global board (threads that belong to no project) the other way
@@ -501,8 +493,6 @@ class AgentService:
         with self.store.reader() as repos:
             return repos.agent_links.by_board()
 
-    # --- secret rotation -------------------------------------------------------------------------
-
     def reseal_credentials(self) -> int:
         """Re-seal provider keys that were sealed with TRALALA_PREVIOUS_SECRET_KEY.
 
@@ -510,8 +500,6 @@ class AgentService:
         previous one can be dropped from the environment afterwards.
         """
         return reseal_provider_keys(self.settings, self.store)
-
-    # --- connection testing ----------------------------------------------------------------------
 
     def test(self, actor: ActorContext, agent_id: str, payload: AgentTestRequest) -> ProbeOutcome:
         """Probe a stored agent and record the outcome on it.

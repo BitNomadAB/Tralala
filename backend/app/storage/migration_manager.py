@@ -90,8 +90,6 @@ class MigrationManager:
         self.registry = registry
         self.boards = boards
 
-    # --- public API -----------------------------------------------------------
-
     def migrate_registry(self) -> MigrationReport:
         """Bring ``registry.sqlite`` to head. Raises on failure: the app must not start."""
         started = time.perf_counter()
@@ -289,8 +287,6 @@ class MigrationManager:
             "board_head": runner.head_revision("board"),
             "board_revisions": runner.revision_count("board"),
         }
-
-    # --- internals ------------------------------------------------------------
 
     def _upgrade_chain(
         self, chain: str, engine: Engine, invalid: str

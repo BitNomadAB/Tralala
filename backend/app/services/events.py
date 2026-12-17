@@ -132,8 +132,6 @@ class EventService:
         self._subscribers: dict[tuple[str, str, str], set[Subscriber]] = {}
         self._lock = Lock()
 
-    # --- recording -----------------------------------------------------------
-
     def _new_event(
         self, type: str, payload: Mapping[str, object] | None, actor: ActorContext | None
     ) -> NewEvent:
@@ -175,8 +173,6 @@ class EventService:
         event = self._new_event(type, payload, actor)
         seq = repos.events.add_card_event(card_id, event)
         return _published(seq, event, "card_id", card_id, payload)
-
-    # --- fan-out -------------------------------------------------------------
 
     @staticmethod
     def _key(board_id: str, event: Event) -> tuple[str, str, str]:
@@ -230,8 +226,6 @@ class EventService:
     def subscriber_count(self, board_id: str, discussion_id: str) -> int:
         with self._lock:
             return len(self._subscribers.get((board_id, DISCUSSION, discussion_id), ()))
-
-    # --- replay --------------------------------------------------------------
 
     def ensure_discussion(self, board_id: str, discussion_id: str, reader: ActorContext) -> None:
         """The thread exists and the reader may read it (``discussion_privacy.readable``): the

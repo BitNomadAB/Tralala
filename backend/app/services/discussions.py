@@ -163,8 +163,6 @@ class DiscussionService:
         actor.require("discussions:write")
         return discussion_thread_changes.set_route(self, actor, board_id, discussion_id, payload)
 
-    # --- queries -------------------------------------------------------------
-
     def list(
         self,
         board_id: str,
@@ -319,8 +317,6 @@ class DiscussionService:
         actor who may read discussions, and its absence is never a refusal: the answer the
         actor asked for has already been given."""
         return discussion_reading.handed_over(self, actor, board_id, discussion_id)
-
-    # --- commands ------------------------------------------------------------
 
     def create_global(
         self, actor: ActorContext, payload: DiscussionCreate

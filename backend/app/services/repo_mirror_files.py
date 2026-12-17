@@ -77,9 +77,6 @@ class MirrorFiles(Protocol):
         ...
 
 
-# --- state.json -----------------------------------------------------------------------------------
-
-
 def encode_state(state: MirrorState) -> bytes:
     """``state.json`` as written: UTF-8, LF, the same bytes on every platform."""
     return (json.dumps(state, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
@@ -119,9 +116,6 @@ def canonical_repository_id(repository_id: str) -> str | None:
     except ValueError:
         return None
     return canonical if canonical == repository_id else None
-
-
-# --- the real files -------------------------------------------------------------------------------
 
 
 class DiskMirrorFiles:

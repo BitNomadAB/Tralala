@@ -17,8 +17,6 @@ from ..repositories.loop_plans import PlannedItem
 from .plan_views import Blocker, Confirmation, PhaseView, ReadinessItem
 from .ticket_state import ticket_state
 
-# --- readiness -----------------------------------------------------------------------------------
-
 
 @dataclass(slots=True)
 class Prerequisites:

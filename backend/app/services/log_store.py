@@ -191,8 +191,6 @@ class LogStore:
         self.failed_writes = 0
         """How many writes failed since the start."""
 
-    # --- the handler and the thread ----------------------------------------------------------
-
     def attach(self) -> None:
         """Put the handler on the root ``tralala`` logger, once."""
         root = logging.getLogger(ROOT_LOGGER)
@@ -236,8 +234,6 @@ class LogStore:
                 self.purge_safely()
                 next_purge = time.monotonic() + PURGE_SECONDS
         self.drain(time.monotonic() + DRAIN_SECONDS, clock=time.monotonic)
-
-    # --- the work, without the thread --------------------------------------------------------
 
     def flush(self, limit: int | None = None) -> int:
         """Store one batch of the queue (``limit`` rows, the queue's batch size by default), and

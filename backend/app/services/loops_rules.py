@@ -21,8 +21,6 @@ from .loops_stage import (
 )
 from .plan_views import Readiness, ReadinessItem
 
-# --- the rules every Loop service shares ---------------------------------------------------------
-
 
 def require_loop(repos: BoardRepositories, loop_id: str) -> LoopsRow:
     """The Loop, archived, cancelled and completed ones included, or ``404 loop_not_found``."""

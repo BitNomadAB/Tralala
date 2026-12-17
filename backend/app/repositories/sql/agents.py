@@ -26,8 +26,6 @@ _AGENT_FILTERS: sql.Filters = (
     ("enabled", "enabled = :enabled"),
 )
 
-# --- role templates ------------------------------------------------------------------------------
-
 _ROLE_TEMPLATE = (
     f"SELECT {sql.column_list(ROLE_TEMPLATES_COLUMNS)}"  # noqa: S608 - from generated columns
     " FROM role_templates"
@@ -43,8 +41,6 @@ _ADD_ROLE_TEMPLATE = text(
     "         :builtin_key, :scope, :created_at, :updated_at)"
 )
 _DELETE_ROLE_TEMPLATE = text("DELETE FROM role_templates WHERE id = :id")
-
-# --- agents --------------------------------------------------------------------------------------
 
 _AGENT = (
     f"SELECT {sql.column_list(AGENTS_COLUMNS)}"  # noqa: S608 - from generated columns
@@ -104,8 +100,6 @@ _SEALED_KEYS = text(
     "SELECT id, api_key_ciphertext FROM agents WHERE api_key_ciphertext IS NOT NULL"
 )
 _RESEAL_KEY = text("UPDATE agents SET api_key_ciphertext = :value WHERE id = :id")
-
-# --- board selections ----------------------------------------------------------------------------
 
 _BOARD_AGENT_IDS = text(
     "SELECT agent_id FROM board_agents WHERE board_id = :id ORDER BY created_at, agent_id"

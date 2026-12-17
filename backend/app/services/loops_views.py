@@ -34,8 +34,6 @@ from .loops_stage import (
     without_plan,
 )
 
-# --- the Loop's JSON -----------------------------------------------------------------------------
-
 
 class PlanSummary(TypedDict):
     plan_id: str
@@ -238,9 +236,6 @@ def loop_entry(board_id: str, loop: LoopsRow, facts: LoopFacts) -> LoopEntry:
             loop.stage, documents, facts.approvals, stale, without_plan=planless
         ),
     }
-
-
-# --- a Loop's facts ------------------------------------------------------------------------------
 
 
 def loop_facts(repos: BoardRepositories, loop_id: str) -> LoopFacts:

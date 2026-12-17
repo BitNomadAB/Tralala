@@ -527,9 +527,6 @@ def _withdrawn(
     raise ValueError(f"not a withdrawal: {action}")  # pragma: no cover - callers check
 
 
-# --- the mode form ------------------------------------------------------------------------------
-
-
 def _ask_in_form(
     services: DecisionAsking,
     actor: ActorContext,

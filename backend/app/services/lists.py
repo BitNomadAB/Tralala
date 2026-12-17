@@ -78,8 +78,6 @@ class ListService:
         self._clock = clock
         self._new_id = new_id
 
-    # --- reads -----------------------------------------------------------------------------------
-
     @staticmethod
     def serialize(board_id: str, row: ListsRow, card_count: int = 0) -> ListEntry:
         return {
@@ -112,8 +110,6 @@ class ListService:
             row = self._list(repos, loop_id, list_id)
             count = repos.lists.active_card_count(list_id)
         return self.serialize(board_id, row, count)
-
-    # --- writes ----------------------------------------------------------------------------------
 
     def create(
         self, actor: ActorContext, board_id: str, loop_id: str, payload: ListCreate
@@ -313,8 +309,6 @@ class ListService:
                 )
             repos.lists.delete(list_id)
             self._log(repos, actor, "list.deleted", list_id, {"name": existing.name})
-
-    # --- rules -----------------------------------------------------------------------------------
 
     @staticmethod
     def _loop(repos: BoardRepositories, loop_id: str) -> LoopsRow:

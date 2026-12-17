@@ -10,8 +10,6 @@ import uuid
 from ..core.errors import ValidationFailure
 from ..schemas.loop_documents import PlanPayload, PlanTicket
 
-# --- validation ----------------------------------------------------------------------------------
-
 
 def _is_uuid(value: str) -> bool:
     try:

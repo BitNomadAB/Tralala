@@ -170,8 +170,6 @@ class RepositoryWorkspace:
         # The model's context window decides this; below a sensible floor no answer is useful.
         self.max_chars = max(max_chars, MIN_MAX_CHARS)
 
-    # --- what the workspace holds ------------------------------------------------------------
-
     def manifest(self) -> tuple[RepositoryManifest, ...]:
         """Per repository: its name in paths, the commit, its readable files and their bytes, the
         files left out, and the error when the archive could not be read."""
@@ -214,8 +212,6 @@ class RepositoryWorkspace:
 
     def _fit(self, content: str) -> str:
         return _clip(content, self.max_chars)
-
-    # --- the tools ---------------------------------------------------------------------------
 
     def answer(self, tool_name: str, arguments: JsonValue) -> ToolAnswer:
         """Answer one tool call by name; any problem with the call is an answer, never an

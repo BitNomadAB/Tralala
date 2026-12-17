@@ -202,9 +202,6 @@ def parse_steps(trace_json: str) -> list[JsonValue]:
     return value if isinstance(value, list) else []
 
 
-# --- the sentences ---------------------------------------------------------------------------
-
-
 def documents_step(context: Mapping[str, JsonValue]) -> str:
     """Which of the Loop's documents the run read, by name and revision, and its plan's size."""
     documents = context.get("documents")

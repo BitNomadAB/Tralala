@@ -157,7 +157,6 @@ def send(reply: Reply) -> Response:
     return JSONResponse(reply.body, status_code=reply.status, headers=headers)
 
 
-# --- what the request log reads ----------------------------------------------------------------
 # A call answers 200 whatever its tool did, so the route leaves on ``request.state`` what the
 # status cannot say, as the API error handler does for REST (``core/request_log.py``): ``tool``,
 # and for a refusal ``error_code``, ``error_message`` and ``answer_status``. Never the arguments

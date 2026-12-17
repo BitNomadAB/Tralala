@@ -119,9 +119,6 @@ def workspace_tools() -> list[ToolDefinition]:
     return tools
 
 
-# --- opening the repositories ----------------------------------------------------------------
-
-
 def open_workspace(
     fetched: Sequence[FetchedRepository], *, result_chars: int, trace: RunTrace
 ) -> tuple[list[JsonValue], RepositoryWorkspace | None]:
@@ -233,9 +230,6 @@ def _described(entry: JsonValue) -> JsonValue:
         "files": [],
         **error_fields(entry),
     }
-
-
-# --- the conversation ------------------------------------------------------------------------
 
 
 def read_and_answer(

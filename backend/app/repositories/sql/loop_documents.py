@@ -14,8 +14,6 @@ from ...db.generated.board import (
     LoopDocumentsRow,
 )
 
-# --- documents -----------------------------------------------------------------------------------
-
 _DOCUMENTS = sql.column_list(LOOP_DOCUMENTS_COLUMNS)
 _CURRENT_OR_APPROVED = text(
     f"SELECT {_DOCUMENTS} FROM loop_documents"  # noqa: S608 - from LOOP_DOCUMENTS_COLUMNS
@@ -69,8 +67,6 @@ _APPROVE = text(
 _REQUEST_CHANGES = text(
     "UPDATE loop_documents SET is_approved = 0, status = 'changes_requested' WHERE id = :id"
 )
-
-# --- approvals -----------------------------------------------------------------------------------
 
 _APPROVALS = sql.column_list(LOOP_APPROVALS_COLUMNS)
 _NEWEST_FIRST = text(

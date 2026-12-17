@@ -181,8 +181,6 @@ class LoopHistoryService:
         self._clock = clock
         self._new_id = new_id
 
-    # --- snapshot --------------------------------------------------------------
-
     def finalize(
         self,
         repos: BoardRepositories,
@@ -321,8 +319,6 @@ class LoopHistoryService:
                     entry["inclusion"] = "included" if included else "excluded"
         return rows
 
-    # --- reads -----------------------------------------------------------------
-
     def existing(self, board_id: str, loop_id: str) -> HistoryEntry:
         """Return the committed snapshot for a Loop; repeated finalization reuses it."""
         with self.store.reader(board_id) as repos:
@@ -385,8 +381,6 @@ class LoopHistoryService:
             "has_more": offset + limit < total,
             "engine": engine,
         }
-
-    # --- legacy import boundary ------------------------------------------------
 
     def import_legacy(
         self, actor: ActorContext, board_id: str, payload: LegacyImportRequest

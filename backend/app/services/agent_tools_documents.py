@@ -107,9 +107,6 @@ class DocumentReading(Protocol):
     def loop(self) -> LoopService: ...
 
 
-# --- read_loop -----------------------------------------------------------------------------------
-
-
 def document_summary(document: DocumentView) -> DocumentSummary:
     """A document as the overview shows it: its state and size, never its text."""
     content = document["current_content"] or ""
@@ -222,9 +219,6 @@ def loop_overview(
             "with read_notes."
         ),
     }
-
-
-# --- read_document -------------------------------------------------------------------------------
 
 
 def text_page(content: str, start_line: int) -> ToolResult:

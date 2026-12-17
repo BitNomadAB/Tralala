@@ -403,9 +403,6 @@ def _review_link(
     return tool_decision_link(scope, board_id=board_id, loop_id=loop_id, public_url=public_url)
 
 
-# --- handlers ------------------------------------------------------------------------------------
-
-
 def write_analysis(services: PlanWriting, actor: ActorContext, args: ToolArguments) -> ToolResult:
     """The worker's analysis as the Loop's analysis candidate, both views written."""
     actor.require("loops:generate")
