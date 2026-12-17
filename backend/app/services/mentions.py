@@ -34,7 +34,7 @@ from weakref import WeakValueDictionary
 
 from ..core.build import BUILD_UNKNOWN
 from ..core.context import ActorContext
-from ..core.dates import utcnow
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import Conflict, NotFound
 from ..core.identifiers import new_uuid
 from ..core.logging import carry_request_id
@@ -245,7 +245,7 @@ class MentionService:
         events: EventService | None = None,
         *,
         call_agent: AgentCall = runtime.call_agent,
-        clock: Callable[[], str] = utcnow,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
         monotonic: Callable[[], float] = time.monotonic,
         background: bool = True,
@@ -285,7 +285,7 @@ class MentionService:
         """Resolve jobs interrupted by a process stop: fail the running ones, resume queued ones."""
         if not self.store.exists(board_id):
             return 0
-        now = self._clock()
+        now = iso_utc(self._clock())
         with self.store.writer(board_id) as repos:
             failed = repos.mention_jobs.fail_running(now=now)
             queued = repos.mention_jobs.queued_ids()
@@ -325,7 +325,7 @@ class MentionService:
         if not mentioned:
             return []
         created: list[str] = []
-        now = self._clock()
+        now = iso_utc(self._clock())
         with self.store.writer(board_id) as repos:
             comment = repos.comments.get(comment_id)
             if comment is None or comment.card_id != card_id:
@@ -382,7 +382,7 @@ class MentionService:
     ) -> MentionJobEntry:
         actor.require("comments:write")
         self.board_service.ensure_active(board_id)
-        now = self._clock()
+        now = iso_utc(self._clock())
         with self.store.writer(board_id) as repos:
             job = repos.mention_jobs.get(job_id)
             if job is None or job.card_id != card_id:
@@ -476,7 +476,7 @@ class MentionService:
             )
 
     def _claim(self, board_id: str, job_id: str) -> CommentMentionJobsRow | None:
-        now = self._clock()
+        now = iso_utc(self._clock())
         with self.store.writer(board_id) as repos:
             job = repos.mention_jobs.get(job_id)
             if job is None or job.status != "queued":
@@ -512,7 +512,7 @@ class MentionService:
         snapshot gains the version of the instruction this process told the agent and its build:
         a job queued before an upgrade is answered by the build that runs it."""
         comment_id = self._new_id()
-        now = self._clock()
+        now = iso_utc(self._clock())
         speaker = agent_actor(job.agent_id, job.agent_name)
         written_with = {
             **role_snapshot(job),
@@ -571,7 +571,7 @@ class MentionService:
         """Fail the job with the class of ``error`` (``reader_kind``): the job's row, its activity
         entry and its ``agent_failed`` event carry the class, and the call's own error goes to the
         server's log alone (:data:`MENTION_FAILED`)."""
-        now = self._clock()
+        now = iso_utc(self._clock())
         kind = reader_kind(error)
         with self.store.writer(board_id) as repos:
             job = repos.mention_jobs.get(job_id)

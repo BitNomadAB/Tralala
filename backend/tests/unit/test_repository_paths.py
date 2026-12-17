@@ -23,6 +23,7 @@ from app.schemas.boards import (
 )
 from app.services.repositories import RepositoryService
 from app.services.repository_links import decode_globs, encode_globs, paths_by_repository
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.registry import (
     FakeRegistryUnitOfWork,
     RegistryState,
@@ -116,7 +117,7 @@ def _service(settings: Settings) -> tuple[RegistryState, RepositoryService]:
     state.boards[BOARD] = board_row(BOARD, name="Platform")
     for repository_id in ("app", "docs", "lib"):
         state.code_repositories[repository_id] = repository_row(repository_id, name=repository_id)
-    return state, RepositoryService(settings, FakeRegistryUnitOfWork(state), clock=lambda: NOW)
+    return state, RepositoryService(settings, FakeRegistryUnitOfWork(state), clock=clock_at(NOW))
 
 
 FOCUSED = RepositoryPaths(focus_paths=["docs/*", "ö/*"], exclude_paths=["docs/old/*"])

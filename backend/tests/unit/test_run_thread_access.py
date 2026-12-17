@@ -45,6 +45,7 @@ from app.services.events import (
 )
 from app.services.orchestrator import RoundOutcome
 from app.services.runs import ACCESS_ENDED, WRITE_SCOPE, RunService, Standing, ThreadWriteReach
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import BoardState, FakeBoardChecks
 from tests.unit.fakes.registry import actor_row
 from tests.unit.test_discussion_route_access import (
@@ -270,7 +271,7 @@ def run_service(
         store,
         write_reach=write_reach,
         standing=standing,
-        clock=lambda: NOW,
+        clock=clock_at(NOW),
         new_id=RunIds(),
     )
     runs.shutdown()
@@ -798,7 +799,7 @@ def test_a_run_no_worker_can_be_asked_for_is_let_go(settings: Settings) -> None:
         w.runs.store,
         write_reach=w.discussions.write_reach,
         standing=stands,
-        clock=lambda: NOW,
+        clock=clock_at(NOW),
         new_id=RunIds(),
     )
     runs.shutdown()
@@ -821,7 +822,7 @@ def test_a_resumed_run_whose_worker_is_refused_is_let_go(settings: Settings) -> 
         w.runs.store,
         write_reach=w.discussions.write_reach,
         standing=stands,
-        clock=lambda: NOW,
+        clock=clock_at(NOW),
         new_id=RunIds(),
     )
     runs.close_the_pool()
@@ -884,7 +885,7 @@ def test_a_run_a_person_stopped_is_not_ended_again_by_its_round(settings: Settin
 
 def keeping_history(runs: InlineRuns, w: World) -> InlineRuns:
     """The run service, recording the thread's events as the application does."""
-    runs.events = EventService(FakeBoardChecks(), w.runs.store, clock=lambda: NOW)
+    runs.events = EventService(FakeBoardChecks(), w.runs.store, clock=clock_at(NOW))
     return runs
 
 

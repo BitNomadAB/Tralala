@@ -14,7 +14,7 @@ from typing import Protocol, TypedDict, TypeIs
 
 from ..core.config import Settings
 from ..core.context import ActorContext
-from ..core.dates import utcnow
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import Conflict, NotFound, ValidationFailure
 from ..core.identifiers import new_uuid
 from ..db.generated.registry import BoardTemplatesRow
@@ -171,7 +171,7 @@ class TemplateService:
         boards: BoardUnitOfWork,
         board_service: BoardLookup,
         *,
-        clock: Callable[[], str] = utcnow,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.store = store
@@ -203,7 +203,7 @@ class TemplateService:
         labels: list[TemplateLabel],
         template_id: str | None = None,
     ) -> TemplateEntry:
-        now = self._clock()
+        now = iso_utc(self._clock())
         row = BoardTemplatesRow(
             id=template_id or self._new_id(),
             name=name,

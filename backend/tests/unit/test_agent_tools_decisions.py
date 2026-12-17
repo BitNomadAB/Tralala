@@ -50,6 +50,7 @@ from app.services.request_state import (
     RequestStateService,
 )
 from app.services.ticket_work import TicketWorkService
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import (
     BOARD_ID,
     BoardState,
@@ -168,7 +169,7 @@ def _world(settings: Settings, loop: LoopsRow, public_url: str | None) -> World:
     ids = Ids()
     cards = CardService(used, checks, store, accounts, plans=views, clock=clock)
     history = LoopHistoryService(
-        checks, store, Files(Path("unused")), Index(), clock=lambda: DECIDED, new_id=ids
+        checks, store, Files(Path("unused")), Index(), clock=clock_at(DECIDED), new_id=ids
     )
     links = bound_links(WorkflowCalls())
     return World(

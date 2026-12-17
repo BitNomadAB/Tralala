@@ -18,7 +18,7 @@ from datetime import datetime
 from typing import TypedDict
 
 from ..core.context import ActorContext
-from ..core.dates import iso_utc, utc_moment
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import ValidationFailure
 from ..core.identifiers import new_uuid
 from ..db.generated.board import LoopNotesRow
@@ -74,7 +74,7 @@ class LoopNoteService:
         boards: BoardChecks,
         store: BoardUnitOfWork,
         *,
-        clock: Callable[[], datetime] = utc_moment,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.boards = boards

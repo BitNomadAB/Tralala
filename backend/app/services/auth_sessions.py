@@ -10,12 +10,12 @@ types.
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import TypedDict
 
 from ..core.config import Settings
 from ..core.context import ActorContext, scopes_for_role
-from ..core.dates import iso_utc
+from ..core.dates import Clock, iso_utc
 from ..core.errors import Forbidden, Unauthorized
 from ..core.security import (
     create_session_value,
@@ -72,7 +72,7 @@ def login(
     username: str,
     password: str,
     *,
-    clock: Callable[[], datetime],
+    clock: Clock,
     new_id: Callable[[], str],
     verify_password: Callable[[str, str], bool],
 ) -> SignIn:
@@ -138,7 +138,7 @@ def actor_from_session(
     secret_key: str,
     session_value: str,
     *,
-    clock: Callable[[], datetime],
+    clock: Clock,
 ) -> ActorContext:
     parsed = read_session_value(secret_key, session_value)
     if parsed is None:

@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from ..core.config import Settings
 from ..core.context import ActorContext
-from ..core.dates import iso_utc
+from ..core.dates import Clock, iso_utc
 from ..core.errors import Conflict
 from ..db.generated.registry import BoardsRow, IdempotencyRecordsRow
 from ..repositories.registry import RegistryUnitOfWork
@@ -29,7 +29,7 @@ def replay_or_reserve(
     fingerprint: str,
     board_id: str,
     *,
-    clock: Callable[[], datetime],
+    clock: Clock,
     serialize: Callable[[BoardsRow], BoardEntry],
 ) -> BoardEntry | JsonObject | None:
     """The answer a replayed key gets, or None after reserving the key for ``board_id``.
@@ -76,7 +76,7 @@ def _record(
     fingerprint: str,
     response: Mapping[str, object],
     *,
-    clock: Callable[[], datetime],
+    clock: Clock,
 ) -> IdempotencyRecordsRow:
     moment = clock()
     expires = moment + timedelta(seconds=settings.idempotency_ttl_seconds)
@@ -98,7 +98,7 @@ def remember(
     fingerprint: str,
     response: Mapping[str, object],
     *,
-    clock: Callable[[], datetime],
+    clock: Clock,
 ) -> None:
     if not key:
         return

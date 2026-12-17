@@ -34,11 +34,11 @@ import logging
 import tarfile
 import threading
 import time
-from collections.abc import Callable, Collection
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Final
 
-from ..core.dates import utcnow
+from ..core.dates import Clock, iso_utc, utc_moment
 from .repo_mirror_files import MirrorFiles, MirrorState
 from .repo_mirror_git import (
     SHA_PATTERN,
@@ -133,7 +133,7 @@ class MirrorService:
         max_bytes: int,
         timeout_seconds: float,
         archive_max_bytes: int = ARCHIVE_MAX_BYTES,
-        clock: Callable[[], str] = utcnow,
+        clock: Clock = utc_moment,
     ) -> None:
         self._run_git = run_git
         self._files = files
@@ -234,7 +234,7 @@ class MirrorService:
             )
             self._discard(repository_id)
             raise MirrorError("too_large")
-        now = self._clock()
+        now = iso_utc(self._clock())
         self._files.write_state(
             repository_id,
             {

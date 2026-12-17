@@ -20,14 +20,13 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
-from datetime import datetime
 from typing import TYPE_CHECKING, Protocol
 
 from pydantic import JsonValue
 
 from ..core.config import Settings
 from ..core.context import ActorContext
-from ..core.dates import iso_utc, utc_moment
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import Conflict, NotFound, ValidationFailure, VersionConflict
 from ..core.identifiers import new_uuid
 from ..db.generated.board import CardsRow, ListsRow, LoopsRow
@@ -185,7 +184,7 @@ class LoopService:
         *,
         plans: PlanViews,
         tickets: TicketReader,
-        clock: Callable[[], datetime] = utc_moment,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.settings = settings

@@ -36,6 +36,7 @@ from app.services.organisation_overview import (
     organisation_briefing,
 )
 from app.services.runs import RunService, RunSummary
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import (
     BoardState,
     FakeBoardChecks,
@@ -167,7 +168,7 @@ def world(settings: Settings, *, roles: bool = True, unreadable: bool = False) -
         store_of_boards,
         store,
         call_completion=agents,
-        clock=lambda: NOW,
+        clock=clock_at(NOW),
         new_id=ids,
         monotonic=lambda: 0.0,
         overview=overview.read,
@@ -176,7 +177,7 @@ def world(settings: Settings, *, roles: bool = True, unreadable: bool = False) -
     # As the composition root builds them: a round is a write in the thread, checked against the
     # same reading of the boards as every other write, and the run service comes first.
     reach = WriteReach(work)
-    events = EventService(checks, store_of_boards, clock=lambda: NOW)
+    events = EventService(checks, store_of_boards, clock=clock_at(NOW))
     runs = RunService(
         RunSettings(),
         checks,
@@ -185,7 +186,7 @@ def world(settings: Settings, *, roles: bool = True, unreadable: bool = False) -
         events,
         write_reach=reach,
         standing=lambda _actor, _scope: True,
-        clock=lambda: NOW,
+        clock=clock_at(NOW),
         new_id=ids,
     )
     # Nothing executes a background round in a unit test: a test runs the round itself.
@@ -199,7 +200,7 @@ def world(settings: Settings, *, roles: bool = True, unreadable: bool = False) -
         events=events,
         overview=overview.read,
         reach=reach,
-        clock=lambda: NOW,
+        clock=clock_at(NOW),
         new_id=ids,
     )
     return World(state, boards, agents, work, engine, runs, discussions)

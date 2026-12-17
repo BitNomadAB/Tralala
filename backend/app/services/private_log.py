@@ -37,7 +37,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Final, NotRequired, TypedDict
@@ -46,7 +46,7 @@ from pydantic import JsonValue
 
 from ..core.build import BUILD_UNKNOWN
 from ..core.context import ActorContext
-from ..core.dates import is_date, iso_utc, parse_moment_filter, utc_moment
+from ..core.dates import Clock, is_date, iso_utc, parse_moment_filter, utc_moment
 from ..core.errors import Forbidden, ValidationFailure
 from ..db.generated.registry import LogEntriesRow, LogSettingsRow
 from ..repositories.log_entries import LOG_SETTINGS_ID, LOG_SORTS, LogQuery
@@ -500,7 +500,7 @@ class PrivateLogService:
         default_keep_days: int,
         max_rows: int,
         installation: Installation,
-        clock: Callable[[], datetime] = utc_moment,
+        clock: Clock = utc_moment,
     ) -> None:
         self.store = store
         self.default_keep_days = default_keep_days

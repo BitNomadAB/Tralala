@@ -35,6 +35,7 @@ from typing import TypedDict
 from pydantic import JsonValue
 
 from ..core.context import ActorContext
+from ..core.dates import Clock
 from ..core.errors import Conflict, ValidationFailure, VersionConflict
 from ..db.generated.board import LoopDocumentsRow, LoopsRow
 from ..repositories.board import BoardRepositories
@@ -266,7 +267,7 @@ def store_brief(
     actor: ActorContext,
     *,
     provenance: Mapping[str, object],
-    clock: Callable[[], str],
+    clock: Clock,
     new_id: Callable[[], str],
     expected_revision_id: str | None = None,
     run_id: str | None = None,

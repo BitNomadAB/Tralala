@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 
 from ..core.context import ActorContext
+from ..core.dates import Clock, iso_utc
 from ..core.errors import Conflict, ValidationFailure, VersionConflict
 from ..db.generated.board import LoopsRow
 from ..repositories.board import BoardRepositories
@@ -112,7 +113,7 @@ def store_analysis_candidate(
     actor: ActorContext,
     submission: CandidateSubmission,
     *,
-    clock: Callable[[], str],
+    clock: Clock,
     new_id: Callable[[], str],
 ) -> None:
     validate_analysis(payload)
@@ -204,12 +205,12 @@ def _auto_publish_roadmap(
     actor: ActorContext,
     execution_policy: str,
     plans: LoopPlanService,
-    clock: Callable[[], str],
+    clock: Clock,
     new_id: Callable[[], str],
 ) -> str:
     """Auto-approve and publish a validated RoadMap on a Fasttrack board in the same transaction."""
     provenance = "autopilot" if execution_policy == "autopilot" else "auto_published_from_analysis"
-    now = clock()
+    now = iso_utc(clock())
     documents = document_slots(repos.documents.current_or_approved(loop.id))
     approvals = latest_approvals(repos.approvals.newest_first(loop.id))
     stale = stale_reasons(documents, approvals)
@@ -282,7 +283,7 @@ def store_roadmap_candidate(
     submission: CandidateSubmission,
     *,
     plans: LoopPlanService,
-    clock: Callable[[], str],
+    clock: Clock,
     new_id: Callable[[], str],
     execution_policy: str = "gated",
 ) -> bool:
@@ -360,7 +361,7 @@ def _roadmap_view(
     brief: RoadmapBrief | None,
     actor: ActorContext,
     provenance: Mapping[str, object],
-    clock: Callable[[], str],
+    clock: Clock,
     new_id: Callable[[], str],
     run_id: str | None = None,
 ) -> str:
@@ -400,7 +401,7 @@ def store_run_analysis(
     *,
     run_id: str,
     provenance: Mapping[str, object],
-    clock: Callable[[], str],
+    clock: Clock,
     new_id: Callable[[], str],
 ) -> GeneratedAnalysis:
     validate_analysis(payload)
@@ -434,7 +435,7 @@ def store_run_analysis(
         provenance={**provenance, "rendered": True},
     )
     invalidate_downstream(repos, loop.id, "analysis_ai", clock=clock)
-    refresh_stage(repos, loop.id, now=clock())
+    refresh_stage(repos, loop.id, now=iso_utc(clock()))
     return {"analysis_ai": technical.id, "analysis": human.id}
 
 
@@ -447,7 +448,7 @@ def store_run_roadmap(
     run_id: str,
     provenance: Mapping[str, object],
     plans: LoopPlanService,
-    clock: Callable[[], str],
+    clock: Clock,
     new_id: Callable[[], str],
     execution_policy: str = "gated",
 ) -> GeneratedRoadmap:
@@ -504,7 +505,7 @@ def store_run_roadmap(
             clock=clock,
             new_id=new_id,
         )
-    refresh_stage(repos, loop.id, now=clock())
+    refresh_stage(repos, loop.id, now=iso_utc(clock()))
     return {"plan_id": draft["plan_id"], "roadmap_ai": technical.id, "roadmap": human}
 
 
@@ -516,7 +517,7 @@ def store_run_brief(
     *,
     run_id: str,
     provenance: Mapping[str, object],
-    clock: Callable[[], str],
+    clock: Clock,
     new_id: Callable[[], str],
 ) -> dict[str, str]:
     """A board agent's brief (an ``analysis_human`` or ``roadmap_human`` run) as the scope's human
@@ -531,7 +532,7 @@ def store_run_brief(
         new_id=new_id,
         run_id=run_id,
     )
-    refresh_stage(repos, loop.id, now=clock())
+    refresh_stage(repos, loop.id, now=iso_utc(clock()))
     return {human.kind: human.id}
 
 

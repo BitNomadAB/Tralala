@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pydantic import JsonValue
 
 from ..core.context import ActorContext
+from ..core.dates import Clock, iso_utc
 from ..core.errors import Conflict, ValidationFailure
 from ..db.generated.board import LoopApprovalsRow, LoopDocumentsRow
 from ..repositories.board import BoardRepositories
@@ -87,7 +88,7 @@ def _content_hash(row: LoopDocumentsRow | None) -> str | None:
 class Stamps:
     """The clock and the id source a decision writes with: the service's own."""
 
-    clock: Callable[[], str]
+    clock: Clock
     new_id: Callable[[], str]
 
 
@@ -171,7 +172,9 @@ def record_review(
     # A question a coding session asked about this review is answered by it: the history row says
     # so (``asked_through``); the approval and its revisions_json stay exactly as they were.
     asked: AskedDecision = "analysis" if scope == "analysis" else "roadmap"
-    through = open_questions(repos, loop_id=loop_id, decision=asked, card_id=None, now=clock())
+    through = open_questions(
+        repos, loop_id=loop_id, decision=asked, card_id=None, now=iso_utc(clock())
+    )
     approval_id = record_approval(
         repos,
         clock=clock,
@@ -192,7 +195,7 @@ def record_review(
         column: ApprovalColumn = (
             "analysis_approval_id" if scope == "analysis" else "roadmap_approval_id"
         )
-        repos.loops.set_approval(loop_id, column, approval_id, now=clock())
+        repos.loops.set_approval(loop_id, column, approval_id, now=iso_utc(clock()))
         roadmap_ai = documents["roadmap_ai"].current
         if scope == "roadmap" and roadmap_ai is not None:
             plan_id = registered_plan(roadmap_ai)
@@ -211,7 +214,7 @@ def record_review(
         clock=clock,
         new_id=new_id,
     )
-    refresh_stage(repos, loop_id, now=clock())
+    refresh_stage(repos, loop_id, now=iso_utc(clock()))
     approval = repos.approvals.get(approval_id)
     if approval is None:  # pragma: no cover - written above, in this transaction
         raise RuntimeError("the approval just recorded is missing")
@@ -249,7 +252,7 @@ def reset_scope(
             details={"scope": scope},
         )
     approval_id = approval.id if approved and approval else None
-    now = clock()
+    now = iso_utc(clock())
     if approval_id:
         repos.approvals.supersede(approval_id, now=now)
     provenance = {"reset_by": actor.actor_id, "reset_approval_id": approval_id}
@@ -310,7 +313,7 @@ def reset_scope(
         clock=clock,
         new_id=new_id,
     )
-    refresh_stage(repos, loop_id, now=clock())
+    refresh_stage(repos, loop_id, now=iso_utc(clock()))
     return {
         "scope": scope,
         "approval_id": approval_id,
@@ -322,7 +325,7 @@ def reset_scope(
 def record_approval(  # noqa: PLR0913 - the approval row's columns, each named by its caller
     repos: BoardRepositories,
     *,
-    clock: Callable[[], str],
+    clock: Clock,
     new_id: Callable[[], str],
     loop_id: str,
     scope: str,
@@ -355,10 +358,10 @@ def record_approval(  # noqa: PLR0913 - the approval row's columns, each named b
             source_hashes_json=json.dumps(hashes),
             loop_version=loop_version,
             superseded_at=None,
-            created_at=clock(),
+            created_at=iso_utc(clock()),
         )
     )
-    repos.approvals.supersede_others(loop_id, scope, keep=approval_id, now=clock())
+    repos.approvals.supersede_others(loop_id, scope, keep=approval_id, now=iso_utc(clock()))
     return approval_id
 
 

@@ -21,10 +21,9 @@ and ``loop_documents_review`` (a person's approval, request for changes or reset
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from datetime import datetime
 
 from ..core.context import ActorContext
-from ..core.dates import iso_utc, utc_moment
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import Forbidden, ValidationFailure, VersionConflict
 from ..core.identifiers import new_uuid
 from ..db.generated.board import LoopApprovalsRow, LoopDocumentsRow, LoopsRow
@@ -130,7 +129,7 @@ class LoopDocumentService:
         plans: LoopPlanService,
         *,
         human_view: HumanViewStarter,
-        clock: Callable[[], datetime] = utc_moment,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.boards = boards
@@ -268,7 +267,7 @@ class LoopDocumentService:
     ) -> LoopDocumentsRow:
         return write_revision(
             repos,
-            clock=self._now,
+            clock=self._clock,
             new_id=self._new_id,
             loop_id=loop_id,
             kind=kind,
@@ -282,7 +281,7 @@ class LoopDocumentService:
         )
 
     def _invalidate_downstream(self, repos: BoardRepositories, loop_id: str, kind: str) -> None:
-        invalidate_downstream(repos, loop_id, kind, clock=self._now)
+        invalidate_downstream(repos, loop_id, kind, clock=self._clock)
 
     def save_info(
         self, actor: ActorContext, board_id: str, loop_id: str, payload: InfoRevisionWrite
@@ -357,7 +356,7 @@ class LoopDocumentService:
                     payload.analysis,
                     actor,
                     payload,
-                    clock=self._now,
+                    clock=self._clock,
                     new_id=self._new_id,
                 )
             else:
@@ -374,7 +373,7 @@ class LoopDocumentService:
                     actor,
                     payload,
                     plans=self.plans,
-                    clock=self._now,
+                    clock=self._clock,
                     new_id=self._new_id,
                     execution_policy=policy,
                 )
@@ -431,7 +430,7 @@ class LoopDocumentService:
                     "actor_id": actor.actor_id,
                     "through": through,
                 },
-                clock=self._now,
+                clock=self._clock,
                 new_id=self._new_id,
                 expected_revision_id=write.expected_revision_id,
             )
@@ -487,7 +486,7 @@ class LoopDocumentService:
                 actor,
                 ScopeReview(loop_id, scope, payload),
                 plans=self.plans,
-                stamps=Stamps(self._now, self._new_id),
+                stamps=Stamps(self._clock, self._new_id),
             )
 
     def reset(
@@ -521,7 +520,7 @@ class LoopDocumentService:
                 actor,
                 ScopeReset(loop_id, scope, payload),
                 plans=self.plans,
-                stamps=Stamps(self._now, self._new_id),
+                stamps=Stamps(self._clock, self._new_id),
             )
 
     def store_generated_analysis(
@@ -541,7 +540,7 @@ class LoopDocumentService:
             actor,
             run_id=run_id,
             provenance=provenance,
-            clock=self._now,
+            clock=self._clock,
             new_id=self._new_id,
         )
 
@@ -562,7 +561,7 @@ class LoopDocumentService:
             actor,
             run_id=run_id,
             provenance=provenance,
-            clock=self._now,
+            clock=self._clock,
             new_id=self._new_id,
         )
 
@@ -585,7 +584,7 @@ class LoopDocumentService:
             run_id=run_id,
             provenance=provenance,
             plans=self.plans,
-            clock=self._now,
+            clock=self._clock,
             new_id=self._new_id,
             execution_policy=execution_policy,
         )
@@ -599,7 +598,7 @@ class LoopDocumentService:
         changes: Mapping[str, object],
     ) -> None:
         log_loop_activity(
-            repos, actor, action, loop_id, changes, clock=self._now, new_id=self._new_id
+            repos, actor, action, loop_id, changes, clock=self._clock, new_id=self._new_id
         )
 
 

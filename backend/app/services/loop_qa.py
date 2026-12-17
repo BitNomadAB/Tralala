@@ -16,10 +16,9 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
 
 from ..core.context import ActorContext
-from ..core.dates import iso_utc, utc_moment
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import (
     ApiError,
     Conflict,
@@ -173,7 +172,7 @@ class LoopQaService:
         links: LoopWorkflowLinks,
         *,
         idempotency_ttl_seconds: int,
-        clock: Callable[[], datetime] = utc_moment,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.board_service = board_service
@@ -202,7 +201,7 @@ class LoopQaService:
         self, repos: BoardRepositories, loop: LoopsRow, actor: ActorContext
     ) -> LoopQaCyclesRow:
         """One active QA cycle per Loop; repeated attempts reuse it."""
-        return ensure_qa_cycle(repos, loop, actor, new_id=self._new_id, timestamp=self._now)
+        return ensure_qa_cycle(repos, loop, actor, new_id=self._new_id, timestamp=self._clock)
 
     _delivery_baseline = staticmethod(delivery_baseline)
 
@@ -227,7 +226,7 @@ class LoopQaService:
         for ticket in done:
             card = repos.cards.get(ticket["id"])
             if card is not None:
-                complete_at_acceptance(repos, actor, card, new_id=self._new_id, now=self._now)
+                complete_at_acceptance(repos, actor, card, new_id=self._new_id, now=self._clock)
         return done, unfinished
 
     def _name_settled(
@@ -710,7 +709,7 @@ class LoopQaService:
             run_id=run_id,
             provenance=provenance,
             new_id=self._new_id,
-            timestamp=self._now,
+            timestamp=self._clock,
         )
 
     @staticmethod

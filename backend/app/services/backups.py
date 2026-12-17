@@ -5,13 +5,13 @@ import io
 import logging
 import re
 import zipfile
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import NotRequired, Protocol, TypedDict
 
 from ..core.context import ActorContext
-from ..core.dates import iso_utc, utc_moment
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import NotFound, ValidationFailure
 from ..core.identifiers import canonical_board_id
 from ..core.integrity import SNAPSHOT_REFUSALS
@@ -141,7 +141,7 @@ class BackupService:
         *,
         backups_dir: Path,
         file_profile: str,
-        now: Callable[[], datetime] = utc_moment,
+        now: Clock = utc_moment,
     ) -> None:
         self.boards = boards
         self.files = files

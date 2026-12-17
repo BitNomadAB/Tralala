@@ -13,6 +13,7 @@ import re
 from collections.abc import Mapping, Sequence
 
 from ..core.context import ActorContext
+from ..core.dates import iso_utc
 from ..core.errors import Conflict, ValidationFailure
 from ..db.generated.registry import BoardsRow
 from ..schemas.discussions import DiscussionMessageCreate, DiscussionMessageUpdate
@@ -80,7 +81,7 @@ def edit_message(
             content=payload.content,
             human_content=human_content,
             keep_human_content=False,
-            now=host.clock(),
+            now=iso_utc(host.clock()),
             new_id=host.new_id,
             events=host.events,
         )
@@ -105,7 +106,7 @@ def delete_message(
             actor,
             discussion_id,
             message_id,
-            now=host.clock(),
+            now=iso_utc(host.clock()),
             new_id=host.new_id,
             events=host.events,
         )
@@ -125,7 +126,7 @@ def add_message(
     board_name = board.name if isinstance(board, BoardsRow) else ""
     install_names = installation_names(host) if actor.credential_id is not None else []
     reach = host.write_reach(actor, board_id)
-    now = host.clock()
+    now = iso_utc(host.clock())
     with host.store.writer(board_id) as repos:
         thread = stored_thread(repos, discussion_id)
         ensure_may_write(repos, actor, thread, reach)

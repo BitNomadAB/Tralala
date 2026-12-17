@@ -17,6 +17,7 @@ from app.services.cards import CardService
 from app.services.lists import ListService
 from app.services.loops import LoopService
 from app.services.ticket_completion import is_review_name, review_index
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import (
     BOARD_ID,
     CREATED,
@@ -159,7 +160,7 @@ def test_restoring_a_marked_column_beside_another_drops_its_own_mark() -> None:
     state = review_state()
     state.lists["review"] = state.lists["review"].__replace__(archived_at=CREATED)
     state.lists["check"] = state.lists["check"].__replace__(is_review=1)
-    service = ListService(FakeBoardChecks(), FakeBoardUnitOfWork(state), clock=lambda: STAMP)
+    service = ListService(FakeBoardChecks(), FakeBoardUnitOfWork(state), clock=clock_at(STAMP))
     restored = service.restore(HUMAN, BOARD_ID, LOOP, "review")
     assert restored["archived_at"] is None
     assert state.lists["review"].is_review == 0
@@ -171,7 +172,7 @@ def test_restoring_a_marked_column_beside_another_drops_its_own_mark() -> None:
 def test_restoring_the_only_marked_column_keeps_its_mark() -> None:
     state = review_state()
     state.lists["review"] = state.lists["review"].__replace__(archived_at=CREATED)
-    service = ListService(FakeBoardChecks(), FakeBoardUnitOfWork(state), clock=lambda: STAMP)
+    service = ListService(FakeBoardChecks(), FakeBoardUnitOfWork(state), clock=clock_at(STAMP))
     service.restore(HUMAN, BOARD_ID, LOOP, "review")
     review = FakeBoardRepositories(state).lists.review_column(LOOP)
     assert review is not None and review.id == "review"

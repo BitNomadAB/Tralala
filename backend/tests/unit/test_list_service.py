@@ -17,6 +17,7 @@ from app.db.generated.board import LoopsRow
 from app.schemas.lists import ListCreate, ListMove, ListUpdate
 from app.services.boards import BoardService
 from app.services.lists import BoardChecks, ListEntry, ListService
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import (
     BOARD_ID,
     CREATED,
@@ -83,7 +84,8 @@ def board(*lists: tuple[str, int], archived: tuple[str, ...] = ()) -> Board:
     state.lists = {row.id: row for row in rows}
     store = FakeBoardUnitOfWork(state)
     checks = FakeBoardChecks()
-    return Board(state, store, checks, ListService(checks, store, clock=lambda: NOW, new_id=Ids()))
+    service = ListService(checks, store, clock=clock_at(NOW), new_id=Ids())
+    return Board(state, store, checks, service)
 
 
 @pytest.fixture

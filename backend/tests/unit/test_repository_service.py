@@ -27,6 +27,7 @@ from app.services.repo_mirror import MirrorService
 from app.services.repo_mirror_git import authorization_header
 from app.services.repositories import GitHubGet, JsonObject, RepositoryService
 from app.services.repository_problems import problem_text
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.mirror import FakeGit, FakeMirrorFiles, FakeRemote
 from tests.unit.fakes.registry import (
     CREATED,
@@ -121,7 +122,7 @@ def make_repositories(settings: Settings) -> Repositories:
     store = FakeRegistryUnitOfWork(state)
     github = GitHub()
     service = RepositoryService(
-        settings, store, clock=lambda: NOW, new_id=Ids(), github_get=github
+        settings, store, clock=clock_at(NOW), new_id=Ids(), github_get=github
     )
     return Repositories(state, store, github, service, settings)
 
@@ -311,7 +312,7 @@ def racing(settings: Settings, url: str) -> Repositories:
     made = make_repositories(settings)
     store = RacingStore(made.state, url)
     service = RepositoryService(
-        settings, store, clock=lambda: NOW, new_id=Ids(), github_get=made.github
+        settings, store, clock=clock_at(NOW), new_id=Ids(), github_get=made.github
     )
     return Repositories(made.state, store, made.github, service, settings)
 
@@ -541,12 +542,12 @@ def make_mirrored(settings: Settings, *, mirror: bool = True) -> MirroredReposit
         hosts=allowed.allowed_repository_hosts,
         max_bytes=10_000,
         timeout_seconds=120,
-        clock=lambda: NOW,
+        clock=clock_at(NOW),
     )
     repos.service = RepositoryService(
         allowed,
         repos.store,
-        clock=lambda: NOW,
+        clock=clock_at(NOW),
         new_id=Ids(),
         github_get=repos.github,
         mirror=probe if mirror else None,

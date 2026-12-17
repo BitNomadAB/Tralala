@@ -11,6 +11,7 @@ from app.core.context import ActorContext
 from app.core.errors import Forbidden, NotFound, ValidationFailure
 from app.services.agents import AgentService
 from app.services.loop_agents import BoardAgentRoster, LoopAgentService
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import BOARD_ID, BoardState, FakeBoardUnitOfWork, loop_row
 
 NOW = "2026-11-03T10:00:00Z"
@@ -53,7 +54,7 @@ def make(roster: Roster | None = None) -> tuple[LoopAgentService, BoardState, Fa
     store = FakeBoardUnitOfWork(state)
     issued = iter(range(1, 1000))
     service = LoopAgentService(
-        store, roster or Roster(), clock=lambda: NOW, new_id=lambda: f"activity-{next(issued)}"
+        store, roster or Roster(), clock=clock_at(NOW), new_id=lambda: f"activity-{next(issued)}"
     )
     return service, state, store
 

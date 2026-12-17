@@ -20,6 +20,7 @@ from app.services.agent_tools_reference import (
     reference_summary,
 )
 from app.services.board_reference import BoardReferenceService
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import BOARD_ID, BoardState, FakeBoardChecks, FakeBoardUnitOfWork
 
 NOW = "2026-12-14T10:00:00Z"
@@ -63,7 +64,7 @@ class World:
 def world() -> World:
     state = BoardState()
     service = BoardReferenceService(
-        FakeBoardChecks(), FakeBoardUnitOfWork(state), clock=lambda: NOW, new_id=Ids()
+        FakeBoardChecks(), FakeBoardUnitOfWork(state), clock=clock_at(NOW), new_id=Ids()
     )
     return World(service, state)
 

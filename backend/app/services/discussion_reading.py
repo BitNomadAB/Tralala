@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from typing import TypedDict
 
 from ..core.context import ActorContext
+from ..core.dates import iso_utc
 from ..db.generated.board import DiscussionThreadsRow
 from ..repositories.board import BoardRepositories
 from ..repositories.discussions import NO_REPLIES, ThreadState
@@ -48,7 +49,7 @@ def mark_read(
     """``DiscussionService.mark_read`` once the actor's scope is checked: the actor's marker on
     the thread moves to now."""
     host.board_service.require_row(board_id)
-    now = host.clock()
+    now = iso_utc(host.clock())
     with host.store.writer(board_id) as repos:
         readable(repos, actor, discussion_id)
         repos.reads.mark(discussion_id, actor.actor_id, now=now)
@@ -86,7 +87,7 @@ def list_threads(
     the same reader, else the threads listed."""
     host.board_service.require_row(board_id)
     on_global = is_global(host, board_id)
-    now = host.clock()
+    now = iso_utc(host.clock())
     board_level = None if scope is None else scope == "board"
     with host.store.reader(board_id) as repos:
         threads = repos.threads.newest(

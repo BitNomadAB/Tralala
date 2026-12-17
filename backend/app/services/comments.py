@@ -13,10 +13,10 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Collection, Sequence
-from datetime import datetime
 from typing import Protocol, TypedDict
 
 from ..core.context import ActorContext
+from ..core.dates import Clock
 from ..core.errors import Forbidden, NotFound
 from ..db.generated.board import CommentsRow, LoopsRow
 from ..db.generated.registry import BoardsRow
@@ -67,7 +67,7 @@ class CommentService(BoardParts):
         accounts: RegistryUnitOfWork,
         *,
         mentions: MentionQueue,
-        clock: Callable[[], datetime] = utc_now,
+        clock: Clock = utc_now,
         new_id: Callable[[], str] = new_uuid,
         idempotency_ttl_seconds: int = COMMENT_KEY_SECONDS,
     ) -> None:

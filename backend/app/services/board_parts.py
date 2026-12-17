@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from ..core.context import ActorContext
-from ..core.dates import iso_utc
+from ..core.dates import Clock, iso_utc
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from .activity import activity_entry
 from .lists import BoardChecks
@@ -36,7 +36,7 @@ class BoardParts:
         boards: BoardChecks,
         store: BoardUnitOfWork,
         *,
-        clock: Callable[[], datetime] = utc_now,
+        clock: Clock = utc_now,
         new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.boards = boards

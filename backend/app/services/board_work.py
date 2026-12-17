@@ -14,13 +14,13 @@ without a database or a wait.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from threading import Lock
 from typing import Final, TypedDict
 
-from ..core.dates import iso_utc, utc_moment
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..db.generated.registry import BoardWorkRow
 from ..repositories.registry import RegistryUnitOfWork
 
@@ -76,7 +76,7 @@ class BoardWorkService:
         store: RegistryUnitOfWork,
         *,
         window_days: int = DEFAULT_WINDOW_DAYS,
-        clock: Callable[[], datetime] = utc_moment,
+        clock: Clock = utc_moment,
     ) -> None:
         self.store = store
         self.window_days = window_days

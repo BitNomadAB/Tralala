@@ -23,6 +23,7 @@ from app.core.errors import Conflict, Forbidden
 from app.repositories.code_repositories import MirrorRecord
 from app.services.repo_mirror import MirrorRequest, MirrorService
 from app.services.repositories import MirrorControl, RepositoryService
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.mirror import FakeGit, FakeMirror, FakeMirrorFiles, FakeRemote
 from tests.unit.fakes.registry import (
     FakeRegistryUnitOfWork,
@@ -84,10 +85,10 @@ def make(settings: Settings) -> World:
         hosts=allowed.allowed_repository_hosts,
         max_bytes=10_000,
         timeout_seconds=120,
-        clock=lambda: NOW,
+        clock=clock_at(NOW),
     )
     service = RepositoryService(
-        allowed, FakeRegistryUnitOfWork(state), clock=lambda: NOW, mirror=mirror
+        allowed, FakeRegistryUnitOfWork(state), clock=clock_at(NOW), mirror=mirror
     )
     return World(state, files, git, service, mirror)
 
@@ -213,7 +214,7 @@ def test_without_git_there_is_no_mirror_to_remove_and_the_row_is_cleared(
     made.service.record_fetch(
         "app", MirrorRecord(default_branch="main", last_sha=SHA, fetched_at=NOW, mirror_bytes=9)
     )
-    bare = RepositoryService(made.service.settings, made.service.store, clock=lambda: NOW)
+    bare = RepositoryService(made.service.settings, made.service.store, clock=clock_at(NOW))
     bare.remove_mirror(ADMIN, "app")
     assert mirror_columns(made) == ("main", None, None, None, None)
     assert bare.delete(ADMIN, "app") is True

@@ -19,6 +19,11 @@
    ``app.core.identifiers.new_uuid``; no service module defines its own ``_now`` or ``_new_id``.
 7. No section-banner comment (``# --- reads ---``): a module that needs one to be read holds
    more than one thing, and is split instead.
+8. Every clock a service is handed is an ``app.core.dates.Clock``, a function that gives the
+   moment; the moment becomes text where it is stored (``iso_utc``), so whoever builds a service
+   hands every one the same kind of clock. A parameter, a field or a property named ``clock``,
+   ``now`` or ``timestamp`` that is a function, and a ``Callable[[], datetime]`` under any name,
+   is annotated ``Clock``; the listed exceptions say why theirs is another kind of clock.
 
 A route declared ``async def`` that blocks the event loop is refused by ``test_async_routes.py``
 (GCS-T14), and hand-built JSON log lines by the logging guard (GCS-T13).
@@ -272,6 +277,7 @@ def test_the_exception_lists_name_existing_files() -> None:
     assert set(THREAD_EXCEPTIONS) <= names
     assert set(SQL_EXCEPTIONS) <= names
     assert {key.split("::")[0] for key in ASDICT_EXCEPTIONS} <= names
+    assert {key.split("::")[0] for key in CLOCK_EXCEPTIONS} <= names
 
 
 @pytest.mark.parametrize(
@@ -442,6 +448,121 @@ def test_the_default_guard_flags_a_module_level_copy_only() -> None:
     assert own_default_findings("def _now():\n    return datetime.now(UTC)\n")
     assert own_default_findings("def _new_id():\n    return str(uuid4())\n")
     assert not own_default_findings("class S:\n    def _now(self):\n        return 1\n")
+
+
+CLOCK_NAMES = frozenset({"clock", "now", "timestamp"})
+CLOCK_ALIAS = "Clock"
+# ``<module>::<owner>.<name>`` of a clock that is not a ``Clock``, with the reason; the list only
+# shrinks.
+CLOCK_EXCEPTIONS: dict[str, str] = {
+    "app/services/log_store.py::LogStore.drain.clock": (
+        "a monotonic count of seconds held against a deadline, not the moment it is"
+    ),
+}
+
+
+def _names_callable(annotation: ast.expr) -> bool:
+    return any(
+        (isinstance(node, ast.Name) and node.id == "Callable")
+        or (isinstance(node, ast.Attribute) and node.attr == "Callable")
+        for node in ast.walk(annotation)
+    )
+
+
+def _spells_out_a_clock(annotation: ast.expr) -> bool:
+    """``Callable[[], datetime]``: a clock under any name, written without its alias."""
+    return ast.unparse(annotation).replace(" ", "") in {
+        "Callable[[],datetime]",
+        "Callable[[],datetime.datetime]",
+    }
+
+
+def _annotated(tree: ast.Module) -> list[tuple[str, str, ast.expr]]:
+    """``(where, name, annotation)`` of every parameter (``Class.function.parameter``), every
+    field of a class (``Class.field``) and every function named like a clock, by its return
+    (``Class.function``)."""
+    found: list[tuple[str, str, ast.expr]] = []
+
+    def visit(node: ast.AST, prefix: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
+                where = f"{prefix}{child.name}"
+                arguments = child.args
+                found.extend(
+                    (f"{where}.{argument.arg}", argument.arg, argument.annotation)
+                    for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)
+                    if argument.annotation is not None
+                )
+                if child.name in CLOCK_NAMES and child.returns is not None:
+                    found.append((where, child.name, child.returns))
+                visit(child, f"{where}.")
+            elif isinstance(child, ast.ClassDef):
+                where = f"{prefix}{child.name}"
+                found.extend(
+                    (f"{where}.{statement.target.id}", statement.target.id, statement.annotation)
+                    for statement in child.body
+                    if isinstance(statement, ast.AnnAssign)
+                    and isinstance(statement.target, ast.Name)
+                )
+                visit(child, f"{where}.")
+            else:
+                visit(child, prefix)
+
+    visit(tree, "")
+    return found
+
+
+def clock_findings(source: str) -> list[str]:
+    """Where each clock in ``source`` is that is not annotated ``Clock``: a parameter, a field
+    or a function named like a clock that is a function, a ``clock`` of any other type, and a
+    ``Callable[[], datetime]`` under any name."""
+    found: list[str] = []
+    for where, name, annotation in _annotated(ast.parse(source)):
+        if isinstance(annotation, ast.Name) and annotation.id == CLOCK_ALIAS:
+            continue
+        if (
+            name == "clock"
+            or (name in CLOCK_NAMES and _names_callable(annotation))
+            or _spells_out_a_clock(annotation)
+        ):
+            found.append(where)
+    return found
+
+
+@pytest.mark.parametrize(
+    "path", sorted((APP / "services").rglob("*.py")), ids=_relative
+)
+def test_every_service_clock_is_a_clock(path: Path) -> None:
+    found = {
+        f"{_relative(path)}::{name}" for name in clock_findings(path.read_text(encoding="utf-8"))
+    }
+    listed = {key for key in CLOCK_EXCEPTIONS if key.startswith(f"{_relative(path)}::")}
+    assert found <= listed, f"annotate each clock with Clock: {sorted(found - listed)}"
+    assert listed <= found, f"a Clock now: remove its exception: {sorted(listed - found)}"
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("def f(clock: Callable[[], str]): ...\n", ["f.clock"]),
+        ("def f(*, now: Callable[[], datetime] = utc_moment): ...\n", ["f.now"]),
+        ("class C:\n    timestamp: Callable[[], str]\n", ["C.timestamp"]),
+        ("def f(when: Callable[[], datetime]): ...\n", ["f.when"]),
+        ("class P:\n    def clock(self) -> Callable[[], str]: ...\n", ["P.clock"]),
+        (
+            "class S:\n    def __init__(self, *, clock: Callable[[], str] = utcnow): ...\n",
+            ["S.__init__.clock"],
+        ),
+        ("def f(clock: Moments): ...\n", ["f.clock"]),
+        ("def f(clock: Clock, now: str, new_id: Callable[[], str]): ...\n", []),
+        ("class C:\n    clock: Clock\n    timestamp: str\n", []),
+        ("class P:\n    def clock(self) -> Clock: ...\n", []),
+    ],
+)
+def test_the_clock_guard_names_a_clock_that_is_not_a_clock(
+    source: str, expected: list[str]
+) -> None:
+    assert clock_findings(source) == expected
 
 
 BANNER = re.compile(r"^\s*# ?(---|===)")

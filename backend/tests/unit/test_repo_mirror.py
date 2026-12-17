@@ -14,6 +14,7 @@ import json
 import logging
 import tarfile
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -46,6 +47,7 @@ from app.services.repo_mirror_git import (
     valid_branch,
 )
 from app.services.repo_snapshot import read_snapshot
+from tests.unit.clocks import moment
 from tests.unit.fakes.mirror import ROOT, FakeGit, FakeMirrorFiles, FakeRemote
 from tests.unit.log_lines import lines
 
@@ -68,9 +70,9 @@ class Clock:
     def __init__(self) -> None:
         self.ticks = 0
 
-    def __call__(self) -> str:
+    def __call__(self) -> datetime:
         self.ticks += 1
-        return f"2026-11-03T10:00:{self.ticks:02d}Z"
+        return moment(f"2026-11-03T10:00:{self.ticks:02d}Z")
 
 
 @dataclass(slots=True)

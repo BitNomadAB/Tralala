@@ -39,7 +39,7 @@ from collections.abc import Callable
 from typing import TypedDict
 
 from ..core.context import ActorContext
-from ..core.dates import utcnow
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import (
     Conflict,
     NotFound,
@@ -205,7 +205,7 @@ class BoardReferenceService:
         boards: BoardChecks,
         store: BoardUnitOfWork,
         *,
-        clock: Callable[[], str] = utcnow,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.boards = boards
@@ -299,7 +299,7 @@ class BoardReferenceService:
             same = current if person else repos.reference.pending()
             if same is not None and same.content_hash == digest and same.content == content:
                 return {**self._material(board_id, repos), "written": revision_entry(same)}
-            now = self._clock()
+            now = iso_utc(self._clock())
             replaced = current if person else repos.reference.pending()
             if replaced is not None:
                 # Before the new row: the schema holds one current and one proposed revision.
@@ -381,7 +381,7 @@ class BoardReferenceService:
             proposal = self._open_proposal(repos, revision_id)
             current = repos.reference.current()
             self._require_base_current(proposal, current)
-            now = self._clock()
+            now = iso_utc(self._clock())
             if current is not None:
                 repos.reference.set_status(current.id, ReferenceStatus(status="superseded"))
             repos.reference.set_status(
@@ -402,7 +402,7 @@ class BoardReferenceService:
         self.boards.ensure_active(board_id)
         with self.store.writer(board_id) as repos:
             proposal = self._open_proposal(repos, revision_id)
-            now = self._clock()
+            now = iso_utc(self._clock())
             repos.reference.set_status(
                 proposal.id,
                 ReferenceStatus(

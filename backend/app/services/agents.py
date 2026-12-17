@@ -19,7 +19,7 @@ from typing import TypedDict
 
 from ..core.config import Settings
 from ..core.context import ActorContext
-from ..core.dates import utcnow
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import Conflict, NotFound, ValidationFailure
 from ..core.identifiers import new_uuid
 from ..db.generated.registry import AgentsRow, BoardAgentsRow, RoleTemplatesRow
@@ -157,7 +157,7 @@ class AgentService:
         settings: Settings,
         store: RegistryUnitOfWork,
         *,
-        clock: Callable[[], str] = utcnow,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
         endpoints: AgentEndpoints = connections,
     ) -> None:
@@ -297,7 +297,7 @@ class AgentService:
             "role_source": role["role_source"],
             "system_prompt": role["system_prompt"],
             "system_prompt_sha256": digest,
-            "snapshot_at": self._clock(),
+            "snapshot_at": iso_utc(self._clock()),
         }
 
     def _credential_changes(self, api_key: str | None) -> AgentChanges:
@@ -324,7 +324,7 @@ class AgentService:
         actor.require("agents:write")
         self._validate_role_reference(payload.role_template_id, payload.role_prompt_override)
         agent_id = self._new_id()
-        now = self._clock()
+        now = iso_utc(self._clock())
         base_url = self._validate_endpoint(payload.base_url)
         credentials = self._credential_changes(payload.api_key)
         row = AgentsRow(
@@ -401,7 +401,7 @@ class AgentService:
             return self.get(agent_id)
         try:
             with self.store.writer() as repos:
-                repos.agents.update(agent_id, changes, now=self._clock())
+                repos.agents.update(agent_id, changes, now=iso_utc(self._clock()))
         except ConstraintViolationError as exc:
             raise Conflict(
                 "An agent with this name already exists",
@@ -414,7 +414,7 @@ class AgentService:
         actor.require("agents:write")
         row = self.get_row(agent_id)
         name = (payload.name or f"{row.name} (copy)").strip()
-        now = self._clock()
+        now = iso_utc(self._clock())
         copy = row.__replace__(
             id=self._new_id(),
             name=name,
@@ -477,7 +477,7 @@ class AgentService:
         with self.store.reader() as repos:
             board = repos.boards.get(board_id)
         self.validate_ids(list(agent_ids), global_board=board is not None and board.is_global == 1)
-        now = self._clock()
+        now = iso_utc(self._clock())
         with self.store.writer() as repos:
             repos.agent_links.clear(board_id)
             for agent_id in dict.fromkeys(agent_ids):
@@ -517,7 +517,7 @@ class AgentService:
                 agent_id,
                 status=result["status"],
                 message=result["message"][:500],
-                now=self._clock(),
+                now=iso_utc(self._clock()),
                 supports_json_schema=result["supports_json_schema"],
                 supports_tools=result["supports_tools"],
             )

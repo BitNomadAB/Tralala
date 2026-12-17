@@ -41,6 +41,7 @@ from app.services.find import FindService
 from app.services.orchestrator import Orchestrator
 from app.services.organisation_overview import OrganisationOverviewService
 from app.services.runs import RunService
+from tests.unit.clocks import moment
 from tests.unit.fakes.board import (
     BoardState,
     FakeBoardChecks,
@@ -101,8 +102,8 @@ class Clock:
     def __init__(self) -> None:
         self.now = NOW
 
-    def __call__(self) -> str:
-        return self.now
+    def __call__(self) -> datetime:
+        return moment(self.now)
 
 
 @dataclass

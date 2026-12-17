@@ -25,10 +25,9 @@ The service reaches the board only through the board unit of work and answers th
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from datetime import datetime
 
 from ..core.context import ActorContext
-from ..core.dates import iso_utc, utc_moment
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import Conflict
 from ..core.identifiers import new_uuid
 from ..db.generated.board import CardsRow, LoopsRow
@@ -52,7 +51,7 @@ class TicketWorkService:
         store: BoardUnitOfWork,
         tickets: CardService,
         *,
-        clock: Callable[[], datetime] = utc_moment,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.boards = boards
@@ -251,7 +250,7 @@ class TicketWorkService:
             card.id,
             {**logged, "before": before},
             new_id=self._new_id,
-            now=self._now,
+            now=self._clock,
         )
 
 

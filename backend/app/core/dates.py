@@ -6,9 +6,14 @@ queries and due-date ordering, so invalid values are rejected at the boundary.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from .errors import ValidationFailure
+
+type Clock = Callable[[], datetime]
+"""What every service is handed as its clock: a function that gives the current moment, aware.
+Where the moment is stored, ``iso_utc`` turns it into text."""
 
 
 def utc_moment() -> datetime:
@@ -18,11 +23,12 @@ def utc_moment() -> datetime:
 
 def utcnow() -> str:
     """ISO 8601 UTC timestamp with second precision, e.g. 2026-10-30T12:00:00Z."""
-    return iso_utc(datetime.now(UTC))
+    return iso_utc(utc_moment())
 
 
 def iso_utc(moment: datetime) -> str:
-    """An aware moment as ``utcnow`` writes it: UTC, whole seconds (truncated), a ``Z`` suffix."""
+    """An aware moment as ``utcnow`` writes it: UTC, whole seconds (truncated), a ``Z`` suffix;
+    the one way a clock's moment becomes stored text."""
     return moment.astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 

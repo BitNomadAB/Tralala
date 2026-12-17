@@ -26,11 +26,10 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime
 
 from ..core.config import Settings
 from ..core.context import ActorContext
-from ..core.dates import iso_utc, parse_due_filter, utc_moment
+from ..core.dates import Clock, iso_utc, parse_due_filter, utc_moment
 from ..core.errors import Conflict, NotFound, ValidationFailure
 from ..core.identifiers import new_uuid
 from ..db.generated.board import CardsRow, ListsRow, LoopsRow
@@ -115,7 +114,7 @@ class CardService:
         accounts: RegistryUnitOfWork,
         *,
         plans: PlanViews,
-        clock: Callable[[], datetime] = utc_moment,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.settings = settings
@@ -209,7 +208,7 @@ class CardService:
         card_id: str,
         changes: Mapping[str, object] | None = None,
     ) -> None:
-        log_card(repos, actor, action, card_id, changes, new_id=self._new_id, now=self._now)
+        log_card(repos, actor, action, card_id, changes, new_id=self._new_id, now=self._clock)
 
     def require_membership(self, board_id: str, loop_id: str, card_id: str) -> None:
         """Cheap ownership check for routes that address a Ticket through its Loop."""
@@ -339,7 +338,7 @@ class CardService:
             loop,
             payload,
             new_id=self._new_id,
-            now=self._now,
+            now=self._clock,
             known_labels_only=known_labels_only,
         )
 
@@ -522,7 +521,7 @@ class CardService:
                 payload,
                 accounts=self.accounts,
                 new_id=self._new_id,
-                now=self._now,
+                now=self._clock,
             )
             row = self._card(repos, loop_id, card_id)
             return self._decorate(repos, board_id, loop, [row])[0]

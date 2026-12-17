@@ -18,14 +18,14 @@ from __future__ import annotations
 import logging
 import secrets
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import timedelta
 from functools import cached_property
 from pathlib import Path
 from typing import TypedDict
 
 from ..core.config import Settings
 from ..core.context import ROLE_ADMIN, ROLES, ActorContext
-from ..core.dates import iso_utc, utc_moment
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import Conflict, Forbidden, NotFound, Unauthorized, ValidationFailure
 from ..core.identifiers import new_uuid
 from ..core.security import (
@@ -142,7 +142,7 @@ class AuthService:
         store: RegistryUnitOfWork,
         *,
         bootstrap_password_file: BootstrapPasswordFile,
-        clock: Callable[[], datetime] = utc_moment,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
         password_hasher: Callable[[str], str] = hash_password,
         password_verifier: Callable[[str, str], bool] = verify_password,

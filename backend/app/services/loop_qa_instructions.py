@@ -11,6 +11,7 @@ import json
 from collections.abc import Callable, Mapping
 
 from ..core.context import ActorContext
+from ..core.dates import Clock, iso_utc
 from ..db.generated.board import LoopQaCyclesRow, LoopsRow
 from ..repositories.board import BoardRepositories
 from ..schemas.loop_qa import QaInstructions
@@ -28,7 +29,7 @@ def apply_qa_instructions(
     run_id: str | None,
     provenance: Mapping[str, object],
     new_id: Callable[[], str],
-    timestamp: Callable[[], str],
+    timestamp: Clock,
 ) -> Entry:
     actor = ActorContext(
         actor_id=str(provenance.get("agent_id") or "generation"),
@@ -37,7 +38,7 @@ def apply_qa_instructions(
     )
     cycle = ensure_qa_cycle(repos, loop, actor, new_id=new_id, timestamp=timestamp)
     revision = cycle.instruction_revision + 1
-    now = timestamp()
+    now = iso_utc(timestamp())
     ai_view = {
         "markdown": render_qa_ai(instructions),
         "scenarios": [scenario.model_dump() for scenario in instructions.scenarios],

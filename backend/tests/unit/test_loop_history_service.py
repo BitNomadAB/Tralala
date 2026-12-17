@@ -28,6 +28,7 @@ from app.services.loop_history import (
     record_entry,
     summary_entry,
 )
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import (
     BOARD_ID,
     BoardState,
@@ -85,7 +86,7 @@ def make(
     state.cards["card-1"] = card_row("card-1", "list-a", LOOP)
     store = FakeBoardUnitOfWork(state)
     service = LoopHistoryService(
-        FakeBoardChecks(), store, Files(tmp_path), Index(fts), clock=lambda: NOW, new_id=Ids()
+        FakeBoardChecks(), store, Files(tmp_path), Index(fts), clock=clock_at(NOW), new_id=Ids()
     )
     return service, state, store
 

@@ -28,14 +28,13 @@ from __future__ import annotations
 
 import logging
 from collections import deque
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from threading import Lock
 from typing import Final
 
 from ..core.context import ActorContext
-from ..core.dates import utc_moment
+from ..core.dates import Clock, utc_moment
 from ..core.errors import Forbidden, RateLimited
 from ..repositories.log_entries import NewLogEntry
 from .log_rows import SOURCE_WEB, TEXT_COLUMN_CHARS, extra_json, outcome, timestamp
@@ -168,7 +167,7 @@ class WebErrorService:
         queue: LogQueue,
         *,
         per_minute: int = WEB_ERRORS_PER_MINUTE,
-        clock: Callable[[], datetime] = utc_moment,
+        clock: Clock = utc_moment,
     ) -> None:
         self.queue = queue
         self.limit = WebErrorLimit(per_minute, WEB_ERRORS_WINDOW)

@@ -28,6 +28,7 @@ from app.services.agents import AgentService, RoleSnapshot
 from app.services.events import AGENT_FAILED, EventService
 from app.services.mentions import MentionAgents, MentionService, serialize_job
 from app.services.mentions_prompt import MENTION_INSTRUCTION, MENTION_INSTRUCTIONS_VERSION
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import (
     BOARD_ID,
     BoardState,
@@ -149,7 +150,7 @@ def world(tmp_path: Path, *, build: str = BUILD_UNKNOWN) -> World:
         registry_unit_of_work(registry),
         Directory(tmp_path),
         call_agent=calls,
-        clock=lambda: NOW,
+        clock=clock_at(NOW),
         new_id=Ids(),
         monotonic=lambda: 0.0,
         background=False,
@@ -407,7 +408,7 @@ def test_a_failed_call_stores_and_sends_its_kind_and_logs_the_providers_words(
     of the failure; the provider's words go to the server's log alone."""
     w = world(tmp_path)
     w.service.events = EventService(
-        FakeBoardChecks(), FakeBoardUnitOfWork(w.state), clock=lambda: NOW
+        FakeBoardChecks(), FakeBoardUnitOfWork(w.state), clock=clock_at(NOW)
     )
     w.calls.answers = [{"ok": False, "error": PROVIDER_WORDS}]
     comment(w, "c-1", "@Alpha")

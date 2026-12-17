@@ -14,6 +14,7 @@ from app.services.activity import entry_changes, feed_entry
 from app.services.events import AGENT_FAILED, MESSAGE_CREATED, EventService, failed_payload
 from app.services.failure_kinds import FAILURE_REASONS, OWN_ERRORS, reader_kind, reason_words
 from app.services.runtime import timeout_error
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import (
     BOARD_ID,
     BoardState,
@@ -91,7 +92,7 @@ def test_both_replays_answer_an_old_agent_failed_with_its_class() -> None:
     state.cards[CARD] = card_row(CARD, "list-a", "loop-a")
     state.discussions[THREAD] = discussion_row(THREAD)
     store = FakeBoardUnitOfWork(state)
-    service = EventService(FakeBoardChecks(), store, clock=lambda: NOW)
+    service = EventService(FakeBoardChecks(), store, clock=clock_at(NOW))
     with store.writer(BOARD_ID) as repos:
         service.record(repos, discussion_id=THREAD, type=AGENT_FAILED, payload={"error": WORDS})
         service.record_card(repos, card_id=CARD, type=AGENT_FAILED, payload={"error": WORDS})

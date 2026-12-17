@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from pydantic import JsonValue
 
 from ..core.context import ActorContext
+from ..core.dates import Clock, iso_utc
 from ..core.errors import ApiError
 from ..db.generated.registry import AgentsRow
 from ..repositories.board import BoardUnitOfWork
@@ -93,7 +94,7 @@ class RunContext:
     snapshots: RepositorySnapshots | None
     call_completion: CompletionCall
     system_prompt: Callable[[str, AgentsRow, str], str]
-    timestamp: Callable[[], str]
+    timestamp: Clock
     limits: ReadingLimits
     monotonic: Callable[[], float] = time.monotonic
     """The clock a run's reading time is measured on."""
@@ -139,7 +140,7 @@ class _Run:
             row = repos.generation_runs.get(self.run_id)
             if row is None or row.status != "queued":
                 return
-            repos.generation_runs.start(self.run_id, now=self.context.timestamp())
+            repos.generation_runs.start(self.run_id, now=iso_utc(self.context.timestamp()))
         log_started(row)
         captured: JsonObject = json.loads(row.input_json)
         documents = captured.get("context")
@@ -172,7 +173,9 @@ class _Run:
         if result.cancelled:
             self.trace.add("saving", "step", "Not saved: the run was cancelled")
             traced = row.__replace__(trace_json=self.trace.dumps())
-            log_finished(traced, Ended("cancelled", None, self.context.timestamp()), captured)
+            log_finished(
+                traced, Ended("cancelled", None, iso_utc(self.context.timestamp())), captured
+            )
             return
         if result.payload is None:
             self.finish(result)

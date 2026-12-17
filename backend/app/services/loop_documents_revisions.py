@@ -11,6 +11,7 @@ import json
 from collections.abc import Callable, Mapping
 
 from ..core.context import ActorContext
+from ..core.dates import Clock, iso_utc
 from ..core.errors import ValidationFailure
 from ..db.generated.board import LoopDocumentsRow
 from ..repositories.board import BoardRepositories
@@ -45,7 +46,7 @@ def current_id(documents: DocumentSlots, kind: str) -> str | None:
 def write_revision(
     repos: BoardRepositories,
     *,
-    clock: Callable[[], str],
+    clock: Clock,
     new_id: Callable[[], str],
     loop_id: str,
     kind: str,
@@ -66,7 +67,7 @@ def write_revision(
                 code="payload_too_large",
                 details={"limit": MAX_DOCUMENT_PAYLOAD},
             )
-    now = clock()
+    now = iso_utc(clock())
     revision = repos.documents.next_revision(loop_id, kind)
     document_id = new_id()
     repos.documents.clear_current(loop_id, kind)
@@ -100,16 +101,16 @@ def write_revision(
 
 
 def invalidate_downstream(
-    repos: BoardRepositories, loop_id: str, kind: str, *, clock: Callable[[], str]
+    repos: BoardRepositories, loop_id: str, kind: str, *, clock: Clock
 ) -> None:
     """A changed input invalidates the approvals that authorized execution."""
     cleared = _CLEARED_APPROVALS.get(kind)
     if cleared is None:
         return
-    repos.loops.clear_approvals(loop_id, cleared, now=clock())
+    repos.loops.clear_approvals(loop_id, cleared, now=iso_utc(clock()))
     for stale_kind in _STALE_KINDS.get(kind, ()):
         repos.documents.withdraw_approval(loop_id, stale_kind)
-    repos.qa.supersede_open(loop_id, now=clock())
+    repos.qa.supersede_open(loop_id, now=iso_utc(clock()))
 
 
 def log_loop_activity(
@@ -119,7 +120,7 @@ def log_loop_activity(
     loop_id: str,
     changes: Mapping[str, object],
     *,
-    clock: Callable[[], str],
+    clock: Clock,
     new_id: Callable[[], str],
 ) -> None:
     repos.activity.add(
@@ -130,7 +131,7 @@ def log_loop_activity(
             entity_id=loop_id,
             changes=changes,
             entry_id=new_id(),
-            timestamp=clock(),
+            timestamp=iso_utc(clock()),
         )
     )
 

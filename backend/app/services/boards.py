@@ -23,12 +23,11 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable, Mapping
-from datetime import datetime
 from typing import Protocol
 
 from ..core.config import Settings
 from ..core.context import ActorContext
-from ..core.dates import iso_utc, utc_moment
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import Conflict, NotFound, ServiceUnavailable, ValidationFailure
 from ..core.identifiers import canonical_board_id, new_uuid
 from ..core.platform import remove_tree
@@ -142,7 +141,7 @@ class BoardService:
         agents: AgentSelection,
         repositories: RepositorySelection,
         templates: TemplateResolver,
-        clock: Callable[[], datetime] = utc_moment,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.settings = settings
@@ -241,18 +240,18 @@ class BoardService:
             board_id,
             name,
             description,
-            now=self._now,
+            now=self._clock,
             is_global=is_global,
             workflow_mode=workflow_mode,
             default_execution_policy=default_execution_policy,
         )
 
     def _update_row(self, board_id: str, changes: BoardChanges) -> None:
-        boards_registry.update_row(self.store, board_id, changes, now=self._now)
+        boards_registry.update_row(self.store, board_id, changes, now=self._clock)
 
     def _activate(self, board_id: str) -> None:
         """The board's database is ready at the schema head, so the board takes requests."""
-        boards_registry.activate(self.store, self.schema, board_id, now=self._now)
+        boards_registry.activate(self.store, self.schema, board_id, now=self._clock)
 
     def _log(
         self,
@@ -263,7 +262,7 @@ class BoardService:
         changes: Mapping[str, object] | None = None,
     ) -> None:
         boards_registry.log_activity(
-            board, actor, action, board_id, changes, new_id=self._new_id, now=self._now
+            board, actor, action, board_id, changes, new_id=self._new_id, now=self._clock
         )
 
     def list(
@@ -653,7 +652,7 @@ class BoardService:
         if not self.boards.exists(board_id):
             raise NotFound("Board database not found")
         return boards_archive.export_archive(
-            self.files, self.settings, board_id, row, now=self._now
+            self.files, self.settings, board_id, row, now=self._clock
         )
 
     def _copy_attachments(self, source_board_id: str, target_board_id: str) -> int:
@@ -671,7 +670,7 @@ class BoardService:
             files=self.files,
             migrations=self.migrations,
             schema=self.schema,
-            now=self._now,
+            now=self._clock,
             new_id=self._new_id,
         )
         return self.get(board_id)

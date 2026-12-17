@@ -11,7 +11,7 @@ from collections.abc import Callable
 from typing import TypedDict
 
 from ..core.context import ActorContext
-from ..core.dates import utcnow
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import Conflict, NotFound
 from ..core.identifiers import new_uuid
 from ..db.generated.registry import RoleTemplatesRow
@@ -61,7 +61,7 @@ class RoleTemplateService:
         self,
         store: RegistryUnitOfWork,
         *,
-        clock: Callable[[], str] = utcnow,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.store = store
@@ -76,7 +76,7 @@ class RoleTemplateService:
         moves, which is what "restore defaults" restores. Scope always follows the seed.
         """
         created = 0
-        now = self._clock()
+        now = iso_utc(self._clock())
         with self.store.writer() as repos:
             for role in BUILTIN_ROLES:
                 existing = repos.role_templates.by_builtin_key(role["key"])
@@ -142,7 +142,7 @@ class RoleTemplateService:
     ) -> RoleTemplateEntry:
         """A template a person made: never built-in, its own prompt is its factory copy."""
         role_id = self._new_id()
-        now = self._clock()
+        now = iso_utc(self._clock())
         row = RoleTemplatesRow(
             id=role_id,
             name=name,
@@ -182,7 +182,7 @@ class RoleTemplateService:
             return current
         try:
             with self.store.writer() as repos:
-                repos.role_templates.update(role_id, changes, now=self._clock())
+                repos.role_templates.update(role_id, changes, now=iso_utc(self._clock()))
         except ConstraintViolationError as exc:
             raise Conflict(
                 "A role template with this name already exists",
@@ -216,7 +216,7 @@ class RoleTemplateService:
             row = repos.role_templates.get(role_id)
             if row is not None:
                 factory: RoleTemplateChanges = {"system_prompt": row.default_system_prompt}
-                repos.role_templates.update(role_id, factory, now=self._clock())
+                repos.role_templates.update(role_id, factory, now=iso_utc(self._clock()))
         return self.get(role_id)
 
     def delete(self, actor: ActorContext, role_id: str) -> None:

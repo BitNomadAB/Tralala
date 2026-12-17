@@ -14,6 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Protocol
 
 from ..core.context import ActorContext
+from ..core.dates import Clock
 from ..core.errors import NotFound, ValidationFailure
 from ..db.generated.board import CardsRow, DiscussionThreadsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
@@ -76,7 +77,7 @@ class DiscussionHost(Protocol):
     def overview(self) -> Callable[[], OrganisationOverview]: ...
 
     @property
-    def clock(self) -> Callable[[], str]: ...
+    def clock(self) -> Clock: ...
 
     @property
     def new_id(self) -> Callable[[], str]: ...

@@ -47,6 +47,7 @@ from app.services.role_answers import role_answer_instructions
 from app.services.runs import RunService, classify, serialize_run
 from app.services.runtime import Completion, CredentialUnusable, ResponseSchema, timeout_error
 from app.services.runtime_tools import Message
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import (
     BOARD_ID,
     BoardState,
@@ -325,7 +326,7 @@ def discussion_services(
         store,
         registry_store,
         call_completion=agents,
-        clock=lambda: now,
+        clock=clock_at(now),
         new_id=ids,
         monotonic=monotonic,
         build=build,
@@ -333,7 +334,7 @@ def discussion_services(
     checks = FakeBoardChecks()
     work = BoardWorkService(registry_store)
     reach = WriteReach(work)
-    events = EventService(checks, store, clock=lambda: now)
+    events = EventService(checks, store, clock=clock_at(now))
     runs = RunService(
         Settings(),
         checks,
@@ -342,7 +343,7 @@ def discussion_services(
         events,
         write_reach=reach,
         standing=lambda _actor, _scope: True,
-        clock=lambda: now,
+        clock=clock_at(now),
         new_id=ids,
     )
     discussions = DiscussionService(
@@ -354,7 +355,7 @@ def discussion_services(
         events=events,
         overview=OrganisationOverviewService(registry_store, store, work).read,
         reach=reach,
-        clock=lambda: now,
+        clock=clock_at(now),
         new_id=ids,
     )
     return engine, runs, discussions
@@ -537,7 +538,7 @@ def test_the_providers_words_go_to_the_log_and_every_reader_gets_the_kind_of_fai
     thread, its run and its events is told the kind of failure, and the words go to the server's
     log, which only an administrator reads."""
     w = world("alpha", "beta")
-    w.engine.events = EventService(FakeBoardChecks(), w.store, clock=lambda: NOW)
+    w.engine.events = EventService(FakeBoardChecks(), w.store, clock=clock_at(NOW))
     w.agents.scripts = {
         "alpha": [answer("Yes.")],
         "beta": [fails("HTTP 401: invalid key sk-live-1234 for account acme at 10.0.0.9")],

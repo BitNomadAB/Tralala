@@ -13,8 +13,11 @@ from app.core.dates import (
     parse_due_filter,
     parse_moment,
     parse_moment_filter,
+    utc_moment,
+    utcnow,
 )
 from app.core.errors import ValidationFailure
+from tests.unit.clocks import clock_at, moment
 
 
 @pytest.mark.parametrize(
@@ -83,3 +86,44 @@ def test_a_moment_filter_names_its_parameter_when_it_refuses() -> None:
         parse_moment_filter("from", "yesterday")
     assert refused.value.details == {"from": "yesterday"}
     assert refused.value.message == "from must be an ISO 8601 date or timestamp"
+
+
+@pytest.mark.parametrize(
+    ("instant", "stored"),
+    [
+        (datetime(2026, 11, 3, 10, 0, tzinfo=UTC), "2026-11-03T10:00:00Z"),
+        (datetime(2026, 12, 31, 23, 59, 59, 999999, tzinfo=UTC), "2026-12-31T23:59:59Z"),
+        (datetime(2024, 2, 29, 0, 0, 0, 1, tzinfo=UTC), "2024-02-29T00:00:00Z"),
+        (
+            datetime(2027, 1, 1, 0, 30, 15, 500000, tzinfo=timezone(timedelta(hours=1))),
+            "2026-12-31T23:30:15Z",
+        ),
+        (
+            datetime(2026, 3, 29, 1, 0, 9, tzinfo=timezone(timedelta(hours=-5, minutes=-30))),
+            "2026-03-29T06:30:09Z",
+        ),
+    ],
+)
+def test_a_clock_moment_is_stored_as_the_text_clock_wrote_it(
+    instant: datetime, stored: str
+) -> None:
+    """A text clock wrote ``datetime.now(UTC)`` to the whole second with a ``Z``; the moment a
+    clock gives, through ``iso_utc``, is that same text for the same instant."""
+    assert iso_utc(instant) == stored
+    assert iso_utc(instant) == instant.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def test_the_text_clock_writes_the_moment_clock_through_iso_utc() -> None:
+    before = iso_utc(utc_moment())
+    written = utcnow()
+    after = iso_utc(utc_moment())
+    assert before <= written <= after
+    assert iso_utc(moment(written)) == written
+
+
+def test_a_test_clock_gives_the_moment_its_stored_text_names() -> None:
+    assert clock_at("2026-11-03T10:00:00Z")() == datetime(2026, 11, 3, 10, tzinfo=UTC)
+    assert iso_utc(moment("2026-12-02T09:00:00Z")) == "2026-12-02T09:00:00Z"
+    for text in ("2026-11-03T10:00:00+00:00", "2026-11-03T10:00:00", "2026-11-03T10:00:00.5Z"):
+        with pytest.raises(ValueError, match="stored timestamp"):
+            moment(text)

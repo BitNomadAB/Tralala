@@ -21,12 +21,11 @@ import logging
 import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
-from datetime import datetime
 from typing import Protocol
 
 from ..core.build import BUILD_UNKNOWN
 from ..core.context import ActorContext
-from ..core.dates import iso_utc, utc_moment
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import ApiError, Conflict, NotFound, ServiceUnavailable, ValidationFailure
 from ..core.identifiers import new_uuid
 from ..core.logging import carry_request_id
@@ -164,7 +163,7 @@ class LoopGenerationService:
         tool_result_chars: int = DEFAULT_TOOL_RESULT_CHARS,
         time_budget_seconds: int = DEFAULT_TIME_BUDGET_SECONDS,
         call_completion: CompletionCall = runtime.call_completion,
-        clock: Callable[[], datetime] = utc_moment,
+        clock: Clock = utc_moment,
         monotonic: Callable[[], float] = time.monotonic,
         new_id: Callable[[], str] = new_uuid,
         background: bool = True,
@@ -647,7 +646,7 @@ class LoopGenerationService:
             snapshots=self.snapshots,
             call_completion=self._call_completion,
             system_prompt=self._system_prompt,
-            timestamp=self._now,
+            timestamp=self._clock,
             limits=self.limits,
             monotonic=self._monotonic,
         )

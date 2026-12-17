@@ -36,6 +36,7 @@ from app.services.plan_views import (
     open_delivery,
     unplanned_tickets,
 )
+from tests.unit.clocks import clock_at
 from tests.unit.decision_questions import LAPTOP, changes, question_row, through
 from tests.unit.fakes.board import (
     BOARD_ID,
@@ -124,7 +125,7 @@ def make(
     ids = Ids()
     boards = FakeBoardChecks(workflow_modes={BOARD_ID: workflow_mode})
     history = LoopHistoryService(
-        boards, store, Files(tmp_path), Index(), clock=lambda: NOW, new_id=ids
+        boards, store, Files(tmp_path), Index(), clock=clock_at(NOW), new_id=ids
     )
     links = LoopWorkflowLinks()
     generation = Generation()

@@ -15,6 +15,7 @@ from app.core.errors import Conflict, Forbidden
 from app.repositories.errors import ConstraintViolationError
 from app.schemas.lists import ListUpdate
 from app.services.lists import REVIEW_COLUMN_INVALID, REVIEW_COLUMN_TAKEN, ListService
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import (
     BOARD_ID,
     BoardState,
@@ -91,7 +92,7 @@ def board(**loop: str) -> Board:
     ]
     state.lists = {row.id: row for row in rows}
     store = FakeBoardUnitOfWork(state)
-    service = ListService(FakeBoardChecks(), store, clock=lambda: NOW, new_id=Ids())
+    service = ListService(FakeBoardChecks(), store, clock=clock_at(NOW), new_id=Ids())
     return Board(state, store, service)
 
 

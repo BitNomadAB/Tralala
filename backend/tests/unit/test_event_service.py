@@ -16,6 +16,7 @@ from app.services.events import (
     EventService,
     serialize_event,
 )
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import (
     BOARD_ID,
     BoardState,
@@ -47,7 +48,9 @@ def make() -> tuple[EventService, BoardState, FakeBoardUnitOfWork, FakeBoardChec
     store = FakeBoardUnitOfWork(state)
     checks = FakeBoardChecks()
     issued = iter(range(1, 1000))
-    service = EventService(checks, store, clock=lambda: NOW, new_id=lambda: f"event-{next(issued)}")
+    service = EventService(
+        checks, store, clock=clock_at(NOW), new_id=lambda: f"event-{next(issued)}"
+    )
     return service, state, store, checks
 
 

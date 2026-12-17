@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping
 from typing import Protocol
 
 from ..core.context import ActorContext
-from ..core.dates import utcnow
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import NotFound, ValidationFailure
 from ..core.identifiers import new_uuid
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
@@ -35,7 +35,7 @@ class LoopAgentService:
         store: BoardUnitOfWork,
         agents: BoardAgentRoster,
         *,
-        clock: Callable[[], str] = utcnow,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.store = store
@@ -68,7 +68,7 @@ class LoopAgentService:
                         code="agent_not_on_board",
                         details={"purpose": purpose, "agent_id": agent_id},
                     )
-        now = self._clock()
+        now = iso_utc(self._clock())
         with self.store.writer(board_id) as repos:
             _require_loop(repos, loop_id)
             for purpose, agent_id in assignments.items():

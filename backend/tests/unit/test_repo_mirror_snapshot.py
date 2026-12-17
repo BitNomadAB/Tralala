@@ -12,6 +12,7 @@ import io
 import json
 import logging
 import tarfile
+from datetime import datetime
 
 import pytest
 from pydantic import JsonValue
@@ -22,6 +23,7 @@ from app.services.repo_mirror_git import authorization_header
 from app.services.repo_snapshot import RepositorySnapshotService, read_snapshot
 from app.services.repositories import RepositoryEntry
 from app.services.repository_problems import problem_text
+from tests.unit.clocks import moment
 from tests.unit.fakes.mirror import FakeGit, FakeMirrorFiles, FakeRemote
 from tests.unit.log_lines import lines
 
@@ -97,9 +99,9 @@ class Board:
         self.rows = Rows(*entries, tokens=tokens)
         self.service = RepositorySnapshotService(self.rows, mirror=self.mirror)
 
-    def _clock(self) -> str:
+    def _clock(self) -> datetime:
         self.ticks += 1
-        return f"2026-11-03T11:00:{self.ticks:02d}Z"
+        return moment(f"2026-11-03T11:00:{self.ticks:02d}Z")
 
 
 def _github_shaped(files: dict[str, bytes]) -> bytes:

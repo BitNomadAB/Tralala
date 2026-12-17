@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 
 from ..core.context import ActorContext
+from ..core.dates import iso_utc
 from ..core.errors import ApiError, ValidationFailure
 from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories
@@ -64,7 +65,7 @@ def create_thread(
         with host.registry.reader() as registry:
             roles = organisation_agent_ids(registry)
         participant_ids = list(dict.fromkeys([*participant_ids, *roles]))
-    now = host.clock()
+    now = iso_utc(host.clock())
     discussion_id = host.new_id()
     with host.store.writer(board_id) as repos:
         title = _title(repos, payload)
@@ -143,7 +144,7 @@ def create_private_thread(
         found = [resolve_member(registry, kind, member_id) for kind, member_id in requested[1:]]
     opener = Member(kind=requested[0][0], participant_id=actor.actor_id, name=actor.actor_name)
     members = with_roles([opener, *found], host.agent.role_snapshot)
-    now = host.clock()
+    now = iso_utc(host.clock())
     discussion_id = host.new_id()
     with host.store.writer(board_id) as repos:
         resolved_parent_id: str | None = None

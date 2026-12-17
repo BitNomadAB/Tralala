@@ -20,11 +20,12 @@ with every repair round) and ``saving`` (the draft, or why it was not saved).
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from typing import Final, Literal, NotRequired, Protocol, TypedDict
 
 from pydantic import JsonValue
 
+from ..core.dates import Clock, iso_utc
 from .repository_problems import error_fields
 
 type Stage = Literal["documents", "repository", "writing", "checking", "saving"]
@@ -103,7 +104,7 @@ def _arguments(arguments: JsonValue) -> dict[str, JsonValue]:
 class RunTrace:
     """The steps of one run, written to the run after every step."""
 
-    def __init__(self, write: TraceWriter | None, clock: Callable[[], str]) -> None:
+    def __init__(self, write: TraceWriter | None, clock: Clock) -> None:
         self._write = write
         self._clock = clock
         self.steps: list[TraceStep] = []
@@ -128,7 +129,7 @@ class RunTrace:
                 "stage": stage,
                 "kind": kind,
                 "text": clip(text, NOTE_CHARS if kind == "note" else TEXT_CHARS),
-                "at": self._clock(),
+                "at": iso_utc(self._clock()),
             }
             if tool is not None:
                 step["tool"] = clip(tool, 60)

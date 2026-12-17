@@ -25,6 +25,7 @@ from app.schemas.agents import AgentCreate, AgentDuplicate, AgentTestRequest, Ag
 from app.services import connections
 from app.services.agents import AgentEndpoints, AgentService
 from app.services.connections import CompletionProbe, EndpointProbe
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.registry import (
     CREATED,
     FakeRegistryUnitOfWork,
@@ -196,7 +197,7 @@ def make_agents(settings: Settings, endpoints: Endpoints | None = None) -> Agent
     state.boards = {"board-1": board_row("board-1"), "board-2": board_row("board-2")}
     store = FakeRegistryUnitOfWork(state)
     probes = endpoints or Endpoints()
-    service = AgentService(settings, store, clock=lambda: NOW, new_id=Ids(), endpoints=probes)
+    service = AgentService(settings, store, clock=clock_at(NOW), new_id=Ids(), endpoints=probes)
     return Agents(state, store, probes, service, settings)
 
 

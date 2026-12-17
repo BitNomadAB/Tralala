@@ -17,7 +17,7 @@ from threading import Lock
 from typing import ClassVar, Protocol
 
 from ..core.context import ActorContext
-from ..core.dates import utcnow
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import Conflict, Forbidden, NotFound, ValidationFailure
 from ..core.identifiers import new_uuid
 from ..core.logging import carry_request_id
@@ -132,7 +132,7 @@ class RunService:
         *,
         write_reach: ThreadWriteReach,
         standing: Standing,
-        clock: Callable[[], str] = utcnow,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.settings = settings
@@ -240,7 +240,7 @@ class RunService:
         """
         if not self.store.exists(board_id):
             return 0
-        now = self._clock()
+        now = iso_utc(self._clock())
         with self.store.writer(board_id) as repos:
             failed = repos.runs.fail_interrupted(now=now)
             repos.threads.settle_run_states()
@@ -355,7 +355,7 @@ class RunService:
             run = require_run(repos, discussion_id, run_id)
             if run.status != "running":
                 raise Conflict("Only a running run can be paused", details={"status": run.status})
-            now = self._clock()
+            now = iso_utc(self._clock())
             repos.runs.pause(run_id, "paused_by_user")
             repos.threads.set_run_state(discussion_id, "paused", now=now)
             paused_event = self._record(
@@ -375,7 +375,7 @@ class RunService:
             run = require_run(repos, discussion_id, run_id)
             if run.status != "paused":
                 raise Conflict("Only a paused run can be resumed", details={"status": run.status})
-            now = self._clock()
+            now = iso_utc(self._clock())
             repos.runs.resume(run_id)
             repos.threads.set_run_state(discussion_id, "running", now=now)
             resumed_event = self._record(
@@ -399,7 +399,7 @@ class RunService:
             run = require_run(repos, discussion_id, run_id)
             if run.status not in ACTIVE_RUN_STATUSES:
                 raise Conflict("Run is already finished", details={"status": run.status})
-            now = self._clock()
+            now = iso_utc(self._clock())
             repos.runs.stop(run_id, now=now)
             repos.threads.set_run_state(discussion_id, "stopped", now=now)
             stopped_event = self._record(
@@ -434,7 +434,7 @@ class RunService:
         background: bool | None,
     ) -> bool:
         """Write the run ``run_id`` as running; whether its rounds are answered in the back."""
-        now = self._clock()
+        now = iso_utc(self._clock())
         with self.store.writer(board_id) as repos:
             stored = self._admit(repos, actor, discussion_id, reach)
             # A private thread whose silence ran out is closed and starts no round.
@@ -678,7 +678,7 @@ class RunService:
         outcome: RoundOutcome,
         status: str,
     ) -> None:
-        now = self._clock()
+        now = iso_utc(self._clock())
         with self.store.writer(board_id) as repos:
             published = record_round(
                 repos,
@@ -703,7 +703,7 @@ class RunService:
         """End the run, or note that it stays paused. ``still`` is asked inside the write, after
         every write that came before it: when it says no, nothing is written and the answer is
         False."""
-        now = self._clock()
+        now = iso_utc(self._clock())
         with self.store.writer(board_id) as repos:
             if still is not None and not still():
                 return False
@@ -725,7 +725,7 @@ class RunService:
     def _fail(self, board_id: str, discussion_id: str, run_id: str, error: str) -> None:
         """Fail a run that has rounds ahead of it. One that is over already (a person stopped
         it) is left as it is and nothing is told of it: the thread's state may be a newer run's."""
-        now = self._clock()
+        now = iso_utc(self._clock())
         failed_event: Event | None = None
         with self.store.writer(board_id) as repos:
             run = repos.runs.get(run_id)

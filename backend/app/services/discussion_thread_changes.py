@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 
 from ..core.context import ActorContext
+from ..core.dates import iso_utc
 from ..core.errors import Conflict, Forbidden, ValidationFailure
 from ..db.generated.board import DiscussionOutcomesRow
 from ..db.generated.registry import BoardsRow
@@ -72,7 +73,7 @@ def review(
         )
     host.board_service.ensure_active(board_id)
     reach = host.write_reach(actor, board_id)
-    now = host.clock()
+    now = iso_utc(host.clock())
     with host.store.writer(board_id) as repos:
         thread = effective(stored_thread(repos, discussion_id), now)
         ensure_may_write(repos, actor, thread, reach)
@@ -159,7 +160,7 @@ def set_route(
     }
     route = checked_or_refused(names, overview)
     snapshots = joining(reachable_agents(route, overview), present, host.agent.role_snapshot)
-    now = host.clock()
+    now = iso_utc(host.clock())
     with host.store.writer(board_id) as repos:
         thread = stored_thread(repos, discussion_id)
         ensure_may_route(actor, thread)
@@ -257,7 +258,7 @@ def edit(
             goal=payload.goal,
             human_goal=human_goal,
             keep_human_goal=keep_human_goal,
-            now=host.clock(),
+            now=iso_utc(host.clock()),
             new_id=host.new_id,
             events=host.events,
         )

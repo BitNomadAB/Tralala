@@ -38,11 +38,11 @@ import threading
 import time
 from collections import Counter, deque
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import timedelta
 from threading import Event, Lock, Thread
 from typing import Final, TextIO, TypedDict
 
-from ..core.dates import utc_moment
+from ..core.dates import Clock, utc_moment
 from ..core.logging import ROOT_LOGGER, JsonFormatter
 from ..repositories.log_entries import LogRepository, NewLogEntry
 from ..repositories.registry import RegistryUnitOfWork
@@ -170,7 +170,7 @@ class LogStore:
         max_rows: int = DEFAULT_MAX_ROWS,
         purge_batch: int = PURGE_BATCH,
         queue: LogQueue | None = None,
-        clock: Callable[[], datetime] = utc_moment,
+        clock: Clock = utc_moment,
         stream: TextIO | None = None,
     ) -> None:
         self.store = store

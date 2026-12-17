@@ -21,6 +21,7 @@ from pydantic import JsonValue
 
 from ..core.config import Settings
 from ..core.context import ActorContext
+from ..core.dates import Clock, iso_utc
 from ..core.errors import ValidationFailure
 from ..core.platform import copy_file, remove_file, remove_tree, retry_io
 from ..db.generated.registry import BoardsRow
@@ -95,13 +96,13 @@ def export_archive(
     board_id: str,
     row: BoardsRow,
     *,
-    now: Callable[[], str],
+    now: Clock,
 ) -> bytes:
     """The board's database, its uploaded files and a manifest, as one zip."""
     attachments = attachment_files(files, board_id)
     manifest = {
         "format_version": EXPORT_FORMAT_VERSION,
-        "exported_at": now(),
+        "exported_at": iso_utc(now()),
         "board": {
             "id": row.id,
             "name": row.name,
@@ -168,7 +169,7 @@ def import_archive(
     files: BoardFiles,
     migrations: BoardMigrator,
     schema: BoardSchema,
-    now: Callable[[], str],
+    now: Clock,
     new_id: Callable[[], str],
 ) -> str:
     """The id of the board an archive became; a refused or failed import leaves nothing behind."""
@@ -269,7 +270,7 @@ def _accept_import(
     files: BoardFiles,
     migrations: BoardMigrator,
     schema: BoardSchema,
-    now: Callable[[], str],
+    now: Clock,
     new_id: Callable[[], str],
 ) -> None:
     destination = files.path(board_id)
@@ -291,7 +292,7 @@ def _accept_import(
     if migrations.migrate_board(board_id).status == "failed":
         raise _refused("migration_failed", "the backend log names the cause")
     with boards.writer(board_id) as imported:
-        imported.metadata.claim(board_id, now=now())
+        imported.metadata.claim(board_id, now=iso_utc(now()))
         changes = {"source_format": EXPORT_FORMAT_VERSION}
         boards_registry.log_activity(
             imported, actor, "board.imported", board_id, changes, new_id=new_id, now=now
@@ -305,7 +306,7 @@ def _discard_import(
     settings: Settings,
     board_id: str,
     *,
-    now: Callable[[], str],
+    now: Clock,
 ) -> None:
     """Take away what a refused or failed import wrote: its files and the pre-migration backup
     the Migration Manager may have taken, then its row. An import is all or nothing.

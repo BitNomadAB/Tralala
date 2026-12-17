@@ -30,7 +30,7 @@ import hashlib
 import hmac
 import json
 import secrets
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from threading import Lock
@@ -39,6 +39,7 @@ from typing import Literal
 from pydantic import JsonValue
 
 from ..core.context import ActorContext
+from ..core.dates import Clock
 from ..core.errors import ValidationFailure
 from ..core.secrets import SealedValueError, open_for_purpose, seal_for_purpose
 
@@ -194,7 +195,7 @@ def _decode(secret: str, state: str) -> OpenedState:
 class RequestStateService:
     """Seals the state of a pending question and opens it once, for the key and call that asked."""
 
-    def __init__(self, secret: str, *, clock: Callable[[], datetime]) -> None:
+    def __init__(self, secret: str, *, clock: Clock) -> None:
         if not secret:
             raise ValueError("the request state needs the installation secret")
         self._secret = secret

@@ -8,11 +8,10 @@ without a database or a wait.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 from datetime import UTC, datetime
 
 from ..core.config import Settings
-from ..core.dates import iso_utc, utc_moment
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import BoardUnreadable, NotFound, ServiceUnavailable
 from ..db.generated.registry import BoardStatsRow
 from ..repositories.board import BoardUnitOfWork
@@ -47,7 +46,7 @@ class BoardStatsCache:
         store: RegistryUnitOfWork,
         boards: BoardUnitOfWork,
         *,
-        clock: Callable[[], datetime] = utc_moment,
+        clock: Clock = utc_moment,
     ) -> None:
         self.settings = settings
         self.store = store

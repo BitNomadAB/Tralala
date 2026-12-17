@@ -21,11 +21,10 @@ arguments, so every rule runs in a unit test on the fakes.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from datetime import datetime
 from typing import Protocol, TypedDict
 
 from ..core.context import ActorContext
-from ..core.dates import iso_utc, utc_moment
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import Forbidden, NotFound, VersionConflict
 from ..core.identifiers import new_uuid
 from ..db.generated.board import CardNotesRow
@@ -93,7 +92,7 @@ class CardNoteService:
         store: BoardUnitOfWork,
         events: CardEvents,
         *,
-        clock: Callable[[], datetime] = utc_moment,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.boards = boards

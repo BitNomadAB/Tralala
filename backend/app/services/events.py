@@ -21,7 +21,7 @@ from typing import Protocol, TypedDict
 from pydantic import JsonValue
 
 from ..core.context import ActorContext
-from ..core.dates import utcnow
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import NotFound
 from ..core.identifiers import new_uuid
 from ..db.generated.board import CardEventsRow, DiscussionEventsRow
@@ -122,7 +122,7 @@ class EventService:
         board_service: BoardRowCheck,
         store: BoardUnitOfWork,
         *,
-        clock: Callable[[], str] = utcnow,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.board_service = board_service
@@ -143,7 +143,7 @@ class EventService:
             "actor_id": actor_fields["actor_id"],
             "actor_type": actor_fields["actor_type"],
             "actor_name": actor_fields["actor_name"],
-            "created_at": self._clock(),
+            "created_at": iso_utc(self._clock()),
         }
 
     def record(

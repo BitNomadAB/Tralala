@@ -16,13 +16,12 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Callable
-from datetime import datetime
 from pathlib import Path
 from typing import TypedDict
 
 from ..core.config import Settings
 from ..core.context import ActorContext
-from ..core.dates import iso_utc, utc_moment
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import NotFound, ValidationFailure
 from ..core.identifiers import new_uuid
 from ..core.platform import remove_file, replace_file
@@ -180,7 +179,7 @@ class AttachmentService:
         store: BoardUnitOfWork,
         files: AttachmentFiles,
         *,
-        clock: Callable[[], datetime] = utc_moment,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.settings = settings

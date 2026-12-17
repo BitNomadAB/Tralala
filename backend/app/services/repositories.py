@@ -32,7 +32,7 @@ from pydantic import JsonValue
 
 from ..core.config import Settings
 from ..core.context import ActorContext
-from ..core.dates import utcnow
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import Conflict, NotFound, ValidationFailure
 from ..core.identifiers import new_uuid
 from ..core.secrets import (
@@ -174,7 +174,7 @@ class RepositoryService:
         settings: Settings,
         store: RegistryUnitOfWork,
         *,
-        clock: Callable[[], str] = utcnow,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
         github_get: GitHubGet = _github_get,
         mirror: MirrorControl | None = None,
@@ -378,7 +378,9 @@ class RepositoryService:
         repository that stays linked keeps its globs (``repository_links.replace_links``). A
         mirrored repository that no board links any more loses its mirror."""
         self.validate_ids(repository_ids, paths)
-        dropped = replace_links(self.store, board_id, repository_ids, paths, now=self._clock())
+        dropped = replace_links(
+            self.store, board_id, repository_ids, paths, now=iso_utc(self._clock())
+        )
         release_unlinked(self.store, self._mirror, dropped)
 
     def create(self, actor: ActorContext, payload: RepositoryCreate) -> RepositoryEntry:
@@ -386,7 +388,7 @@ class RepositoryService:
         name = self._parse_for(payload.provider, payload.url)
         branch = (payload.branch or "").strip() or None
         self._require_branch(payload.provider, branch)
-        now = self._clock()
+        now = iso_utc(self._clock())
         token = payload.token
         row = RepositoriesRow(
             id=self._new_id(),
@@ -437,7 +439,7 @@ class RepositoryService:
             raise ValidationFailure(
                 "Send either a token or clear_token, not both", details={"field": "token"}
             )
-        changes: RepositoryChanges = {"updated_at": self._clock()}
+        changes: RepositoryChanges = {"updated_at": iso_utc(self._clock())}
         if payload.name is not None:
             changes["name"] = payload.name.strip()
         if payload.url is not None:
@@ -501,11 +503,13 @@ class RepositoryService:
         actor.require("boards:admin")
         row = self._require(repository_id)
         if row.provider == MIRRORED:
-            return check_remote(self.store, self._mirror, row, self._open_token(row), self._clock())
+            return check_remote(
+                self.store, self._mirror, row, self._open_token(row), iso_utc(self._clock())
+            )
         owner, name = self.parse(row.url)
         token = self._open_token(row)
         status_code, payload = self._github_get(f"{API_BASE}/repos/{owner}/{name}", token=token)
-        now = self._clock()
+        now = iso_utc(self._clock())
         slug = f"{owner}/{name}"
         result: CheckOutcome
         if status_code == 200 and payload is not None:
@@ -577,7 +581,7 @@ class RepositoryService:
             if not current:
                 resealed[repository_id] = seal_secret(self.settings, value)
         if resealed:
-            now = self._clock()
+            now = iso_utc(self._clock())
             with self.store.writer() as repos:
                 for repository_id, ciphertext in resealed.items():
                     repos.code_repositories.reseal(repository_id, ciphertext, now=now)

@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from typing import Protocol, TypedDict
 
 from ..core.build import BUILD_UNKNOWN
-from ..core.dates import utcnow
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import NotFound
 from ..core.identifiers import new_uuid
 from ..db.generated.board import (
@@ -360,7 +360,7 @@ class Orchestrator:
         events: EventService | None = None,
         *,
         call_completion: AnswerCall = runtime.call_completion,
-        clock: Callable[[], str] = utcnow,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
         monotonic: Callable[[], float] = time.monotonic,
         overview: Callable[[], OrganisationOverview] | None = None,
@@ -628,7 +628,7 @@ class Orchestrator:
         digest = content_hash(answer)
         round_tokens = asked["tokens"]
         tally.tokens += round_tokens
-        now = self._clock()
+        now = iso_utc(self._clock())
         message_event: Event | None = None
         vote_event: Event | None = None
         with self.store.writer(board_id) as repos:
@@ -769,7 +769,7 @@ class Orchestrator:
                     round_number=step.round_number,
                     content_sha256=None,
                     answer_json="{}",
-                    now=self._clock(),
+                    now=iso_utc(self._clock()),
                 )
             )
             message_event = self._record(
@@ -819,7 +819,7 @@ class Orchestrator:
         board_id = step.board_id
         discussion_id = step.thread.id
         merged = merge_routes(tally.routes)
-        now = self._clock()
+        now = iso_utc(self._clock())
         routed_event: Event | None = None
         with self.store.writer(board_id) as repos:
             thread = repos.threads.get(discussion_id)

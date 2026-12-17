@@ -29,12 +29,11 @@ though the group ``boards`` names it when its name or description holds the text
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final, Literal, TypedDict
 
 from ..core.context import ActorContext
-from ..core.dates import utcnow
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import NotFound, ServiceUnavailable, ValidationFailure
 from ..core.identifiers import canonical_board_id
 from ..db.generated.board import CardsRow, DiscussionThreadsRow, LoopsRow, PocDecisionsRow
@@ -495,7 +494,7 @@ class FindService:
         store: BoardUnitOfWork,
         accounts: RegistryUnitOfWork,
         *,
-        clock: Callable[[], str] = utcnow,
+        clock: Clock = utc_moment,
     ) -> None:
         self.store = store
         self.accounts = accounts
@@ -520,7 +519,7 @@ class FindService:
             raise ValidationFailure("Search text must not be blank")
         reading = read_text(q)
         discussions = thread_reader(actor) if actor.has_scope("discussions:read") else None
-        now = self._clock()
+        now = iso_utc(self._clock())
         if board_id is None:
             selection = searchable_boards(self.accounts, limit=max_boards)
             boards, more_boards = board_group(self.accounts, reading)

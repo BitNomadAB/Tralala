@@ -15,6 +15,7 @@ from typing import TypedDict, TypeIs
 from pydantic import JsonValue
 
 from ..core.context import ActorContext
+from ..core.dates import Clock, iso_utc
 from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories
 from ..repositories.board_rows import BOARD_SORTS, BoardChanges, BoardRowRepository
@@ -111,14 +112,14 @@ def add_row(
     name: str,
     description: str,
     *,
-    now: Callable[[], str],
+    now: Clock,
     is_global: bool = False,
     workflow_mode: str = "strict",
     default_execution_policy: str = "analysis_gate",
 ) -> None:
     """A new board's registry row, in maintenance until its database is ready; only the start of
     the application adds the global one (``BoardService.ensure_global_board``)."""
-    stamp = now()
+    stamp = iso_utc(now())
     effective_mode = "strict" if is_global else workflow_mode
     effective_policy = "analysis_gate" if is_global or effective_mode != "fasttrack" else (
         default_execution_policy
@@ -143,14 +144,14 @@ def add_row(
 
 
 def update_row(
-    store: RegistryUnitOfWork, board_id: str, changes: BoardChanges, *, now: Callable[[], str]
+    store: RegistryUnitOfWork, board_id: str, changes: BoardChanges, *, now: Clock
 ) -> None:
     with store.writer() as repos:
-        repos.boards.update(board_id, changes, now=now())
+        repos.boards.update(board_id, changes, now=iso_utc(now()))
 
 
 def activate(
-    store: RegistryUnitOfWork, schema: BoardSchema, board_id: str, *, now: Callable[[], str]
+    store: RegistryUnitOfWork, schema: BoardSchema, board_id: str, *, now: Clock
 ) -> None:
     """The board's database is ready at the schema head, so the board takes requests."""
     update_row(
@@ -173,7 +174,7 @@ def log_activity(
     changes: Mapping[str, object] | None = None,
     *,
     new_id: Callable[[], str],
-    now: Callable[[], str],
+    now: Clock,
 ) -> None:
     board.activity.add(
         activity_entry(
@@ -183,6 +184,6 @@ def log_activity(
             entity_id=board_id,
             changes=changes,
             entry_id=new_id(),
-            timestamp=now(),
+            timestamp=iso_utc(now()),
         )
     )

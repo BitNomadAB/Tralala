@@ -24,6 +24,7 @@ from app.services.card_notes import (
     CardNoteService,
 )
 from app.services.events import EventService, Subscriber
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import (
     BOARD_ID,
     CREATED,
@@ -113,7 +114,9 @@ def note_world() -> NoteWorld:
     store = FakeBoardUnitOfWork(state)
     checks = FakeBoardChecks()
     clock = Clock()
-    events = EventService(checks, store, clock=lambda: "2026-11-08T09:00:00Z", new_id=Ids("event"))
+    events = EventService(
+        checks, store, clock=clock_at("2026-11-08T09:00:00Z"), new_id=Ids("event")
+    )
     notes = CardNoteService(checks, store, events, clock=clock, new_id=Ids("id"))
     return NoteWorld(notes, events, state, checks, clock)
 

@@ -18,13 +18,12 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Collection, Mapping
-from datetime import datetime
 from typing import NotRequired, TypedDict
 
 from pydantic import TypeAdapter
 
 from ..core.context import ActorContext
-from ..core.dates import iso_utc, utc_moment
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import Conflict, NotFound
 from ..core.identifiers import new_uuid
 from ..db.generated.board import (
@@ -115,7 +114,7 @@ class LoopPlanService(PlanViews):
     def __init__(
         self,
         *,
-        clock: Callable[[], datetime] = utc_moment,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self._clock = clock

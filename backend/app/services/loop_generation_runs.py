@@ -22,6 +22,7 @@ from typing import Protocol, TypedDict
 from pydantic import JsonValue
 
 from ..core.context import ActorContext
+from ..core.dates import Clock, iso_utc
 from ..db.generated.board import LoopGenerationRunsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..schemas.briefs import HumanBrief, RoadmapBrief
@@ -376,7 +377,7 @@ def promote(
     store: BoardUnitOfWork,
     documents: LoopDocumentService,
     links: LoopWorkflowLinks,
-    timestamp: Callable[[], str],
+    timestamp: Clock,
 ) -> Ended | None:
     """Store the result as the purpose's draft, unless the documents changed meanwhile or the run
     was cancelled; answers how the run ended (None for a run that no longer exists)."""
@@ -411,17 +412,17 @@ def _promote_run(
     *,
     documents: LoopDocumentService,
     links: LoopWorkflowLinks,
-    timestamp: Callable[[], str],
+    timestamp: Clock,
 ) -> Ended:
     run_id = row.id
     if row.status == "cancelled":
-        return Ended("cancelled", None, timestamp())
+        return Ended("cancelled", None, iso_utc(timestamp()))
     loop = require_loop(repos, loop_id)
     ensure_writable(loop)
     current = documents.collect_context(repos, loop)
     usage_json = json.dumps(result.usage or {})
     if request_fingerprint(current) != captured["context_hash"]:
-        now = timestamp()
+        now = iso_utc(timestamp())
         repos.generation_runs.fail_input_changed(
             run_id,
             message=(
@@ -478,7 +479,7 @@ def _promote_run(
             run_id=run_id,
             provenance=provenance,
         )
-    now = timestamp()
+    now = iso_utc(timestamp())
     repos.generation_runs.complete(
         run_id,
         output_json=stored_output({**payload, "_references": outputs}),
@@ -502,7 +503,7 @@ def finish(
     error_details: JsonValue = None,
     retryable: bool = False,
     store: BoardUnitOfWork,
-    timestamp: Callable[[], str],
+    timestamp: Clock,
 ) -> None:
     """End a run without a result. ``details`` is appended to the message; ``error_details``
     (already passed through ``error_details()``) becomes the run's output."""
@@ -511,7 +512,7 @@ def finish(
     try:
         with store.writer(board_id) as repos:
             row = repos.generation_runs.get(run_id)
-            now = timestamp()
+            now = iso_utc(timestamp())
             repos.generation_runs.finish(
                 run_id,
                 status=status,

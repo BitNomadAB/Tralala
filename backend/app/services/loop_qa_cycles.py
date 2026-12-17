@@ -14,6 +14,7 @@ from typing import TypedDict
 from pydantic import JsonValue
 
 from ..core.context import ActorContext
+from ..core.dates import Clock, iso_utc
 from ..core.errors import Conflict
 from ..db.generated.board import (
     CardsRow,
@@ -116,7 +117,7 @@ def _qa_phase(
     loop_id: str,
     *,
     new_id: Callable[[], str],
-    timestamp: Callable[[], str],
+    timestamp: Clock,
 ) -> LoopPhasesRow:
     phases = repos.phases.of_active_plan(loop_id)
     existing = next((phase for phase in phases if phase.is_qa_phase == 1), None)
@@ -138,7 +139,7 @@ def _qa_phase(
         entry_conditions_json="[]",
         exit_conditions_json="[]",
         is_qa_phase=1,
-        created_at=timestamp(),
+        created_at=iso_utc(timestamp()),
     )
     repos.phases.add(phase)
     return phase
@@ -150,7 +151,7 @@ def ensure_qa_cycle(
     actor: ActorContext,
     *,
     new_id: Callable[[], str],
-    timestamp: Callable[[], str],
+    timestamp: Clock,
 ) -> LoopQaCyclesRow:
     """One active QA cycle per Loop; repeated attempts reuse it."""
     cycles = repos.qa.cycles(loop.id)
@@ -166,7 +167,7 @@ def ensure_qa_cycle(
     cycle_id = new_id()
     card_id = new_id()
     key = format_ticket_key(loop.key, "QA", phase.number, number)
-    now = timestamp()
+    now = iso_utc(timestamp())
     repos.cards.add(
         CardsRow(
             id=card_id,

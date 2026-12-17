@@ -18,7 +18,7 @@ from typing import Protocol, TypedDict
 from pydantic import JsonValue
 
 from ..core.context import ActorContext
-from ..core.dates import utcnow
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import Conflict, NotFound
 from ..core.identifiers import new_uuid
 from ..db.generated.board import (
@@ -171,7 +171,7 @@ class LoopHistoryService:
         files: AttachmentFiles,
         index: FullTextIndex,
         *,
-        clock: Callable[[], str] = utcnow,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.board_service = board_service
@@ -231,7 +231,7 @@ class LoopHistoryService:
             raise Conflict(
                 "QA must be accepted before the Loop can be completed", code="qa_incomplete"
             )
-        now = self._clock()
+        now = iso_utc(self._clock())
         stored_qa_status = "not_run" if no_plan else (qa_status or "accepted")
         envelope, search_text, manifest = snapshot(
             repos, loop, board_id=board_id, completed_at=now, qa_status=stored_qa_status
@@ -397,7 +397,7 @@ class LoopHistoryService:
                 record_id = response.get("id") if is_object(response) else None
                 if isinstance(record_id, str) and record_id:
                     return self.detail(board_id, record_id), True
-        now = self._clock()
+        now = iso_utc(self._clock())
         history_id = self._new_id()
         warnings: list[str] = []
         if not payload.documents:

@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from ..core.context import ActorContext
-from ..core.dates import utcnow
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import NotFound
 from ..core.identifiers import new_uuid
 from ..db.generated.board import DiscussionThreadsRow
@@ -64,7 +64,7 @@ class DiscussionService:
         events: EventService,
         overview: Callable[[], OrganisationOverview],
         reach: WriteReach,
-        clock: Callable[[], str] = utcnow,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.board_service = board_service
@@ -87,7 +87,7 @@ class DiscussionService:
         self.board_work = reach.board_work
 
     @property
-    def clock(self) -> Callable[[], str]:
+    def clock(self) -> Clock:
         """The service's clock, as the parts it delegates to read it (``discussion_parts``)."""
         return self._clock
 
@@ -123,7 +123,7 @@ class DiscussionService:
                 repos,
                 actor,
                 discussion_id,
-                now=self._clock(),
+                now=iso_utc(self._clock()),
                 new_id=self._new_id,
                 events=self.events,
             )
@@ -144,7 +144,7 @@ class DiscussionService:
                 repos,
                 actor,
                 discussion_id,
-                now=self._clock(),
+                now=iso_utc(self._clock()),
                 new_id=self._new_id,
                 events=self.events,
             )
@@ -221,7 +221,7 @@ class DiscussionService:
         keys a routed question reaches (``route_keys``)."""
         self.board_service.require_row(board_id)
         on_global = self._is_global(board_id)
-        now = self._clock()
+        now = iso_utc(self._clock())
         with self.store.reader(board_id) as repos:
             thread = effective(readable(repos, reader, discussion_id), now)
             unread = thread.id in unread_for(repos, reader, [thread])
@@ -250,7 +250,7 @@ class DiscussionService:
         first, each as it stands now with who takes part. A question the reader may not read is
         ``404``."""
         self.board_service.require_row(board_id)
-        now = self._clock()
+        now = iso_utc(self._clock())
         with self.store.reader(board_id) as repos:
             parent = readable(repos, reader, discussion_id)
             return private_views(repos, parent, now, reader)
@@ -280,7 +280,7 @@ class DiscussionService:
         ``boards:read`` beside ``discussions:read``."""
         actor.require("boards:read")
         actor.require("discussions:read")
-        return read_inbox(self.registry, self.store, actor, now=self._clock())
+        return read_inbox(self.registry, self.store, actor, now=iso_utc(self._clock()))
 
     def notices(self, actor: ActorContext, board_id: str | None) -> Notices | None:
         """What waits for the actor in the discussions of one board and of the global board, or
@@ -293,14 +293,21 @@ class DiscussionService:
         if board_id is None:
             actor.require("boards:read")
         return read_notices(
-            self.registry, self.store, actor, board_id, self._reach(actor), now=self._clock()
+            self.registry,
+            self.store,
+            actor,
+            board_id,
+            self._reach(actor),
+            now=iso_utc(self._clock()),
         )
 
     def global_notices(self, actor: ActorContext) -> Notices | None:
         """What waits for the actor in the global threads alone, for a call that names no board;
         ``None`` when nothing waits or the global board does not exist yet."""
         actor.require("discussions:read")
-        return read_global_notices(self.store, actor, self._reach(actor), now=self._clock())
+        return read_global_notices(
+            self.store, actor, self._reach(actor), now=iso_utc(self._clock())
+        )
 
     def mark_read(self, actor: ActorContext, board_id: str, discussion_id: str) -> ReadMarker:
         """The actor has read the thread now: its marker moves to now and to the thread's newest
@@ -424,7 +431,7 @@ class DiscussionService:
                 repos,
                 actor,
                 discussion_id,
-                now=self._clock(),
+                now=iso_utc(self._clock()),
                 new_id=self._new_id,
                 events=self.events,
             )

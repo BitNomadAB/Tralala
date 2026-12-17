@@ -11,6 +11,7 @@ import pytest
 from app.core.context import SCOPES, ActorContext
 from app.core.errors import Forbidden
 from app.services.board_reference import BoardReferenceService, ReferenceProposalService
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import BOARD_ID, BoardState, FakeBoardChecks, FakeBoardUnitOfWork
 from tests.unit.fakes.registry import RegistryState, board_row, registry_unit_of_work
 from tests.unit.test_discussion_inbox import Boards
@@ -58,7 +59,7 @@ def world(*, other_status: str = "active", unavailable: bool = False) -> World:
     )
     counter = iter(range(1, 1000))
     material = BoardReferenceService(
-        FakeBoardChecks(), stores, clock=lambda: NOW, new_id=lambda: f"id-{next(counter)}"
+        FakeBoardChecks(), stores, clock=clock_at(NOW), new_id=lambda: f"id-{next(counter)}"
     )
     proposals = ReferenceProposalService(registry_unit_of_work(registry), stores)
     return World(material, proposals, registry)

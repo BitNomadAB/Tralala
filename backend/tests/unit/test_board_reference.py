@@ -19,6 +19,7 @@ from app.services.board_reference import (
     current_material,
     material_block,
 )
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import (
     BOARD_ID,
     BoardState,
@@ -74,7 +75,7 @@ class World:
 def world() -> World:
     state = BoardState()
     service = BoardReferenceService(
-        FakeBoardChecks(), FakeBoardUnitOfWork(state), clock=lambda: NOW, new_id=Ids()
+        FakeBoardChecks(), FakeBoardUnitOfWork(state), clock=clock_at(NOW), new_id=Ids()
     )
     return World(service, state)
 

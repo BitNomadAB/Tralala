@@ -19,6 +19,7 @@ from app.repositories.registry import RegistryUnitOfWork
 from app.schemas.agents import RoleTemplateCreate, RoleTemplateDuplicate, RoleTemplateUpdate
 from app.services.agents import RoleTemplateService
 from app.services.role_defaults import BUILTIN_ROLES
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.registry import (
     CREATED,
     FakeRegistryUnitOfWork,
@@ -78,7 +79,7 @@ def make_roles(*rows: tuple[str, str]) -> Roles:
             role_id, name=name, built_in=builtin, builtin_key=key
         )
     store = FakeRegistryUnitOfWork(state)
-    return Roles(state, store, RoleTemplateService(store, clock=lambda: NOW, new_id=Ids()))
+    return Roles(state, store, RoleTemplateService(store, clock=clock_at(NOW), new_id=Ids()))
 
 
 @pytest.fixture

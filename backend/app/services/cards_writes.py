@@ -11,6 +11,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from ..core.context import ActorContext
+from ..core.dates import Clock, iso_utc
 from ..core.errors import Conflict, Forbidden, NotFound, ValidationFailure, VersionConflict
 from ..db.generated.board import CardsRow, LabelsRow, LoopsRow
 from ..repositories.board import BoardRepositories
@@ -102,7 +103,7 @@ def log_card(
     changes: Mapping[str, object] | None = None,
     *,
     new_id: Callable[[], str],
-    now: Callable[[], str],
+    now: Clock,
 ) -> None:
     repos.activity.add(
         activity_entry(
@@ -112,7 +113,7 @@ def log_card(
             entity_id=card_id,
             changes=changes,
             entry_id=new_id(),
-            timestamp=now(),
+            timestamp=iso_utc(now()),
         )
     )
 
@@ -255,7 +256,7 @@ def insert_card(
     payload: CardCreate,
     *,
     new_id: Callable[[], str],
-    now: Callable[[], str],
+    now: Clock,
     known_labels_only: bool = False,
 ) -> CardsRow:
     """Insert the Ticket ``payload`` describes; its labels are created when the board lacks them,
@@ -275,7 +276,7 @@ def insert_card(
             "List does not exist or is archived", details={"list_id": list_id}
         )
     card_id = new_id()
-    timestamp = now()
+    timestamp = iso_utc(now())
     # Work added by hand is keyed so a person can refer to it: outside the plan in a Loop that
     # executes one, the Loop's own work in a Loop without one. The number follows the highest of
     # the Loop's manual cards, archived ones included (none is ever deleted), so it is never used
@@ -382,10 +383,10 @@ def invalidate_after_reopen(
     card: CardsRow,
     *,
     new_id: Callable[[], str],
-    now: Callable[[], str],
+    now: Clock,
 ) -> None:
     """Reopening a prerequisite invalidates QA evidence prepared against the old baseline."""
-    timestamp = now()
+    timestamp = iso_utc(now())
     repos.qa.supersede_open(loop.id, now=timestamp)
     repos.loops.clear_delivery_approvals(loop.id, now=timestamp)
     log_card(
@@ -405,7 +406,7 @@ def complete_at_acceptance(
     card: CardsRow,
     *,
     new_id: Callable[[], str],
-    now: Callable[[], str],
+    now: Clock,
 ) -> None:
     """A person says, while accepting the implementation, that an open delivery Ticket is done.
     What they say stands: the Ticket is completed whatever the plan's order, an open wait or the
@@ -414,7 +415,7 @@ def complete_at_acceptance(
     the wait it was completed past, which is left as it was. The caller has checked that the actor
     is a signed-in person in their own session (``require_human``) and that the Ticket is one of
     the Loop's open delivery Tickets."""
-    timestamp = now()
+    timestamp = iso_utc(now())
     changes: CardChanges = placement(repos, card, done=True)
     changes.update(completed_at=timestamp, version=card.version + 1, updated_at=timestamp)
     logged: dict[str, object] = {"completed": {"before": False, "after": True}}
@@ -440,7 +441,7 @@ def apply_update(
     *,
     accounts: RegistryUnitOfWork,
     new_id: Callable[[], str],
-    now: Callable[[], str],
+    now: Clock,
 ) -> None:
     """Write the fields ``payload`` changes, log them and refresh the Loop's stage on completion.
 
@@ -475,13 +476,13 @@ def apply_update(
             if "list_id" in changes:
                 logged["list_id"] = {"before": existing.list_id, "after": changes["list_id"]}
         if payload.completed and not already:
-            completed_at = now()
+            completed_at = iso_utc(now())
             changes["completed_at"] = completed_at
             logged["completed"] = {"before": False, "after": True}
             # Work that was sent back and is completed again closes its return.
             resolve_return(repos, card_id, completed_at)
             if existing.required_actor == "human":
-                changes["human_confirmed_at"] = now()
+                changes["human_confirmed_at"] = iso_utc(now())
                 changes["human_confirmed_by_actor_id"] = actor.actor_id
                 logged["human_confirmation"] = {"actor_id": actor.actor_id}
         elif not payload.completed and already:
@@ -506,7 +507,7 @@ def apply_update(
             changes["assignee_actor_id"] = assignee.actor_id
             changes["assignee_type"] = assignee.type
             changes["assignee_name"] = assignee.name
-            changes["assigned_at"] = now()
+            changes["assigned_at"] = iso_utc(now())
             changes["assigned_by_actor_id"] = actor.actor_id
             logged["assignee"] = {
                 "before": existing.assignee_actor_id,
@@ -518,9 +519,9 @@ def apply_update(
         _summary_changes(actor, existing, payload.summary, changes, logged)
     if changes:
         changes["version"] = existing.version + 1
-        changes["updated_at"] = now()
+        changes["updated_at"] = iso_utc(now())
         repos.cards.update(card_id, changes)
     if logged:
         log_card(repos, actor, "card.updated", card_id, logged, new_id=new_id, now=now)
     if "completed" in logged:
-        refresh_stage(repos, loop.id, now=now())
+        refresh_stage(repos, loop.id, now=iso_utc(now()))

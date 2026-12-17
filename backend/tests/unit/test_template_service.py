@@ -18,6 +18,7 @@ from app.db.generated.board import LabelsRow
 from app.schemas.templates import TemplateCreate, TemplateFromBoard, TemplateLabel, TemplateUpdate
 from app.services.boards import BoardService
 from app.services.templates import BoardLookup, TemplateService
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import (
     BOARD_ID,
     BoardState,
@@ -104,7 +105,7 @@ def templates() -> Templates:
     store = FakeRegistryUnitOfWork(registry)
     checks = FakeBoardChecks()
     service = TemplateService(
-        store, FakeBoardUnitOfWork(board), checks, clock=lambda: NOW, new_id=Ids()
+        store, FakeBoardUnitOfWork(board), checks, clock=clock_at(NOW), new_id=Ids()
     )
     return Templates(registry, store, board, checks, service)
 

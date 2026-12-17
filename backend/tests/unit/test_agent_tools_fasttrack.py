@@ -31,6 +31,7 @@ from app.services.loop_qa import LoopQaService
 from app.services.loops import LoopService
 from app.services.poc_decisions import PocDecisionService
 from app.services.ticket_work import TicketWorkService
+from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import (
     BOARD_ID,
     BoardState,
@@ -194,7 +195,7 @@ def make_world(
         checks, store, plans, human_view=links.start_human_view, clock=lambda: NOW, new_id=ids
     )
     history = LoopHistoryService(
-        checks, store, Files(tmp_path), Index(), clock=lambda: STAMP, new_id=ids
+        checks, store, Files(tmp_path), Index(), clock=clock_at(STAMP), new_id=ids
     )
     qa = LoopQaService(
         checks,

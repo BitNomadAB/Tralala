@@ -23,7 +23,7 @@ from collections.abc import Callable, Mapping
 from typing import Protocol, TypedDict
 
 from ..core.context import ActorContext
-from ..core.dates import utcnow
+from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import Conflict, NotFound, ValidationFailure
 from ..core.identifiers import new_uuid
 from ..db.generated.board import ListsRow, LoopsRow
@@ -70,7 +70,7 @@ class ListService:
         boards: BoardChecks,
         store: BoardUnitOfWork,
         *,
-        clock: Callable[[], str] = utcnow,
+        clock: Clock = utc_moment,
         new_id: Callable[[], str] = new_uuid,
     ) -> None:
         self.boards = boards
@@ -117,7 +117,7 @@ class ListService:
         actor.require("cards:write")
         self.boards.ensure_active(board_id)
         list_id = self._new_id()
-        now = self._clock()
+        now = iso_utc(self._clock())
         with self.store.writer(board_id) as repos:
             self._require_writable(self._loop(repos, loop_id))
             position = self._position(repos, loop_id, payload.position)
@@ -185,7 +185,7 @@ class ListService:
     ) -> None:
         """Rename; the review column renamed to Done loses its mark (unless the same request
         asks to keep it, which ``_set_review`` then refuses)."""
-        now = self._clock()
+        now = iso_utc(self._clock())
         repos.lists.rename(existing.id, name, now=now)
         changes: dict[str, object] = {"before": existing.name, "after": name}
         if existing.is_review and is_done_name(name) and keep_mark is None:
@@ -198,7 +198,7 @@ class ListService:
     ) -> None:
         """Move the Loop's review mark to ``row`` (clearing it on the column that had it first,
         so the schema's one marked column per Loop holds), or clear ``row``'s own mark."""
-        now = self._clock()
+        now = iso_utc(self._clock())
         if not mark:
             if row.is_review:
                 repos.lists.set_review(row.id, False, now=now)
@@ -240,7 +240,7 @@ class ListService:
     ) -> ListEntries:
         actor.require("cards:write")
         self.boards.ensure_active(board_id)
-        now = self._clock()
+        now = iso_utc(self._clock())
         with self.store.writer(board_id) as repos:
             self._require_writable(self._loop(repos, loop_id))
             self._list(repos, loop_id, list_id)
@@ -258,7 +258,7 @@ class ListService:
             self._require_writable(self._loop(repos, loop_id))
             existing = self._list(repos, loop_id, list_id)
             if existing.archived_at is None:
-                repos.lists.archive(list_id, now=self._clock())
+                repos.lists.archive(list_id, now=iso_utc(self._clock()))
             self._log(repos, actor, "list.archived", list_id)
             row = self._list(repos, loop_id, list_id)
         return self.serialize(board_id, row)
@@ -268,7 +268,7 @@ class ListService:
     ) -> ListEntry:
         actor.require("cards:write")
         self.boards.ensure_active(board_id)
-        now = self._clock()
+        now = iso_utc(self._clock())
         with self.store.writer(board_id) as repos:
             self._require_writable(self._loop(repos, loop_id))
             existing = self._list(repos, loop_id, list_id)
@@ -355,7 +355,7 @@ class ListService:
                 entity_id=list_id,
                 changes=changes,
                 entry_id=self._new_id(),
-                timestamp=self._clock(),
+                timestamp=iso_utc(self._clock()),
             )
         )
 
