@@ -8,10 +8,10 @@ docstring) at most ``MAX_FUNCTION_LINES``.
 
 ``OVERSIZED`` and ``LONG_FUNCTIONS`` name what was over its limit when the limit came; an entry
 leaves its list once it is under the limit, and none joins. ``EXEMPT`` names the modules that hold
-a catalogue, a document or a rule set as code, one entry after another, ``EXEMPT_FUNCTIONS`` the
-functions that are long by nature (a composition root) and leave it once they are within the limit,
-and a function that builds a worker tool catalogue (``CATALOGUE_BUILDER``) is exempt from the
-function limit by its name.
+a catalogue or a document as code, one entry after another, ``EXEMPT_FUNCTIONS`` the functions
+that are long by nature (a composition root) and leave it once they are within the limit, and a
+function that builds a worker tool catalogue (``CATALOGUE_BUILDER``) is exempt from the function
+limit by its name.
 """
 
 from __future__ import annotations
@@ -36,10 +36,6 @@ EXEMPT: dict[str, str] = {
     "app/services/agent_tools.py": _CATALOGUE,
     "app/services/loop_documents_generated.py": "the stored forms of the generated documents",
     "app/services/loop_generation_prompts.py": "the generation prompts, one text after another",
-    "tools/dbgen/rules.py": (
-        "the build step's schema rules, one after another, each beside its exception list with "
-        "the reasons, which AGENTS.md names in this file"
-    ),
     "tools/dbgen/sqlcheck.py": "the build step's SQL checker, one statement form after another",
 }
 # ``<module>::<qualified name>`` -> why the function is not held to ``MAX_FUNCTION_LINES``.

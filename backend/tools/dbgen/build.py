@@ -16,7 +16,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from app.db import freshness
 
-from . import BuildError, rules, sqlcheck
+from . import BuildError, rules_record, sqlcheck
 
 if TYPE_CHECKING:
     from .schema import Migrated
@@ -37,7 +37,7 @@ _MANIFEST = TypeAdapter(_ManifestData)
 _RECORD = TypeAdapter(dict[str, str])
 
 MIGRATIONS = freshness.BACKEND_ROOT / "migrations"
-RECORD_PATH = freshness.BACKEND_ROOT / rules.REVISIONS_RECORD
+RECORD_PATH = freshness.BACKEND_ROOT / rules_record.REVISIONS_RECORD
 
 
 @dataclass(slots=True)
@@ -95,7 +95,7 @@ def _write(name: str, content: str) -> bool:
 def revision_files() -> dict[str, str]:
     """Every revision file of both chains (its path under ``migrations/``) with its digest."""
     return {
-        path.relative_to(MIGRATIONS).as_posix(): rules.revision_digest(path.read_bytes())
+        path.relative_to(MIGRATIONS).as_posix(): rules_record.revision_digest(path.read_bytes())
         for path in sorted(MIGRATIONS.glob("*/versions/*.py"))
     }
 
@@ -108,8 +108,8 @@ def _recorded() -> dict[str, str]:
         return {}
     except ValidationError as exc:
         raise BuildError(
-            f"{rules.REVISIONS_RECORD} is not a JSON object of paths and digests;"
-            f" run {rules.RECORD_REVISIONS}"
+            f"{rules_record.REVISIONS_RECORD} is not a JSON object of paths and digests;"
+            f" run {rules_record.RECORD_REVISIONS}"
         ) from exc
 
 
@@ -164,7 +164,7 @@ class _Databases:
 
 def _generate(databases: _Databases) -> list[str]:
     """Validate the chains, migrate, apply the schema rules and write the rows; problems or []."""
-    from . import render, rules, schema
+    from . import render, rules_sets, schema
 
     problems = [problem for chain in schema.CHAINS for problem in schema.chain_problems(chain)]
     if problems:
@@ -172,7 +172,7 @@ def _generate(databases: _Databases) -> list[str]:
     migrated = databases.migrated()
     tables = {chain: schema.read_tables(found) for chain, found in migrated.items()}
     history = {chain: found.checks for chain, found in migrated.items()}
-    problems = rules.schema_problems(tables) + rules.revision_problems(history)
+    problems = rules_sets.schema_problems(tables) + rules_sets.revision_problems(history)
     if problems:
         return problems
     freshness.GENERATED_DIR.mkdir(parents=True, exist_ok=True)
@@ -187,9 +187,9 @@ def run(*, check_only: bool, record: bool = False) -> int:
     clock = _Clock()
     if record:
         state = "updated" if record_revisions() else "unchanged"
-        _say(f"revisions recorded in {rules.REVISIONS_RECORD} ({state})")
+        _say(f"revisions recorded in {rules_record.REVISIONS_RECORD} ({state})")
     # Before the cache: a run that migrates nothing still holds every revision to its record.
-    problems = rules.rule_revisions_as_recorded(_recorded(), revision_files())
+    problems = rules_record.rule_revisions_as_recorded(_recorded(), revision_files())
     if problems:
         return _fail(problems)
     manifest = Manifest.read()
@@ -272,8 +272,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--record-revisions",
         action="store_true",
         help=(
-            f"record every revision file as it is in {rules.REVISIONS_RECORD}, then build: for a"
-            " new revision, or one changed before it was released"
+            f"record every revision file as it is in {rules_record.REVISIONS_RECORD}, then build:"
+            " for a new revision, or one changed before it was released"
         ),
     )
     arguments = parser.parse_args(argv)
