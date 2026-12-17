@@ -28,6 +28,14 @@ Read this one before upgrading an installation that a script reads:
   key now needs a key with board administration, which an administrator issues; taking a snapshot
   still needs `boards:write`. A snapshot SQLite could not check reports `unreadable` instead of
   SQLite's error text, which goes to the installation's log.
+- **Emptying a field of an AI agent clears it.** An agent's model, temperature, longest answer or
+  role template emptied in the agent form stayed stored, while the form showed the field empty
+  after **Save**. `PATCH /agents/{id}` now clears each of these four when it is sent as `null`, and
+  leaves a field that is not sent as it is. Clearing the role template is refused when the agent
+  then has no role. The role prompt override and the provider key are never in an answer, so
+  `null` leaves them as they are: a new text replaces the override, and `clear_api_key` removes
+  the key. A script that sends `null` for one of the four fields to mean "unchanged" now clears
+  it; leave the field out instead.
 
 Read this one before upgrading an installation that a coding agent connects to:
 

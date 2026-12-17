@@ -532,6 +532,109 @@ def test_a_role_change_is_checked_against_what_the_agent_keeps(agents: Agents) -
     assert agents.state.agents["helper"].role_prompt_override == "Be brief."
 
 
+def tuned(agents: Agents) -> None:
+    """``helper`` with every field set that null may clear, and an override beside its template."""
+    agents.state.agents["helper"] = agents.state.agents["helper"].__replace__(
+        role_prompt_override="Be brief.", temperature=0.4, max_output_tokens=900
+    )
+
+
+CLEARABLE = ("model", "temperature", "max_output_tokens", "role_template_id")
+
+
+@pytest.mark.parametrize("field", CLEARABLE)
+def test_a_field_sent_as_null_is_cleared(agents: Agents, field: str) -> None:
+    tuned(agents)
+    entry = agents.service.update(ADMIN, "helper", AgentUpdate.model_validate({field: None}))
+    row = agents.state.agents["helper"]
+    assert getattr(row, field) is None
+    assert row.updated_at == NOW
+    assert entry["updated_at"] == NOW
+
+
+def test_a_field_not_sent_keeps_its_value(agents: Agents) -> None:
+    tuned(agents)
+    before = agents.state.agents["helper"]
+    agents.service.update(ADMIN, "helper", AgentUpdate.model_validate({"name": "Renamed"}))
+    assert agents.state.agents["helper"] == before.__replace__(name="Renamed", updated_at=NOW)
+
+
+def test_a_value_sent_for_a_clearable_field_is_stored(agents: Agents) -> None:
+    agents.service.update(
+        ADMIN,
+        "helper",
+        AgentUpdate.model_validate(
+            {
+                "model": "m2",
+                "temperature": 1.5,
+                "max_output_tokens": 64,
+                "role_template_id": None,
+                "role_prompt_override": "Answer in one line.",
+            }
+        ),
+    )
+    row = agents.state.agents["helper"]
+    assert (
+        row.model,
+        row.temperature,
+        row.max_output_tokens,
+        row.role_template_id,
+        row.role_prompt_override,
+    ) == ("m2", 1.5, 64, None, "Answer in one line.")
+
+
+def test_a_rename_from_the_form_keeps_the_override_no_answer_shows(agents: Agents) -> None:
+    """The editor cannot load the override, so it sends null for it with every save."""
+    tuned(agents)
+    before = agents.state.agents["helper"]
+    form_body: dict[str, object] = {
+        "name": "Renamed",
+        "description": before.description,
+        "role_template_id": before.role_template_id,
+        "role_prompt_override": None,
+        "connection_type": before.connection_type,
+        "base_url": before.base_url,
+        "model": before.model,
+        "temperature": before.temperature,
+        "max_output_tokens": before.max_output_tokens,
+        "timeout_seconds": before.timeout_seconds,
+        "enabled": True,
+    }
+    agents.service.update(ADMIN, "helper", AgentUpdate.model_validate(form_body))
+    assert agents.state.agents["helper"] == before.__replace__(name="Renamed", updated_at=NOW)
+    assert agents.state.agents["helper"].role_prompt_override == "Be brief."
+
+
+def test_clearing_the_only_role_is_refused(agents: Agents) -> None:
+    no_template = AgentUpdate.model_validate({"role_template_id": None})
+    with pytest.raises(ValidationFailure):
+        agents.service.update(ADMIN, "helper", no_template)
+    assert agents.state.agents["helper"].role_template_id == "board-role"
+    assert agents.store.commits == 0
+
+
+def test_a_role_change_or_cleared_template_never_rewrites_an_earlier_snapshot(
+    agents: Agents,
+) -> None:
+    told = agents.service.role_snapshot("helper")
+    kept = dict(told)
+    agents.service.update(ADMIN, "helper", AgentUpdate(role_prompt_override="Be brief."))
+    agents.service.update(ADMIN, "helper", AgentUpdate.model_validate({"role_template_id": None}))
+    assert agents.service.effective_role("helper")["system_prompt"] == "Be brief."
+    assert told == kept
+    assert (told["role_source"], told["role_template_id"]) == ("template", "board-role")
+
+
+@pytest.mark.parametrize(
+    "field", ["name", "description", "connection_type", "base_url", "timeout_seconds", "enabled"]
+)
+def test_a_field_that_must_have_a_value_ignores_null(agents: Agents, field: str) -> None:
+    before = agents.state.agents["helper"]
+    agents.service.update(ADMIN, "helper", AgentUpdate.model_validate({field: None}))
+    assert agents.state.agents["helper"] == before
+    assert agents.store.commits == 0
+
+
 def test_a_new_endpoint_passes_the_rule_before_anything_is_written(agents: Agents) -> None:
     with pytest.raises(ValidationFailure):
         agents.service.update(

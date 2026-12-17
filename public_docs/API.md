@@ -814,11 +814,17 @@ field.
 | GET | `/agents/directory` (enabled agents: id, name, role only) | `agents:read` |
 | POST | `/agents` | `agents:write` |
 | GET | `/agents/{id}` | `agents:read` |
-| PATCH | `/agents/{id}` (`clear_api_key: true` removes the stored key) | `agents:write` |
+| PATCH | `/agents/{id}` (a field left out is unchanged; see below) | `agents:write` |
 | POST | `/agents/{id}/duplicate` | `agents:write` |
 | POST | `/agents/{id}/test` (optional unsaved overrides) | `agents:write` |
 | POST | `/agents/test` (test a configuration that is not saved; nothing is written) | `agents:write` |
 | DELETE | `/agents/{id}` | `agents:admin` |
+
+`PATCH /agents/{id}` changes the fields it sends; a field left out is unchanged. `null` clears
+`model`, `temperature`, `max_output_tokens` and `role_template_id`, and is ignored for every other
+field. The role prompt override and the provider key are write-only, never in an answer: a new
+`role_prompt_override` replaces the stored one and `null` leaves it, a new `api_key` replaces the
+stored key and `clear_api_key: true` removes it.
 
 An agent needs either `role_template_id` or `role_prompt_override`. `connection_type` is
 `openai_compatible` or `a2a`. Base URLs are validated: `http`/`https` only, no embedded

@@ -285,22 +285,26 @@ class AgentService:
     def update(self, actor: ActorContext, agent_id: str, payload: AgentUpdate) -> AgentEntry:
         actor.require("agents:write")
         current = self.get_row(agent_id)
+        # A field the answer shows and whose column takes null changes when it was sent, so null
+        # clears it. A field that must have a value, and the role prompt override, which no answer
+        # carries, change only when they were sent with one.
+        sent = payload.model_fields_set
         changes: AgentChanges = {}
         if payload.name is not None:
             changes["name"] = payload.name
         if payload.description is not None:
             changes["description"] = payload.description
-        if payload.role_template_id is not None:
+        if "role_template_id" in sent:
             changes["role_template_id"] = payload.role_template_id
         if payload.role_prompt_override is not None:
             changes["role_prompt_override"] = payload.role_prompt_override
         if payload.connection_type is not None:
             changes["connection_type"] = payload.connection_type
-        if payload.model is not None:
+        if "model" in sent:
             changes["model"] = payload.model
-        if payload.temperature is not None:
+        if "temperature" in sent:
             changes["temperature"] = payload.temperature
-        if payload.max_output_tokens is not None:
+        if "max_output_tokens" in sent:
             changes["max_output_tokens"] = payload.max_output_tokens
         if payload.timeout_seconds is not None:
             changes["timeout_seconds"] = payload.timeout_seconds
