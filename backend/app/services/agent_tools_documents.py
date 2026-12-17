@@ -7,7 +7,7 @@ documents themselves are read with ``read_document``: as numbered lines a page a
 the technical analysis and RoadMap, as an outline whose items (a finding, a Phase, a Ticket) are
 read one at a time. Both take a Loop by its id or by its key. No answer carries a document twice.
 ``read_loop``'s ``decision_link`` is the address of the Loop's next decision when a person takes
-it, the one ``loop_summaries`` gives (``agent_tools_loops.loop_decision_link``), else null. It
+it, the one ``loop_summaries`` gives (``agent_tools_loop_next.loop_decision_link``), else null. It
 also answers the Loop's stop list (``stops``: the only things that stop work, and whether a person
 has written the list or it is still the default), its work instruction (``work_instruction``: how
 far work goes in the repository, ``loop_work_instruction``) and the counts of its POC decisions
@@ -35,7 +35,8 @@ from ..core.errors import NotFound, ValidationFailure
 from ..schemas.loops import DOCUMENT_KINDS
 from .agent_tools_args import ToolArguments, ToolResult, required_text, text_or_none, whole_number
 from .agent_tools_listing import loop_id_of
-from .agent_tools_loops import loop_decision_link, poc_summary
+from .agent_tools_loop_next import loop_decision_link
+from .agent_tools_loops import poc_summary
 from .agent_tools_read import INFORMATION_RULE
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
 from .loop_overview import DocumentSummary, LoopOverview

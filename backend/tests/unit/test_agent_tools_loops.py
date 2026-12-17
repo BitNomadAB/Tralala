@@ -22,12 +22,8 @@ from app.db.generated.board import CardsRow, LoopDocumentsRow, LoopsRow
 from app.repositories.poc_decisions import PocDecisionMark
 from app.schemas.poc_decisions import PocDecisionAnswerCreate, PocDecisionCreate
 from app.services.agent_tools import ToolResult, loop_summaries, tool_catalog
-from app.services.agent_tools_loops import (
-    ALL_DONE,
-    ALL_DONE_WITHOUT_PLAN,
-    review_waiting,
-    ticket_counts,
-)
+from app.services.agent_tools_loop_next import ALL_DONE, ALL_DONE_WITHOUT_PLAN, ticket_counts
+from app.services.agent_tools_loops import review_waiting
 from app.services.agent_tools_reports import REPORT_FIRST
 from app.services.cards import CardService
 from app.services.lists import ListService

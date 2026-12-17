@@ -80,7 +80,7 @@ from .agent_tools_decide import (
     revision_ids,
 )
 from .agent_tools_decision_links import tool_decision_link
-from .agent_tools_loops import next_decision, next_step, ticket_counts
+from .agent_tools_loop_next import next_decision, next_step, ticket_counts
 from .agent_tools_schema import (
     NO_INPUT,
     AgentTool,

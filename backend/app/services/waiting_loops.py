@@ -25,7 +25,8 @@ from ..db.generated.registry import BoardsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.poc_decisions import PocDecisionMark
 from ..repositories.registry import RegistryUnitOfWork
-from .agent_tools_loops import LoopSummaryRow, PersonAction, loop_row, review_calls
+from .agent_tools_loop_next import PersonAction, review_calls
+from .agent_tools_loops import LoopSummaryRow, loop_row
 from .boards_settings import board_workflow_mode
 from .lists import ListEntry, ListService
 from .loop_plans import loop_phase_views, plan_readiness
