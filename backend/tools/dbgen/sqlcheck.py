@@ -2,8 +2,8 @@
 
 **Finding.** A statement is any text expression in ``app/`` (a string, an f-string or a ``+`` of
 them) that starts with a statement keyword followed by more text. Reading the text rather than the
-call that receives it also finds what reaches ``text()`` through ``rows()``, ``Registry.read()`` or
-a local variable. Docstrings and the generated rows are not statements.
+call that receives it also finds what reaches ``text()`` through a helper or a local variable.
+Docstrings and the generated rows are not statements.
 
 **Expanding.** The variable parts of an f-string follow the GCS-T11 rule (``app/core/sql.py``):
 they come from a module-level tuple of literals. Each part is expanded to every text it can take,

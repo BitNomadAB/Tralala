@@ -32,6 +32,7 @@ _BOARD = text(f"{_SELECT_BOARDS} WHERE id = :id")
 _GLOBAL_BOARD = text(f"{_SELECT_BOARDS} WHERE is_global = 1")
 _ALL_BOARDS = text(_SELECT_BOARDS)
 _WITH_STATUS = text(f"{_SELECT_BOARDS} WHERE status = :status")
+_IDS_IN_CREATION_ORDER = text("SELECT id FROM boards ORDER BY created_at, id")
 _ADD_BOARD = text(
     "INSERT INTO boards"
     " (id, name, description, status, created_at, updated_at, archived_at, schema_version,"
@@ -118,6 +119,10 @@ class SqlBoardRowRepository:
     def with_status(self, status: str) -> list[BoardsRow]:
         result = self._connection.execute(_WITH_STATUS, {"status": status}).mappings()
         return [BoardsRow.from_mapping(row) for row in result]
+
+    def ids_in_creation_order(self) -> list[str]:
+        result = self._connection.execute(_IDS_IN_CREATION_ORDER).scalars()
+        return [str(board_id) for board_id in result]
 
     def add(self, row: BoardsRow) -> None:
         self._connection.execute(

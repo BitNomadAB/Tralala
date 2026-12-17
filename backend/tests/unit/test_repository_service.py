@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 import pytest
@@ -28,6 +30,7 @@ from app.services.repository_problems import problem_text
 from tests.unit.fakes.mirror import FakeGit, FakeMirrorFiles, FakeRemote
 from tests.unit.fakes.registry import (
     CREATED,
+    FakeRegistryRepositories,
     FakeRegistryUnitOfWork,
     RegistryState,
     board_row,
@@ -285,6 +288,49 @@ def test_a_new_url_is_parsed_and_must_not_be_another_repositorys(repos: Reposito
         repos.service.update(ADMIN, "lib", RepositoryUpdate(url="https://github.com/acme"))
     repos.service.update(ADMIN, "app", RepositoryUpdate(url=" https://github.com/acme/app "))
     assert repos.state.code_repositories["app"].url == "https://github.com/acme/app"
+
+
+class RacingStore(FakeRegistryUnitOfWork):
+    """Another administrator adds ``url`` after the service looked and before it writes."""
+
+    def __init__(self, state: RegistryState, url: str) -> None:
+        super().__init__(state)
+        self.url: str | None = url
+
+    @contextmanager
+    def writer(self) -> Generator[FakeRegistryRepositories]:
+        url, self.url = self.url, None
+        if url is not None:
+            with super().writer() as repos:
+                repos.code_repositories.add(repository_row("racer", name="Racer", url=url))
+        with super().writer() as repos:
+            yield repos
+
+
+def racing(settings: Settings, url: str) -> Repositories:
+    made = make_repositories(settings)
+    store = RacingStore(made.state, url)
+    service = RepositoryService(
+        settings, store, clock=lambda: NOW, new_id=Ids(), github_get=made.github
+    )
+    return Repositories(made.state, store, made.github, service, settings)
+
+
+def test_a_url_added_meanwhile_refuses_the_new_repository(settings: Settings) -> None:
+    raced = racing(settings, "https://github.com/acme/new")
+    with pytest.raises(Conflict) as caught:
+        raced.service.create(ADMIN, RepositoryCreate(url="https://github.com/acme/new"))
+    assert caught.value.code == "repository_duplicate"
+    assert [row.id for row in raced.state.code_repositories.values()].count("new-1") == 0
+    assert "racer" in raced.state.code_repositories
+
+
+def test_a_url_added_meanwhile_refuses_the_edit(settings: Settings) -> None:
+    raced = racing(settings, "https://github.com/acme/new")
+    with pytest.raises(Conflict) as caught:
+        raced.service.update(ADMIN, "lib", RepositoryUpdate(url="https://github.com/acme/new"))
+    assert caught.value.code == "repository_duplicate"
+    assert raced.state.code_repositories["lib"].url != "https://github.com/acme/new"
 
 
 def test_a_deleted_repository_leaves_every_board_that_linked_it(repos: Repositories) -> None:

@@ -79,6 +79,10 @@ class BoardRowRepository(Protocol):
         """Every board in that status, the global one included, in the table's own order."""
         ...
 
+    def ids_in_creation_order(self) -> list[str]:
+        """The id of every board, the global one included, oldest first and by id on a tie."""
+        ...
+
     def add(self, row: BoardsRow) -> None: ...
 
     def update(self, board_id: str, changes: BoardChanges, *, now: str) -> None:

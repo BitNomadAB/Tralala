@@ -93,6 +93,18 @@ def check_expected_sources(
             )
 
 
+def _named_info(repos: BoardRepositories, loop_id: str, named: str | None) -> str:
+    """The Info revision a candidate names while none is current: one of this Loop's own, or the
+    candidate is refused as having no Info, so no analysis records a source the Loop never held."""
+    if named and repos.documents.holds(loop_id, "info", named):
+        return named
+    raise Conflict(
+        "Analysis needs a current Info revision from a human",
+        code="document_stale",
+        details={"missing": "info", **({"source_info_revision_id": named} if named else {})},
+    )
+
+
 def store_analysis_candidate(
     repos: BoardRepositories,
     loop: LoopsRow,
@@ -105,13 +117,7 @@ def store_analysis_candidate(
 ) -> None:
     validate_analysis(payload)
     info = repos.documents.current(loop.id, "info")
-    if info is None and not submission.source_info_revision_id:
-        raise Conflict(
-            "Analysis needs a current Info revision from a human",
-            code="document_stale",
-            details={"missing": "info"},
-        )
-    info_id = info.id if info else submission.source_info_revision_id
+    info_id = info.id if info else _named_info(repos, loop.id, submission.source_info_revision_id)
     technical = write_revision(
         repos,
         clock=clock,

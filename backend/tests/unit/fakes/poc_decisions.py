@@ -3,6 +3,7 @@ and checks of ``poc_decisions`` (revisions 0023 and 0034) enforced as the databa
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import TYPE_CHECKING
 
 from app.db.generated.board import PocDecisionsRow
@@ -63,8 +64,9 @@ class FakePocDecisionRepository:
         rows = (row for row in self._state.poc_decisions if row.loop_id == loop_id)
         return sorted(rows, key=lambda row: row.sequence)
 
-    def marks(self) -> list[PocDecisionMark]:
-        rows = sorted(self._state.poc_decisions, key=lambda row: (row.loop_id, row.sequence))
+    def marks(self, loop_ids: Collection[str]) -> list[PocDecisionMark]:
+        shown = [row for row in self._state.poc_decisions if row.loop_id in loop_ids]
+        rows = sorted(shown, key=lambda row: (row.loop_id, row.sequence))
         return [
             PocDecisionMark(
                 loop_id=row.loop_id,

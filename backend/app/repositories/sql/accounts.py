@@ -11,6 +11,7 @@ from collections.abc import Collection
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Connection, RowMapping
+from sqlalchemy.exc import IntegrityError
 
 from ...core import sql
 from ...db import values
@@ -29,6 +30,7 @@ from ...db.generated.registry import (
     UserInvitesRow,
 )
 from ..accounts import ActorSession, Invitation, IssuedToken, OwnerTokens, User
+from ..errors import ConstraintViolationError
 
 _ACTOR = "actor__"
 _SIGN_IN = "credentials__"
@@ -67,8 +69,11 @@ _USER = (
     " FROM actors a JOIN user_credentials c ON c.actor_id = a.id"
 )
 _USER_BY_ID = text(f"{_USER} WHERE a.id = :id AND a.type = 'user'")
+# One row since ``ux_actors_enabled_user_name``. The order only says which of two a database
+# from before that index answers until it is upgraded.
 _ENABLED_USER_BY_NAME = text(
     f"{_USER} WHERE a.name = :name AND a.type = 'user' AND a.disabled_at IS NULL"
+    " ORDER BY a.created_at, a.id"
 )
 _ALL_USERS = text(f"{_USER} WHERE a.type = 'user' ORDER BY a.created_at, a.name")
 _SIGN_IN_RECORD = text(
@@ -228,22 +233,26 @@ class SqlActorRepository:
         return [ActorsRow.from_mapping(row) for row in result]
 
     def add(self, row: ActorsRow) -> None:
-        self._connection.execute(
-            _ADD_ACTOR,
-            {
-                "id": row.id,
-                "type": row.type,
-                "name": row.name,
-                "created_at": row.created_at,
-                "disabled_at": row.disabled_at,
-            },
-        )
+        parameters = {
+            "id": row.id,
+            "type": row.type,
+            "name": row.name,
+            "created_at": row.created_at,
+            "disabled_at": row.disabled_at,
+        }
+        try:
+            self._connection.execute(_ADD_ACTOR, parameters)
+        except IntegrityError as exc:
+            raise ConstraintViolationError(str(exc.orig)) from exc
 
     def disable(self, actor_id: str, *, now: str) -> None:
         self._connection.execute(_DISABLE_ACTOR, {"id": actor_id, "now": now})
 
     def enable(self, actor_id: str) -> None:
-        self._connection.execute(_ENABLE_ACTOR, {"id": actor_id})
+        try:
+            self._connection.execute(_ENABLE_ACTOR, {"id": actor_id})
+        except IntegrityError as exc:
+            raise ConstraintViolationError(str(exc.orig)) from exc
 
 
 class SqlUserRepository:

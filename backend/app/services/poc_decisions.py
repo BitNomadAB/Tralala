@@ -32,7 +32,7 @@ in a unit test on the fakes.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TypedDict
 from uuid import uuid4
@@ -314,12 +314,17 @@ class PocDecisionService:
             "counts": poc_counts((mark_of(row) for row in rows), progress),
         }
 
-    def board_marks(self, actor: ActorContext, board_id: str) -> dict[str, list[PocDecisionMark]]:
-        """Every record on the board by Loop id, in one read, for the Loop summaries."""
+    def board_marks(
+        self, actor: ActorContext, board_id: str, loop_ids: Collection[str]
+    ) -> dict[str, list[PocDecisionMark]]:
+        """The records of the Loops a summary shows, by Loop id, in one read: a summary of the
+        open Loops never reads those of a completed or archived one."""
         actor.require("loops:read")
         self.boards.require_row(board_id)
+        if not loop_ids:
+            return {}
         with self.store.reader(board_id) as repos:
-            marks = repos.poc_decisions.marks()
+            marks = repos.poc_decisions.marks(loop_ids)
         grouped: dict[str, list[PocDecisionMark]] = {}
         for mark in marks:
             grouped.setdefault(mark.loop_id, []).append(mark)

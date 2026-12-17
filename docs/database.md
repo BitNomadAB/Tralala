@@ -19,7 +19,7 @@ then sees what the first committed, instead of failing with `database is locked`
 | --- | --- |
 | `boards` | Global board metadata: id, name, description, status (`active`, `archived`, `maintenance`, `error`, `migration_failed`), timestamps, `archived_at`, `schema_version`, `schema_revision`, `is_global` (0/1: the installation's board for global threads, which is not a project board; the partial unique index `ux_boards_global` holds at most one at 1) |
 | `board_stats` | Last measured Loop, list and Ticket counters per board, with `measured_at`. A cache of numbers that live in the board database, not their source of truth: a row is dropped whenever the board is written to and re-measured after `TRALALA_BOARD_COUNTS_CACHE_SECONDS` |
-| `actors` | Human, agent and service identities (`type`, `name`, `created_at`, `disabled_at`) |
+| `actors` | Human, agent and service identities (`type`, `name`, `created_at`, `disabled_at`). Unique index `ux_actors_enabled_user_name` on `name` where `type = 'user'` and `disabled_at IS NULL`: one enabled person per user name, compared case-sensitively as sign-in compares it. Revision `0027_unique_enabled_user_names` disabled every enabled account that shared a name with another but one (an administrator before a member, then the oldest), with its sessions and the keys it issued revoked; nothing was deleted |
 | `board_work` (STRICT) | Which key has worked with which board: `actor_id` → actors (CASCADE), `board_id` → boards (CASCADE), `worked_at` (PK `actor_id`, `board_id`; index `board_id, worked_at`). Written by a tool call that names a board, at most once a minute per pair and never for the global board; a key counts as working with the board for `TRALALA_BOARD_WORK_WINDOW_DAYS` (14) after its last call |
 | `log_entries` (STRICT) | The installation's own log, one row per line the backend logs: `id` (INTEGER PRIMARY KEY), `ts`, `level`, `outcome` (CHECK `error`, `refused`, `ok`), `source` (CHECK `server`, `web`; default `server`), `event`, `logger`, `request_id`, `method`, `path`, `status`, `duration_ms`, `actor_id`, `tool`, `error_code`, `error_message`, `error_type`, `trace_json`, `extra_json` (indexes `ts`; `outcome, ts`; `status, ts`; `request_id`). `request_id` and `actor_id` have no foreign key: a request is no row, and a log row outlives the account it names or names a system actor. `source` `web` is an error a page caught (`services/web_errors.py`). `trace_json` is a list of frames, each exactly `file`, `line` and `function`, at most 30, never an error's message; `extra_json` is the line's other fields, bounded. `services/log_rows.py` builds a row from a line and withholds IP addresses, headers, bodies, cookies and user names; `services/log_store.py` writes the rows in batches on its own thread, and a successful health check is not stored. Nothing in it leaves the installation |
 | `log_settings` (STRICT) | At most one row (`id` 1, CHECK): `keep_days` (CHECK at least 1), `updated_at`, `updated_by` → actors (SET NULL, index `updated_by`), the number of days a person set for the log; without the row `TRALALA_LOG_KEEP_DAYS` (90) applies. Rows older than the number of days, then the oldest rows over `TRALALA_LOG_MAX_ROWS` (1 000 000), are removed at start and every hour, at most 2 000 rows per transaction; `TRALALA_LOG_MAX_ROWS=0` switches the ceiling off |
@@ -31,7 +31,7 @@ then sees what the first committed, instead of failing with `database is locked`
 | `board_templates` | Reusable board templates: id, name (unique, case-insensitive), description, `lists_json`, `labels_json`, timestamps |
 | `work_instructions` (STRICT) | A person's saved work instructions (revision `0024_work_instructions`): `id`, `actor_id` → actors (CASCADE: the list is the person's own and goes with the account), `name` (TEXT COLLATE NOCASE), `text`, `created_at`, `updated_at`; UNIQUE `actor_id, name`, which also serves the foreign key, so a name is a person's once, case-insensitive. At most 20 per person, a name of 1 to 60 characters on one line and a text of 1 to 1 000, held by `services/work_instructions.py`. A Loop copies the text into its own `loops.work_instruction_json` and never refers to a row here |
 | `role_templates` | Central AI role definitions: name (unique), description, `system_prompt`, `default_system_prompt` (factory copy), `built_in`, `builtin_key` (unique), timestamps, `scope` (`board` by default, `organisation` for the profiles that answer the global threads) |
-| `repositories` | The code repositories boards are about: `id`, `name`, `provider` (CHECK `github`, `git_https`), `url`, `branch`, the sealed read-only token (`token_ciphertext`, `token_hint`), `enabled`, the last check (`last_checked_at`, `last_check_status`, `last_check_detail`), timestamps and, for a mirror, `default_branch`, `last_sha`, `fetched_at`, `mirror_bytes`, `mirror_error` |
+| `repositories` | The code repositories boards are about: `id`, `name`, `provider` (CHECK `github`, `git_https`), `url` (unique index `ux_repositories_url`, compared exactly; one repository per URL, and an add or edit that another request beat answers `409 repository_duplicate`), `branch`, the sealed read-only token (`token_ciphertext`, `token_hint`), `enabled`, the last check (`last_checked_at`, `last_check_status`, `last_check_detail`), timestamps and, for a mirror, `default_branch`, `last_sha`, `fetched_at`, `mirror_bytes`, `mirror_error` |
 | `board_repositories` | Which repositories a board is about: `board_id` → boards (CASCADE), `repository_id` → repositories (CASCADE), `created_at`, `focus_paths` and `exclude_paths` (JSON lists of globs, `[]` by default) (PK `board_id`, `repository_id`; index `repository_id`) |
 | `board_agents` | Which agents work on a board: `board_id` → boards (CASCADE), `agent_id` → agents (CASCADE), `created_at` (PK `board_id`, `agent_id`; index `agent_id`). On the global board only agents whose role has the scope `organisation` |
 | `agents` | AI agent identities: name (unique), role reference, optional prompt override, connection type/URL/model, encrypted API key + hint, sampling limits, enabled flag, last test result, `supports_json_schema` (0/1, written by every connection test: the model answered a call that asked for a JSON schema as the answer's format, so generations send one) and `supports_tools` (0/1, written by every connection test: the model answered a call offering one dummy tool with a call to it, so a run may give it tools) |
@@ -60,6 +60,13 @@ named CHECK, every existing board 0) and the partial unique index `ux_boards_glo
 itself refuses a second global board; the application creates the board at start when it is
 missing. `0022_board_work` adds `board_work`, `0023_private_log` adds `log_entries` and
 `log_settings`, and `0024_work_instructions` adds `work_instructions`.
+
+Registry revision `0028_unique_repository_urls` adds `ux_repositories_url`. Of the repositories an
+installation already held under one URL, one stays as it was (an enabled one before a disabled one,
+then the oldest); each other one is disabled and its URL gets `#duplicate-<id>` appended, so it
+stays in the list with its name, token and links until an administrator deletes it, and a board
+that linked only such a duplicate is linked to the one that stays, with the same paths. The
+warning `duplicate_repository_urls_set_aside` names the ids; nothing is deleted.
 
 `board_stats` and `board_work` rows cascade from `boards`, so deleting a board removes its counters
 and who worked with it.
@@ -200,15 +207,55 @@ the message, the payload takes its current `content`, `human_content` and `edite
 rows are not changed: a deleted message keeps its row, text included. From then on
 `services/discussion_editing.py` does the same in the transaction of each edit and delete.
 
+Revision `0036_document_source_and_qa_run_keys` gives the last two same-database references their
+keys: `loop_documents.source_info_revision_id` → `loop_documents` (SET NULL, index
+`ix_loop_documents_source_info`) and `loop_qa_cycles.generation_run_id` → `loop_generation_runs`
+(SET NULL, index `ix_loop_qa_cycles_run`); both are provenance, as a revision's other sources and
+its run are. An analysis handed in while no Info is current may name only an Info revision of its
+own Loop (`409 document_stale` otherwise), and QA instructions handed in without a run store NULL.
+The revision first sets to NULL a source Info revision that is no Info revision of the document's
+own Loop and a run id that is `''` or names a run that is gone. Rebuilding `loop_documents` also
+adds `ck_loop_documents_is_current` and `ck_loop_documents_is_approved` (`IN (0, 1)`), which the
+partial unique indexes of one current and one approved revision per kind rely on, and
+`ck_loop_documents_author_type` (`user`, `agent`, `service`, `system`: the type of the actor a
+request ran as); rebuilding `loop_qa_cycles` adds `ck_loop_qa_cycles_instruction_revision`
+(`>= 0`). A row with another value stops the upgrade with its id.
+
+Revision `0037_card_value_checks` rebuilds `cards` with `ck_cards_kind` (`manual`, `ticket`, `qa`),
+`ck_cards_required_actor` (`any`, `human`) and `ck_cards_execution_mode` (`normal`,
+`pre_phase_gate`), the sets `app/schemas` names and the plan items already hold: a Ticket is a
+person's own work only while it says exactly `human`, and the progress counts take a Ticket by its
+kind. The rebuild also gives the two older columns it reaches their CHECKs: `ck_cards_assignee_type`
+(`user`, `agent`, `service`, or NULL) and `ck_cards_version` (`>= 1`). A Ticket with another value
+stops the upgrade with its id. Alembic leaves an unnamed reflected CHECK out of a rebuild, which
+the column CHECKs that `0017_ticket_work` appended with `ADD COLUMN` are, so the rebuild passes them
+again through `batch_alter_table(table_args=...)` with the same expressions, named
+`ck_cards_workplace`, `ck_cards_waiting_for` and `ck_cards_waiting_reason`.
+
+Revision `0039_sealed_loop_history` makes a completed Loop's snapshot immutable in the database
+too: the triggers `loop_history_never_updated` and `loop_history_never_deleted` refuse every
+UPDATE and DELETE of a `loop_history` row (`RAISE(ABORT, 'loop_history_sealed: ...')`).
+Finalization writes the row with its final envelope and hash in one INSERT and its evidence rows
+after it, and nothing else changes or deletes a history row; a board is removed, and a backup
+restored, as a whole file.
+
 ### Schema migrations (Alembic)
 
 Two independent Alembic chains live under `backend/migrations`:
 
 | Chain | Database | Version table | Head (current) |
 | --- | --- | --- | --- |
-| `registry` | `data/registry.sqlite` | `alembic_version` | `0026_credential_changes` |
-| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0035_discussion_message_edits` |
+| `registry` | `data/registry.sqlite` | `alembic_version` | `0028_unique_repository_urls` |
+| `board` | every `data/boards/{uuid}/board.sqlite` | `alembic_version` | `0039_sealed_loop_history` |
 
+- A released revision never changes: a database already at it would never run its new text.
+  `backend/tools/dbgen/revisions.json` records a SHA-256 of every revision file (line endings
+  aside), and every `python -m tools.dbgen` run, `--check` included, stops on a revision that
+  differs from the record, one the record lacks and one it names that is gone. Recording is a
+  deliberate step: `python -m tools.dbgen --record-revisions` (from `backend/`) writes the record
+  from the files as they are, for a new revision and for one changed before its branch was merged,
+  and the record's diff shows the reviewer which revision changed. A revision that another branch
+  re-parents at a merge is recorded again after the merge.
 - The baseline revisions (`0001_registry_initial`, `0001_board_initial`) reproduce the schema that
   shipped before Alembic. A database that predates version tracking (no `alembic_version`) is
   detected by its tables and **stamped** at the baseline, then upgraded.
@@ -262,7 +309,7 @@ Runtime control: `app/storage/schema/runner.py` (programmatic Alembic), orchestr
   with its reason: `CROSS_DATABASE` (board columns that name an actor, agent, role template or
   board in the registry, which no constraint can reach), `NOT_REFERENCES` (polymorphic ids and
   correlation ids) or `UNENFORCED` (same-database references still without a key, each with the
-  change in the application it waits for). Every foreign key starts an index and declares `ON DELETE`: RESTRICT by default;
+  change in the application it waits for; empty since board revision `0036`). Every foreign key starts an index and declares `ON DELETE`: RESTRICT by default;
   CASCADE or SET NULL only with a comment in the revision. Between two rows a Loop deletes
   together, RESTRICT would make deleting the Loop depend on the order SQLite visits the tables, so
   those keys CASCADE (the row is part of what it names) or SET NULL (an optional link).
@@ -280,6 +327,24 @@ Runtime control: `app/storage/schema/runner.py` (programmatic Alembic), orchestr
 - Before a key is added, a reference whose row is gone is settled by meaning: an optional one
   becomes NULL, a NOT NULL one that the application cannot orphan stops the upgrade and names the
   rows. Nothing a person wrote is deleted.
+- A column carries a CHECK that names it when the code reads it as a closed set of values
+  (`CLOSED_VALUE_COLUMNS` in `tools/dbgen/rules.py`, each with the reason), when it is named like
+  one (`status`, `role`, `scope`, `*_type`) or when it is an INTEGER with default 0 or 1: a flag
+  takes `CHECK (<column> IN (0, 1))`, a count a bound such as `CHECK (<column> >= 0)`.
+  `python -m tools.dbgen` stops on a column that no CHECK names (it reads every CHECK, table and
+  column constraints alike, from the table's `CREATE TABLE` text) unless `UNCHECKED` lists it with
+  its reason: the older columns, which get their CHECK when their table is next rebuilt for another
+  reason and then leave the list, and the few whose value is open (a MIME type, an HTTP status).
+  The list only shrinks, and an entry that has a CHECK now stops the build too.
+- A revision never loses a CHECK by accident. Alembic leaves an unnamed reflected CHECK out of a
+  `batch_alter_table` rebuild (with a `UserWarning`, and without one once `table_args` holds any
+  CHECK), so `python -m tools.dbgen` reads the CHECKs of every table after each revision and stops
+  when a revision leaves a table it keeps with fewer CHECKs, or a column it keeps without the CHECK
+  it had, unless `CHECKS_DROPPED_BY_DESIGN` in `tools/dbgen/rules.py` names the revision with its
+  reason. A rebuild restates an unnamed CHECK, named, in `table_args`; a column or table the
+  revision drops takes its CHECKs with it. The same comparison holds the triggers a revision
+  created (those of `loop_history` since `0039`): a rebuild drops them with the old table, so the
+  revision creates them again, unless `TRIGGERS_DROPPED_BY_DESIGN` names it.
 - A key whose column is filled in later in the same transaction is `DEFERRABLE INITIALLY DEFERRED`,
   so SQLite checks it at the COMMIT: a plan revision is stored with `''` for its two roadmap
   revisions and linked to them before its transaction ends (`loop_plans.roadmap_ai_revision_id`,
@@ -336,7 +401,11 @@ Runtime control: `app/storage/schema/runner.py` (programmatic Alembic), orchestr
 CREATE VIRTUAL TABLE cards_fts USING fts5(title, description, content='cards', content_rowid='rowid');
 ```
 
-Insert/update/delete triggers keep the index in sync. `ensure_fts` runs after every board
+Insert/update/delete triggers keep the index in sync; the update trigger of `cards` fires only
+when `title` or `description` changes (`AFTER UPDATE OF title, description`), so a move, an
+assignment or a version bump leaves the index alone. Revision `0038_card_search_trigger_on_text`
+dropped the older trigger, which fired on every update, so `ensure_fts` creates the new one on an
+existing board. `ensure_fts` runs after every board
 migration: it creates what is missing and rebuilds an index that is new or whose triggers were
 missing (a revision that rebuilds `cards` or `loop_history` drops their triggers and renumbers the
 rows the index points at). If the runtime lacks FTS5 the migration layer skips the index and search

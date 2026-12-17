@@ -16,7 +16,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from app.db import freshness
 
-from . import BuildError, sqlcheck
+from . import BuildError, rules, sqlcheck
 
 if TYPE_CHECKING:
     from .schema import Migrated
@@ -34,6 +34,10 @@ class _ManifestData(TypedDict):
 
 
 _MANIFEST = TypeAdapter(_ManifestData)
+_RECORD = TypeAdapter(dict[str, str])
+
+MIGRATIONS = freshness.BACKEND_ROOT / "migrations"
+RECORD_PATH = freshness.BACKEND_ROOT / rules.REVISIONS_RECORD
 
 
 @dataclass(slots=True)
@@ -88,6 +92,36 @@ def _write(name: str, content: str) -> bool:
     return True
 
 
+def revision_files() -> dict[str, str]:
+    """Every revision file of both chains (its path under ``migrations/``) with its digest."""
+    return {
+        path.relative_to(MIGRATIONS).as_posix(): rules.revision_digest(path.read_bytes())
+        for path in sorted(MIGRATIONS.glob("*/versions/*.py"))
+    }
+
+
+def _recorded() -> dict[str, str]:
+    """The record of the revisions, or nothing when there is none: every file is then new."""
+    try:
+        return _RECORD.validate_json(RECORD_PATH.read_bytes())
+    except FileNotFoundError:
+        return {}
+    except ValidationError as exc:
+        raise BuildError(
+            f"{rules.REVISIONS_RECORD} is not a JSON object of paths and digests;"
+            f" run {rules.RECORD_REVISIONS}"
+        ) from exc
+
+
+def record_revisions() -> bool:
+    """Write the record from the files as they are, one revision a line; True when it changed."""
+    data = (json.dumps(revision_files(), indent=2, sort_keys=True) + "\n").encode("utf-8")
+    if RECORD_PATH.is_file() and RECORD_PATH.read_bytes() == data:
+        return False
+    RECORD_PATH.write_bytes(data)
+    return True
+
+
 class _Clock:
     def __init__(self) -> None:
         self.started = time.perf_counter()
@@ -135,8 +169,10 @@ def _generate(databases: _Databases) -> list[str]:
     problems = [problem for chain in schema.CHAINS for problem in schema.chain_problems(chain)]
     if problems:
         return problems
-    tables = {chain: schema.read_tables(found) for chain, found in databases.migrated().items()}
-    problems = rules.schema_problems(tables)
+    migrated = databases.migrated()
+    tables = {chain: schema.read_tables(found) for chain, found in migrated.items()}
+    history = {chain: found.checks for chain, found in migrated.items()}
+    problems = rules.schema_problems(tables) + rules.revision_problems(history)
     if problems:
         return problems
     freshness.GENERATED_DIR.mkdir(parents=True, exist_ok=True)
@@ -147,8 +183,15 @@ def _generate(databases: _Databases) -> list[str]:
     return []
 
 
-def run(*, check_only: bool) -> int:
+def run(*, check_only: bool, record: bool = False) -> int:
     clock = _Clock()
+    if record:
+        state = "updated" if record_revisions() else "unchanged"
+        _say(f"revisions recorded in {rules.REVISIONS_RECORD} ({state})")
+    # Before the cache: a run that migrates nothing still holds every revision to its record.
+    problems = rules.rule_revisions_as_recorded(_recorded(), revision_files())
+    if problems:
+        return _fail(problems)
     manifest = Manifest.read()
     schema_hash = freshness.schema_hash()
     sqlite_version = sqlite3.sqlite_version
@@ -225,8 +268,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--check", action="store_true", help="verify only; exit 1 when anything is stale"
     )
+    parser.add_argument(
+        "--record-revisions",
+        action="store_true",
+        help=(
+            f"record every revision file as it is in {rules.REVISIONS_RECORD}, then build: for a"
+            " new revision, or one changed before it was released"
+        ),
+    )
     arguments = parser.parse_args(argv)
+    if arguments.check and arguments.record_revisions:
+        parser.error("--check only compares; it never records")
     try:
-        return run(check_only=bool(arguments.check))
+        return run(check_only=bool(arguments.check), record=bool(arguments.record_revisions))
     except BuildError as exc:
         return _fail([f"dbgen: {exc}"])

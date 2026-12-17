@@ -248,13 +248,6 @@ class FakeLoopHistoryRepository:
             )
         )
 
-    def seal(self, history_id: str, *, envelope_json: str, content_hash: str) -> None:
-        row = self._state.history.get(history_id)
-        if row is not None:
-            self._state.history[history_id] = row.__replace__(
-                envelope_json=envelope_json, content_hash=content_hash
-            )
-
     def add_artifact(self, row: LoopHistoryArtifactsRow) -> None:
         if row.history_id not in self._state.history:
             raise ConstraintError("FOREIGN KEY constraint failed")

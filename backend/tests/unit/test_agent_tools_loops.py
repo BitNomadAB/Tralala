@@ -5,7 +5,7 @@ Tickets the key has not reported on."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TypeIs
@@ -19,6 +19,7 @@ from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import Forbidden, ValidationFailure
 from app.db.generated.board import CardsRow, LoopDocumentsRow, LoopsRow
+from app.repositories.poc_decisions import PocDecisionMark
 from app.schemas.poc_decisions import PocDecisionAnswerCreate, PocDecisionCreate
 from app.services.agent_tools import ToolResult, loop_summaries, tool_catalog
 from app.services.agent_tools_loops import (
@@ -906,3 +907,53 @@ def test_the_review_sentence_counts_decisions_and_what_is_missing() -> None:
     assert review_waiting(5, 2) == (
         "3 POC decisions and 2 reports of something missing wait for the person's review."
     )
+
+
+class AskedMarks(PocDecisionService):
+    """The service as it is, noting which Loops each summary asks the records of."""
+
+    asked: list[list[str]]
+
+    def board_marks(
+        self, actor: ActorContext, board_id: str, loop_ids: Collection[str]
+    ) -> dict[str, list[PocDecisionMark]]:
+        self.asked.append(list(loop_ids))
+        return super().board_marks(actor, board_id, loop_ids)
+
+
+def test_a_summary_reads_the_poc_decisions_of_the_loops_it_shows_only(
+    settings: Settings,
+) -> None:
+    writer = ActorContext(
+        actor_id="user-ada",
+        actor_type="user",
+        actor_name="Ada",
+        scopes=frozenset({"cards:read", "cards:write", "loops:read"}),
+    )
+    loops = [loop(uid(1), "in_progress", 1), loop(uid(2), "in_progress", 2)]
+    world = loop_world(settings, loops)
+    payload = PocDecisionCreate.model_validate(
+        {
+            "kind": "decision",
+            "title": "Keep the list local",
+            "chosen": "In the browser.",
+            "alternative": "On the server.",
+            "reason": "It is quick.",
+            "change_path": "Change it later.",
+        }
+    )
+    for loop_id in (uid(1), uid(2)):
+        world.poc_decisions.record(writer, BOARD_ID, loop_id, payload)
+    # The second Loop is completed afterwards, its record kept.
+    world.state.loops[uid(2)] = loop(uid(2), "completed", 2)
+    service = world.poc_decisions
+    asked = AskedMarks(service.boards, service.store, service.tickets, plans=service.plans)
+    asked.asked = []
+    world = world.__replace__(poc_decisions=asked)
+    open_only = rows(loop_summaries(world, READER, ask()))
+    assert [row["key"] for row in open_only] == ["L-1"]
+    everything = rows(loop_summaries(world, READER, ask(include_completed=True)))
+    assert asked.asked == [[uid(1)], [uid(1), uid(2)]]
+    # Shown, the completed Loop counts its record as before.
+    counts = {row["key"]: row["poc_decisions"] for row in everything}
+    assert counts["L-2"] == counts["L-1"]

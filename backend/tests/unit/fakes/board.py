@@ -114,6 +114,8 @@ from app.repositories.mention_jobs import MentionJobRepository
 from app.repositories.poc_decisions import PocDecisionRepository
 from app.repositories.search import CardSearch, CardSearchRepository, FoundIn, MentioningCard
 from app.repositories.ticket_returns import TicketReturnRepository
+from app.schemas.cards import CARD_KINDS
+from app.schemas.loops import EXECUTION_MODES, REQUIRED_ACTORS
 from app.services.boards import GLOBAL_BOARD_RESERVED
 from tests.unit.fakes.board_reference import FakeBoardReferenceRepository
 from tests.unit.fakes.card_notes import FakeCardNoteRepository
@@ -137,6 +139,12 @@ from tests.unit.fakes.ticket_returns import FakeTicketReturnRepository
 
 BOARD_ID = "0b6f3c1e-7a52-4d8e-9c41-2f5a6b7c8d9e"
 CREATED = "2026-11-01T09:00:00Z"
+
+# What a request runs as: a registry actor's type (user, agent, service) or the services' own
+# system actor. Board revisions 0036 and 0037 hold these sets as CHECKs; the fakes refuse the rest.
+ACTOR_TYPES: tuple[str, ...] = ("user", "agent", "service", "system")
+# A Ticket's assignee is an enabled registry actor or a registered agent, never the system actor.
+ASSIGNEE_TYPES: tuple[str, ...] = ("user", "agent", "service")
 
 
 @dataclass(slots=True)
@@ -656,6 +664,11 @@ def qa_cycle_row(
 # --- repositories --------------------------------------------------------------------------------
 
 
+def _assignee_type_holds(value: str | None) -> bool:
+    """``assignee_type IN (...)`` as SQLite reads it: NULL passes a CHECK."""
+    return value is None or value in ASSIGNEE_TYPES
+
+
 def _display_order(row: ListsRow) -> tuple[int, str]:
     return row.position, row.id
 
@@ -1038,6 +1051,9 @@ class FakeLoopDocumentRepository:
     def current(self, loop_id: str, kind: str) -> LoopDocumentsRow | None:
         return next((row for row in self._of(loop_id, kind) if row.is_current == 1), None)
 
+    def holds(self, loop_id: str, kind: str, document_id: str) -> bool:
+        return any(row.id == document_id for row in self._of(loop_id, kind))
+
     def count(self, loop_id: str, kind: str) -> int:
         return len(self._of(loop_id, kind))
 
@@ -1079,6 +1095,11 @@ class FakeLoopDocumentRepository:
                 raise ConstraintError(f"loop_documents {row.id} breaks the primary or a unique key")
         if row.loop_id not in self._state.loops:
             raise ConstraintError(f"loop_documents {row.id} names a Loop that does not exist")
+        if row.author_actor_type not in ACTOR_TYPES:
+            raise ConstraintError(f"loop_documents {row.id} breaks the CHECK of author type")
+        source = row.source_info_revision_id
+        if source is not None and all(known.id != source for known in self._state.documents):
+            raise ConstraintError(f"loop_documents {row.id} names an Info revision that is gone")
         same_kind = self._of(row.loop_id, row.kind)
         if (row.is_current and any(known.is_current for known in same_kind)) or (
             row.is_approved and any(known.is_approved for known in same_kind)
@@ -1423,6 +1444,8 @@ class FakeLoopQaRepository:
     def add(self, row: LoopQaCyclesRow) -> None:
         if row.id in self._state.qa_cycles:
             raise ConstraintError(f"loop_qa_cycles.id {row.id} exists")
+        if row.instruction_revision < 0:
+            raise ConstraintError(f"loop_qa_cycles {row.id} breaks the CHECK of its revision")
         self._state.qa_cycles[row.id] = row
 
     def set_instructions(
@@ -1432,10 +1455,14 @@ class FakeLoopQaRepository:
         ai_json: str,
         human_json: str,
         revision: int,
-        run_id: str,
+        run_id: str | None,
         baseline: str,
         now: str,
     ) -> None:
+        if run_id is not None and run_id not in self._state.generation_runs:
+            raise ConstraintError(f"loop_qa_cycles {cycle_id} names a run that does not exist")
+        if revision < 0:
+            raise ConstraintError(f"loop_qa_cycles {cycle_id} breaks the CHECK of its revision")
         cycle = self._state.qa_cycles.get(cycle_id)
         if cycle is not None:
             self._state.qa_cycles[cycle_id] = cycle.__replace__(
@@ -1728,6 +1755,14 @@ class FakeCardRepository:
             raise ConstraintError(f"cards.id {row.id} exists")
         if row.list_id not in self._state.lists or row.loop_id not in self._state.loops:
             raise ConstraintError(f"cards {row.id} names a list or Loop that does not exist")
+        if (
+            row.kind not in CARD_KINDS
+            or row.required_actor not in REQUIRED_ACTORS
+            or row.execution_mode not in EXECUTION_MODES
+        ):
+            raise ConstraintError(f"cards {row.id} breaks a CHECK of kind, actor or mode")
+        if not _assignee_type_holds(row.assignee_type) or row.version < 1:
+            raise ConstraintError(f"cards {row.id} breaks a CHECK of assignee type or version")
         self._state.cards[row.id] = row
 
     def _change(self, card_id: str, change: Callable[[CardsRow], CardsRow]) -> None:
@@ -1738,6 +1773,8 @@ class FakeCardRepository:
     def update(self, card_id: str, changes: CardChanges) -> None:
         if not changes:
             raise ConstraintError("an update without a column is not SQL")
+        if not _assignee_type_holds(changes.get("assignee_type")):
+            raise ConstraintError(f"cards {card_id} breaks the CHECK of assignee type")
         self._change(card_id, lambda card: card.__replace__(**changes))
 
     def sync_plan_item(self, item: LoopPlanItemsRow, *, now: str, summary_basis: str) -> None:

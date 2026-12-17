@@ -21,7 +21,9 @@ message broker.
    `services/auth.py` are the references. `tests/unit/test_service_layer.py` holds the line: a
    service module that imports SQLAlchemy or `app.storage`, or calls `text`/`exec_driver_sql`,
    fails, and only the composition root (`services/__init__.py`) builds storage objects; it holds
-   no SQL text either and reads through the units of work.
+   no SQL text either and reads through the units of work. The same test holds `app/api`,
+   `app/core`, `app/main.py` and the command-line modules to the line (no SQLAlchemy, `app.storage`
+   or `app.repositories`), with a short list of named exceptions.
 2. **Board isolation.** A board's data lives only in `data/boards/{uuid}/board.sqlite`. A board id
    is always a UUID resolved through `BoardDatabaseManager`; never build a path from user text.
 2b. **A Loop owns its Kanban.** Boards contain Loops; loops contain lists, Tickets, documents,
@@ -45,7 +47,9 @@ message broker.
    coordination store.
 9. **Schema changes only through Alembic revisions.** Add a revision under
    `backend/migrations/registry` or `backend/migrations/board`; never edit a released revision and
-   never write DDL anywhere else. Use `batch_alter_table` for SQLite table reconstruction; the
+   never write DDL anywhere else. `backend/tools/dbgen/revisions.json` records a hash of every
+   revision file and dbgen stops on one that differs from it; a new revision, or one changed
+   before its branch is merged, is recorded with `python -m tools.dbgen --record-revisions`. Use `batch_alter_table` for SQLite table reconstruction; the
    runner applies revisions with foreign keys off and runs `foreign_key_check` before the COMMIT
    (SQLite's table-rebuild procedure), so any table may be rebuilt, and a column's `COLLATE`, which
    reflection drops, goes back through `reflect_args`. The Migration Manager

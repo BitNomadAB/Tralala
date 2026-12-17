@@ -33,8 +33,12 @@ LoopStage = Literal[
 LOOP_STAGES: tuple[str, ...] = get_args(LoopStage)
 ApprovalScope = Literal["analysis", "roadmap", "implementation", "qa"]
 APPROVAL_SCOPES: tuple[str, ...] = get_args(ApprovalScope)
+# A Ticket is a person's own work only while it says exactly ``human`` (rule 11a). Plan items and
+# cards hold both sets as CHECKs (board revisions 0008 and 0037).
 RequiredActor = Literal["any", "human"]
+REQUIRED_ACTORS: tuple[str, ...] = get_args(RequiredActor)
 ExecutionMode = Literal["normal", "pre_phase_gate"]
+EXECUTION_MODES: tuple[str, ...] = get_args(ExecutionMode)
 ExecutionPolicy = Literal["gated", "analysis_gate", "autopilot"]
 EXECUTION_POLICIES: tuple[str, ...] = get_args(ExecutionPolicy)
 

@@ -82,13 +82,19 @@ class ActorRepository(Protocol):
         by name, then by id."""
         ...
 
-    def add(self, row: ActorsRow) -> None: ...
+    def add(self, row: ActorsRow) -> None:
+        """Add the actor. An enabled person whose user name another enabled person holds raises
+        ``ConstraintViolationError``."""
+        ...
 
     def disable(self, actor_id: str, *, now: str) -> None:
         """Disable the actor; one that is already disabled keeps its first ``disabled_at``."""
         ...
 
-    def enable(self, actor_id: str) -> None: ...
+    def enable(self, actor_id: str) -> None:
+        """Enable the actor. A person whose user name another enabled person holds by now raises
+        ``ConstraintViolationError`` and stays disabled."""
+        ...
 
 
 class UserRepository(Protocol):
@@ -96,7 +102,9 @@ class UserRepository(Protocol):
         """The person, enabled or disabled."""
         ...
 
-    def enabled_by_name(self, name: str) -> User | None: ...
+    def enabled_by_name(self, name: str) -> User | None:
+        """The enabled person with exactly this user name (the comparison is case-sensitive)."""
+        ...
 
     def all(self) -> list[User]:
         """Every person, enabled or disabled, oldest first (then by name)."""

@@ -41,6 +41,7 @@ from ..core.security import (
 from ..db.generated.registry import ActorsRow, UserCredentialsRow, UserInvitesRow
 from ..repositories.accounts import User
 from ..repositories.data_files import BootstrapPasswordFile
+from ..repositories.errors import ConstraintViolationError
 from ..repositories.registry import RegistryRepositories, RegistryUnitOfWork
 from ..schemas.auth import CredentialCreate, CredentialScopeUpdate, PreferencesUpdate
 from . import auth_sessions, auth_tokens
@@ -360,8 +361,16 @@ class AuthService:
         if taken:
             raise Conflict("A user with this name already exists", details={"name": name})
         password_hash = self._hash_password(password)
-        with self.store.writer() as repos:
-            created = self._add_user(repos, name=name, password_hash=password_hash, role=role)
+        try:
+            with self.store.writer() as repos:
+                created = self._add_user(
+                    repos, name=name, password_hash=password_hash, role=role
+                )
+        except ConstraintViolationError as exc:
+            # Another request took the name after the look above: the database holds the rule.
+            raise Conflict(
+                "A user with this name already exists", details={"name": name}
+            ) from exc
         return {
             "id": created.id,
             "name": name,
@@ -375,7 +384,8 @@ class AuthService:
     ) -> UpdatedUser:
         actor.require("users:admin")
         with self.store.writer() as repos:
-            if repos.users.get(user_id) is None:
+            current = repos.users.get(user_id)
+            if current is None:
                 raise NotFound("User not found")
             if role is not None and role not in ROLES:
                 raise ValidationFailure("Unknown role", details={"allowed": list(ROLES)})
@@ -393,7 +403,7 @@ class AuthService:
                 # must stop every agent acting on its behalf, or the disable is only half a switch.
                 self._revoke_issued_by(repos, user_id, now=now)
             elif disabled is False:
-                repos.actors.enable(user_id)
+                self._enable(repos, current)
             updated = repos.users.get(user_id)
             owned = repos.credentials.owner_counts().get(user_id)
         if updated is None:
@@ -407,6 +417,19 @@ class AuthService:
             "agent_access_count": owned.live if owned is not None else 0,
             "agent_access_last_used_at": owned.last_used_at if owned is not None else None,
         }
+
+    @staticmethod
+    def _enable(repos: RegistryRepositories, user: User) -> None:
+        """Enable the account, unless its user name went to another enabled account meanwhile:
+        two enabled accounts of one name would make sign-in a matter of which row comes first."""
+        try:
+            repos.actors.enable(user.actor.id)
+        except ConstraintViolationError as exc:
+            raise Conflict(
+                "Another enabled user has this name. Disable that account first.",
+                code="user_name_taken",
+                details={"name": user.actor.name},
+            ) from exc
 
     @staticmethod
     def _revoke_issued_by(repos: RegistryRepositories, owner_id: str, *, now: str) -> None:

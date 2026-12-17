@@ -512,11 +512,7 @@ def test_submitted_instructions_fill_both_views_and_the_task(tmp_path: Path) -> 
     entry = service.submit_instructions(BOT, BOARD_ID, LOOP, INSTRUCTIONS)
     (cycle,) = state.qa_cycles.values()
     task = state.cards[cycle.card_id or ""]
-    assert (cycle.status, cycle.instruction_revision, cycle.generation_run_id) == (
-        "instructions_ready",
-        1,
-        "",
-    )
+    assert (cycle.status, cycle.instruction_revision) == ("instructions_ready", 1)
     assert task.description == render_qa_task(INSTRUCTIONS, 1)
     assert task.version == task_version + 1
     ai_view = json.loads(cycle.ai_instructions_json)
@@ -527,6 +523,14 @@ def test_submitted_instructions_fill_both_views_and_the_task(tmp_path: Path) -> 
     assert ai_view["provenance"]["agent_id"] == "bot"
     assert "provenance" not in human_view
     assert service.get_instructions(cycle) is not None
+
+
+def test_submitted_instructions_name_no_generation_run(tmp_path: Path) -> None:
+    service, state, _ = make(tmp_path)
+    accept(service)
+    service.submit_instructions(BOT, BOARD_ID, LOOP, INSTRUCTIONS)
+    (cycle,) = state.qa_cycles.values()
+    assert cycle.generation_run_id is None
 
 
 def test_results_move_the_cycle_into_progress(tmp_path: Path) -> None:
