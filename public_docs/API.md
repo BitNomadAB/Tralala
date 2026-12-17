@@ -448,7 +448,7 @@ document slots; there is no Board-level Kanban.
 | GET | `/boards/{board_id}/loops/{loop_id}/work-instruction` | The Loop's work instruction: how far work goes in the repository (`loops:read`) ([A Loop's work instruction](#a-loops-work-instruction)) |
 | PUT | `/boards/{board_id}/loops/{loop_id}/work-instruction` | Human-only: chooses the default, a saved instruction or a text for this Loop (`loops:write`); `422 work_instruction_invalid` |
 | GET | `/boards/{board_id}/tickets` | Explicit Board-level aggregate read; each row names its Loop |
-| GET | `/boards/{board_id}/history` | History search (`q`, `source_kind`, `loop_key`, `qa_status`, dates); each record says `without_plan`, and a Loop closed without a plan has `qa_status` `not_run` |
+| GET | `/boards/{board_id}/history` | History search (`q`, `source_kind`, `loop_key`, `qa_status`, and `date_from` and `date_to`: ISO 8601 dates or timestamps, both included, a date alone as `date_to` the whole day, anything else `422 validation_failed`); each record says `without_plan`, and a Loop closed without a plan has `qa_status` `not_run` |
 | GET | `/boards/{board_id}/history/{history_id}` | Immutable record with its envelope and artifacts |
 | POST | `/boards/{board_id}/history/import` | Legacy envelope ingestion; never creates Tickets |
 

@@ -14,15 +14,17 @@ from pathlib import Path
 import pytest
 from pydantic import TypeAdapter
 
+from app.api.v1.history import history_filters
 from app.core.context import ActorContext
 from app.core.dates import Clock
-from app.core.errors import Conflict, Forbidden, NotFound
+from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailure
 from app.db.generated.board import AttachmentsRow, CommentsRow, LoopNotesRow, LoopQaResultsRow
 from app.schemas.loop_history import HistorySummary, LegacyImportRequest
 from app.schemas.subresources import CommentCreate
 from app.services.comments import CommentService
 from app.services.loop_history import (
     LEGACY_LABEL,
+    HistoryFilters,
     LoopHistoryService,
     canonical,
     fts_query,
@@ -284,18 +286,89 @@ def test_search_finds_by_text_and_filters_by_source(tmp_path: Path) -> None:
     service.import_legacy(
         ADA, BOARD_ID, LegacyImportRequest(loop_name="Old project", raw_text="payment notes")
     )
-    found = service.search(BOARD_ID, q="payment")
+    found = service.search(BOARD_ID, HistoryFilters(q="payment"), limit=50, offset=0)
     assert (found["engine"], found["total"]) == ("like", 1)
-    native = service.search(BOARD_ID, source_kind="native")
+    native = service.search(BOARD_ID, HistoryFilters(source_kind="native"), limit=50, offset=0)
     assert native["total"] == 1
-    everything = service.search(BOARD_ID, limit=1)
+    everything = service.search(BOARD_ID, HistoryFilters(), limit=1, offset=0)
     assert (everything["total"], everything["has_more"]) == (2, True)
+
+
+def _dated(service: LoopHistoryService, **dates: str) -> int:
+    return service.search(BOARD_ID, HistoryFilters(**dates), limit=50, offset=0)["total"]
+
+
+@pytest.mark.parametrize(
+    ("dates", "total"),
+    [
+        # A date alone as the start is its day's first moment, as the end its whole day.
+        ({"date_from": "2026-11-03"}, 1),
+        ({"date_from": "2026-11-04"}, 0),
+        ({"date_to": "2026-11-03"}, 1),
+        ({"date_to": "2026-11-02"}, 0),
+        ({"date_from": "2026-11-03", "date_to": "2026-11-03"}, 1),
+        # A timestamp is a moment, in any offset; both ends are included.
+        ({"date_from": "2026-11-03T10:00:00Z"}, 1),
+        ({"date_from": "2026-11-03T12:00:00+02:00"}, 1),
+        ({"date_from": "2026-11-03T10:00:00.500Z"}, 0),
+        ({"date_from": "2026-11-03T10:00:01"}, 0),
+        ({"date_to": "2026-11-03T10:00:00Z"}, 1),
+        ({"date_to": "2026-11-03T10:59:59+01:00"}, 0),
+        ({"date_to": "2026-11-03T10:00:00.999Z"}, 1),
+        # Blank asks for nothing.
+        ({"date_from": "", "date_to": "  "}, 1),
+    ],
+)
+def test_search_reads_its_dates_as_moments(
+    tmp_path: Path, dates: dict[str, str], total: int
+) -> None:
+    service, _, _ = make(tmp_path)
+    service.import_legacy(ADA, BOARD_ID, LegacyImportRequest(loop_name="Old", raw_text="notes"))
+    assert _dated(service, **dates) == total
+
+
+@pytest.mark.parametrize(
+    "dates",
+    [
+        {"date_from": "yesterday"},
+        {"date_to": "2026-13-01"},
+        {"date_to": "03/11/2026"},
+        {"date_from": "2026-11-03T25:00:00Z"},
+    ],
+)
+def test_search_refuses_a_date_it_cannot_read_by_name(
+    tmp_path: Path, dates: dict[str, str]
+) -> None:
+    service, _, _ = make(tmp_path)
+    with pytest.raises(ValidationFailure, match="must be an ISO 8601 date or timestamp") as refused:
+        _dated(service, **dates)
+    assert refused.value.details == dates
+    assert refused.value.code == "validation_failed"
+
+
+def test_the_rest_provider_hands_the_filters_on_as_given() -> None:
+    assert history_filters() == HistoryFilters()
+    assert history_filters(
+        q="pay",
+        source_kind="native",
+        loop_key="L-1",
+        qa_status="passed",
+        date_from="2026-11-03",
+        date_to="tomorrow",
+    ) == HistoryFilters(
+        q="pay",
+        source_kind="native",
+        loop_key="L-1",
+        qa_status="passed",
+        date_from="2026-11-03",
+        date_to="tomorrow",
+    )
 
 
 def test_search_uses_the_full_text_index_when_the_board_has_one(tmp_path: Path) -> None:
     service, _, _ = make(tmp_path, fts=True)
     service.import_legacy(ADA, BOARD_ID, LegacyImportRequest(loop_name="Old", raw_text="payments"))
-    found = service.search(BOARD_ID, q="pay")
+    found = service.search(BOARD_ID, HistoryFilters(q="pay"), limit=50, offset=0)
     assert (found["engine"], found["total"]) == ("fts5", 1)
     assert fts_query('say "hi" there') == '"say"* AND " hi "* AND "there"*'
 
@@ -489,7 +562,8 @@ def test_every_record_says_whether_its_loop_ran_without_a_plan(tmp_path: Path) -
     )
     assert (closed["without_plan"], imported["without_plan"]) == (True, False)
     assert service.detail(BOARD_ID, str(closed["id"]))["without_plan"] is True
-    listed = TypeAdapter(list[HistorySummary]).validate_python(service.search(BOARD_ID)["items"])
+    page = service.search(BOARD_ID, HistoryFilters(), limit=50, offset=0)
+    listed = TypeAdapter(list[HistorySummary]).validate_python(page["items"])
     assert {item.id: item.without_plan for item in listed} == {
         closed["id"]: True,
         imported["id"]: False,

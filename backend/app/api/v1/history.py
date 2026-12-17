@@ -8,9 +8,35 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from ...schemas.envelope import Envelope
 from ...schemas.loop_history import HistoryDetail, HistorySummary, LegacyImportRequest
-from ..deps import RequestContext, get_context, ok
+from ...services.loop_history import HistoryFilters
+from ..deps import Pagination, RequestContext, get_context, ok, pagination
 
 router = APIRouter(tags=["history"])
+
+
+def history_filters(
+    q: Annotated[str | None, Query(max_length=300)] = None,
+    source_kind: Annotated[str | None, Query(max_length=40)] = None,
+    loop_key: Annotated[str | None, Query(max_length=120)] = None,
+    qa_status: Annotated[str | None, Query(max_length=40)] = None,
+    date_from: Annotated[
+        str | None, Query(max_length=40, description="ISO 8601; records at or after it")
+    ] = None,
+    date_to: Annotated[
+        str | None,
+        Query(
+            max_length=40, description="ISO 8601; records at or before it (a date: the whole day)"
+        ),
+    ] = None,
+) -> HistoryFilters:
+    return HistoryFilters(
+        q=q,
+        source_kind=source_kind,
+        loop_key=loop_key,
+        qa_status=qa_status,
+        date_from=date_from,
+        date_to=date_to,
+    )
 
 
 @router.get("/boards/{board_id}/history", response_model=Envelope[list[HistorySummary]])
@@ -18,26 +44,13 @@ def search_history(
     board_id: str,
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,
-    q: Annotated[str | None, Query(max_length=300)] = None,
-    source_kind: Annotated[str | None, Query(max_length=40)] = None,
-    loop_key: Annotated[str | None, Query(max_length=120)] = None,
-    qa_status: Annotated[str | None, Query(max_length=40)] = None,
-    date_from: Annotated[str | None, Query(max_length=40)] = None,
-    date_to: Annotated[str | None, Query(max_length=40)] = None,
-    limit: Annotated[int, Query(ge=1, le=200)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    page: Annotated[Pagination, Depends(pagination)],
+    filters: Annotated[HistoryFilters, Depends(history_filters)],
 ) -> dict[str, object]:
+    """Stored records, the newest first (422 for a date that is not ISO 8601)."""
     ctx.actor.require("history:read")
     result = ctx.services.loop_history.search(
-        board_id,
-        q=q,
-        source_kind=source_kind,
-        loop_key=loop_key,
-        qa_status=qa_status,
-        date_from=date_from,
-        date_to=date_to,
-        limit=limit,
-        offset=offset,
+        board_id, filters, limit=page.limit, offset=page.offset
     )
     return ok(
         request,

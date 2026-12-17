@@ -14,12 +14,14 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import timedelta
 from typing import Protocol, TypedDict
 
 from pydantic import JsonValue
 
 from ..core.context import ActorContext
-from ..core.dates import Clock, iso_utc, utc_moment
+from ..core.dates import Clock, is_date, iso_utc, parse_moment_filter, utc_moment
 from ..core.errors import Conflict, NotFound
 from ..core.identifiers import new_uuid
 from ..db.generated.board import LoopHistoryArtifactsRow, LoopHistoryRow
@@ -122,6 +124,65 @@ def _warnings(record: LoopHistoryRow) -> JsonValue:
 def _envelope(record: LoopHistoryRow) -> JsonValue:
     value: JsonValue = json.loads(record.envelope_json or "{}")
     return value
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class HistoryFilters:
+    """What a history search asks for, as a request gives it: words (``q``), the source, a Loop's
+    key or name, the QA status, and ``date_from`` and ``date_to``, ISO 8601 dates or timestamps
+    that both include the moment they name; a ``date_to`` that is a date alone reaches the end of
+    that day."""
+
+    q: str | None = None
+    source_kind: str | None = None
+    loop_key: str | None = None
+    qa_status: str | None = None
+    date_from: str | None = None
+    date_to: str | None = None
+
+
+class HistoryPage(TypedDict):
+    items: list[HistorySummaryEntry]
+    total: int
+    limit: int
+    offset: int
+    has_more: bool
+    engine: str
+    """``fts5`` when the words were matched by the index, else ``like``."""
+
+
+def history_query(filters: HistoryFilters) -> HistoryQuery:
+    """The filters the repository applies besides the words; a blank one asks for nothing."""
+    query: HistoryQuery = {}
+    if filters.source_kind:
+        query["source_kind"] = filters.source_kind
+    if filters.loop_key:
+        query["loop_key"] = filters.loop_key
+        query["loop_key_like"] = f"%{filters.loop_key}%"
+    if filters.qa_status:
+        query["qa_status"] = filters.qa_status
+    date_from = _history_moment("date_from", filters.date_from, end=False)
+    if date_from is not None:
+        query["date_from"] = date_from
+    date_to = _history_moment("date_to", filters.date_to, end=True)
+    if date_to is not None:
+        query["date_to"] = date_to
+    return query
+
+
+def _history_moment(name: str, value: str | None, *, end: bool) -> str | None:
+    """A ``date_from`` or ``date_to`` as a record's moment is stored (``iso_utc``: UTC, whole
+    seconds), so the text comparison is a comparison of moments; anything but an ISO 8601 date or
+    timestamp is ``422 validation_failed`` naming the parameter. A date alone as the end reaches
+    the day's last second, and a start between two seconds begins at the next one."""
+    moment = parse_moment_filter(name, value)
+    if moment is None or value is None:
+        return None
+    if end and is_date(value.strip()):
+        moment += timedelta(days=1, seconds=-1)
+    elif not end and moment.microsecond:
+        moment = moment.replace(microsecond=0) + timedelta(seconds=1)
+    return iso_utc(moment)
 
 
 def summary_entry(record: LoopHistoryRow) -> HistorySummaryEntry:
@@ -339,40 +400,16 @@ class LoopHistoryService:
         return detail_entry(record, artifacts)
 
     def search(
-        self,
-        board_id: str,
-        *,
-        q: str | None = None,
-        source_kind: str | None = None,
-        loop_key: str | None = None,
-        qa_status: str | None = None,
-        date_from: str | None = None,
-        date_to: str | None = None,
-        limit: int = 50,
-        offset: int = 0,
-    ) -> dict[str, object]:
+        self, board_id: str, filters: HistoryFilters, *, limit: int, offset: int
+    ) -> HistoryPage:
         self.board_service.require_row(board_id)
-        query: HistoryQuery = {}
-        engine = "like"
-        fts = False
-        if q:
-            if self.index.fts_available(board_id):
-                fts = True
-                query["match"] = fts_query(q)
-                engine = "fts5"
+        query = history_query(filters)
+        fts = bool(filters.q) and self.index.fts_available(board_id)
+        if filters.q:
+            if fts:
+                query["match"] = fts_query(filters.q)
             else:
-                query["q"] = f"%{q}%"
-        if source_kind:
-            query["source_kind"] = source_kind
-        if loop_key:
-            query["loop_key"] = loop_key
-            query["loop_key_like"] = f"%{loop_key}%"
-        if qa_status:
-            query["qa_status"] = qa_status
-        if date_from:
-            query["date_from"] = date_from
-        if date_to:
-            query["date_to"] = date_to
+                query["q"] = f"%{filters.q}%"
         with self.store.reader(board_id) as repos:
             total = repos.history.count(query, fts=fts)
             records = repos.history.page(query, fts=fts, limit=limit, offset=offset)
@@ -382,7 +419,7 @@ class LoopHistoryService:
             "limit": limit,
             "offset": offset,
             "has_more": offset + limit < total,
-            "engine": engine,
+            "engine": "fts5" if fts else "like",
         }
 
     def import_legacy(
@@ -450,6 +487,8 @@ class LoopHistoryService:
 __all__ = [
     "HISTORY_SCHEMA_VERSION",
     "LEGACY_LABEL",
+    "HistoryFilters",
+    "HistoryPage",
     "LoopHistoryService",
     "canonical",
     "fts_query",

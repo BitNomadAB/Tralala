@@ -81,7 +81,8 @@ class ImportedHistory(TypedDict):
 
 
 class HistoryQuery(TypedDict, total=False):
-    """The history search's filters; a key that is present filters."""
+    """The history search's filters; a key that is present filters. ``date_from`` and ``date_to``
+    are moments in the form the records' times are stored in (``iso_utc``), both included."""
 
     match: str
     q: str
