@@ -25,7 +25,7 @@ from .events import (
     EventService,
 )
 from .global_roles import FAILED_REASONS, PARTLY_FAILED
-from .orchestrator import Failure, RoundOutcome
+from .orchestrator_round import Failure, RoundOutcome
 from .runs_views import ACTIVE_RUN_STATUSES, require_run
 
 
@@ -147,6 +147,19 @@ class FinishedRound:
     status: str
 
 
+@dataclass(frozen=True, slots=True)
+class _RoundStanding:
+    """What a finished round finds: whether its run still has rounds ahead of it, whether the
+    round proposes an agreement, the thread status it leaves, its failures and its decision
+    support."""
+
+    live: bool
+    proposed: bool
+    thread_status: str
+    failures: int
+    synthesis: RoundSynthesis
+
+
 def record_round(
     repos: BoardRepositories,
     finished: FinishedRound,
@@ -161,8 +174,16 @@ def record_round(
     A round that arrives when its run is over (a person stopped it while the round was being
     answered) is stored with its counters and changes nothing else: the thread keeps its status,
     whatever was done with it since the stop, and no agreement is proposed."""
+    standing = _round_standing(repos, finished)
+    _store_round(repos, finished, standing, now=now, new_id=new_id)
+    published = _round_events(repos, finished, standing, events)
+    _log_round(repos, finished, standing, now=now, new_id=new_id)
+    return published
+
+
+def _round_standing(repos: BoardRepositories, finished: FinishedRound) -> _RoundStanding:
     discussion_id, run = finished.discussion_id, finished.run
-    outcome, status = finished.outcome, finished.status
+    outcome = finished.outcome
     live = require_run(repos, discussion_id, run.id).status in ACTIVE_RUN_STATUSES
     proposed = live and outcome["unanimous"]
     thread = repos.threads.get(discussion_id)
@@ -171,6 +192,20 @@ def record_round(
         thread_status = thread.status
     failures = len(outcome["failures"])
     synthesis = round_synthesis(repos, discussion_id, outcome["round_number"])
+    return _RoundStanding(live, proposed, thread_status, failures, synthesis)
+
+
+def _store_round(
+    repos: BoardRepositories,
+    finished: FinishedRound,
+    standing: _RoundStanding,
+    *,
+    now: str,
+    new_id: Callable[[], str],
+) -> None:
+    discussion_id, run = finished.discussion_id, finished.run
+    outcome, status = finished.outcome, finished.status
+    synthesis = standing.synthesis
     repos.rounds.add(
         DiscussionRoundsRow(
             id=new_id(),
@@ -179,7 +214,7 @@ def record_round(
             round_number=outcome["round_number"],
             status=status,
             answers=outcome["answers"],
-            failures=failures,
+            failures=standing.failures,
             repeats=outcome["repeats"],
             tokens_used=outcome["tokens"],
             elapsed_ms=outcome["elapsed_ms"],
@@ -193,12 +228,12 @@ def record_round(
     )
     repos.threads.record_round(
         discussion_id,
-        status=thread_status,
+        status=standing.thread_status,
         tokens=outcome["tokens"],
         elapsed_ms=outcome["elapsed_ms"],
         now=now,
     )
-    if proposed:
+    if standing.proposed:
         repos.outcomes.add(
             DiscussionOutcomesRow(
                 id=new_id(),
@@ -208,6 +243,16 @@ def record_round(
                 created_at=now,
             )
         )
+
+
+def _round_events(
+    repos: BoardRepositories,
+    finished: FinishedRound,
+    standing: _RoundStanding,
+    events: EventService | None,
+) -> tuple[Event | None, Event | None, Event | None]:
+    discussion_id, run = finished.discussion_id, finished.run
+    outcome, status = finished.outcome, finished.status
     round_event = record_event(
         events,
         repos,
@@ -219,10 +264,10 @@ def record_round(
             "status": status,
             "answers": outcome["answers"],
             "repeats": outcome["repeats"],
-            "failures": failures,
+            "failures": standing.failures,
             "tokens_used": outcome["tokens"],
             "elapsed_ms": outcome["elapsed_ms"],
-            "synthesis": synthesis,
+            "synthesis": standing.synthesis,
         },
     )
     status_event = (
@@ -232,13 +277,13 @@ def record_round(
             discussion_id,
             STATUS_CHANGED,
             {
-                "status": thread_status,
+                "status": standing.thread_status,
                 "run_state": "running",
                 "run_id": run.id,
                 "round_number": outcome["round_number"],
             },
         )
-        if live
+        if standing.live
         else None
     )
     consensus_event = (
@@ -249,26 +294,37 @@ def record_round(
             CONSENSUS_PROPOSED,
             {"run_id": run.id, "round_number": outcome["round_number"]},
         )
-        if proposed
+        if standing.proposed
         else None
     )
+    return round_event, status_event, consensus_event
+
+
+def _log_round(
+    repos: BoardRepositories,
+    finished: FinishedRound,
+    standing: _RoundStanding,
+    *,
+    now: str,
+    new_id: Callable[[], str],
+) -> None:
+    run, outcome = finished.run, finished.outcome
     log_run_activity(
         repos,
         started_by(run),
         "discussion.round_completed",
-        discussion_id,
+        finished.discussion_id,
         {
             "run_id": run.id,
             "round": outcome["round_number"],
             "answers": outcome["answers"],
             "repeats": outcome["repeats"],
-            "failures": failures,
-            "status": status,
+            "failures": standing.failures,
+            "status": finished.status,
         },
         now,
         new_id=new_id,
     )
-    return round_event, status_event, consensus_event
 
 
 def finish_run(  # noqa: PLR0913 - the ending RunService decided, and what it writes with
@@ -341,3 +397,38 @@ def finish_run(  # noqa: PLR0913 - the ending RunService decided, and what it wr
         new_id=new_id,
     )
     return finished_event, status_event
+
+
+@dataclass(frozen=True, slots=True)
+class FailedRun:
+    """A run that ends in an error: its thread, its id and the error."""
+
+    discussion_id: str
+    run_id: str
+    error: str
+
+
+def fail_run(
+    repos: BoardRepositories, failed: FailedRun, *, now: str, events: EventService | None
+) -> Event | None:
+    """Fail a run that has rounds ahead of it; the event to publish once the write is committed.
+    One that is over already is left as it is, and there is no event."""
+    discussion_id, run_id, error = failed.discussion_id, failed.run_id, failed.error
+    failed_event: Event | None = None
+    run = repos.runs.get(run_id)
+    if run is not None and run.status in ACTIVE_RUN_STATUSES:
+        repos.runs.fail(run_id, error=error[:2000], now=now)
+        repos.threads.set_run_state(discussion_id, "idle", now=now)
+        failed_event = record_event(
+            events,
+            repos,
+            discussion_id,
+            RUN_FINISHED,
+            {
+                "run_id": run_id,
+                "run_status": "failed",
+                "stop_reason": "error",
+                "error": error,
+            },
+        )
+    return failed_event

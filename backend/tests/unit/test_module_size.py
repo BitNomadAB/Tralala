@@ -49,14 +49,11 @@ OVERSIZED: frozenset[str] = frozenset(
         "app/services/agents.py",
         "app/services/boards.py",
         "app/services/cards.py",
-        "app/services/loop_generation.py",
         "app/services/loops.py",
         "app/services/mentions.py",
-        "app/services/orchestrator.py",
         "app/services/private_log.py",
         "app/services/repo_snapshot.py",
         "app/services/repositories.py",
-        "app/services/runs.py",
         "tools/dbgen/rules.py",
     }
 )
@@ -71,12 +68,9 @@ LONG_FUNCTIONS: frozenset[str] = frozenset(
         "app/services/cards_writes.py::insert_card",
         "app/services/discussion_ask.py::ask_participant",
         "app/services/discussion_messages.py::add_message",
-        "app/services/loop_generation.py::LoopGenerationService._start",
         "app/services/loop_history.py::LoopHistoryService.import_legacy",
         "app/services/loop_history_snapshot.py::snapshot",
         "app/services/loops.py::LoopService.confirm_all_ready_human_tickets",
-        "app/services/orchestrator.py::Orchestrator._keep",
-        "app/services/runs_rounds.py::record_round",
     }
 )
 _NOT_CODE = frozenset(

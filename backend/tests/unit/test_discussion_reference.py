@@ -6,7 +6,7 @@ from __future__ import annotations
 from app.core.context import ActorContext
 from app.schemas.discussions import DiscussionCreate
 from app.services.board_reference import MATERIAL_HEADER, BoardReferenceService
-from app.services.orchestrator import RoundOutcome
+from app.services.orchestrator_round import RoundOutcome
 from tests.unit.fakes.board import BOARD_ID, FakeBoardChecks
 from tests.unit.fakes.registry import agent_row
 from tests.unit.test_discussion_services import ADA, CARD, World, answer, run_row, world

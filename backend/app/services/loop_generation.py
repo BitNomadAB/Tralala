@@ -10,13 +10,14 @@ source as arguments, and runs a run inline when it is built with ``background=Fa
 rule here runs in a unit test without a database, a thread or a network.
 
 The prompt and its contract live in ``loop_generation_prompts``, the choice of agent in
-``loop_generation_agents`` and a run's record and steps in ``loop_generation_runs``; this module
-keeps the service and the import path, and re-exports what callers import from it.
+``loop_generation_agents``, the precondition of a purpose in ``loop_generation_preconditions``,
+what a run starts with in ``loop_generation_start`` and a run's record and steps in
+``loop_generation_runs``; this module keeps the service and the import path, and re-exports what
+callers import from it.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import time
 from collections.abc import Callable, Mapping
@@ -29,7 +30,7 @@ from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import ApiError, Conflict, NotFound, ServiceUnavailable, ValidationFailure
 from ..core.identifiers import new_uuid
 from ..core.logging import carry_request_id
-from ..db.generated.board import LoopGenerationRunsRow, LoopsRow
+from ..db.generated.board import LoopGenerationRunsRow
 from ..db.generated.registry import AgentsRow, BoardsRow
 from ..repositories.board import BoardUnitOfWork
 from ..repositories.errors import ConstraintViolationError
@@ -60,6 +61,7 @@ from .loop_generation_instructions import (
     instructions_id,
     repository_checks,
 )
+from .loop_generation_preconditions import LoopState, require_precondition
 from .loop_generation_prompts import (
     DEFAULT_CONTEXT_CHARS,
     FENCE,
@@ -71,7 +73,6 @@ from .loop_generation_prompts import (
     SNAPSHOT_CAPS,
     JsonObject,
     compose_system_prompt,
-    face_examples,
     face_examples_text,
     parse_output,
     response_schema_for,
@@ -84,6 +85,12 @@ from .loop_generation_runs import (
     RepositorySnapshots,
     serialize_run,
 )
+from .loop_generation_start import (
+    RunStart,
+    capture_input,
+    queued_run_row,
+    role_snapshot_json,
+)
 from .loop_generation_tools import (
     DEFAULT_TIME_BUDGET_SECONDS,
     DEFAULT_TOOL_RESULT_CHARS,
@@ -92,17 +99,11 @@ from .loop_generation_tools import (
 )
 from .loop_links import LoopWorkflowLinks
 from .loops import (
-    Approvals,
-    DocumentSlots,
-    StaleReasons,
-    analysis_approved,
-    analysis_ready_for_autopilot,
     document_slots,
     effective_execution_policy,
     ensure_writable,
     latest_approvals,
     require_loop,
-    roadmap_approved,
     stale_reasons,
 )
 
@@ -244,81 +245,6 @@ class LoopGenerationService:
             store=self.registry,
             loop_agents=self.loop_agents,
         )
-
-    @staticmethod
-    def _precondition(
-        loop: LoopsRow,
-        purpose: str,
-        documents: DocumentSlots,
-        approvals: Approvals,
-        stale: StaleReasons,
-        *,
-        execution_policy: str = "gated",
-    ) -> None:
-        if purpose == "analysis":
-            if documents["info"].current is None:
-                raise Conflict(
-                    "Analysis needs a current Info revision written by a human",
-                    code="document_stale",
-                    details={"missing": "info"},
-                )
-            return
-        if purpose == "analysis_human":
-            technical = documents["analysis_ai"].current
-            if technical is None or not technical.payload_json:
-                raise Conflict(
-                    "There is no technical analysis to write for people",
-                    code="document_empty",
-                    details={"kind": "analysis_ai"},
-                )
-            if analysis_approved(documents, approvals, stale):
-                # Rewriting what a person approved would withdraw the approval behind their back.
-                raise Conflict(
-                    "The analysis is approved; request changes or reset it before it is rewritten",
-                    code="approval_exists",
-                    details={"scope": "analysis"},
-                )
-            return
-        if purpose == "roadmap_human":
-            technical = documents["roadmap_ai"].current
-            if technical is None or not technical.payload_json:
-                raise Conflict(
-                    "There is no technical RoadMap to write for people",
-                    code="document_empty",
-                    details={"kind": "roadmap_ai"},
-                )
-            if roadmap_approved(documents, approvals, stale):
-                raise Conflict(
-                    "The RoadMap is approved; request changes or reset it before it is rewritten",
-                    code="approval_exists",
-                    details={"scope": "roadmap"},
-                )
-            return
-        if purpose == "roadmap":
-            if execution_policy == "autopilot":
-                if not (
-                    analysis_approved(documents, approvals, stale)
-                    or analysis_ready_for_autopilot(documents, stale)
-                ):
-                    raise Conflict(
-                        "RoadMap generation requires a current analysis",
-                        code="document_stale",
-                        details={"scope": "analysis"},
-                    )
-                return
-            if not analysis_approved(documents, approvals, stale):
-                raise Conflict(
-                    "RoadMap generation requires a current approved analysis",
-                    code="approval_required",
-                    details={"scope": "analysis"},
-                )
-            return
-        if loop.implementation_approval_id is None and loop.stage != "awaiting_qa":
-            raise Conflict(
-                "QA instructions are generated after implementation is accepted",
-                code="approval_required",
-                details={"scope": "implementation"},
-            )
 
     def start(
         self,
@@ -477,34 +403,12 @@ class LoopGenerationService:
             board_row = self.board_service.require_row(board_id)
             workflow_mode = board_workflow_mode(board_row)
             policy = effective_execution_policy(workflow_mode, loop.execution_policy)
-            self._precondition(
-                loop, request.purpose, documents, approvals, stale, execution_policy=policy
+            require_precondition(
+                request.purpose, LoopState(loop, documents, approvals, stale, policy)
             )
+            start = RunStart(run_id, loop_id, actor, request, board_row, workflow_mode, agent)
             context = self.documents.collect_context(repos, loop)
-            context_hash = request_fingerprint(context)
-            source_revisions: JsonObject = {
-                kind: (slot.current.id if slot.current else None)
-                for kind, slot in documents.items()
-            }
-            captured: dict[str, object] = {
-                "purpose": request.purpose,
-                "instructions": request.instructions,
-                "board_name": board_row.name,
-                "workflow_mode": workflow_mode,
-                "context": context,
-                "context_hash": context_hash,
-                "source_revisions": source_revisions,
-                "agent": {"id": agent.id, "name": agent.name, "model": agent.model},
-            }
-            if request.purpose in REFERENCE_PURPOSES:
-                # The board's own description and guidance, as they stand now; the run keeps them,
-                # so a later edit or approval never rewrites what this run was given.
-                captured["board_description"] = board_row.description
-                captured["reference_material"] = current_material(repos)
-            if request.purpose == "roadmap":
-                # What the owner approved last steers the style; the run keeps what it was shown.
-                approved = repos.plan_items.approved_faces(MAX_FACE_EXAMPLES)
-                captured["face_examples"] = face_examples(approved)
+            captured = capture_input(repos, start, documents, context)
             role = self._role_prompt(agent)
             prompt = self._system_prompt(request.purpose, agent, workflow_mode)
             if idempotency_key:
@@ -517,49 +421,8 @@ class LoopGenerationService:
                 )
                 if stored is not None:
                     return stored, True
-            row = LoopGenerationRunsRow(
-                id=run_id,
-                loop_id=loop_id,
-                purpose=request.purpose,
-                status="queued",
-                input_json=json.dumps(captured),
-                input_hash=context_hash,
-                source_revisions_json=json.dumps(source_revisions),
-                output_json="{}",
-                error_code=None,
-                error_message=None,
-                attempts=0,
-                agent_id=agent.id,
-                agent_name=agent.name,
-                model=agent.model,
-                role_snapshot_json=json.dumps(
-                    {
-                        "system_prompt": prompt,
-                        "role_source": role["role_source"],
-                        "role_template_id": role["role_template_id"],
-                        "role_template_name": role["role_template_name"],
-                        "agent_id": agent.id,
-                        "agent_name": agent.name,
-                        "model": agent.model,
-                        "purpose": request.purpose,
-                        # The sampling the agent was set to when the run was queued, as the call
-                        # sends it: None where nobody chose one, so nothing is sent and the
-                        # provider's own default applies, which the run cannot know.
-                        "temperature": agent.temperature,
-                        "max_output_tokens": agent.max_output_tokens or None,
-                        # The build that composed the system prompt above.
-                        "build": self.build,
-                    }
-                ),
-                usage_json="{}",
-                created_by_actor_id=actor.actor_id,
-                created_by_actor_type=actor.actor_type,
-                created_at=self._now(),
-                started_at=None,
-                finished_at=None,
-                phase=None,
-                trace_json="[]",
-            )
+            snapshot = role_snapshot_json(start, role, prompt, self.build)
+            row = queued_run_row(start, captured, snapshot, self._now())
             try:
                 repos.generation_runs.add(row)
             except ConstraintViolationError as exc:

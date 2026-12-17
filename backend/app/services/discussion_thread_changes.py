@@ -43,7 +43,7 @@ from .discussion_routes import (
 from .discussion_rows import agent_participant_row
 from .discussion_views import DiscussionEntry
 from .events import HUMAN_REVIEW_COMPLETED, STATUS_CHANGED
-from .runs import CLOSED_THREAD_STATUSES
+from .runs_start import CLOSED_THREAD_STATUSES
 
 REVIEW_DECISIONS = {"approve": "approved", "veto": "vetoed", "rework": "rework_requested"}
 
