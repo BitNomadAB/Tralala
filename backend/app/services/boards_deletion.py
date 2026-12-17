@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from ..core.config import Settings
 from ..core.errors import Conflict, ValidationFailure
+from ..core.identifiers import canonical_board_id
 from ..core.platform import remove_tree
 from ..db.generated.registry import BoardsRow
 from ..repositories.board_files import BoardFiles
@@ -19,6 +20,7 @@ def check_deletable(row: BoardsRow, confirm_name: str) -> None:
 
 
 def remove_board_files(files: BoardFiles, settings: Settings, board_id: str) -> None:
+    board_id = canonical_board_id(board_id)
     profile = settings.file_profile
     with files.locked(board_id):
         try:

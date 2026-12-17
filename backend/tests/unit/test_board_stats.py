@@ -218,6 +218,12 @@ def test_a_write_to_the_board_drops_its_counters(cache: Cache) -> None:
     assert set(cache.registry.board_stats) == {MISSING}
 
 
+def test_a_write_under_another_spelling_of_the_id_drops_its_counters(cache: Cache) -> None:
+    cache.registry.board_stats[BOARD_ID] = stored(BOARD_ID, NOW_TEXT)
+    cache.cache.invalidate(BOARD_ID.upper())
+    assert cache.registry.board_stats == {}
+
+
 class UnwritableRegistry(FakeRegistryUnitOfWork):
     """Every writer fails, as a registry on a full disk would."""
 

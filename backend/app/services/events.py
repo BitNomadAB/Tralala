@@ -23,7 +23,7 @@ from pydantic import JsonValue
 from ..core.context import ActorContext
 from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import NotFound
-from ..core.identifiers import new_uuid
+from ..core.identifiers import canonical_board_id, new_uuid
 from ..db.generated.board import CardEventsRow, DiscussionEventsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
 from ..repositories.events import NewEvent
@@ -63,7 +63,7 @@ EVENT_TYPES = (
 
 SUBSCRIBER_QUEUE_SIZE = 256
 
-# Scope kinds; the tuple key is (board id, scope, scope id).
+# Scope kinds; the tuple key is (board id, scope, scope id), built by ``_scope``.
 DISCUSSION = "discussion"
 CARD = "card"
 
@@ -92,6 +92,11 @@ class Event(EventFields, total=False):
 
 
 Subscriber = queue.Queue[Event]
+
+
+def _scope(board_id: str, kind: str, scope_id: str) -> tuple[str, str, str]:
+    """A subscription's key, under the board's canonical id whatever spelling a caller used."""
+    return (canonical_board_id(board_id), kind, scope_id)
 
 
 class BoardRowCheck(Protocol):
@@ -178,11 +183,11 @@ class EventService:
     def _key(board_id: str, event: Event) -> tuple[str, str, str]:
         discussion_id = event.get("discussion_id")
         if discussion_id:
-            return (board_id, DISCUSSION, discussion_id)
+            return _scope(board_id, DISCUSSION, discussion_id)
         card_id = event.get("card_id")
         if card_id is None:
             raise KeyError("card_id")
-        return (board_id, CARD, card_id)
+        return _scope(board_id, CARD, card_id)
 
     def publish(self, board_id: str, event: Event) -> None:
         with self._lock:
@@ -197,10 +202,10 @@ class EventService:
                     target.put_nowait(event)
 
     def subscribe(self, board_id: str, discussion_id: str) -> Subscriber:
-        return self._subscribe((board_id, DISCUSSION, discussion_id))
+        return self._subscribe(_scope(board_id, DISCUSSION, discussion_id))
 
     def subscribe_card(self, board_id: str, card_id: str) -> Subscriber:
-        return self._subscribe((board_id, CARD, card_id))
+        return self._subscribe(_scope(board_id, CARD, card_id))
 
     def _subscribe(self, key: tuple[str, str, str]) -> Subscriber:
         target: Subscriber = queue.Queue(maxsize=SUBSCRIBER_QUEUE_SIZE)
@@ -209,10 +214,10 @@ class EventService:
         return target
 
     def unsubscribe(self, board_id: str, discussion_id: str, target: Subscriber) -> None:
-        self._unsubscribe((board_id, DISCUSSION, discussion_id), target)
+        self._unsubscribe(_scope(board_id, DISCUSSION, discussion_id), target)
 
     def unsubscribe_card(self, board_id: str, card_id: str, target: Subscriber) -> None:
-        self._unsubscribe((board_id, CARD, card_id), target)
+        self._unsubscribe(_scope(board_id, CARD, card_id), target)
 
     def _unsubscribe(self, key: tuple[str, str, str], target: Subscriber) -> None:
         with self._lock:
@@ -225,7 +230,7 @@ class EventService:
 
     def subscriber_count(self, board_id: str, discussion_id: str) -> int:
         with self._lock:
-            return len(self._subscribers.get((board_id, DISCUSSION, discussion_id), ()))
+            return len(self._subscribers.get(_scope(board_id, DISCUSSION, discussion_id), ()))
 
     def ensure_discussion(self, board_id: str, discussion_id: str, reader: ActorContext) -> None:
         """The thread exists and the reader may read it (``discussion_privacy.readable``): the
