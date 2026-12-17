@@ -19,19 +19,33 @@ export const THEME_KITS: { value: ThemeKit; label: string; description: string }
   },
 ];
 
-/** A kit's colours that are drawn outside its stylesheet: the browser's frame. */
+/**
+ * A kit's colours that are drawn outside its stylesheet, where the kit on <html> may be another
+ * one: the browser's frame, and the kit's swatch in Settings.
+ */
 interface KitColours {
   background: string;
+  primary: string;
+  accent: string;
 }
 
 /**
  * Each kit's colours in each mode, as index.css sets them on <html>;
- * src/tests/theme-colour.test.tsx holds the two equal.
+ * src/tests/theme-colour.test.tsx and src/tests/theme-swatches.test.tsx hold the two equal.
  */
 export const KIT_COLOURS: Record<ThemeKit, Record<"dark" | "light", KitColours>> = {
-  carenomad: { dark: { background: "#0a1628" }, light: { background: "#f2f6fc" } },
-  matchmap: { dark: { background: "#0b1326" }, light: { background: "#fff8f6" } },
-  classic: { dark: { background: "#0b0f14" }, light: { background: "#f6f7f9" } },
+  carenomad: {
+    dark: { background: "#0a1628", primary: "#4b8bf5", accent: "#7ba7ff" },
+    light: { background: "#f2f6fc", primary: "#2f6fe4", accent: "#1f5fd0" },
+  },
+  matchmap: {
+    dark: { background: "#0b1326", primary: "#ff7043", accent: "#ffb59f" },
+    light: { background: "#fff8f6", primary: "#d8461f", accent: "#b3401f" },
+  },
+  classic: {
+    dark: { background: "#0b0f14", primary: "#669bff", accent: "#1d9bf0" },
+    light: { background: "#f6f7f9", primary: "#134fd1", accent: "#0a6ebe" },
+  },
 };
 
 const STORAGE_KEY = "tralala-theme";

@@ -1,6 +1,6 @@
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { rovingIndex } from "@/components/ui/roving";
-import { THEME_KITS, type ThemeKit, type ThemeMode } from "@/themes/theme";
+import { KIT_COLOURS, THEME_KITS, type ThemeKit, type ThemeMode } from "@/themes/theme";
 import { useTheme } from "@/themes/useTheme";
 
 const themeChoices: { value: ThemeMode; label: string; description: string }[] = [
@@ -8,12 +8,6 @@ const themeChoices: { value: ThemeMode; label: string; description: string }[] =
   { value: "light", label: "Light", description: "Day palette of the chosen theme" },
   { value: "system", label: "System", description: "Follow the operating system" },
 ];
-
-const kitSwatches: Record<ThemeKit, { background: string; primary: string; accent: string }> = {
-  carenomad: { background: "#0a1628", primary: "#4b8bf5", accent: "#34d399" },
-  matchmap: { background: "#0b1326", primary: "#ff7043", accent: "#94ccff" },
-  classic: { background: "#0b0f14", primary: "#669bff", accent: "#1d9bf0" },
-};
 
 /** The arrow keys of a radio group move both ways in either axis, and wrap at the ends. */
 const ALONG: Record<string, string> = { ArrowDown: "ArrowRight", ArrowUp: "ArrowLeft" };
@@ -93,8 +87,9 @@ function RadioCards<T extends string>({
   );
 }
 
+/** A kit drawn in its own night colours, whichever kit and mode the page is in. */
 function Swatch({ kit }: { kit: ThemeKit }) {
-  const swatch = kitSwatches[kit];
+  const swatch = KIT_COLOURS[kit].dark;
   return (
     <span
       aria-hidden="true"
