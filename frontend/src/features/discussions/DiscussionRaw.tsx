@@ -17,7 +17,7 @@ export function DiscussionRaw({
   /** Each run's failed agents with their codes, by run id, from the events. */
   failures: ReadonlyMap<string, readonly RunFailure[]>;
 }) {
-  const runs = discussion.runs ?? [];
+  const runs = discussion.runs;
   const answered = discussion.messages.some((message) => message.answer);
   return (
     <div className="grid max-w-[78ch] gap-[18px]">

@@ -9,6 +9,7 @@ export type * from "./attachment";
 export type * from "./brief";
 export type * from "./log";
 export type * from "./loop";
+export type * from "./generationRun";
 export type * from "./summary";
 export type * from "./overview";
 export type * from "./card";

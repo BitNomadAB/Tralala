@@ -61,7 +61,7 @@ export function talkRun(changes: Partial<DiscussionRun> = {}): DiscussionRun {
 export function talking(runState: "running" | "paused" = "running"): Discussion {
   const run = talkRun({ status: runState });
   const base = discussion();
-  return { ...base, run_state: runState, active_run: run, runs: [run, ...(base.runs ?? [])] };
+  return { ...base, run_state: runState, active_run: run, runs: [run, ...base.runs] };
 }
 
 /** The discussion once the third run ended as `changes` say. */
@@ -69,7 +69,7 @@ export function ended(changes: Partial<DiscussionRun>): Discussion {
   const run = talkRun({ finished_at: STARTED, ...changes });
   const base = discussion();
   const runState = changes.status === "stopped" ? "stopped" : "idle";
-  return { ...base, run_state: runState, active_run: null, runs: [run, ...(base.runs ?? [])] };
+  return { ...base, run_state: runState, active_run: null, runs: [run, ...base.runs] };
 }
 
 function agent(name: string, round = 1) {
@@ -93,7 +93,7 @@ export function talkEvents(): DiscussionEvent[] {
 
 /** What start, pause, resume and stop answer: the run summary, reduced to what the view reads. */
 function summary(thread: Discussion) {
-  const run = thread.active_run ?? thread.runs?.[0] ?? null;
+  const run = thread.active_run ?? thread.runs[0] ?? null;
   return {
     discussion_id: thread.id,
     run_id: run?.id ?? RUN_ID,

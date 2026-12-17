@@ -126,7 +126,7 @@ export function traceCounts(steps: readonly RunTraceStep[] | undefined): {
     if (step.kind !== "tool") continue;
     toolCalls += 1;
     if (step.tool === "search") searches += 1;
-    if (step.tool === "read_file") step.answer?.files_read?.forEach((path) => files.add(path));
+    if (step.tool === "read_file") step.answer.files_read?.forEach((path) => files.add(path));
   }
   return { toolCalls, files: files.size, searches };
 }

@@ -59,7 +59,7 @@ function Comments() {
         mentions={comments.mentions}
         retrying={false}
         onRetryMention={() => undefined}
-        comments={card.data.comments ?? []}
+        comments={card.data.comments}
         comment={comments.comment}
         onCommentChange={comments.changeComment}
         onCloseSuggestions={comments.closeSuggestions}
@@ -93,7 +93,7 @@ function completedLoopHandlers(card: CardDetail, refusal?: "board_archived") {
       const content =
         typeof body === "object" && body !== null && "content" in body ? String(body.content) : "";
       const created = comment(`c-${state.bodies.length + 1}`, content, true);
-      state.card = { ...state.card, comments: [...(state.card.comments ?? []), created] };
+      state.card = { ...state.card, comments: [...state.card.comments, created] };
       return ok(created);
     }),
   );

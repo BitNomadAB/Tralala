@@ -169,9 +169,10 @@ export interface MentionJob {
   can_retry: boolean;
 }
 
+/** A Ticket read on its own, which always asks for its checklists and comments. */
 export interface CardDetail extends Card {
-  checklists?: Checklist[];
-  comments?: Comment[];
+  checklists: Checklist[];
+  comments: Comment[];
 }
 
 export interface ActivityEntry {

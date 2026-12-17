@@ -45,7 +45,7 @@ export function useCardWork({
     },
     onSuccess: (updated: Card) => {
       queryClient.setQueryData<CardDetail>(keys.card(boardId, loopId, card.id), (current) =>
-        current ? { ...current, ...updated } : updated,
+        current ? { ...current, ...updated } : current,
       );
       void queryClient.invalidateQueries({ queryKey: keys.readiness(boardId, loopId) });
       onChanged();

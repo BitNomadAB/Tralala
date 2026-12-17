@@ -54,7 +54,7 @@ export function useTicketActions({
     mutationFn: (run: () => Promise<Card>) => run(),
     onSuccess: (updated: Card) => {
       queryClient.setQueryData<CardDetail>(keys.card(boardId, loopId, card.id), (current) =>
-        current ? { ...current, ...updated } : updated,
+        current ? { ...current, ...updated } : current,
       );
       void queryClient.invalidateQueries({ queryKey: keys.readiness(boardId, loopId) });
       void queryClient.invalidateQueries({ queryKey: keys.lists(boardId, loopId) });

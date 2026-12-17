@@ -121,7 +121,7 @@ describe("the discussion view", () => {
       messages: base.messages.map((message) =>
         message.id === "m-bravo-1" ? { ...message, answer: old } : message,
       ),
-      positions: (base.positions ?? []).map((entry) =>
+      positions: base.positions.map((entry) =>
         entry.participant === "Bravo" ? { ...entry, recommendation: long } : entry,
       ),
     });

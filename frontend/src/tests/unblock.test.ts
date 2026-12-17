@@ -91,7 +91,13 @@ describe("the open Tickets that hold a Ticket up", () => {
   });
 
   it("takes every open Ticket of a Phase the Ticket waits for, archived ones included", () => {
-    const phase: LoopBlocker = { type: "phase", id: "phase-1", phase_number: 1, reason: "phase" };
+    const phase: LoopBlocker = {
+      type: "phase",
+      id: "phase-1",
+      phase_number: 1,
+      name: "Foundations",
+      reason: "phase",
+    };
     const viewed = blockedBy("c", [phase], { phase_number: 2 });
     const rows = holdUps(viewed, [
       open("a", { phase_number: 1 }),

@@ -98,7 +98,7 @@ function renderChecklists() {
         state.ticks.push({ completed, answer: resolve });
       });
       if (typeof completed === "boolean") state.completed = completed;
-      const item = card().checklists?.[0]?.items[0];
+      const item = card().checklists[0]?.items[0];
       return ok(item);
     }),
   );

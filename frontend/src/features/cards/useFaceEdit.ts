@@ -46,7 +46,7 @@ export function useFaceEdit({
     },
     onSuccess: (updated: Card) => {
       queryClient.setQueryData<CardDetail>(keys.card(boardId, loopId, card.id), (current) =>
-        current ? { ...current, ...updated } : updated,
+        current ? { ...current, ...updated } : current,
       );
       setDraft(null);
       refresh();

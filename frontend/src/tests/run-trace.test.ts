@@ -1,34 +1,44 @@
 import { describe, expect, it } from "vitest";
 import { describeRunRepositories } from "@/lib/loopRuns";
 import { describeRunReading, hasTree, traceCounts, traceStages } from "@/lib/runTrace";
-import type { GenerationRun, RunTraceStep } from "@/lib/types";
+import type { GenerationRun, PlainTraceStep, RunTraceStep, ToolTraceStep } from "@/lib/types";
 import { generationRun } from "./msw/loops";
 
 const AT = "2026-11-03T10:00:00Z";
 
-function step(stage: RunTraceStep["stage"], text: string, extra: Partial<RunTraceStep> = {}) {
-  return { stage, kind: "step", text, at: AT, ...extra } satisfies RunTraceStep;
+function step(
+  stage: RunTraceStep["stage"],
+  text: string,
+  kind: PlainTraceStep["kind"] = "step",
+): PlainTraceStep {
+  return { stage, kind, text, at: AT };
+}
+
+function toolCall(
+  text: string,
+  call: Pick<ToolTraceStep, "tool" | "arguments" | "answer">,
+): ToolTraceStep {
+  return { stage: "repository", kind: "tool", text, at: AT, ...call };
 }
 
 function read(path: string): RunTraceStep {
-  return step("repository", `Read ${path}, lines 1–9 of 9`, {
-    kind: "tool",
+  return toolCall(`Read ${path}, lines 1–9 of 9`, {
     tool: "read_file",
     arguments: { path },
     answer: { files_read: [path], chars: 200 },
   });
 }
 
-const SEARCH = step("repository", "Searched *.md for 'install': 2 matches in 1 file", {
-  kind: "tool",
+const SEARCH = toolCall("Searched *.md for 'install': 2 matches in 1 file", {
   tool: "search",
   arguments: { pattern: "install", glob: "*.md" },
+  answer: { matches: 2 },
 });
 
 const TOOLS_RUN: RunTraceStep[] = [
   step("documents", "Read the Loop's Info (revision 1)"),
   step("repository", "Opened app @ aaaaaaaa for the model to read: 3 files, 120 bytes of text"),
-  step("repository", "I'll read the guide first.", { kind: "note" }),
+  step("repository", "I'll read the guide first.", "note"),
   read("app/README.md"),
   read("app/docs/install.md"),
   read("app/README.md"),
@@ -75,9 +85,9 @@ describe("the run's process tree", () => {
   it("fails the stage that names the error, and warns on a limit the run reached", () => {
     const trace: RunTraceStep[] = [
       ...TOOLS_RUN,
-      step("repository", "Reached the 60 tool calls this run allows", { kind: "limit" }),
-      step("writing", "The provider call failed: timeout", { kind: "error" }),
-      step("saving", "Nothing was saved: The provider call failed: timeout", { kind: "error" }),
+      step("repository", "Reached the 60 tool calls this run allows", "limit"),
+      step("writing", "The provider call failed: timeout", "error"),
+      step("saving", "Nothing was saved: The provider call failed: timeout", "error"),
     ];
     const states = traceStages("analysis", run("failed", trace)).map((stage) => stage.state);
     expect(states).toEqual(["done", "warning", "failed", "pending", "failed"]);

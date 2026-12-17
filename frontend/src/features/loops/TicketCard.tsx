@@ -44,7 +44,11 @@ function cardSummary(card: Pick<Card, "face" | "summary">): string {
  */
 function heldReason(card: Card): string | undefined {
   if (card.state === "not_done") return NOT_DONE_REASON;
-  const blockers = card.blockers.map((blocker) => blocker.key ?? blocker.reason).join(", ");
+  const blockers = card.blockers
+    .map((blocker) =>
+      blocker.type === "ticket" ? (blocker.key ?? blocker.reason) : blocker.reason,
+    )
+    .join(", ");
   return (card.state === "blocked" && blockers) || card.waiting_reason || undefined;
 }
 

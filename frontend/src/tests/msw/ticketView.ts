@@ -264,7 +264,7 @@ export function ticketViewHandlers(
         updated_at: NOW,
         after_loop_completed: false,
       };
-      state.card = { ...state.card, comments: [...(state.card.comments ?? []), created] };
+      state.card = { ...state.card, comments: [...state.card.comments, created] };
       return ok(created);
     }),
     http.post(apiPath(`${CARD_PATH}/move`), ({ request }) =>

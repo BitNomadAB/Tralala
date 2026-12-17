@@ -41,7 +41,7 @@ export const COULD_NOT_ANSWER = "failed";
  * the row's `failure`.
  */
 export function stanceRows(discussion: Discussion): StanceRow[] {
-  const stances = discussion.positions ?? [];
+  const stances = discussion.positions;
   return discussion.participants.map((participant) => {
     const stance = stances.find((entry) => entry.participant_id === participant.participant_id);
     const message = stance
@@ -77,7 +77,7 @@ export function stanceRows(discussion: Discussion): StanceRow[] {
 
 /** Every round the thread's recent runs hold, oldest first. */
 export function allRounds(discussion: Discussion): DiscussionRound[] {
-  return (discussion.runs ?? [])
+  return discussion.runs
     .flatMap((run) => run.rounds)
     .slice()
     .sort((a, b) => a.created_at.localeCompare(b.created_at));

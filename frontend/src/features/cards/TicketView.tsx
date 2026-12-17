@@ -114,7 +114,7 @@ export function TicketView({
       checklists={
         <CardChecklists
           level={sectionLevel}
-          checklists={card.checklists ?? []}
+          checklists={card.checklists}
           checklistTitle={checklists.checklistTitle}
           onChecklistTitleChange={checklists.setChecklistTitle}
           onAddChecklist={checklists.addChecklist}

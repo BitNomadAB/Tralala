@@ -23,7 +23,7 @@ import type { Discussion } from "@/lib/types";
 import { discussion } from "./msw/discussions";
 import { MEMBER } from "./msw/session";
 
-const RUN = discussion().runs?.[0] ?? null;
+const RUN = discussion().runs[0] ?? null;
 
 function thread(extra: Partial<Discussion> = {}): Discussion {
   return discussion(extra);

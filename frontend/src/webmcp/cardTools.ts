@@ -25,7 +25,7 @@ export function cardTools(options: {
           due_at: card.due_at,
           completed: Boolean(card.completed_at),
           labels: card.labels.map((label) => label.name),
-          checklists: (card.checklists ?? []).map((checklist) => ({
+          checklists: card.checklists.map((checklist) => ({
             id: checklist.id,
             title: checklist.title,
             items: checklist.items.map((item) => ({
@@ -34,7 +34,7 @@ export function cardTools(options: {
               completed: item.completed,
             })),
           })),
-          comments: (card.comments ?? []).map((comment) => ({
+          comments: card.comments.map((comment) => ({
             id: comment.id,
             actor: comment.actor_name,
             content: comment.content,

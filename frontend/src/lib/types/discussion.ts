@@ -271,6 +271,16 @@ export interface DiscussionInbox {
   total: number;
 }
 
+/** A position a participant took in a round, with why. */
+export interface DiscussionVote {
+  participant_id: string;
+  display_name: string | null;
+  position: string;
+  justification: string;
+  round_number: number;
+  created_at: string;
+}
+
 export interface Discussion {
   id: string;
   /** The Ticket the thread is about; null for a discussion on the board itself. */
@@ -331,23 +341,17 @@ export interface Discussion {
   participants: DiscussionParticipant[];
   messages: DiscussionMessage[];
   active_run?: DiscussionRun | null;
-  runs?: DiscussionRun[];
+  runs: DiscussionRun[];
   /** Set on a message response: started, already_running, thread_closed or no_participants. */
   auto_run?: string | null;
   /** The newest round's decision support; null before the first round. */
   synthesis?: DiscussionSynthesis | null;
   /** Each participant's current position, derived from its latest structured answer. */
-  positions?: DiscussionStance[];
-  votes?: {
-    participant_id: string;
-    display_name: string | null;
-    position: string;
-    justification: string;
-    round_number: number;
-    created_at: string;
-  }[];
-  /** A global thread's: where the organisation's roles stand. Absent on any other board. */
-  roles?: DiscussionRoles;
-  /** A global thread's: where it is routed. Absent on any other board. */
-  route?: DiscussionRoute;
+  positions: DiscussionStance[];
+  /** Every position a participant took, in the order they took them. */
+  votes: DiscussionVote[];
+  /** A global thread's: where the organisation's roles stand. Null on any other board. */
+  roles: DiscussionRoles | null;
+  /** A global thread's: where it is routed. Null on any other board. */
+  route: DiscussionRoute | null;
 }

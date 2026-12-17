@@ -272,6 +272,8 @@ export function discussion(extra: Partial<Discussion> = {}): Discussion {
     },
     positions: [stance("Alpha", ALPHA_2), stance("Bravo", BRAVO_1), stance("Charlie", CHARLIE_1)],
     votes: [],
+    roles: null,
+    route: null,
     ...extra,
   };
 }
