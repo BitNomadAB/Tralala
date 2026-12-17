@@ -154,6 +154,8 @@ class LoopSummaryRow(TypedDict):
     next: str
     waiting_on: WaitingOn
     decision_link: str | None
+    person_action: PersonAction | None
+    can_quick_close: bool
     execution_allowed: bool
     tickets: LoopTicketCounts
     documents: dict[str, str]
@@ -450,41 +452,6 @@ def review_waiting(open_count: int, missing_open: int) -> str:
     return f"{' and '.join(parts)} {verb} for the person's review."
 
 
-class SummaryTickets(TypedDict):
-    """A Loop's Tickets as its summary counts them (``TicketCounts``), and by column."""
-
-    ready: int
-    needs_input: int
-    blocked: int
-    not_done: int
-    completed: int
-    total: int
-    needs_person: int
-    awaiting_confirmation: int
-    by_column: dict[str, int]
-
-
-class LoopSummaryRow(TypedDict):
-    """One Loop as ``loop_summaries`` shows it (``loop_row``)."""
-
-    id: str
-    key: str
-    name: str
-    goal: str
-    stage: str
-    execution_policy: str
-    without_plan: bool
-    next: str
-    waiting_on: WaitingOn
-    decision_link: str | None
-    person_action: PersonAction | None
-    can_quick_close: bool
-    execution_allowed: bool
-    tickets: SummaryTickets
-    documents: dict[str, str]
-    poc_decisions: PocCounts
-
-
 def loop_row(
     entry: LoopEntry,
     readiness: SummaryReadiness,
@@ -641,7 +608,6 @@ __all__ = [
     "LoopSummaryRow",
     "LoopTicketCounts",
     "PersonAction",
-    "SummaryTickets",
     "TicketCounts",
     "WaitingOn",
     "can_quick_close",

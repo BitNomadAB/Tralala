@@ -108,6 +108,9 @@ OLD_CARD_FIELDS: Final = frozenset(
 )
 # What ``BoardTicketOut`` declared besides.
 OLD_BOARD_TICKET_FIELDS: Final = frozenset({"loop_key", "loop_name"})
+# What a Ticket's model declares for every Ticket since a Ticket says what it takes: a Loop's
+# Ticket reads and writes answer them, the board-wide list and the search their defaults.
+TAKES_FIELDS: Final = frozenset({"read_only", "can_comment"})
 # The keys each ``TypedDict`` marks ``NotRequired``: the module's postponed annotations keep
 # ``__optional_keys__`` from telling them apart, so they are named here, as the models name them.
 CARD_INCLUDES: Final = frozenset({"checklists", "comments"})
@@ -138,6 +141,8 @@ def _blocked_card() -> CardEntry:
         CardCounts(checklist_total=1, checklist_completed=0, comment_count=2),
         item,
         loop_closed=False,
+        read_only=False,
+        can_comment=True,
     )
 
 
@@ -168,12 +173,13 @@ def test_the_board_s_tickets_answer_what_they_answered_before(settings: Settings
     (entry,) = w.card.list_board_tickets(BOARD_ID)
     assert set(entry) == set(BoardTicketEntry.__required_keys__)
     before = OLD_CARD_FIELDS | OLD_BOARD_TICKET_FIELDS | set(BoardTicketEntry.__required_keys__)
-    _declared(BoardTicketOut, before)
+    _declared(BoardTicketOut, before | TAKES_FIELDS)
     dumped = _passes(BoardTicketOut, entry)
     # The readiness a board-wide list leaves out is answered with its defaults, as before; what
     # only the read of one Ticket carries is not added to it.
-    assert set(dumped) == before
+    assert set(dumped) == before | TAKES_FIELDS
     assert (dumped["ready"], dumped["blockers"], dumped["state"]) == (True, [], None)
+    assert (dumped["read_only"], dumped["can_comment"]) == (False, True)
     assert {name: dumped[name] for name in entry} == entry
 
 
@@ -188,11 +194,12 @@ def test_a_search_hit_answers_what_it_answered_before() -> None:
     )
     every = set(SearchHit.__required_keys__)
     assert set(hit) == every - SEARCH_EXTRAS
-    _declared(SearchHitOut, OLD_CARD_FIELDS | every)
+    _declared(SearchHitOut, OLD_CARD_FIELDS | every | TAKES_FIELDS)
     assert SearchHitOut.given_only == SEARCH_EXTRAS
     dumped = _passes(SearchHitOut, hit)
     # Only the search across boards names the board; the search of one Loop never did.
-    assert set(dumped) == (OLD_CARD_FIELDS | every) - SEARCH_EXTRAS
+    assert set(dumped) == (OLD_CARD_FIELDS | every | TAKES_FIELDS) - SEARCH_EXTRAS
+    assert (dumped["read_only"], dumped["can_comment"]) == (False, True)
     assert {name: dumped[name] for name in hit} == hit
     named: SearchHit = {**hit, "board_name": "Shop"}
     assert _passes(SearchHitOut, named)["board_name"] == "Shop"

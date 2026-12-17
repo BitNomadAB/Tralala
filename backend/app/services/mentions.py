@@ -89,6 +89,9 @@ class MentionJobEntry(TypedDict):
     error_reason: str | None
     response_comment_id: str | None
     tokens_used: int
+    # The model that answered a completed job; None before that and for a job from before it was
+    # recorded.
+    model: str | None
     role_template_id: str | None
     role_template_name: str | None
     role_source: str | None
@@ -205,6 +208,7 @@ def serialize_job(job: CommentMentionJobsRow) -> MentionJobEntry:
         "error_reason": None if job.error is None else reason_words(job.error),
         "response_comment_id": job.response_comment_id,
         "tokens_used": job.tokens_used,
+        "model": job.model,
         "role_template_id": _text_or_none(snapshot.get("role_template_id")),
         "role_template_name": _text_or_none(snapshot.get("role_template_name")),
         "role_source": _text_or_none(snapshot.get("role_source")),

@@ -488,13 +488,15 @@ def test_the_ticket_list_carries_each_thread_s_verdict_and_sides_in_one_read(
 
     monkeypatch.setattr(FakeDiscussionRoundRepository, "newest_for_threads", counted)
     decided, fresh = service(state).list(BOARD_ID, card_id="card-1", reader=READER)
-    support = decided["synthesis"]
+    # Every listed thread carries the key; the typed entry marks it as one the list adds.
+    assert "synthesis" in decided and "synthesis" in fresh
+    support = decided.get("synthesis")
     assert isinstance(support, dict)
     assert support["suggestion"] == {"verdict": "go", "reason": "Every participant agrees."}
     stance = [{"participant": "P0"}, {"participant": "P1"}]
     assert (support["go"], support["stop"], support["unclear"]) == (stance, [], stance[:1])
     assert support["round_id"] == state.rounds[-1].id
-    assert fresh["synthesis"] is None
+    assert fresh.get("synthesis") is None
     assert calls == [["decided", "fresh"]]
 
 

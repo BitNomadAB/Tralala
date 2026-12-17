@@ -377,6 +377,7 @@ def _mention_job() -> _WiderMentionJob:
         created_at="2026-12-16T10:00:00Z",
         started_at="2026-12-16T10:00:01Z",
         finished_at="2026-12-16T10:00:02Z",
+        model=None,
     )
 
 
@@ -409,6 +410,7 @@ def test_a_mention_job_keeps_every_field_it_answered_before() -> None:
         "error_reason",
         "response_comment_id",
         "tokens_used",
+        "model",
         "role_template_id",
         "role_template_name",
         "role_source",

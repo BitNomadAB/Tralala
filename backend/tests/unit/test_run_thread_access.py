@@ -110,6 +110,7 @@ class Rounds:
             "elapsed_ms": 0,
             "interrupted": "paused" if round_number in self.saw_a_pause else None,
             "budget_hit": False,
+            "time_hit": False,
             "unanimous": round_number in self.agreed,
             "participants": 2,
             "latest_positions": [],

@@ -18,16 +18,11 @@ from app.core.context import SCOPES, ActorContext
 from app.core.errors import Forbidden
 from app.db.generated.board import CardsRow, LoopsRow
 from app.repositories.board import BoardRepositories
-from app.schemas.waiting_loops import (
-    BoardLoopsOut,
-    LoopSummaryOut,
-    LoopSummaryPocOut,
-    LoopSummaryTicketsOut,
-    WaitingLoopOut,
-    WaitingLoopsOut,
-)
+from app.schemas.loops import LoopSummaryOut, LoopTicketCountsOut
+from app.schemas.poc_decisions import PocCountsOut
+from app.schemas.waiting_loops import BoardLoopsOut, WaitingLoopOut, WaitingLoopsOut
 from app.services.agent_tools import loop_summaries
-from app.services.agent_tools_loops import LoopSummaryRow, SummaryTickets
+from app.services.agent_tools_loops import LoopSummaryRow, LoopTicketCounts
 from app.services.cards import CardService
 from app.services.lists import ListService
 from app.services.loop_plans import LoopPlanService
@@ -401,8 +396,8 @@ def test_the_declared_answer_names_exactly_the_fields_the_service_builds() -> No
         (set(WaitingLoopOut.model_fields), WaitingLoop.__required_keys__),
         (set(BoardLoopsOut.model_fields), BoardLoops.__required_keys__),
         (set(LoopSummaryOut.model_fields), LoopSummaryRow.__required_keys__),
-        (set(LoopSummaryTicketsOut.model_fields), SummaryTickets.__required_keys__),
-        (set(LoopSummaryPocOut.model_fields), PocCounts.__required_keys__),
+        (set(LoopTicketCountsOut.model_fields), LoopTicketCounts.__required_keys__),
+        (set(PocCountsOut.model_fields), PocCounts.__required_keys__),
     ]
     for declared, built in pairs:
         assert declared == built

@@ -544,6 +544,17 @@ class LoopTicketCountsOut(DeclaredOutModel):
     by_column: dict[str, int]
 
 
+type PersonActionOut = Literal[
+    "approve_analysis",
+    "approve_roadmap",
+    "clear_wait",
+    "confirm_ticket",
+    "accept_work",
+    "close_loop",
+    "review_qa",
+]
+
+
 class LoopSummaryOut(DeclaredOutModel):
     """One Loop as its summary row answers it (``agent_tools_loops.LoopSummaryRow``)."""
 
@@ -557,6 +568,15 @@ class LoopSummaryOut(DeclaredOutModel):
     next: str
     waiting_on: Literal["person", "agent", "anyone", "nobody"]
     decision_link: str | None
+    person_action: PersonActionOut | None = Field(
+        description="The decision a person takes next in the Loop, or null when the next step is "
+        "no person's decision"
+    )
+    can_quick_close: bool = Field(
+        description="True when that decision closes the Loop at once, with no QA, as the server "
+        "accepts it: every Ticket is done, on a board in use, and the Loop runs without a plan or "
+        "its board is Fasttrack"
+    )
     execution_allowed: bool
     tickets: LoopTicketCountsOut
     documents: dict[str, str]
