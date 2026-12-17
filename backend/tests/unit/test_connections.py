@@ -19,15 +19,11 @@ import httpx
 import pytest
 
 from app.core.errors import ValidationFailure
-from app.services import connections
+from app.services import connections, connections_addresses
 from app.services.agents_probe import PROBE_TIMEOUT_SECONDS
-from app.services.connections import (
-    ForbiddenAddressError,
-    address_refusal,
-    endpoint_client,
-    resolve_host,
-    validate_endpoint,
-)
+from app.services.connections import endpoint_client, validate_endpoint
+from app.services.connections_addresses import address_refusal, resolve_host
+from app.services.connections_pinned import ForbiddenAddressError
 from app.services.endpoint_deadline import Deadline
 
 PUBLIC_V4 = "93.184.215.14"
@@ -117,7 +113,7 @@ def test_the_system_resolver_keeps_its_order_and_drops_repeats(
             (socket.AF_INET6, socket.SOCK_STREAM, 6, "", (PUBLIC_V6, 0, 0, 0)),
         ]
 
-    monkeypatch.setattr(connections.socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(connections_addresses.socket, "getaddrinfo", getaddrinfo)
     assert resolve_host("api.example.com") == [PUBLIC_V6, PUBLIC_V4]
 
 
