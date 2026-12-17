@@ -42,7 +42,7 @@ from .loop_generation_prompts import (
     response_schema_for,
     strip_fences,
 )
-from .loop_generation_runs import Outcome
+from .loop_generation_runs import Failed, Outcome, Produced
 from .loop_generation_trace import RunTrace, note
 from .runtime_tools import Message
 
@@ -111,7 +111,7 @@ def write_for_people(
     technical = technical_payload(captured, purpose)
     if technical is None:
         note(trace, "writing", f"There is no {what} to write a brief for", kind="error")
-        return Outcome(
+        return Failed(
             error_code="document_empty",
             error_message=f"There is no {what} to write a brief for",
             retryable=False,
@@ -158,10 +158,10 @@ def write_for_people(
         text = outcome["text"]
         repaired = True
     if brief is None:  # pragma: no cover - the loop either breaks with a brief or returns
-        return Outcome(error_code="brief_rejected", error_message="No brief", retryable=True)
+        return Failed(error_code="brief_rejected", error_message="No brief", retryable=True)
     note(trace, "checking", "The brief covers what it must and its text is for people")
     model = outcome.get("model")
-    return Outcome(
+    return Produced(
         payload={"brief": brief.model_dump(), "repaired": repaired},
         usage=usage or None,
         model=model if isinstance(model, str) else None,

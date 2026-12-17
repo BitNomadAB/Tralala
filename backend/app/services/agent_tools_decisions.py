@@ -52,7 +52,7 @@ caller that can be asked nothing; ``ask_person_with_input`` is the one the trans
 
 from __future__ import annotations
 
-from typing import Final
+from typing import Final, assert_never
 
 from pydantic import JsonValue
 
@@ -81,6 +81,8 @@ from .agent_tools_ask_situation import (
     AskRequest,
     AskSituation,
     DecisionAsking,
+    NotPending,
+    Pending,
     pending_call,
     read_request,
     read_situation,
@@ -131,7 +133,7 @@ def _ask(
     services: DecisionAsking,
     actor: ActorContext,
     request: AskRequest,
-    situation: AskSituation,
+    situation: Pending,
     given: ToolInput,
 ) -> ToolResult | InputRequired:
     """The decision waits: ask in mode ``form`` when the person may decide in the editor, in mode
@@ -204,12 +206,16 @@ def _retry(
     )
     if taken is not None:
         return decided(request, situation, taken)
-    if situation.pending and situation.subject == dict(opened.subject):
-        return _ask(services, actor, request, situation, given)
-    if situation.pending:
-        # The question was about a revision or a wait that is no longer the one that waits.
-        raise RequestStateRefused("wrong_call")
-    return not_pending(request, situation)
+    match situation:
+        case Pending() if situation.subject == dict(opened.subject):
+            return _ask(services, actor, request, situation, given)
+        case Pending():
+            # The question was about a revision or a wait that is no longer the one that waits.
+            raise RequestStateRefused("wrong_call")
+        case NotPending():
+            return not_pending(request, situation)
+        case _:
+            assert_never(situation)
 
 
 def _withdrawn(
@@ -240,7 +246,7 @@ def _ask_in_form(
     services: DecisionAsking,
     actor: ActorContext,
     request: AskRequest,
-    situation: AskSituation,
+    situation: Pending,
     decision: FormDecision,
 ) -> InputRequired:
     """Ask the person in the editor: the form, and a state sealed with what the question is about
@@ -291,8 +297,13 @@ def _form_retry(
     )
     if taken is not None:
         return decided(request, situation, taken)
-    if not situation.pending:
-        return not_pending(request, situation)
+    match situation:
+        case NotPending():
+            return not_pending(request, situation)
+        case Pending():
+            pass
+        case _:
+            assert_never(situation)
     decision = form_decision(request.decision)
     answer = (
         None
@@ -349,7 +360,7 @@ def _take_in_form(
     services: DecisionAsking,
     person: ActorContext,
     request: AskRequest,
-    situation: AskSituation,
+    situation: Pending,
     opened: OpenedState,
     answer: tuple[bool, str],
 ) -> None:
@@ -392,9 +403,13 @@ def ask_person_with_input(
             actor, pending_call(request, situation), given.request_state
         )
         return _retry(services, actor, request, situation, opened, given)
-    if not situation.pending:
-        return not_pending(request, situation)
-    return _ask(services, actor, request, situation, given)
+    match situation:
+        case NotPending():
+            return not_pending(request, situation)
+        case Pending():
+            return _ask(services, actor, request, situation, given)
+        case _:
+            assert_never(situation)
 
 
 def ask_person(services: DecisionAsking, actor: ActorContext, args: ToolArguments) -> ToolResult:

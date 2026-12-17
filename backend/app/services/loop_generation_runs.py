@@ -109,20 +109,34 @@ class RepositorySnapshots(Protocol):
     ) -> Sequence[Mapping[str, JsonValue]]: ...
 
 
-@dataclass(frozen=True, slots=True)
-class Outcome:
-    """What the model returned: a validated payload, or why there is none."""
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Produced:
+    """The model returned a validated payload: what it used and which model wrote it."""
 
-    payload: JsonObject | None = None
-    usage: object = None
-    model: str | None = None
-    error_code: str = ""
-    error_message: str = ""
+    payload: JsonObject
+    usage: dict[str, int] | None
+    model: str | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Failed:
+    """Why there is no payload: the run's error, appended ``details``, ``error_details`` (already
+    passed through ``error_details()``) and whether asking again may help."""
+
+    error_code: str
+    error_message: str
     details: str | None = None
     error_details: JsonValue = None
     retryable: bool = False
-    # The run was cancelled while the model worked: nothing is recorded over the cancellation.
-    cancelled: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Cancelled:
+    """The run was cancelled while the model worked: nothing is recorded over the cancellation."""
+
+
+type Outcome = Produced | Failed | Cancelled
+"""What the model returned: a validated payload, why there is none, or the run's cancellation."""
 
 
 def stored_output(value: Mapping[str, object]) -> str:
@@ -371,8 +385,7 @@ def promote(
     loop_id: str,
     run_id: str,
     captured: JsonObject,
-    payload: JsonObject,
-    result: Outcome,
+    result: Produced,
     *,
     store: BoardUnitOfWork,
     documents: LoopDocumentService,
@@ -391,7 +404,6 @@ def promote(
             board_id,
             loop_id,
             captured,
-            payload,
             result,
             documents=documents,
             links=links,
@@ -407,14 +419,14 @@ def _promote_run(
     board_id: str,
     loop_id: str,
     captured: JsonObject,
-    payload: JsonObject,
-    result: Outcome,
+    result: Produced,
     *,
     documents: LoopDocumentService,
     links: LoopWorkflowLinks,
     timestamp: Clock,
 ) -> Ended:
     run_id = row.id
+    payload = result.payload
     if row.status == "cancelled":
         return Ended("cancelled", None, iso_utc(timestamp()))
     loop = require_loop(repos, loop_id)
@@ -493,7 +505,6 @@ def _promote_run(
 
 def finish(
     board_id: str,
-    loop_id: str,
     run_id: str,
     *,
     status: str,
@@ -507,7 +518,6 @@ def finish(
 ) -> None:
     """End a run without a result. ``details`` is appended to the message; ``error_details``
     (already passed through ``error_details()``) becomes the run's output."""
-    del loop_id
     output: JsonObject = {} if error_details is None else {"error_details": error_details}
     try:
         with store.writer(board_id) as repos:

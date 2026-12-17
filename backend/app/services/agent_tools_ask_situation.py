@@ -3,7 +3,7 @@ the decision's situation read from the Loop or the Ticket, and the call a sealed
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Protocol
 
 from pydantic import JsonValue
@@ -87,24 +87,37 @@ class AskRequest:
     card_id: str | None
 
 
-@dataclass(frozen=True, slots=True)
-class AskSituation:
-    """Where the decision stands now: the Loop's and the Ticket's ids and keys, whether it waits
-    for a person, why not, and what it is about (its ``subject``) while it waits. ``version`` is
-    the Ticket's version for a decision on a Ticket and the Loop's otherwise, ``revision`` the
-    revision number of the document a review approves, and ``without_plan`` whether the Loop has
-    no plan (accepting its implementation closes it)."""
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Pending:
+    """The decision waits for a person: the Loop's and the Ticket's ids and keys, and what it is
+    about (its ``subject``). ``version`` is the Ticket's version for a decision on a Ticket and the
+    Loop's otherwise, ``revision`` the revision number of the document a review approves, and
+    ``without_plan`` whether the Loop has no plan (accepting its implementation closes it)."""
 
     loop_id: str
     loop_key: str
     card_id: str | None
     ticket_key: str | None
-    pending: bool
-    why: str = ""
-    subject: dict[str, JsonValue] = field(default_factory=dict[str, JsonValue])
-    version: int = 0
-    revision: int | None = None
-    without_plan: bool = False
+    subject: dict[str, JsonValue]
+    version: int
+    revision: int | None
+    without_plan: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class NotPending:
+    """The decision does not wait for a person: the Loop's and the Ticket's ids and keys, and
+    why not."""
+
+    loop_id: str
+    loop_key: str
+    card_id: str | None
+    ticket_key: str | None
+    why: str
+
+
+type AskSituation = Pending | NotPending
+"""Where the decision stands now."""
 
 
 def _decision(args: ToolArguments) -> AskedDecision:
@@ -167,7 +180,7 @@ def _loop_situation(
     if next_decision(entry, readiness, counts) != request.decision:
         sentence, _ = next_step(entry, readiness, counts)
         why = f"The {name} of {key} does not wait for a person now. {sentence}"
-        return AskSituation(entry["id"], key, None, None, False, why)
+        return NotPending(loop_id=entry["id"], loop_key=key, card_id=None, ticket_key=None, why=why)
     subject: dict[str, JsonValue] = {}
     revision: int | None = None
     if request.decision == "analysis":
@@ -178,12 +191,11 @@ def _loop_situation(
         revision = _revision_number(entry, "roadmap")
     elif request.decision == "qa":
         subject = {"cycle_id": entry["active_qa_cycle_id"]}
-    return AskSituation(
-        entry["id"],
-        key,
-        None,
-        None,
-        True,
+    return Pending(
+        loop_id=entry["id"],
+        loop_key=key,
+        card_id=None,
+        ticket_key=None,
         subject=subject,
         version=entry["version"],
         revision=revision,
@@ -222,7 +234,13 @@ def _ticket_situation(
     label = f"Ticket {ticket_key}" if ticket_key else "The Ticket"
     why = _ticket_why(request.decision, card, label)
     if why is not None:
-        return AskSituation(entry["id"], entry["key"], card["id"], ticket_key, False, why)
+        return NotPending(
+            loop_id=entry["id"],
+            loop_key=entry["key"],
+            card_id=card["id"],
+            ticket_key=ticket_key,
+            why=why,
+        )
     subject: dict[str, JsonValue] = {}
     if request.decision == "wait":
         subject = {"waiting_for": card["waiting_for"], "waiting_set_at": card["waiting_set_at"]}
@@ -230,14 +248,14 @@ def _ticket_situation(
             # The line of the stop list the wait names: a wait moved to another stop since the
             # question was asked is another subject, so the answer does not land on it.
             subject["waiting_stop"] = card["waiting_stop"]
-    return AskSituation(
-        entry["id"],
-        entry["key"],
-        card["id"],
-        ticket_key,
-        True,
+    return Pending(
+        loop_id=entry["id"],
+        loop_key=entry["key"],
+        card_id=card["id"],
+        ticket_key=ticket_key,
         subject=subject,
         version=card["version"],
+        revision=None,
         without_plan=entry["without_plan"],
     )
 
@@ -249,7 +267,13 @@ def read_situation(services: DecisionAsking, request: AskRequest) -> AskSituatio
         why = (
             f"The Loop {entry['key']} is {closed} and read-only: nothing in it waits for a person."
         )
-        return AskSituation(entry["id"], entry["key"], request.card_id, None, False, why)
+        return NotPending(
+            loop_id=entry["id"],
+            loop_key=entry["key"],
+            card_id=request.card_id,
+            ticket_key=None,
+            why=why,
+        )
     if request.card_id is None:
         return _loop_situation(services, request, entry)
     return _ticket_situation(services, request, entry, request.card_id)
@@ -274,6 +298,8 @@ __all__ = [
     "AskRequest",
     "AskSituation",
     "DecisionAsking",
+    "NotPending",
+    "Pending",
     "pending_call",
     "read_request",
     "read_situation",

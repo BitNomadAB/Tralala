@@ -37,7 +37,7 @@ from .loop_generation_prompts import (
     user_message,
 )
 from .loop_generation_report import error_details
-from .loop_generation_runs import Outcome
+from .loop_generation_runs import Failed, Outcome, Produced
 from .loop_generation_trace import RunTrace, clip, note
 from .runtime import Completion, ResponseSchema
 from .runtime_tools import Message, ToolChoice, ToolDefinition
@@ -86,8 +86,8 @@ class CompletionCall(Protocol):
     ) -> Completion: ...
 
 
-def call_failed(outcome: Completion) -> Outcome:
-    return Outcome(
+def call_failed(outcome: Completion) -> Failed:
+    return Failed(
         error_code="provider_error",
         error_message=f"The provider call failed: {outcome['error']}",
         retryable=True,
@@ -106,33 +106,33 @@ def problem_of(exc: Exception) -> str:
     return str(exc)
 
 
-def invalid_outcome(exc: Exception) -> Outcome:
+def invalid_outcome(exc: Exception) -> Failed:
     """The failed run's outcome: ``face_invalid`` with the face's first messages for a face that
     still breaks its template; for a brief its code (``brief_invalid`` or ``brief_rejected``) with
     every message, retryable, since the rendered view stays; ``invalid_output`` for anything
     else."""
     if isinstance(exc, BriefRefusal):
-        return Outcome(
+        return Failed(
             error_code=exc.code,
             error_message=BRIEF_FAILED,
             error_details=error_details({"problems": exc.messages()}),
             retryable=True,
         )
     if isinstance(exc, FaceRefusal):
-        return Outcome(
+        return Failed(
             error_code=FACE_INVALID,
             error_message=exc.message,
             error_details=error_details({"rule": exc.code, **(exc.details or {})}),
             retryable=False,
         )
     if isinstance(exc, ValidationFailure):
-        return Outcome(
+        return Failed(
             error_code="invalid_output",
             error_message=f"Generated output broke a rule: {exc.message}",
             error_details=error_details({"rule": exc.code, **(exc.details or {})}),
             retryable=False,
         )
-    return Outcome(
+    return Failed(
         error_code="invalid_output",
         error_message="Generated output did not match the schema",
         details=problem_of(exc)[:2000],
@@ -239,7 +239,7 @@ def give_up(
     ids: RunIds | None,
     attempt: int,
     repairs: int = MAX_REPAIRS,
-) -> Outcome:
+) -> Failed:
     """The last answer still broke a rule after ``repairs`` rounds: its face or sign problems
     logged, the error step, the run's failure."""
     log_face_problems(exc, ids, attempt)
@@ -287,7 +287,7 @@ def generate(
         try:
             payload = parse_output(purpose, text, labels=context_labels(captured))
             note(trace, "checking", "The answer follows the schema and the rules")
-            return Outcome(payload=payload, usage=usage or None, model=model_name)
+            return Produced(payload=payload, usage=usage or None, model=model_name)
         except (ValueError, ValidationError, ValidationFailure) as exc:
             if attempt >= MAX_REPAIRS:
                 return give_up(trace, exc, ids=ids, attempt=attempt + 1)
@@ -304,7 +304,7 @@ def generate(
                 return call_failed(outcome)
             add_usage(usage, outcome)
             text = outcome["text"]
-    return Outcome(
+    return Failed(
         error_code="invalid_output",
         error_message="Generated output did not match the schema",
         retryable=False,

@@ -9,7 +9,7 @@ from typing import Final
 from pydantic import JsonValue
 
 from .agent_tools_args import ToolResult
-from .agent_tools_ask_situation import AskRequest, AskSituation
+from .agent_tools_ask_situation import AskRequest, AskSituation, NotPending, Pending
 from .decision_outcomes import AskedDecision, DecisionTaken
 from .request_state import OpenedState
 
@@ -64,7 +64,7 @@ def about_decision(request: AskRequest, situation: AskSituation) -> ToolResult:
     }
 
 
-def not_pending(request: AskRequest, situation: AskSituation) -> ToolResult:
+def not_pending(request: AskRequest, situation: NotPending) -> ToolResult:
     return {"status": "not_pending", **about_decision(request, situation), "why": situation.why}
 
 
@@ -86,7 +86,7 @@ def answer_action(responses: Mapping[str, Mapping[str, JsonValue]]) -> str | Non
     return action if isinstance(action, str) else None
 
 
-def still_in_force(situation: AskSituation, opened: OpenedState) -> bool:
+def still_in_force(situation: Pending, opened: OpenedState) -> bool:
     """Whether what the form asked about is what waits now: the same revisions or wait, and the
     same version of the Ticket or the Loop when the question bound one."""
     about = {key: value for key, value in opened.subject.items() if key not in _FORM_MARKS}
