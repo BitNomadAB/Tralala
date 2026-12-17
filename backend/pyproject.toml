@@ -137,7 +137,6 @@ ignore = [
 "app/services/loop_generation_tools.py" = ["PLR0913"]
 "app/services/loop_generation_trace.py" = ["PLR0913"]
 "app/services/loop_history.py" = ["PLR0913"]
-"app/services/loop_plans.py" = ["PLR0913"]
 "app/services/loop_qa.py" = ["PLR0913"]
 "app/services/loop_qa_cycles.py" = ["PLR0913"]
 "app/services/loop_qa_instructions.py" = ["PLR0913"]

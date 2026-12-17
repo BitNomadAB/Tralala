@@ -14,8 +14,9 @@ and approving, requesting changes and resetting are a person's decisions.
 The rules live in sibling modules by use case, and this module keeps the service and the public
 import path: ``loop_documents_render`` (the Markdown and JSON views of a revision),
 ``loop_documents_views`` (the JSON the routes return), ``loop_documents_revisions`` (writing a
-revision and what it invalidates), ``loop_documents_generated`` (candidates and generation output)
-and ``loop_documents_review`` (a person's approval, request for changes or reset).
+revision and what it invalidates), ``loop_documents_generated`` (candidates and generation output),
+``loop_documents_review`` (a person's approval, request for changes or reset) and
+``loop_documents_reading`` (the documents route's slots and the context an agent reads).
 """
 
 from __future__ import annotations
@@ -26,9 +27,9 @@ from ..core.context import ActorContext
 from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import Forbidden, ValidationFailure, VersionConflict
 from ..core.identifiers import new_uuid
-from ..db.generated.board import LoopApprovalsRow, LoopDocumentsRow, LoopsRow
+from ..db.generated.board import LoopDocumentsRow, LoopsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
-from ..schemas.briefs import BriefWrite, HumanBrief, HumanBriefWriter, RoadmapBrief
+from ..schemas.briefs import BriefWrite, HumanBrief, RoadmapBrief
 from ..schemas.loop_documents import (
     AnalysisPayload,
     ApprovalRequest,
@@ -37,9 +38,7 @@ from ..schemas.loop_documents import (
     PlanPayload,
     ScopeResetRequest,
 )
-from ..schemas.loop_qa import QaInstructions
 from .boards import board_workflow_mode
-from .decision_requests import approval_marks
 from .lists import BoardChecks
 from .loop_documents_generated import (
     check_expected_sources,
@@ -50,6 +49,7 @@ from .loop_documents_generated import (
     store_run_roadmap,
 )
 from .loop_documents_human import store_brief
+from .loop_documents_reading import collect_loop_context, context_schemas, documents_view
 from .loop_documents_render import (
     content_hash,
     render_analysis,
@@ -71,8 +71,6 @@ from .loop_documents_revisions import (
     write_revision,
 )
 from .loop_documents_views import (
-    ApprovalEntry,
-    ContextDocument,
     DocumentsView,
     GeneratedAnalysis,
     GeneratedRoadmap,
@@ -81,9 +79,6 @@ from .loop_documents_views import (
     ResetResult,
     Review,
     RevisionEntry,
-    approval_entry,
-    document_payload,
-    document_view,
     revision_entry,
 )
 from .loop_plans import LoopPlanService
@@ -108,17 +103,6 @@ WORKER_INFO_STAGES = frozenset({"draft", "analysis_review"})
 # Starts the run in which a board agent writes the brief for people (actor, board, Loop, and the
 # scope: analysis or roadmap).
 type HumanViewStarter = Callable[[ActorContext, str, str, str], HumanViewStart]
-
-
-def _marked(repos: BoardRepositories, approval: LoopApprovalsRow) -> ApprovalEntry:
-    """The decision as the documents route shows it, with how it was asked for and taken."""
-    entry = approval_entry(approval)
-    marks = approval_marks(repos, approval)
-    if "asked_through" in marks:
-        entry["asked_through"] = marks["asked_through"]
-    if "taken_through" in marks:
-        entry["taken_through"] = marks["taken_through"]
-    return entry
 
 
 class LoopDocumentService:
@@ -149,27 +133,7 @@ class LoopDocumentService:
         self.boards.require_row(board_id)
         with self.store.reader(board_id) as repos:
             loop = require_loop(repos, loop_id)
-            documents = document_slots(repos.documents.current_or_approved(loop_id))
-            approvals = latest_approvals(repos.approvals.newest_first(loop_id))
-            stale = stale_reasons(documents, approvals)
-            return {
-                "loop_id": loop_id,
-                "loop_version": loop.version,
-                "documents": {
-                    kind: document_view(
-                        loop_id,
-                        kind,
-                        documents,
-                        approvals,
-                        stale,
-                        repos.documents.page(loop_id, kind, limit=20, offset=0),
-                    )
-                    for kind in DOCUMENT_KINDS
-                },
-                "approvals": {
-                    scope: _marked(repos, approval) for scope, approval in approvals.items()
-                },
-            }
+            return documents_view(repos, loop)
 
     def revision_history(
         self, board_id: str, loop_id: str, kind: str, *, limit: int = 50, offset: int = 0
@@ -190,66 +154,12 @@ class LoopDocumentService:
         self.boards.require_row(board_id)
         with self.store.reader(board_id) as repos:
             context = self.collect_context(repos, require_loop(repos, loop_id))
-        context["schemas"] = {
-            "analysis": AnalysisPayload.model_json_schema(),
-            "roadmap": PlanPayload.model_json_schema(),
-            "qa": QaInstructions.model_json_schema(),
-            "analysis_brief": HumanBriefWriter.model_json_schema(),
-            "roadmap_brief": RoadmapBrief.model_json_schema(),
-        }
+        context["schemas"] = context_schemas()
         return context
 
     def collect_context(self, repos: BoardRepositories, loop: LoopsRow) -> LoopContext:
         """Bounded, versioned context for a generation run or an external agent."""
-        documents = document_slots(repos.documents.current_or_approved(loop.id))
-        context_documents: dict[str, ContextDocument | None] = {}
-        for kind in DOCUMENT_KINDS:
-            current = documents[kind].current
-            context_documents[kind] = (
-                {
-                    "revision_id": current.id,
-                    "revision_number": current.revision_number,
-                    "content": current.content,
-                    "payload": document_payload(current),
-                }
-                if current
-                else None
-            )
-        plan = self.plans.plan_view(repos, loop)
-        return {
-            "loop_id": loop.id,
-            "loop_key": loop.key,
-            "loop_name": loop.name,
-            "goal": loop.goal,
-            "stage": loop.stage,
-            "documents": context_documents,
-            "plan": {
-                "plan_id": plan["plan_id"],
-                "revision_number": plan["revision_number"],
-                "phases": [
-                    {
-                        "id": phase["id"],
-                        "number": phase["number"],
-                        "name": phase["name"],
-                        "objective": phase["objective"],
-                        "state": phase["state"],
-                        "tickets": [
-                            {
-                                "id": ticket["id"],
-                                "key": ticket["key"],
-                                "title": ticket["title"],
-                                "completed_at": ticket["completed_at"],
-                                "ready": ticket["ready"],
-                                "human_action_required": ticket["human_action_required"],
-                            }
-                            for ticket in phase["tickets"]
-                        ],
-                    }
-                    for phase in plan["phases"]
-                ],
-            },
-            "labels": [label.name for label in repos.labels.all()],
-        }
+        return collect_loop_context(repos, loop, self.plans)
 
     def _write_revision(
         self,

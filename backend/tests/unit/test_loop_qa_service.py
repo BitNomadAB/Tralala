@@ -24,12 +24,8 @@ from app.schemas.loop_qa import (
 )
 from app.services.loop_history import LoopHistoryService
 from app.services.loop_links import LoopWorkflowLinks
-from app.services.loop_qa import (
-    LoopQaService,
-    check_unfinished_seen,
-    outside_plan_seen,
-    render_qa_task,
-)
+from app.services.loop_qa import LoopQaService, render_qa_task
+from app.services.loop_qa_acceptance import check_unfinished_seen, outside_plan_seen
 from app.services.plan_views import (
     OpenDeliveryTicket,
     UnplannedTicket,
@@ -464,6 +460,15 @@ def test_acceptance_without_an_active_plan_needs_approval(tmp_path: Path) -> Non
     assert state.qa_cycles == {}
 
 
+def test_an_acceptance_without_a_column_for_the_qa_task_is_refused(tmp_path: Path) -> None:
+    service, state, _ = make(tmp_path)
+    state.lists.clear()
+    with pytest.raises(Conflict) as refused:
+        accept(service)
+    assert refused.value.code == "loop_required"
+    assert state.qa_cycles == {}
+
+
 def test_acceptance_is_a_human_decision_on_the_current_version(tmp_path: Path) -> None:
     service, _, _ = make(tmp_path)
     with pytest.raises(Forbidden) as refused:
@@ -697,6 +702,58 @@ def test_a_completed_loop_refuses_a_decision_on_an_open_cycle(tmp_path: Path) ->
     with pytest.raises(Conflict) as refused:
         service.decide(ADA, BOARD_ID, LOOP, decision(cycle_id, "accepted"))
     assert refused.value.code == "loop_read_only"
+
+
+def test_a_qa_decision_needs_the_review_scope(tmp_path: Path) -> None:
+    service, state, cycle_id = _ready(tmp_path, [{"scenario_id": "S1", "status": "passed"}])
+    writer = ADA.__replace__(scopes=frozenset({"loops:write"}))
+    with pytest.raises(Forbidden) as refused:
+        service.decide(writer, BOARD_ID, LOOP, decision(cycle_id, "accepted"))
+    assert refused.value.details == {"required_scope": "loops:review"}
+    assert state.qa_cycles[cycle_id].status == "in_progress"
+
+
+def test_a_cancelled_loop_refuses_a_qa_decision(tmp_path: Path) -> None:
+    service, state, cycle_id = _ready(tmp_path, [{"scenario_id": "S1", "status": "passed"}])
+    state.loops[LOOP] = state.loops[LOOP].__replace__(stage="cancelled", cancelled_at=NOW)
+    with pytest.raises(Conflict) as refused:
+        service.decide(ADA, BOARD_ID, LOOP, decision(cycle_id, "accepted"))
+    assert refused.value.code == "loop_read_only"
+    assert state.qa_cycles[cycle_id].status == "in_progress"
+
+
+def test_a_qa_decision_on_a_version_the_loop_no_longer_has_is_refused(tmp_path: Path) -> None:
+    service, state, cycle_id = _ready(tmp_path, [{"scenario_id": "S1", "status": "passed"}])
+    with pytest.raises(VersionConflict):
+        service.decide(ADA, BOARD_ID, LOOP, decision(cycle_id, "accepted", version=1))
+    assert state.qa_cycles[cycle_id].status == "in_progress"
+    assert state.loops[LOOP].completed_at is None
+
+
+def test_a_qa_decision_on_a_cycle_the_loop_does_not_have_is_refused(tmp_path: Path) -> None:
+    service, state, cycle_id = _ready(tmp_path, [{"scenario_id": "S1", "status": "passed"}])
+    with pytest.raises(NotFound) as refused:
+        service.decide(ADA, BOARD_ID, LOOP, decision("cycle-elsewhere", "accepted"))
+    assert refused.value.code == "qa_incomplete"
+    assert state.qa_cycles[cycle_id].status == "in_progress"
+
+
+def test_a_qa_decision_on_an_accepted_cycle_of_an_open_loop_answers_its_history(
+    tmp_path: Path,
+) -> None:
+    service, state, cycle_id = _ready(
+        tmp_path,
+        [{"scenario_id": "S1", "status": "passed"}, {"scenario_id": "S2", "status": "passed"}],
+    )
+    record = service.decide(ADA, BOARD_ID, LOOP, decision(cycle_id, "accepted"))
+    loop = state.loops[LOOP].__replace__(stage="qa", completed_at=None)
+    state.loops[LOOP] = loop
+    approvals = len(state.approvals)
+    again = service.decide(
+        ADA, BOARD_ID, LOOP, decision(cycle_id, "accepted", version=loop.version)
+    )
+    assert again["id"] == record["id"]
+    assert len(state.approvals) == approvals
 
 
 def test_revised_instructions_invalidate_earlier_results(tmp_path: Path) -> None:

@@ -1259,6 +1259,39 @@ def test_a_reset_is_a_persons_decision_for_a_known_scope() -> None:
         w.service.reset(HUMAN, BOARD_ID, LOOP, "analysis", ScopeResetRequest(version=99))
 
 
+@pytest.mark.parametrize("closed", ["completed", "cancelled"])
+def test_a_completed_or_cancelled_loop_takes_no_review_and_no_reset(closed: str) -> None:
+    stamp = "2026-11-03T10:00:00Z"
+    w = world()
+    info(w)
+    analysis(w)
+    approvals = len(w.state.approvals)
+    if closed == "completed":
+        w.state.loops[LOOP] = w.loop.__replace__(completed_at=stamp)
+    else:
+        w.state.loops[LOOP] = w.loop.__replace__(stage="cancelled", cancelled_at=stamp)
+    with pytest.raises(Conflict) as reviewing:
+        review(w, "analysis")
+    assert reviewing.value.code == "loop_read_only"
+    with pytest.raises(Conflict) as resetting:
+        w.service.reset(
+            HUMAN, BOARD_ID, LOOP, "analysis", ScopeResetRequest(version=w.loop.version)
+        )
+    assert resetting.value.code == "loop_read_only"
+    assert len(w.state.approvals) == approvals
+
+
+def test_a_reset_needs_the_review_scope() -> None:
+    w = world()
+    approved_analysis(w)
+    writer = HUMAN.__replace__(scopes=frozenset({"loops:write"}))
+    with pytest.raises(Forbidden) as caught:
+        w.service.reset(
+            writer, BOARD_ID, LOOP, "analysis", ScopeResetRequest(version=w.loop.version)
+        )
+    assert caught.value.details == {"required_scope": "loops:review"}
+
+
 def test_there_must_be_text_or_an_approval_to_reset() -> None:
     w = world()
     info(w)

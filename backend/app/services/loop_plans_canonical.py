@@ -10,7 +10,10 @@ import hashlib
 import json
 from typing import TypedDict
 
-from ..schemas.loop_documents import PlanPhase, PlanTicket
+from ..db.generated.board import LoopsRow
+from ..repositories.board import BoardRepositories
+from ..schemas.loop_documents import PlanPayload, PlanPhase, PlanTicket
+from .loop_identifiers import format_ticket_key, phase_prefix
 
 
 class CanonicalTicket(TypedDict):
@@ -154,3 +157,42 @@ def canonical_phase(phase: PlanPhase, tickets: list[CanonicalTicket]) -> Canonic
 def plan_hash(payload: CanonicalPlan) -> str:
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def canonical_payload(
+    repos: BoardRepositories,
+    loop: LoopsRow,
+    payload: PlanPayload,
+    plan_id: str,
+    revision: int,
+) -> CanonicalPlan:
+    """Attach server-allocated keys and Phase numbers to the model's structure. A Ticket the Loop
+    already planned keeps its key and sequence; a new one takes the next sequence of its Phase."""
+    phases: list[CanonicalPhase] = []
+    counters: dict[int, int] = {}
+    for phase in sorted(payload.phases, key=lambda entry: entry.number):
+        tickets: list[CanonicalTicket] = []
+        for ticket in phase.tickets:
+            known = repos.plan_items.get(loop.id, ticket.id)
+            if known is not None:
+                sequence = known.ticket_sequence
+                key = known.key
+            else:
+                sequence = counters.get(phase.number)
+                if sequence is None:
+                    sequence = repos.plan_items.next_sequence(loop.id, phase.number)
+                counters[phase.number] = sequence + 1
+                key = format_ticket_key(loop.key, phase_prefix(phase.name), phase.number, sequence)
+            tickets.append(
+                canonical_ticket(ticket, key=key, sequence=sequence, phase_number=phase.number)
+            )
+        phases.append(canonical_phase(phase, tickets))
+    return {
+        "schema_version": payload.schema_version,
+        "summary": payload.summary,
+        "loop_id": loop.id,
+        "loop_key": loop.key,
+        "plan_id": plan_id,
+        "revision_number": revision,
+        "phases": phases,
+    }

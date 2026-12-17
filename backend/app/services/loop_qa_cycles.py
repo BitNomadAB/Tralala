@@ -1,23 +1,27 @@
 """A Loop's QA cycle and its Task.
 
 One active cycle per Loop, the Verification Phase its Task belongs to, the delivery baseline the
-cycle was opened against, the activity a QA step writes, and a cycle as an API entry. The
-functions take the id source and the clock as arguments; ``LoopQaService`` hands over its own.
+cycle was opened against, the activity and the decision a QA step writes, and a cycle as an API
+entry. The functions take the id source and the clock as arguments; ``LoopQaService`` hands over
+its own.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import TypedDict
 
 from pydantic import JsonValue
 
 from ..core.context import ActorContext
 from ..core.dates import Clock, iso_utc
-from ..core.errors import Conflict
+from ..core.errors import Conflict, NotFound
 from ..db.generated.board import (
     CardsRow,
+    ListsRow,
+    LoopApprovalsRow,
     LoopPhasesRow,
     LoopQaCyclesRow,
     LoopQaResultsRow,
@@ -74,6 +78,27 @@ class QaCycleEntry(TypedDict):
     human_instructions: JsonValue
     attestation: JsonValue
     results: list[QaResultEntry]
+
+
+@dataclass(frozen=True, slots=True)
+class QaStamps:
+    """The clock and the id source a QA step writes with: the service's own."""
+
+    clock: Clock
+    new_id: Callable[[], str]
+
+    def now(self) -> str:
+        return iso_utc(self.clock())
+
+
+@dataclass(frozen=True, slots=True)
+class DecisionRecord:
+    """A decision on a Loop's implementation or QA, as its approval row records it."""
+
+    scope: str
+    decision: str
+    feedback: str
+    extra: Mapping[str, object]
 
 
 def _json_object(raw: str) -> JsonValue:
@@ -145,6 +170,101 @@ def _qa_phase(
     return phase
 
 
+def _qa_column(repos: BoardRepositories, loop_id: str) -> ListsRow:
+    """The column the QA Task goes to: the Loop's Review column, else its first."""
+    columns = repos.lists.for_loop(loop_id, include_archived=False)
+    if not columns:
+        raise Conflict("The Loop has no column for its QA Task", code="loop_required")
+    return next((c for c in columns if c.name.strip().casefold() == "review"), columns[0])
+
+
+def _qa_task(
+    repos: BoardRepositories,
+    loop: LoopsRow,
+    column: ListsRow,
+    phase_id: str,
+    *,
+    card_id: str,
+    key: str,
+    now: str,
+) -> CardsRow:
+    """The QA Task a new cycle opens, a person's Ticket in the Verification Phase."""
+    return CardsRow(
+        id=card_id,
+        list_id=column.id,
+        title=f"QA — {loop.name}",
+        description=(
+            "QA is outstanding. Instructions are generated from the approved plan and "
+            "the recorded delivery results."
+        ),
+        position=repos.cards.highest_position(column.id) + 1024,
+        priority="none",
+        due_at=None,
+        completed_at=None,
+        created_at=now,
+        updated_at=now,
+        archived_at=None,
+        version=1,
+        assignee_actor_id=None,
+        assignee_type=None,
+        assignee_name=None,
+        assigned_at=None,
+        assigned_by_actor_id=None,
+        loop_id=loop.id,
+        phase_id=phase_id,
+        plan_item_id=None,
+        ticket_key=key,
+        kind="qa",
+        required_actor="human",
+        execution_mode="normal",
+        human_action_reason="",
+        human_instructions="",
+        human_confirmed_at=None,
+        human_confirmed_by_actor_id=None,
+        plan_revision_id=loop.current_plan_id,
+        summary="",
+        summary_source="",
+        summary_basis_sha256="",
+        workplace="unknown",
+        waiting_for="nothing",
+        waiting_reason="",
+        waiting_set_at=None,
+        waiting_set_by=None,
+        face="",
+        waiting_stop=None,
+    )
+
+
+def _new_cycle(
+    repos: BoardRepositories,
+    loop_id: str,
+    number: int,
+    *,
+    cycle_id: str,
+    card_id: str,
+    now: str,
+) -> LoopQaCyclesRow:
+    """A pending cycle with its Task, opened against the Loop's delivery baseline now."""
+    return LoopQaCyclesRow(
+        id=cycle_id,
+        loop_id=loop_id,
+        cycle_number=number,
+        status="pending",
+        card_id=card_id,
+        ai_instructions_json="{}",
+        human_instructions_json="{}",
+        instruction_revision=0,
+        delivery_baseline=delivery_baseline(repos, loop_id),
+        generation_run_id=None,
+        attestation_json="{}",
+        created_at=now,
+        updated_at=now,
+        decided_at=None,
+        decided_by_actor_id=None,
+        decision_note="",
+    )
+
+
 def ensure_qa_cycle(
     repos: BoardRepositories,
     loop: LoopsRow,
@@ -160,78 +280,13 @@ def ensure_qa_cycle(
         return active
     number = max((cycle.cycle_number for cycle in cycles), default=0) + 1
     phase = _qa_phase(repos, loop.id, new_id=new_id, timestamp=timestamp)
-    columns = repos.lists.for_loop(loop.id, include_archived=False)
-    if not columns:
-        raise Conflict("The Loop has no column for its QA Task", code="loop_required")
-    column = next((c for c in columns if c.name.strip().casefold() == "review"), columns[0])
+    column = _qa_column(repos, loop.id)
     cycle_id = new_id()
     card_id = new_id()
     key = format_ticket_key(loop.key, "QA", phase.number, number)
     now = iso_utc(timestamp())
-    repos.cards.add(
-        CardsRow(
-            id=card_id,
-            list_id=column.id,
-            title=f"QA — {loop.name}",
-            description=(
-                "QA is outstanding. Instructions are generated from the approved plan and "
-                "the recorded delivery results."
-            ),
-            position=repos.cards.highest_position(column.id) + 1024,
-            priority="none",
-            due_at=None,
-            completed_at=None,
-            created_at=now,
-            updated_at=now,
-            archived_at=None,
-            version=1,
-            assignee_actor_id=None,
-            assignee_type=None,
-            assignee_name=None,
-            assigned_at=None,
-            assigned_by_actor_id=None,
-            loop_id=loop.id,
-            phase_id=phase.id,
-            plan_item_id=None,
-            ticket_key=key,
-            kind="qa",
-            required_actor="human",
-            execution_mode="normal",
-            human_action_reason="",
-            human_instructions="",
-            human_confirmed_at=None,
-            human_confirmed_by_actor_id=None,
-            plan_revision_id=loop.current_plan_id,
-            summary="",
-            summary_source="",
-            summary_basis_sha256="",
-            workplace="unknown",
-            waiting_for="nothing",
-            waiting_reason="",
-            waiting_set_at=None,
-            waiting_set_by=None,
-            face="",
-            waiting_stop=None,
-        )
-    )
-    cycle = LoopQaCyclesRow(
-        id=cycle_id,
-        loop_id=loop.id,
-        cycle_number=number,
-        status="pending",
-        card_id=card_id,
-        ai_instructions_json="{}",
-        human_instructions_json="{}",
-        instruction_revision=0,
-        delivery_baseline=delivery_baseline(repos, loop.id),
-        generation_run_id=None,
-        attestation_json="{}",
-        created_at=now,
-        updated_at=now,
-        decided_at=None,
-        decided_by_actor_id=None,
-        decision_note="",
-    )
+    repos.cards.add(_qa_task(repos, loop, column, phase.id, card_id=card_id, key=key, now=now))
+    cycle = _new_cycle(repos, loop.id, number, cycle_id=cycle_id, card_id=card_id, now=now)
     repos.qa.add(cycle)
     repos.loops.set_active_qa_cycle(loop.id, cycle_id, now=now)
     log_loop_activity(
@@ -262,6 +317,37 @@ def delivery_baseline(repos: BoardRepositories, loop_id: str) -> str:
         for card in delivery_tickets(repos, loop_id)
     ]
     return json.dumps(records, sort_keys=True)
+
+
+def record_decision(
+    repos: BoardRepositories,
+    loop: LoopsRow,
+    actor: ActorContext,
+    record: DecisionRecord,
+    stamps: QaStamps,
+) -> str:
+    approval_id = stamps.new_id()
+    now = stamps.now()
+    repos.approvals.add(
+        LoopApprovalsRow(
+            id=approval_id,
+            loop_id=loop.id,
+            scope=record.scope,
+            decision=record.decision,
+            reviewer_actor_id=actor.actor_id,
+            reviewer_name=actor.actor_name,
+            feedback=record.feedback,
+            revisions_json=json.dumps(dict(record.extra)),
+            source_hashes_json=json.dumps(
+                {"delivery_baseline": delivery_baseline(repos, loop.id)}
+            ),
+            loop_version=loop.version,
+            superseded_at=None,
+            created_at=now,
+        )
+    )
+    repos.approvals.supersede_others(loop.id, record.scope, keep=approval_id, now=now)
+    return approval_id
 
 
 def result_entry(result: LoopQaResultsRow) -> QaResultEntry:
@@ -305,3 +391,15 @@ def serialize_cycle(repos: BoardRepositories, cycle: LoopQaCyclesRow) -> QaCycle
         "attestation": _json_object(cycle.attestation_json),
         "results": [result_entry(result) for result in repos.qa.results(cycle.id)],
     }
+
+
+def cycle_entry_for(repos: BoardRepositories, loop_id: str) -> QaCycleEntry | None:
+    cycles = repos.qa.cycles(loop_id)
+    return serialize_cycle(repos, cycles[-1]) if cycles else None
+
+
+def latest_cycle_entry(repos: BoardRepositories, loop_id: str) -> QaCycleEntry:
+    entry = cycle_entry_for(repos, loop_id)
+    if entry is None:
+        raise NotFound("This Loop has no QA cycle", code="qa_incomplete")
+    return entry

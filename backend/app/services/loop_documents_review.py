@@ -123,52 +123,11 @@ def record_review(
     loop = require_loop(repos, loop_id)
     ensure_writable(loop)
     check_version(loop, payload.version)
-    purpose = f"{scope}_human"
-    writing = repos.generation_runs.active(loop_id, purpose)
-    if writing is not None:
-        # The text a person would approve is about to be replaced by the brief written for them.
-        what = "analysis" if scope == "analysis" else "RoadMap"
-        raise Conflict(
-            f"A board agent is writing the {what} for people; approve it when the run has ended",
-            code="generation_in_progress",
-            details={"purpose": purpose, "run_id": writing.id},
-        )
+    _refuse_while_the_brief_is_written(repos, loop_id, scope)
     documents = document_slots(repos.documents.current_or_approved(loop_id))
     expected = expected_revisions(documents, scope)
-    for kind in expected:
-        current = documents[kind].current
-        blank = current is not None and not (current.content or "").strip()
-        if kind != "info" and blank:
-            # Text can be withdrawn or cleared; saying "approved" to nothing would let
-            # delivery start from an empty document.
-            raise Conflict(
-                "There is nothing to approve; generate the document first",
-                code="document_empty",
-                details={"kind": kind},
-            )
-    if payload.decision == "approved":
-        # An approval is of text somebody read: it names the revision of every document of its
-        # scope, so it can never land on whatever happens to be current (AGENTS.md rule 11a).
-        unnamed = [kind for kind in expected if kind not in payload.revisions]
-        if unnamed:
-            raise ValidationFailure(
-                "An approval names the revision of every document it approves",
-                code=REVISIONS_REQUIRED,
-                details={"field": "revisions", "missing": unnamed},
-            )
-    if payload.revisions:
-        for kind, revision_id in payload.revisions.items():
-            if kind not in expected:
-                raise ValidationFailure(
-                    "Review references a document outside its scope",
-                    details={"kind": kind},
-                )
-            if expected[kind] != revision_id:
-                raise Conflict(
-                    "The document changed after you reviewed it",
-                    code="document_stale",
-                    details={"kind": kind, "expected": expected[kind]},
-                )
+    _refuse_empty_documents(documents, expected)
+    _check_reviewed_revisions(payload, expected)
     # A question a coding session asked about this review is answered by it: the history row says
     # so (``asked_through``); the approval and its revisions_json stay exactly as they were.
     asked: AskedDecision = "analysis" if scope == "analysis" else "roadmap"
@@ -221,6 +180,65 @@ def record_review(
     return review_entry(approval)
 
 
+def _refuse_while_the_brief_is_written(
+    repos: BoardRepositories, loop_id: str, scope: str
+) -> None:
+    """``409 generation_in_progress`` while a board agent writes the scope's brief for people."""
+    purpose = f"{scope}_human"
+    writing = repos.generation_runs.active(loop_id, purpose)
+    if writing is not None:
+        # The text a person would approve is about to be replaced by the brief written for them.
+        what = "analysis" if scope == "analysis" else "RoadMap"
+        raise Conflict(
+            f"A board agent is writing the {what} for people; approve it when the run has ended",
+            code="generation_in_progress",
+            details={"purpose": purpose, "run_id": writing.id},
+        )
+
+
+def _refuse_empty_documents(documents: DocumentSlots, expected: Mapping[str, str]) -> None:
+    """``409 document_empty`` for a reviewed document of the scope, beyond Info, without text."""
+    for kind in expected:
+        current = documents[kind].current
+        blank = current is not None and not (current.content or "").strip()
+        if kind != "info" and blank:
+            # Text can be withdrawn or cleared; saying "approved" to nothing would let
+            # delivery start from an empty document.
+            raise Conflict(
+                "There is nothing to approve; generate the document first",
+                code="document_empty",
+                details={"kind": kind},
+            )
+
+
+def _check_reviewed_revisions(payload: ApprovalRequest, expected: Mapping[str, str]) -> None:
+    """The revisions a review names are the scope's current ones, and an approval names every
+    one of them."""
+    if payload.decision == "approved":
+        # An approval is of text somebody read: it names the revision of every document of its
+        # scope, so it can never land on whatever happens to be current (AGENTS.md rule 11a).
+        unnamed = [kind for kind in expected if kind not in payload.revisions]
+        if unnamed:
+            raise ValidationFailure(
+                "An approval names the revision of every document it approves",
+                code=REVISIONS_REQUIRED,
+                details={"field": "revisions", "missing": unnamed},
+            )
+    if payload.revisions:
+        for kind, revision_id in payload.revisions.items():
+            if kind not in expected:
+                raise ValidationFailure(
+                    "Review references a document outside its scope",
+                    details={"kind": kind},
+                )
+            if expected[kind] != revision_id:
+                raise Conflict(
+                    "The document changed after you reviewed it",
+                    code="document_stale",
+                    details={"kind": kind, "expected": expected[kind]},
+                )
+
+
 def reset_scope(
     repos: BoardRepositories,
     actor: ActorContext,
@@ -237,35 +255,14 @@ def reset_scope(
     approval = latest_approvals(repos.approvals.newest_first(loop_id)).get(scope)
     approved = approval is not None and approval.decision == "approved"
     documents = document_slots(repos.documents.current_or_approved(loop_id))
-    technical_kind, human_kind = (
-        ("analysis_ai", "analysis") if scope == "analysis" else ("roadmap_ai", "roadmap")
-    )
-    has_text = _has_text(documents[technical_kind].current) or _has_text(
-        documents[human_kind].current
-    )
-    # A RoadMap whose documents are already empty can still have a plan in force on the Kanban.
-    plan_in_force = scope == "roadmap" and repos.plans.active(loop_id) is not None
-    if not has_text and not approved and not plan_in_force:
-        raise Conflict(
-            "There is nothing to reset in this scope",
-            code="nothing_to_reset",
-            details={"scope": scope},
-        )
+    technical_kind, human_kind = _scope_kinds(scope)
+    _refuse_nothing_to_reset(repos, reset, documents, approved=approved)
     approval_id = approval.id if approved and approval else None
     now = iso_utc(clock())
     if approval_id:
         repos.approvals.supersede(approval_id, now=now)
     provenance = {"reset_by": actor.actor_id, "reset_approval_id": approval_id}
-    # The cleared revisions chain to their inputs, so the scope reads as an ordinary draft
-    # rather than as stale text that was left behind.
-    if scope == "analysis":
-        inputs = {"info": current_id(documents, "info")}
-    else:
-        inputs = {
-            "info": current_id(documents, "info"),
-            "analysis_ai": current_id(documents, "analysis_ai"),
-            "analysis": current_id(documents, "analysis"),
-        }
+    inputs = _reset_inputs(documents, scope)
     technical = write_revision(
         repos,
         clock=clock,
@@ -295,11 +292,7 @@ def reset_scope(
     cleared = [technical_kind, human_kind]
     changes: dict[str, object] = {"approval_id": approval_id, "cleared": cleared}
     if scope == "roadmap":
-        # The RoadMap is the plan: resetting it takes the plan's Tickets off the Kanban.
-        withdrawal = plans.withdraw(repos, loop_id)
-        if withdrawal["removed"] or withdrawal["archived"]:
-            changes["removed"] = [entry["key"] for entry in withdrawal["removed"]]
-            changes["archived"] = [entry["key"] for entry in withdrawal["archived"]]
+        _withdraw_plan(repos, plans, loop_id, changes)
     invalidate_downstream(
         repos, loop_id, "analysis" if scope == "analysis" else "roadmap_ai", clock=clock
     )
@@ -320,6 +313,52 @@ def reset_scope(
         "cleared": cleared,
         "version": require_loop(repos, loop_id).version,
     }
+
+
+def _scope_kinds(scope: str) -> tuple[str, str]:
+    """The technical and the human document kind of a scope."""
+    return ("analysis_ai", "analysis") if scope == "analysis" else ("roadmap_ai", "roadmap")
+
+
+def _refuse_nothing_to_reset(
+    repos: BoardRepositories, reset: ScopeReset, documents: DocumentSlots, *, approved: bool
+) -> None:
+    """``409 nothing_to_reset`` when the scope has no text, no approval and no plan in force."""
+    technical_kind, human_kind = _scope_kinds(reset.scope)
+    has_text = _has_text(documents[technical_kind].current) or _has_text(
+        documents[human_kind].current
+    )
+    # A RoadMap whose documents are already empty can still have a plan in force on the Kanban.
+    plan_in_force = reset.scope == "roadmap" and repos.plans.active(reset.loop_id) is not None
+    if not has_text and not approved and not plan_in_force:
+        raise Conflict(
+            "There is nothing to reset in this scope",
+            code="nothing_to_reset",
+            details={"scope": reset.scope},
+        )
+
+
+def _reset_inputs(documents: DocumentSlots, scope: str) -> dict[str, str | None]:
+    """The inputs the cleared revisions chain to, so the scope reads as an ordinary draft rather
+    than as stale text that was left behind."""
+    if scope == "analysis":
+        return {"info": current_id(documents, "info")}
+    return {
+        "info": current_id(documents, "info"),
+        "analysis_ai": current_id(documents, "analysis_ai"),
+        "analysis": current_id(documents, "analysis"),
+    }
+
+
+def _withdraw_plan(
+    repos: BoardRepositories, plans: LoopPlanService, loop_id: str, changes: dict[str, object]
+) -> None:
+    """The RoadMap is the plan: resetting it takes the plan's Tickets off the Kanban, and the
+    activity names the ones removed and archived."""
+    withdrawal = plans.withdraw(repos, loop_id)
+    if withdrawal["removed"] or withdrawal["archived"]:
+        changes["removed"] = [entry["key"] for entry in withdrawal["removed"]]
+        changes["archived"] = [entry["key"] for entry in withdrawal["archived"]]
 
 
 def record_approval(  # noqa: PLR0913 - the approval row's columns, each named by its caller
