@@ -79,7 +79,12 @@ from .loop_generation_prompts import (
     user_message,
 )
 from .loop_generation_prompts import strip_fences as _strip_fences
-from .loop_generation_runs import Outcome, RepositorySnapshots, RunEntry, serialize_run
+from .loop_generation_runs import (
+    GenerationRunEntry,
+    Outcome,
+    RepositorySnapshots,
+    serialize_run,
+)
 from .loop_generation_tools import (
     DEFAULT_TIME_BUDGET_SECONDS,
     DEFAULT_TOOL_RESULT_CHARS,
@@ -112,6 +117,7 @@ __all__ = [
     "SNAPSHOT_CAPS",
     "BoardRows",
     "CompletionCall",
+    "GenerationRunEntry",
     "JsonObject",
     "LoopGenerationService",
     "Outcome",
@@ -119,7 +125,6 @@ __all__ = [
     "RepositorySnapshots",
     "RolePrompt",
     "RoleSource",
-    "RunEntry",
     "WritingInstructions",
     "_strip_fences",
     "serialize_run",
@@ -227,10 +232,12 @@ class LoopGenerationService:
             raise NotFound("Generation run not found")
         return row
 
-    def get(self, board_id: str, loop_id: str, run_id: str) -> RunEntry:
+    def get(self, board_id: str, loop_id: str, run_id: str) -> GenerationRunEntry:
         return serialize_run(self._run_row(board_id, loop_id, run_id))
 
-    def list_runs(self, board_id: str, loop_id: str, *, limit: int = 20) -> list[RunEntry]:
+    def list_runs(
+        self, board_id: str, loop_id: str, *, limit: int = 20
+    ) -> list[GenerationRunEntry]:
         with self.store.reader(board_id) as repos:
             require_loop(repos, loop_id)
             records = repos.generation_runs.recent(loop_id, limit=limit)
@@ -609,7 +616,9 @@ class LoopGenerationService:
         )
         return self.start(actor, board_id, loop_id, request)
 
-    def cancel(self, actor: ActorContext, board_id: str, loop_id: str, run_id: str) -> RunEntry:
+    def cancel(
+        self, actor: ActorContext, board_id: str, loop_id: str, run_id: str
+    ) -> GenerationRunEntry:
         actor.require("loops:generate")
         self.board_service.ensure_active(board_id)
         with self.store.writer(board_id) as repos:

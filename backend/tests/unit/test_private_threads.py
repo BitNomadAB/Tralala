@@ -33,7 +33,9 @@ from app.services.discussion_private_threads import (
     PARENT_PRIVATE,
     PARTICIPANT_UNKNOWN,
 )
-from app.services.discussions import ROUTE_PRIVATE, DiscussionEntry, DiscussionService
+from app.services.discussion_route_access import WriteReach
+from app.services.discussion_thread_changes import ROUTE_PRIVATE
+from app.services.discussions import DiscussionEntry, DiscussionService
 from app.services.events import EventService
 from app.services.find import FindService
 from app.services.orchestrator import Orchestrator
@@ -158,24 +160,35 @@ def private_world(settings: Settings) -> Private:
         monotonic=lambda: 0.0,
     )
     checks = FakeBoardChecks()
-    runs = RunService(RunSettings(), checks, engine, boards, clock=clock, new_id=ids)
-    runs.shutdown()
     agent = AgentService(settings, store)
+    # As the composition root builds them: the run service first, with the same reading of the
+    # boards the discussion service is given.
+    reach = WriteReach(work)
+    events = EventService(checks, boards, clock=clock, new_id=ids)
+    runs = RunService(
+        RunSettings(),
+        checks,
+        engine,
+        boards,
+        events,
+        write_reach=reach,
+        standing=lambda _actor, _scope: True,
+        clock=clock,
+        new_id=ids,
+    )
+    runs.shutdown()
     discussions = DiscussionService(
         checks,
         agent,
         boards,
         store,
+        runs=runs,
+        events=events,
+        overview=OrganisationOverviewService(store, boards, work).read,
+        reach=reach,
         clock=clock,
         new_id=ids,
-        board_work=work,
     )
-    events = EventService(checks, boards, clock=clock, new_id=ids)
-    discussions.runs = runs
-    discussions.events = events
-    runs.events = events
-    discussions.overview = OrganisationOverviewService(store, boards, work).read
-    runs.write_check = discussions.ensure_may_write
     question = discussions.create(OPENER, GLOBAL, asking(), start_roles=False)
     return Private(
         clock,
@@ -315,7 +328,7 @@ def test_a_private_thread_is_opened_out_of_a_question_with_an_agent_a_key_and_a_
         "key",
         0,
     )
-    assert question["private_threads"] == [child]
+    assert question.get("private_threads") == [child]
     say(w, ADA, thread_id)
     (replied,) = w.discussions.private_threads(GLOBAL, w.question, reader=ADA)
     assert replied["reply_count"] == 1
@@ -530,7 +543,7 @@ def test_a_comment_after_the_silent_close_is_marked_and_the_thread_stays_closed(
     )
     entry = w.discussions.get(GLOBAL, thread_id, reader=ADA)
     assert (entry["state"], entry["closed_by_silence"]) == ("closed", True)
-    assert items(entry["messages"])[-1]["after_closed"] is True
+    assert items(entry.get("messages"))[-1]["after_closed"] is True
 
 
 def test_a_silent_thread_starts_no_round_and_its_opener_opens_it_again(

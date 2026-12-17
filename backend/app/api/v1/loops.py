@@ -27,6 +27,7 @@ from ...schemas.loops import (
     LoopContextOut,
     LoopCreate,
     LoopOut,
+    LoopSummariesOut,
     LoopUpdate,
     PlanOut,
     QaCycleOut,
@@ -38,7 +39,7 @@ from ...schemas.loops import (
     ScopeResetRequest,
 )
 from ...schemas.waiting_loops import WaitingLoopsOut
-from ...services.agent_tools_loops import loop_summaries
+from ...services.agent_tools_loops import loop_summary_answer
 from ..deps import RequestContext, get_context, idempotency_key, ok
 
 router = APIRouter(tags=["loops"])
@@ -291,7 +292,7 @@ def get_readiness(
     return ok(request, ctx.services.loop.readiness(board_id, loop_id))
 
 
-@router.get("/boards/{board_id}/loop-summaries", response_model=Envelope[OpenObject])
+@router.get("/boards/{board_id}/loop-summaries", response_model=Envelope[LoopSummariesOut])
 def get_loop_summaries(
     board_id: str,
     ctx: Annotated[RequestContext, Depends(get_context)],
@@ -301,7 +302,7 @@ def get_loop_summaries(
     """Where each Loop of the board stands and who it waits for: ``loop_summaries``' rows, so the
     dashboard and the board page read what a worker reads, in one request a board."""
     arguments: dict[str, JsonValue] = {"board_id": board_id, "include_completed": include_completed}
-    return ok(request, loop_summaries(ctx.services, ctx.actor, arguments))
+    return ok(request, loop_summary_answer(ctx.services, ctx.actor, arguments))
 
 
 @router.get("/loops/waiting", response_model=Envelope[WaitingLoopsOut])

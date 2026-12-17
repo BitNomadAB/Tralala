@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from sqlalchemy.engine import Connection, Engine
 
+from ...core.fts_setup import FTS_READY, FtsSetup, fts_setup_failed
 from ..sqlite import write_transaction
 
 FTS_STATEMENTS = [
@@ -79,12 +80,14 @@ _INDEXES = {
 }
 
 
-def ensure_fts(engine: Engine) -> bool:
+def ensure_fts(engine: Engine) -> FtsSetup:
     """Create the FTS tables/triggers when supported; rebuild an index that was not kept in step.
 
     An index is rebuilt when it is new, or when one of its triggers was missing: a revision that
     rebuilds ``cards`` or ``loop_history`` (``batch_alter_table``) drops the old table with its
     triggers and copies the rows under new rowids, so the index no longer matches its table.
+
+    A failure is logged and answered by ``fts_setup_failed``, which says whether it lasts.
     """
     try:
         with write_transaction(engine) as conn:
@@ -108,6 +111,6 @@ def ensure_fts(engine: Engine) -> bool:
                 conn.exec_driver_sql(
                     "INSERT INTO loop_history_fts(loop_history_fts) VALUES('rebuild')"
                 )
-    except Exception:  # noqa: BLE001 - optional capability, must never break startup
-        return False
-    return True
+    except Exception as exc:  # noqa: BLE001 - optional capability, must never break startup
+        return fts_setup_failed(exc)
+    return FTS_READY

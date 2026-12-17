@@ -9,6 +9,10 @@
 2. No bare ``threading.Thread``: background work runs on the executors the services own, and the
    listed exceptions say why they are threads.
 3. No ``print``: output goes through logging.
+4. A serializer (a function named ``serialize...`` or ``..._entry``) builds its answer field by
+   field and never copies a whole row with ``asdict``: a column a migration adds would otherwise
+   reach every reader without a decision (SE038). The listed exceptions answer through a
+   ``DeclaredOutModel``, which drops what it does not declare, and say so.
 
 A route declared ``async def`` that blocks the event loop is refused by ``test_async_routes.py``
 (GCS-T14), and hand-built JSON log lines by the logging guard (GCS-T13).
@@ -37,6 +41,17 @@ THREAD_EXCEPTIONS: dict[str, str] = {
 }
 SQL_EXCEPTIONS: dict[str, str] = {
     "app/core/sql.py": "the helpers themselves join the fragments of the caller's allowed tuples",
+}
+# A serializer is a function whose name says it builds an answer.
+SERIALIZER_NAME = re.compile(r"^serialize|_entry$")
+_DECLARED_DISCUSSIONS = (
+    "the discussions' answers pass through their DeclaredOutModel, which drops an undeclared "
+    "column; the row is still copied whole"
+)
+# Each exception names the file and the function, with the reason; the list only shrinks.
+ASDICT_EXCEPTIONS: dict[str, str] = {
+    "app/services/discussion_views.py::message_entry": _DECLARED_DISCUSSIONS,
+    "app/services/runs_views.py::round_entry": _DECLARED_DISCUSSIONS,
 }
 
 
@@ -189,6 +204,28 @@ def print_findings(source: str) -> list[str]:
     ]
 
 
+def _calls_asdict(function: ast.AST) -> bool:
+    return any(
+        isinstance(node, ast.Call)
+        and (
+            (isinstance(node.func, ast.Name) and node.func.id == "asdict")
+            or (isinstance(node.func, ast.Attribute) and node.func.attr == "asdict")
+        )
+        for node in ast.walk(function)
+    )
+
+
+def asdict_findings(source: str) -> list[str]:
+    """The serializers in ``source`` that copy a row with ``asdict``, by name."""
+    return [
+        node.name
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        and SERIALIZER_NAME.search(node.name)
+        and _calls_asdict(node)
+    ]
+
+
 @pytest.mark.parametrize("path", _modules(), ids=_relative)
 def test_sql_text_is_fixed_at_import_time(path: Path) -> None:
     if _relative(path) in SQL_EXCEPTIONS:
@@ -212,10 +249,22 @@ def test_no_print(path: Path) -> None:
     assert not found, f"{_relative(path)} prints instead of logging: {found}"
 
 
+@pytest.mark.parametrize("path", _modules(), ids=_relative)
+def test_no_serializer_copies_a_whole_row(path: Path) -> None:
+    found = {
+        f"{_relative(path)}::{name}"
+        for name in asdict_findings(path.read_text(encoding="utf-8"))
+    }
+    listed = {key for key in ASDICT_EXCEPTIONS if key.startswith(f"{_relative(path)}::")}
+    assert found <= listed, f"serializers copy a whole row with asdict: {sorted(found - listed)}"
+    assert listed <= found, f"build field by field now: remove their exception: {listed - found}"
+
+
 def test_the_exception_lists_name_existing_files() -> None:
     names = {_relative(path) for path in _modules()}
     assert set(THREAD_EXCEPTIONS) <= names
     assert set(SQL_EXCEPTIONS) <= names
+    assert {key.split("::")[0] for key in ASDICT_EXCEPTIONS} <= names
 
 
 @pytest.mark.parametrize(
@@ -268,3 +317,26 @@ def test_the_thread_guard_accepts_an_executor() -> None:
 def test_the_print_guard_flags_print_and_accepts_logging() -> None:
     assert print_findings("print('hello')\n")
     assert not print_findings("logger.info('hello')\n")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def serialize_job(job):\n    return dict(asdict(job))\n",
+        "def message_entry(row):\n    entry = dataclasses.asdict(row)\n    return entry\n",
+        "class S:\n    def serialize(self, row):\n        return {**asdict(row)}\n",
+    ],
+)
+def test_the_asdict_guard_flags_a_serializer_that_copies_a_row(source: str) -> None:
+    assert asdict_findings(source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def serialize_job(job):\n    return {'id': job.id, 'status': job.status}\n",
+        "def add(self, row):\n    self.connection.execute(_INSERT, asdict(row))\n",
+    ],
+)
+def test_the_asdict_guard_accepts_a_declared_answer_and_a_write(source: str) -> None:
+    assert not asdict_findings(source)

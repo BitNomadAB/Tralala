@@ -3,15 +3,65 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+from typing import TypedDict
 
 from ..core.errors import NotFound
 from ..db.generated.board import DiscussionRoundsRow, DiscussionRunsRow
 from ..repositories.board import BoardRepositories
 from .discussion_synthesis import read_synthesis
 from .global_roles import failure_error
+from .orchestrator import Failure
 
-RunEntry = dict[str, object]
-"""A run as the API answers it: its columns, ``autonomy`` as a boolean and its rounds."""
+
+class RunEntry(TypedDict):
+    """A run as the API answers it: its columns, ``autonomy`` as a boolean, its error as a reader
+    is answered it (``global_roles.failure_error``) and its rounds."""
+
+    id: str
+    discussion_id: str
+    status: str
+    autonomy: bool
+    rounds_requested: int
+    rounds_completed: int
+    token_budget: int | None
+    tokens_used: int
+    time_budget_seconds: int | None
+    elapsed_ms: int
+    stop_reason: str | None
+    error: str | None
+    started_by_actor_id: str
+    started_by_type: str
+    started_by_name: str
+    created_at: str
+    started_at: str
+    finished_at: str | None
+    rounds: list[dict[str, object]]
+
+
+class RunSummary(TypedDict):
+    """Where a run stands after a command on it (``RunService``): the thread's state, the run's
+    counts, the newest round, each participant's newest position, the calls that failed on the way
+    and the run itself."""
+
+    discussion_id: str
+    run_id: str
+    thread_status: str | None
+    status: str | None
+    run_state: str
+    run_status: str
+    rounds_requested: int
+    rounds_completed: int
+    round_number: int
+    tokens_used: int
+    elapsed_ms: int
+    stop_reason: str | None
+    answers: int
+    round_status: str | None
+    votes: list[dict[str, object]]
+    failures: list[Failure]
+    pending: bool
+    run: RunEntry
+
 
 def round_entry(row: DiscussionRoundsRow) -> dict[str, object]:
     """A round as the API answers it: its columns, with its decision support as ``synthesis``."""
@@ -24,13 +74,29 @@ def round_entry(row: DiscussionRoundsRow) -> dict[str, object]:
 def serialize_run(
     repos: BoardRepositories, run: DiscussionRunsRow, *, with_rounds: bool = True
 ) -> RunEntry:
-    entry: RunEntry = dict(asdict(run))
-    entry["error"] = failure_error(run.stop_reason, run.error)
-    entry["autonomy"] = bool(run.autonomy)
-    entry["rounds"] = (
-        [round_entry(row) for row in repos.rounds.for_run(run.id)] if with_rounds else []
-    )
-    return entry
+    return {
+        "id": run.id,
+        "discussion_id": run.discussion_id,
+        "status": run.status,
+        "autonomy": bool(run.autonomy),
+        "rounds_requested": run.rounds_requested,
+        "rounds_completed": run.rounds_completed,
+        "token_budget": run.token_budget,
+        "tokens_used": run.tokens_used,
+        "time_budget_seconds": run.time_budget_seconds,
+        "elapsed_ms": run.elapsed_ms,
+        "stop_reason": run.stop_reason,
+        "error": failure_error(run.stop_reason, run.error),
+        "started_by_actor_id": run.started_by_actor_id,
+        "started_by_type": run.started_by_type,
+        "started_by_name": run.started_by_name,
+        "created_at": run.created_at,
+        "started_at": run.started_at,
+        "finished_at": run.finished_at,
+        "rounds": (
+            [round_entry(row) for row in repos.rounds.for_run(run.id)] if with_rounds else []
+        ),
+    }
 
 
 def recent_runs(
@@ -38,6 +104,10 @@ def recent_runs(
 ) -> list[RunEntry]:
     """The thread's latest runs, newest first, each with its rounds."""
     return [serialize_run(repos, run) for run in repos.runs.recent(discussion_id, limit=limit)]
+
+
+# A run in one of these has rounds ahead of it; in any other it is over.
+ACTIVE_RUN_STATUSES = ("running", "paused")
 
 
 def require_run(repos: BoardRepositories, discussion_id: str, run_id: str) -> DiscussionRunsRow:

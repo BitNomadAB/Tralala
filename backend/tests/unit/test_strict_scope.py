@@ -11,6 +11,10 @@ in pyright's ``standard`` mode, so an entry dropped from ``strict`` would lose s
 sound. The scope guard below names those modules (none) exactly, and refuses a module of ``app/``
 that neither list covers, so a new module joins the strict scope with its first line: the scope
 can only grow.
+
+A typed value needs a type that says its keys: a module-level alias of ``dict[str, object]`` in
+``app/services`` is refused, but for the ones ``OPEN_ALIASES`` lists with their reason, a list that
+only shrinks.
 """
 
 from __future__ import annotations
@@ -182,3 +186,104 @@ def test_a_module_outside_the_scope_is_named() -> None:
 )
 def test_covered_matches_whole_path_segments(module: str, expected: bool) -> None:
     assert covered(module, ["app/core", "app/main.py"]) is expected
+
+
+# A service answers typed values (AGENTS.md): a module-level alias of ``dict[str, object]`` in
+# ``app/services`` names an open dictionary its readers can only read back by string keys, which
+# pyright cannot check. ``<module>::<alias>`` with why it is still open; the list only shrinks.
+OPEN_ALIASES: dict[str, str] = {
+    "app/services/agent_tools_read.py::ToolResult": (
+        "a worker tool's answer: each tool of the catalogue answers its own shape as JSON"
+    ),
+    "app/services/loop_history.py::HistoryEntry": (
+        "a finalized Loop's answer, which the acceptance and the QA decision extend with fields "
+        "of their own"
+    ),
+    "app/services/loop_history_snapshot.py::Envelope": (
+        "a Loop's history snapshot as stored JSON, read back whatever version wrote it"
+    ),
+    "app/services/loop_qa_cycles.py::Entry": (
+        "a QA cycle's answer, which the QA service extends with the Loop's decision"
+    ),
+}
+
+
+def _is_open_dict(node: ast.expr | None) -> bool:
+    """``dict[str, object]``."""
+    return (
+        isinstance(node, ast.Subscript)
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "dict"
+        and isinstance(node.slice, ast.Tuple)
+        and [isinstance(part, ast.Name) and part.id for part in node.slice.elts]
+        == ["str", "object"]
+    )
+
+
+def _is_type_alias(annotation: ast.expr) -> bool:
+    """``TypeAlias`` or ``typing.TypeAlias``."""
+    if isinstance(annotation, ast.Name):
+        return annotation.id == "TypeAlias"
+    return isinstance(annotation, ast.Attribute) and annotation.attr == "TypeAlias"
+
+
+def open_aliases(source: str) -> list[str]:
+    """The module-level aliases of ``dict[str, object]`` in ``source``: ``X = ...``,
+    ``X: TypeAlias = ...`` and ``type X = ...``."""
+    found: list[str] = []
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.TypeAlias) and _is_open_dict(node.value):
+            found.append(node.name.id)
+        elif (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+            and _is_open_dict(node.value)
+        ):
+            found.append(node.targets[0].id)
+        elif (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and _is_type_alias(node.annotation)
+            and _is_open_dict(node.value)
+        ):
+            found.append(node.target.id)
+    return found
+
+
+def test_no_service_module_adds_an_open_dictionary_alias() -> None:
+    found = {
+        f"{path.relative_to(BACKEND_ROOT).as_posix()}::{name}"
+        for path in sorted((BACKEND_ROOT / "app" / "services").rglob("*.py"))
+        if "__pycache__" not in path.parts
+        for name in open_aliases(path.read_text(encoding="utf-8"))
+    }
+    assert sorted(found - set(OPEN_ALIASES)) == [], "type the value: declare a TypedDict"
+    assert sorted(set(OPEN_ALIASES) - found) == [], "typed now: remove it from OPEN_ALIASES"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "Entry = dict[str, object]\n",
+        "type Entry = dict[str, object]\n",
+        "from typing import TypeAlias\nEntry: TypeAlias = dict[str, object]\n",
+        "import typing\nEntry: typing.TypeAlias = dict[str, object]\n",
+    ],
+)
+def test_the_alias_guard_flags_an_open_dictionary_alias(source: str) -> None:
+    assert open_aliases(source) == ["Entry"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "type JsonObject = dict[str, JsonValue]\n",
+        "entry: dict[str, object] = {}\n",
+        "def f() -> None:\n    Entry = dict[str, object]\n",
+        "class Entry(TypedDict):\n    id: str\n",
+        "Entries = list[dict[str, object]]\n",
+    ],
+)
+def test_the_alias_guard_accepts_a_typed_or_local_value(source: str) -> None:
+    assert open_aliases(source) == []

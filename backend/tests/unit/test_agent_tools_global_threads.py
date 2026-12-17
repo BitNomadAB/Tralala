@@ -154,7 +154,7 @@ def test_ask_globally_opens_a_thread_on_the_global_board_and_names_it() -> None:
         "manual",
         "key-claude",
     )
-    assert stored["participants"] == []
+    assert stored.get("participants") == []
     # Nothing landed on the project board.
     assert str(result["discussion_id"]) not in w.state.discussions
 

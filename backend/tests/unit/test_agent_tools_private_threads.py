@@ -328,9 +328,9 @@ def test_a_round_in_a_private_thread_on_the_global_board_routes_nothing(
     members = [p.participant_id for p in r.w.boards[GLOBAL].state.participants]
     assert "agent-lead" not in members
     thread = r.w.discussions.get(GLOBAL, private_id, reader=PERSON)
-    assert all(message["routing"] is None for message in rows(thread["messages"]))
+    assert all(message["routing"] is None for message in rows(thread.get("messages")))
     # The question keeps its own route untouched.
-    question = r.w.discussions.get(GLOBAL, r.thread_id, reader=PERSON)["route"]
+    question = r.w.discussions.get(GLOBAL, r.thread_id, reader=PERSON).get("route")
     assert _is_mapping(question) and question["source"] is None
 
 

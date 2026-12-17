@@ -345,7 +345,11 @@ the "one backend process per data directory" rule intact.
   answer the message and vote are not inserted again; a round with only repeats ends the run as
   `no_progress` and is never read as agreement.
 - Termination is explicit: `completed` (rounds used up), `completed` with `stop_reason=consensus`,
-  `stopped`, `failed` (every participant errored, `all_participants_failed`, or one did while the
+  `stopped` (at a caller's request, or with `stop_reason=access_ended` when the one who
+  started or resumed the run may no longer write in its thread, which is checked before every
+  round: a key routed out, revoked, expired or without the right, a participant who left a
+  private thread, an account disabled or a board archived; a person's session is not asked
+  again), `failed` (every participant errored, `all_participants_failed`, or one did while the
   others answered, `participant_failed`), `budget_exhausted` or `no_progress`. A participant whose
   call failed leaves an entry under its own name (`status` `failed`, no answer and no vote) that
   says it could not answer and the class of the reason (could not connect, timed out, an error
@@ -483,7 +487,10 @@ channel (`queued` → `running` → `completed`/`failed`) and work runs on an in
 
 `cards_fts` (FTS5, external content over `cards`) is created when the runtime supports it; the
 migration layer degrades gracefully and search falls back to `LIKE`. The search response reports
-which engine answered so agents can reason about result quality.
+which engine answered so agents can reason about result quality. A board whose index could not be
+set up writes one `fts_unavailable` line to the log; when the setup only timed out waiting for the
+database's write lock, the board's next search tries again, and any other failure keeps `LIKE` for
+that board until the backend restarts.
 
 The search field in the header asks `GET /find`, which one service answers for the web and for
 `search_tickets` alike. It reads the text as an id first (a Ticket, Loop or POC decision key, or an

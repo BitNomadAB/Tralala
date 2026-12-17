@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { runText } from "@/features/discussions/discussionData";
+import { endedNotice } from "@/features/discussions/discussionNotices";
 import {
   controlledText,
   failedLine,
   isTalking,
-  outcomeLine,
-  outcomeWords,
   progressLine,
   replyNeedsRound,
   roundsLeft,
@@ -16,6 +15,7 @@ import {
   talkSentence,
 } from "@/features/discussions/discussionRules";
 import { eventsByRun, runView } from "@/features/discussions/runEvents";
+import { outcomeLine, outcomeWords } from "@/features/discussions/runOutcomeRules";
 import { talkProblems, talkRequest } from "@/features/discussions/talkFields";
 import { ended, event, RUN_ID, talkEvents, talking, talkRun } from "./msw/discussionRuns";
 import { discussion } from "./msw/discussions";
@@ -54,6 +54,17 @@ describe("the outcome words", () => {
     const stopped = run({ status: "stopped", stop_reason: "human_stop" });
     expect(outcomeWords(stopped)).toBe("Stopped");
     expect(outcomeWords(stopped, "Ada Member")).toBe("Stopped by Ada Member");
+  });
+
+  it("says why a run stopped when its starter's access ended, never naming a stopper", () => {
+    const ended = run({ status: "stopped", stop_reason: "access_ended" });
+    const words = "The run stopped: whoever started it can no longer write in this thread";
+    expect(outcomeWords(ended)).toBe(words);
+    expect(outcomeWords(ended, "Ada Member")).toBe(words);
+    expect(outcomeLine(ended, "Ada Member")).toBe(words);
+    const notice = endedNotice(discussion(), ended, "Ada Member");
+    expect(notice.startsWith(`${words}. `)).toBe(true);
+    expect(notice).not.toContain("Ada Member");
   });
 
   it("says the rounds were used up", () => {

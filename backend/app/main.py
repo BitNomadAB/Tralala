@@ -23,6 +23,8 @@ from .api.v1 import board_reference as board_reference_routes
 from .api.v1 import boards as board_routes
 from .api.v1 import card_notes as card_note_routes
 from .api.v1 import cards as card_routes
+from .api.v1 import checklists as checklist_routes
+from .api.v1 import comments as comment_routes
 from .api.v1 import discussions as discussion_routes
 from .api.v1 import history as history_routes
 from .api.v1 import labels as label_routes
@@ -258,8 +260,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         card_routes.router,
         card_note_routes.router,
         label_routes.router,
-        label_routes.checklists,
-        label_routes.comments,
+        checklist_routes.router,
+        comment_routes.router,
         search_routes.router,
         template_routes.router,
         repository_routes.router,

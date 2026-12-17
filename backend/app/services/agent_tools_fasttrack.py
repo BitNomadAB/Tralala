@@ -44,9 +44,10 @@ from ..schemas.loops import (
     ImplementationAcceptance,
 )
 from ..schemas.poc_decisions import PocDecisionAnswerCreate
+from .agent_tools_args import required_text, text_or_none
 from .agent_tools_discussions import validated
 from .agent_tools_listing import loop_id_of
-from .agent_tools_read import ToolArguments, ToolResult, _require, _text
+from .agent_tools_read import ToolArguments, ToolResult
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
 from .decision_requests import VIA_FASTTRACK
 from .loop_documents_review import ROADMAP_SCOPE_KINDS
@@ -236,7 +237,7 @@ def _run_action(
     The server cannot see the conversation the person decided in, so every action carries what
     the person was shown (revisions, a version, the ids, the stop) and the service refuses the
     call when that is no longer what holds. Nothing the decision binds to is read here."""
-    note = _text(args.get("note")) or ""
+    note = text_or_none(args.get("note")) or ""
     if action in ("approve_analysis", "approve_roadmap"):
         scope = "analysis" if action == "approve_analysis" else "roadmap"
         revisions = _shown_revisions(args.get("revisions"))
@@ -255,7 +256,7 @@ def _run_action(
         )
         return services.loop_document.review(person, board_id, loop_id, scope, payload)
     if action == "confirm_ticket":
-        card_id = _require(args, "card_id")
+        card_id = required_text(args, "card_id")
         return services.loop.confirm_human_ticket(
             person,
             board_id,
@@ -276,7 +277,7 @@ def _run_action(
         )
         return services.loop.confirm_all_ready_human_tickets(person, board_id, loop_id, bulk)
     if action == "clear_wait":
-        card_id = _require(args, "card_id")
+        card_id = required_text(args, "card_id")
         return services.ticket_work.clear_wait(
             person,
             board_id,
@@ -284,12 +285,15 @@ def _run_action(
             card_id,
             validated(
                 TicketWaitClear,
-                {"version": _shown_version(args, of="Ticket"), "stop": _text(args.get("stop"))},
+                {
+                    "version": _shown_version(args, of="Ticket"),
+                    "stop": text_or_none(args.get("stop")),
+                },
                 _ARGUMENTS,
             ),
         )
     if action == "approve_poc_decisions":
-        decision_id = _text(args.get("decision_id"))
+        decision_id = text_or_none(args.get("decision_id"))
         if decision_id is not None:
             return services.poc_decisions.answer(
                 person, board_id, loop_id, decision_id, PocDecisionAnswerCreate(answer="ok")
@@ -349,8 +353,8 @@ def fasttrack_decide(
     actor.require("loops:decide")
     actor.require("loops:read")
     actor.require("cards:read")
-    board_id = _require(args, "board_id")
-    action = _require(args, "action")
+    board_id = required_text(args, "board_id")
+    action = required_text(args, "action")
     if action not in FASTTRACK_DECIDE_ACTIONS:
         raise ValidationFailure(
             f"Unknown action: {action}",

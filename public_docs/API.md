@@ -1150,6 +1150,23 @@ Run statuses: `running`, `paused`, `stopped`, `completed`, `failed`, `budget_exh
 `no_progress`. A run stops at consensus, when the requested rounds are used up, when a
 participant fails (`failed`, with `stop_reason` `all_participants_failed` or `participant_failed`;
 the others' answers stand), when answers repeat (duplicate guard), or when a budget is exhausted.
+A round is a write in its thread, so starting, pausing, resuming and stopping a run are refused
+exactly as a reply is (a private thread the caller takes no part in is `404`, a key outside a
+routed global thread's route is `403 routed_elsewhere`), and the same is asked again before
+every round of the one who started the run or, after a pause, resumed it: a key that a new route
+leaves out, a key that was revoked, expired, replaced by a rotation or lost `discussions:write`,
+and an account that was disabled get no further round, nor does anyone once the board no longer
+takes writes (archived), and the run ends as `stopped` with `stop_reason` `access_ended`. A round
+that is already being answered is not interrupted. A route never narrows a person, so it never
+ends a run a person started or resumed. A person's session is not asked again: signing out, a
+changed or reset password and a session that ran out do not end a run the person started;
+disabling the account does, and anyone who may write in the thread can stop the run. A run that
+is paused and resumed while a round is being answered goes on with its next round, in the worker
+it already has; the round the pause interrupted is not taken up again. A pause that comes when
+nobody is left to ask in the round and the round has what ends the run (consensus, a participant
+that failed, a used-up budget) does not keep it open: the run ends as the round decided. A round
+whose answers arrive after a person stopped the run is kept with its answers and changes nothing
+else: the thread keeps the status it has by then, and no agreement is proposed.
 A participant that could not answer leaves a message under its own name with `status` `failed`
 and `answer` `null`, whose `content` says it could not answer and the class of the reason, never
 the error itself. Thread

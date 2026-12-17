@@ -34,11 +34,15 @@ from .board_work import BoardWorkService
 from .boards import BoardSchema, BoardService
 from .card_notes import CardNoteService
 from .cards import CardService
+from .checklists import ChecklistService
+from .comments import CommentService
 from .decision_outcomes import DecisionOutcomeService
 from .decision_requests import DecisionRequestService
+from .discussion_route_access import WriteReach
 from .discussions import DiscussionService
 from .events import EventService
 from .find import FindService
+from .labels import LabelService
 from .lists import ListService
 from .log_store import LogStore
 from .loop_agents import LoopAgentService
@@ -66,8 +70,7 @@ from .repositories import RepositoryService
 from .request_state import RequestStateService, system_clock
 from .runs import RunService
 from .search import SearchService
-from .subresources import ChecklistService, CommentService, LabelService
-from .templates import TemplateService
+from .templates import TemplateCatalogue, TemplateService
 from .ticket_returns import TicketReturnService
 from .ticket_work import TicketWorkService
 from .waiting_loops import WaitingLoopService
@@ -166,9 +169,10 @@ class Services:
             stats=self.board_stats,
             agents=self.agent,
             repositories=self.repository,
+            # The templates read alone: TemplateService needs this service, so it comes after.
+            templates=TemplateCatalogue(self.registry_store),
         )
         self.template = TemplateService(self.registry_store, self.board_store, self.board)
-        self.board.templates = self.template
         # The plan service works inside its caller's unit of work and is the plan views the
         # Loop, Ticket and search services read.
         self.loop_plan = LoopPlanService()
@@ -178,8 +182,16 @@ class Services:
         self.loop = LoopService(
             settings, self.board, self.board_store, plans=self.loop_plan, tickets=self.card
         )
-        self.loop_document = LoopDocumentService(self.board, self.board_store, self.loop_plan)
+        # The calls the Loop workflow makes across its own services (generation, QA and the
+        # documents need each other): given to each when it is built, bound below once all exist.
         self.loop_links = LoopWorkflowLinks()
+        self.loop_document = LoopDocumentService(
+            self.board,
+            self.board_store,
+            self.loop_plan,
+            # A new technical analysis is written for people by the Loop's analysis agent.
+            human_view=self.loop_links.start_human_view,
+        )
         self.loop_agents = LoopAgentService(self.board_store, self.agent)
         self.loop_notes = LoopNoteService(self.board, self.board_store)
         self.ticket_work = TicketWorkService(self.board, self.board_store, self.card)
@@ -223,8 +235,6 @@ class Services:
             repositories=self.repository,
             build=settings.build,
         )
-        # A new technical analysis is written for people by the Loop's analysis agent.
-        self.loop_document.human_view = self.loop_generation.start_human_view
         self.loop_qa = LoopQaService(
             self.board,
             self.board_store,
@@ -235,14 +245,30 @@ class Services:
         self.loop_links.bind(
             start_generation=self.loop_generation.start,
             apply_qa_instructions=self.loop_qa.apply_instructions,
+            start_human_view=self.loop_generation.start_human_view,
         )
         self.list = ListService(self.board, self.board_store)
         self.label = LabelService(self.board, self.board_store)
         self.checklist = ChecklistService(self.board, self.board_store)
+        # The events of threads and Tickets, recorded in the board and streamed to live readers.
+        self.event = EventService(self.board, self.board_store)
+        # A comment that mentions an agent asks for its answer: the mention service is built
+        # first, so no comment service exists without it.
+        self.mention = MentionService(
+            settings,
+            self.board,
+            self.agent,
+            self.board_store,
+            self.registry_store,
+            self.boards,
+            self.event,
+            build=settings.build,
+        )
         self.comment = CommentService(
             self.board,
             self.board_store,
             self.registry_store,
+            mentions=self.mention,
             idempotency_ttl_seconds=settings.idempotency_ttl_seconds,
         )
         self.search = SearchService(
@@ -287,14 +313,6 @@ class Services:
         self.decision_request = DecisionRequestService(
             self.board, self.board_store, self.registry_store
         )
-        self.discussion = DiscussionService(
-            self.board,
-            self.agent,
-            self.board_store,
-            self.registry_store,
-            board_work=self.board_work,
-        )
-        self.event = EventService(self.board, self.board_store)
         self.card_note = CardNoteService(self.board, self.board_store, self.event)
         # The overview the organisation's roles answer a global thread from.
         self.organisation_overview = OrganisationOverviewService(
@@ -309,26 +327,36 @@ class Services:
             role_snapshot=self.agent.role_snapshot,
             build=settings.build,
         )
+        # The boards as a route reads them, for every write in a thread: the discussion service
+        # and the run service are given this one object, so the run service needs nothing of the
+        # discussion service and is built first.
+        self.thread_reach = WriteReach(self.board_work)
         self.run = RunService(
-            settings, self.board, self.orchestrator, self.board_store, self.event
-        )
-        self.discussion.runs = self.run
-        # A round in a routed global thread is a write in it, refused to a key outside the route.
-        self.run.write_check = self.discussion.ensure_may_write
-        self.discussion.events = self.event
-        # A route on a global thread is checked against the same overview the roles are given.
-        self.discussion.overview = self.organisation_overview.read
-        self.mention = MentionService(
             settings,
+            self.board,
+            self.orchestrator,
+            self.board_store,
+            self.event,
+            # A round is a write in its thread: refused in a private thread the actor may not
+            # read, and to a key outside a routed global thread's route. The run service checks
+            # that inside the transaction that writes and before each round, against the boards
+            # as the discussion service reads them for every other write in a thread.
+            write_reach=self.thread_reach,
+            # Before each round the registry is asked whether the one behind the run would still
+            # be let in: a key revoked or an account disabled gets no further round.
+            standing=self.auth.still_stands,
+        )
+        self.discussion = DiscussionService(
             self.board,
             self.agent,
             self.board_store,
             self.registry_store,
-            self.boards,
-            self.event,
-            build=settings.build,
+            runs=self.run,
+            events=self.event,
+            # A route on a global thread is checked against the same overview the roles are given.
+            overview=self.organisation_overview.read,
+            reach=self.thread_reach,
         )
-        self.comment.mentions = self.mention
         # The installation's own log: every line is also stored in the registry, in the
         # background; nothing in it ever leaves the installation.
         self.log_store = LogStore(

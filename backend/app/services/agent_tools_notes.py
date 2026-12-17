@@ -12,7 +12,8 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Protocol
 
 from ..core.context import ActorContext
-from .agent_tools_read import ToolArguments, ToolResult, _require, _text, _whole_number
+from .agent_tools_args import required_text, text_or_none, whole_number
+from .agent_tools_read import ToolArguments, ToolResult
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
     from .loop_notes import LoopNoteService
@@ -35,10 +36,10 @@ def _note_view(note: Mapping[str, object]) -> ToolResult:
 
 def write_note(services: NoteKeeping, actor: ActorContext, args: ToolArguments) -> ToolResult:
     actor.require("loops:write")
-    board_id = _require(args, "board_id")
-    loop_id = _require(args, "loop_id")
-    for_ai = _require(args, "for_ai")
-    for_you = _require(args, "for_you")
+    board_id = required_text(args, "board_id")
+    loop_id = required_text(args, "loop_id")
+    for_ai = required_text(args, "for_ai")
+    for_you = required_text(args, "for_you")
     note, deduplicated = services.loop_notes.add(
         actor, board_id, loop_id, for_ai, human_content=for_you
     )
@@ -50,11 +51,11 @@ def write_note(services: NoteKeeping, actor: ActorContext, args: ToolArguments) 
 
 def read_notes(services: NoteKeeping, actor: ActorContext, args: ToolArguments) -> ToolResult:
     actor.require("loops:read")
-    board_id = _require(args, "board_id")
-    loop_id = _require(args, "loop_id")
-    limit = _whole_number(args, "limit", default=NOTES_DEFAULT, maximum=NOTES_LIMIT)
+    board_id = required_text(args, "board_id")
+    loop_id = required_text(args, "loop_id")
+    limit = whole_number(args, "limit", default=NOTES_DEFAULT, maximum=NOTES_LIMIT)
     page = services.loop_notes.list(
-        actor, board_id, loop_id, limit=limit, before=_text(args.get("before"))
+        actor, board_id, loop_id, limit=limit, before=text_or_none(args.get("before"))
     )
     notes = [_note_view(note) for note in page["notes"]]
     return {

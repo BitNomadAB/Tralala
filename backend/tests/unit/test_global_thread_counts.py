@@ -12,7 +12,7 @@ from app.core.context import ActorContext
 from app.schemas.discussions import DiscussionMessageCreate
 from app.services.discussions import DiscussionEntry
 from tests.unit.test_discussion_services import answer
-from tests.unit.test_global_roles import GLOBAL, OPENER, World, ask, world
+from tests.unit.test_global_roles import GLOBAL, OPENER, World, ask, without_a_round, world
 
 ADA = ActorContext(
     actor_id="user-ada",
@@ -53,7 +53,7 @@ def asked_and_answered(settings: Settings, *, coordinator: bool) -> tuple[World,
     """A global question the roles answered in one round: the Architect always, the Coordinator
     only when ``coordinator`` (else its provider cannot be reached and it leaves an entry)."""
     w = world(settings)
-    w.discussions.runs = None
+    without_a_round(w)
     thread_id = str(ask(w)["id"])
     scripts = {"agent-arch": [answer("Both call shop-api.", "yes", guidance="Ask the shop team.")]}
     if coordinator:
@@ -65,7 +65,7 @@ def asked_and_answered(settings: Settings, *, coordinator: bool) -> tuple[World,
 
 def test_before_any_answer_the_row_has_the_question_only(settings: Settings) -> None:
     w = world(settings)
-    w.discussions.runs = None
+    without_a_round(w)
     thread_id = str(ask(w)["id"])
 
     assert counts(row(w, thread_id)) == (1, 0, None, True, "idle")

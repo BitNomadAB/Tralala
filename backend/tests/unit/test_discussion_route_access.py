@@ -99,7 +99,6 @@ def routed_world(settings: Settings) -> tuple[World, str]:
     """A global thread the opening key asked, without the roles, with the keys' work recorded:
     Shop's key and Billing's key within the window, the stale key 20 days before it ends."""
     w = world(settings, roles=False)
-    w.discussions.overview = w.engine.overview
     for key in (SHOP_KEY, BILLING_KEY, STALE_KEY, OPENER):
         w.registry.actors[key.actor_id] = actor_row(key.actor_id, type_="agent")
     assert w.work.record(SHOP_KEY.actor_id, PROJECT)

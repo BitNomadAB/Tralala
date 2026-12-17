@@ -14,8 +14,8 @@ from collections.abc import Callable, Mapping
 from pydantic import JsonValue
 
 from ..core.context import ActorContext
-from ..core.errors import Conflict, ValidationFailure, VersionConflict
-from ..db.generated.board import LoopApprovalsRow, LoopDocumentsRow, LoopsRow
+from ..core.errors import Conflict, ValidationFailure
+from ..db.generated.board import LoopApprovalsRow, LoopDocumentsRow
 from ..repositories.board import BoardRepositories
 from ..repositories.loops import ApprovalColumn
 from ..schemas.loops import ApprovalRequest, ScopeResetRequest
@@ -31,6 +31,7 @@ from .loop_documents_views import ResetResult, Review, review_entry
 from .loop_plans import LoopPlanService
 from .loops import (
     DocumentSlots,
+    check_version,
     document_slots,
     ensure_writable,
     latest_approvals,
@@ -81,14 +82,6 @@ def _content_hash(row: LoopDocumentsRow | None) -> str | None:
     return row.content_hash if row else None
 
 
-def _check_version(loop: LoopsRow, expected: int) -> None:
-    if loop.version != expected:
-        raise VersionConflict(
-            "Loop was modified by another actor",
-            details={"expected_version": expected, "current_version": loop.version},
-        )
-
-
 def record_review(
     repos: BoardRepositories,
     actor: ActorContext,
@@ -102,7 +95,7 @@ def record_review(
 ) -> Review:
     loop = require_loop(repos, loop_id)
     ensure_writable(loop)
-    _check_version(loop, payload.version)
+    check_version(loop, payload.version)
     purpose = f"{scope}_human"
     writing = repos.generation_runs.active(loop_id, purpose)
     if writing is not None:
@@ -212,7 +205,7 @@ def reset_scope(
 ) -> ResetResult:
     loop = require_loop(repos, loop_id)
     ensure_writable(loop)
-    _check_version(loop, payload.version)
+    check_version(loop, payload.version)
     approval = latest_approvals(repos.approvals.newest_first(loop_id)).get(scope)
     approved = approval is not None and approval.decision == "approved"
     documents = document_slots(repos.documents.current_or_approved(loop_id))

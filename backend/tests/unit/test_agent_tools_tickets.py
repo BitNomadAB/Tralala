@@ -37,9 +37,9 @@ from app.services.agent_tools import (
 from app.services.agent_tools_read import unreported_besides
 from app.services.agent_tools_tickets import completion_comment
 from app.services.cards import REPORT_REQUIRED_CODE, CardService
+from app.services.comments import CommentService
 from app.services.lists import ListService
 from app.services.loops import LoopService
-from app.services.subresources import CommentService
 from tests.unit.fakes.board import (
     BOARD_ID,
     CREATED,
@@ -60,6 +60,7 @@ from tests.unit.fakes.plans import (
     readiness_item,
 )
 from tests.unit.fakes.registry import FakeRegistryUnitOfWork, RegistryState
+from tests.unit.test_subresource_services import Queue
 
 NOW = datetime(2026, 11, 3, 10, 0, tzinfo=UTC)
 STAMP = "2026-11-03T10:00:00Z"
@@ -140,7 +141,7 @@ def ticket_world(settings: Settings, *, public_url: str | None = None) -> Ticket
     )
     return TicketWorld(
         card=cards,
-        comment=CommentService(checks, store, accounts),
+        comment=CommentService(checks, store, accounts, mentions=Queue()),
         loop=LoopService(
             settings, checks, store, plans=plan_views(views), tickets=cards, clock=lambda: NOW
         ),

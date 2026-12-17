@@ -31,8 +31,9 @@ from pydantic import BaseModel, ValidationError
 from ..core.context import ActorContext
 from ..core.errors import Conflict, ValidationFailure
 from ..schemas.discussions import DiscussionCreate, DiscussionMessageCreate
-from .agent_tools_read import ToolArguments, ToolResult, _require, _text, _whole_number
-from .agent_tools_write import DEDUPE_WINDOW_SECONDS, _seconds_since
+from .agent_tools_args import required_text, seconds_since, text_or_none, whole_number
+from .agent_tools_read import ToolArguments, ToolResult
+from .agent_tools_write import DEDUPE_WINDOW_SECONDS
 from .discussion_closing import CLOSED
 from .discussion_privacy import PRIVATE
 from .runs import CLOSED_THREAD_STATUSES
@@ -289,8 +290,8 @@ def read_discussion(
     services: DiscussionReading, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
     actor.require("discussions:read")
-    board_id = _require(args, "board_id")
-    discussion_id = _require(args, "discussion_id")
+    board_id = required_text(args, "board_id")
+    discussion_id = required_text(args, "discussion_id")
     include_prose = _include_prose(args)
     thread = services.discussion.get(board_id, discussion_id, reader=actor)
     # Read means read: what is in the thread now is no longer new for the caller.
@@ -302,10 +303,10 @@ def reply_discussion(
     services: DiscussionReplying, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
     actor.require("discussions:write")
-    board_id = _require(args, "board_id")
-    discussion_id = _require(args, "discussion_id")
-    for_ai = _require(args, "for_ai")
-    for_you = _require(args, "for_you")
+    board_id = required_text(args, "board_id")
+    discussion_id = required_text(args, "discussion_id")
+    for_ai = required_text(args, "for_ai")
+    for_you = required_text(args, "for_you")
     include_prose = _include_prose(args)
     requested = flag(args, "run")
     background = bool(flag(args, "background"))
@@ -314,8 +315,8 @@ def reply_discussion(
         {
             "content": for_ai,
             "human_content": for_you,
-            "parent_message_id": _text(args.get("parent_message_id")),
-            "ticket": _text(args.get("ticket")),
+            "parent_message_id": text_or_none(args.get("parent_message_id")),
+            "ticket": text_or_none(args.get("ticket")),
         },
         {"content": "for_ai", "human_content": "for_you"},
     )
@@ -359,21 +360,21 @@ def _same_thread(
         and existing.get("goal") == question
         and existing.get("card_id") == card_id
         and (card_id is not None or existing.get("title") == title)
-        and _seconds_since(str(existing["created_at"])) < DEDUPE_WINDOW_SECONDS
+        and seconds_since(str(existing["created_at"])) < DEDUPE_WINDOW_SECONDS
     )
 
 
 def ask_agents(services: DiscussionAsking, actor: ActorContext, args: ToolArguments) -> ToolResult:
     actor.require("discussions:write")
-    board_id = _require(args, "board_id")
-    card_id = _text(args.get("card_id"))
+    board_id = required_text(args, "board_id")
+    card_id = text_or_none(args.get("card_id"))
     # A thread on the board has no Ticket to be named after.
-    title = _require(args, "title") if card_id is None else _text(args.get("title"))
-    for_ai = _require(args, "for_ai")
-    for_you = _require(args, "for_you")
+    title = required_text(args, "title") if card_id is None else text_or_none(args.get("title"))
+    for_ai = required_text(args, "for_ai")
+    for_you = required_text(args, "for_you")
     include_prose = _include_prose(args)
     background = bool(flag(args, "background"))
-    max_rounds = _whole_number(args, "rounds", default=1, maximum=MAX_ROUNDS)
+    max_rounds = whole_number(args, "rounds", default=1, maximum=MAX_ROUNDS)
     requested = args.get("agent_ids")
     if isinstance(requested, list) and requested:
         participants = [str(entry) for entry in requested]

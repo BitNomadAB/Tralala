@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 from ..core.context import ActorContext
 from ..core.errors import Forbidden, NotFound
+from .agent_tools_args import text_or_none
 from .agent_tools_attachments import attachment_tools, list_attachments, read_attachment
 from .agent_tools_board_discussions import (
     CLOSE_DISCUSSION_RULE,
@@ -84,7 +85,6 @@ from .agent_tools_read import (
     ToolResult,
     _read_board,
     _read_ticket,
-    _text,
     allowed_actions,
     list_boards,
     search_tickets,
@@ -730,7 +730,7 @@ def note_board_work(
     at most once a minute per key and board, never the global board). Only a call that came
     through a key and names a ``board_id`` is remembered, after its handler answered. A failure
     to write never fails the tool: it is logged with the error's type."""
-    board_id = _text(args.get("board_id"))
+    board_id = text_or_none(args.get("board_id"))
     if board_id is None or actor.credential_id is None:
         return
     try:
@@ -764,7 +764,7 @@ def with_notices(
     the answer goes out without them."""
     if not actor.has_scope("discussions:read"):
         return result
-    board_id = _text(args.get("board_id"))
+    board_id = text_or_none(args.get("board_id"))
     every_board = name in EVERY_BOARD_TOOLS and actor.has_scope("boards:read")
     try:
         if board_id is None and not every_board:

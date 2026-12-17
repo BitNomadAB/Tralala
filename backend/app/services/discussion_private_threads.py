@@ -43,6 +43,7 @@ from .discussion_privacy import (
     signed_in_person,
 )
 from .discussion_route_access import routed_boards
+from .discussion_rows import NO_ROLE, participant_row
 
 PARENT_PRIVATE: Final = "parent_private"
 """The refusal of a private thread opened out of another private thread."""
@@ -56,8 +57,6 @@ PARTICIPANT_UNKNOWN: Final = "participant_unknown"
 PRIVATE_MAX_ROUNDS: Final = 3
 """The rounds a private thread allows, as a thread opened without a choice does."""
 
-NO_ROLE: Final = "none"
-"""The ``role_source`` of a key or a person: they take part without a role prompt."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -217,23 +216,14 @@ def member_row(
 ) -> DiscussionParticipantsRow:
     """The participant row: a local agent with its role snapshot, a key or a person without a
     role prompt (``NO_ROLE``)."""
-    snapshot = member.snapshot
-    return DiscussionParticipantsRow(
-        id=row_id,
+    return participant_row(
+        row_id=row_id,
         discussion_id=discussion_id,
         participant_id=member.participant_id,
         participant_type=member.kind,
         display_name=member.name,
-        role_template_id=None if snapshot is None else snapshot["role_template_id"],
-        role_template_name=None if snapshot is None else snapshot["role_template_name"],
-        role_template_updated_at=(
-            None if snapshot is None else snapshot["role_template_updated_at"]
-        ),
-        role_source=NO_ROLE if snapshot is None else snapshot["role_source"],
-        system_prompt="" if snapshot is None else snapshot["system_prompt"],
-        system_prompt_sha256="" if snapshot is None else snapshot["system_prompt_sha256"],
-        snapshot_at=now,
-        joined_at=now,
+        snapshot=member.snapshot,
+        now=now,
     )
 
 

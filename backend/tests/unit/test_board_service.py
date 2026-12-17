@@ -9,6 +9,7 @@ id source are replaced, by the typed fakes in ``tests/unit/fakes``.
 
 from __future__ import annotations
 
+import inspect
 import io
 import json
 import logging
@@ -51,7 +52,7 @@ from app.services.boards import (
 from app.services.lists import BoardChecks
 from app.services.repo_mirror import MirrorService
 from app.services.repositories import RepositoryService
-from app.services.templates import TemplateService
+from app.services.templates import TemplateCatalogue, TemplateService
 from tests.unit.fakes.board import FakeCounterRepository, list_row, loop_row
 from tests.unit.fakes.board_files import (
     FakeBoardDatabases,
@@ -227,10 +228,10 @@ def boards(settings: Settings, tmp_path: Path) -> Boards:
         stats=as_counters(counters),
         agents=AgentService(configured, store),
         repositories=RepositoryService(configured, store),
+        templates=TemplateCatalogue(store),
         clock=clock,
         new_id=Ids(),
     )
-    service.templates = TemplateService(store, as_unit_of_work(databases), service)
     return Boards(registry, store, databases, counters, configured, clock, service)
 
 
@@ -491,6 +492,13 @@ def test_an_empty_template_list_falls_back_to_the_settings_and_a_description_win
     assert entry["description"] == "Mine"
 
 
+def test_a_board_service_cannot_be_built_without_the_templates_a_board_starts_from() -> None:
+    """No board service exists that refuses every template because nobody set them later."""
+    templates = inspect.signature(BoardService).parameters["templates"]
+    assert templates.kind is inspect.Parameter.KEYWORD_ONLY
+    assert templates.default is inspect.Parameter.empty
+
+
 def test_creation_checks_scope_template_and_selections_before_anything_is_written(
     boards: Boards,
 ) -> None:
@@ -505,9 +513,6 @@ def test_creation_checks_scope_template_and_selections_before_anything_is_writte
     with pytest.raises(ValidationFailure) as refused:
         boards.service.create(ADMIN, BoardCreate(name="B", agent_ids=["planner"]))
     assert refused.value.code == "agent_scope_organisation"
-    boards.service.templates = None
-    with pytest.raises(ValidationFailure, match="Board templates are unavailable"):
-        boards.service.create(ADMIN, BoardCreate(name="B", template_id="scrum"))
     assert boards.registry.boards == before
     assert set(boards.databases.states) == {SOURCE}
 
@@ -1228,6 +1233,7 @@ def test_the_list_steps_past_a_board_whose_file_cannot_be_read_and_logs_it_once(
         stats=BoardStatsCache(measured, boards.store, databases, clock=boards.clock),
         agents=AgentService(measured, boards.store),
         repositories=RepositoryService(measured, boards.store),
+        templates=TemplateCatalogue(boards.store),
         clock=boards.clock,
         new_id=Ids(),
     )

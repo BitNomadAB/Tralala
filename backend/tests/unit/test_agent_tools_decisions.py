@@ -40,7 +40,6 @@ from app.services.decision_outcomes import AskedDecision, DecisionOutcomeService
 from app.services.decision_requests import CLOSED, OPEN_FOR, REQUESTED, DecisionRequestService
 from app.services.loop_documents import LoopDocumentService
 from app.services.loop_history import LoopHistoryService
-from app.services.loop_links import LoopWorkflowLinks
 from app.services.loop_plans import LoopPlanService
 from app.services.loop_qa import LoopQaService
 from app.services.loops import LoopService
@@ -65,6 +64,7 @@ from tests.unit.fakes.board import (
     qa_cycle_row,
 )
 from tests.unit.fakes.data_files import FakeBootstrapPasswordFile
+from tests.unit.fakes.loop_links import WorkflowCalls, bound_links
 from tests.unit.fakes.plans import FakePlanViews, plan_views
 from tests.unit.fakes.registry import (
     FakeRegistryUnitOfWork,
@@ -170,6 +170,7 @@ def _world(settings: Settings, loop: LoopsRow, public_url: str | None) -> World:
     history = LoopHistoryService(
         checks, store, Files(Path("unused")), Index(), clock=lambda: DECIDED, new_id=ids
     )
+    links = bound_links(WorkflowCalls())
     return World(
         loop=LoopService(
             used, checks, store, plans=views, tickets=cards, clock=clock, new_id=ids
@@ -183,14 +184,19 @@ def _world(settings: Settings, loop: LoopsRow, public_url: str | None) -> World:
             used, accounts, bootstrap_password_file=FakeBootstrapPasswordFile(), clock=clock
         ),
         loop_document=LoopDocumentService(
-            checks, store, LoopPlanService(clock=lambda: NOW, new_id=ids), clock=clock, new_id=ids
+            checks,
+            store,
+            LoopPlanService(clock=lambda: NOW, new_id=ids),
+            human_view=links.start_human_view,
+            clock=clock,
+            new_id=ids,
         ),
         ticket_work=TicketWorkService(checks, store, cards, clock=clock, new_id=ids),
         loop_qa=LoopQaService(
             checks,
             store,
             history,
-            LoopWorkflowLinks(),
+            links,
             idempotency_ttl_seconds=3600,
             clock=clock,
             new_id=ids,

@@ -62,6 +62,7 @@ from .cards_writes import (
     require_writable,
     ticket_in_loop,
 )
+from .labels import label_entries
 from .lists import BoardChecks
 from .loops import (
     EXECUTION_STAGES,
@@ -72,7 +73,6 @@ from .loops import (
     require_loop,
 )
 from .plan_views import PlanViews, ReadinessItem, plan_blocks
-from .subresources import label_entries
 from .ticket_state import ensure_not_waiting, loop_closed
 
 __all__ = [

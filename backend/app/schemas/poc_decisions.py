@@ -11,7 +11,7 @@ from typing import Annotated, Literal, Self, get_args
 
 from pydantic import Field, StringConstraints, model_validator
 
-from .common import Id, OutModel, StrictModel
+from .common import DeclaredOutModel, Id, OutModel, StrictModel
 
 PocKind = Literal["decision", "missing"]
 POC_KINDS: tuple[str, ...] = get_args(PocKind)
@@ -158,7 +158,9 @@ class PocDecisionRecordedOut(PocDecisionOut):
     )
 
 
-class PocCountsOut(OutModel):
+class PocCountsOut(DeclaredOutModel):
+    """A Loop's records counted (``poc_decision_rules.PocCounts``), no other field."""
+
     open: int
     built_on_open: int
     missing_open: int

@@ -240,7 +240,6 @@ class Routed:
 def routed_world(settings: Settings) -> Routed:
     w = world(settings)
     w.engine.role_snapshot = w.discussions.agent.role_snapshot
-    w.discussions.overview = w.engine.overview
     thread_id = str(ask(w)["id"])
     (run,) = w.boards[GLOBAL].state.runs.values()
     return Routed(w, thread_id, run.id)
@@ -288,7 +287,7 @@ def test_a_role_answer_that_names_a_board_routes_the_thread_and_strikes_the_unkn
     ]
     assert "Tralala checks every name against the overview" in str(r.w.agents.prompts[0])
     thread = r.w.discussions.get(GLOBAL, r.thread_id, reader=PERSON)
-    assert thread["route"] == {
+    assert thread.get("route") == {
         "boards": [{"id": PROJECT, "name": "Shop"}],
         "repositories": [],
         "agents": [],
@@ -322,7 +321,7 @@ def test_without_a_valid_name_the_thread_stays_global(settings: Settings) -> Non
         "agent-coord": [routed("Same.", "Keep it here for now.", None)],
     }
     run_round(r)
-    route = r.w.discussions.get(GLOBAL, r.thread_id, reader=PERSON)["route"]
+    route = r.w.discussions.get(GLOBAL, r.thread_id, reader=PERSON).get("route")
     assert route == {
         "boards": [],
         "repositories": [],
@@ -352,7 +351,7 @@ def test_a_routed_agent_with_an_address_is_asked_in_the_same_round(settings: Set
     assert joined[0].role_template_name == "Lead Developer"
     assert joined[0].system_prompt_sha256
     thread = r.w.discussions.get(GLOBAL, r.thread_id, reader=PERSON)
-    route = thread["route"]
+    route = thread.get("route")
     assert isinstance(route, dict) and route["agents"] == [{"id": "agent-lead", "name": "Lead"}]
 
 
@@ -366,7 +365,7 @@ def test_a_route_a_person_set_is_not_changed_by_the_roles(settings: Settings) ->
         "agent-coord": [routed("Shop.", "Ask the shop team.", {"boards": ["Shop"]})],
     }
     run_round(r)
-    route = r.w.discussions.get(GLOBAL, r.thread_id, reader=PERSON)["route"]
+    route = r.w.discussions.get(GLOBAL, r.thread_id, reader=PERSON).get("route")
     assert isinstance(route, dict)
     assert route["boards"] == [{"id": "22222222-2222-4222-8222-222222222222", "name": "Billing"}]
     assert route["source"] == "person"
@@ -382,7 +381,7 @@ def test_the_opener_and_a_person_change_the_route_and_another_key_may_not(
     by_opener = r.w.discussions.set_route(
         OPENER, GLOBAL, r.thread_id, DiscussionRouteSet(repositories=["shop-api"])
     )
-    route = by_opener["route"]
+    route = by_opener.get("route")
     assert isinstance(route, dict)
     assert route["repositories"] == [{"id": "repo-api", "name": "shop-api"}]
     assert route["source"] == "opener"
@@ -393,7 +392,7 @@ def test_the_opener_and_a_person_change_the_route_and_another_key_may_not(
             )
         assert refused.value.code == "not_opener"
     cleared = r.w.discussions.set_route(PERSON, GLOBAL, r.thread_id, DiscussionRouteSet())
-    route = cleared["route"]
+    route = cleared.get("route")
     assert isinstance(route, dict)
     assert (route["boards"], route["repositories"], route["source"]) == ([], [], "person")
 

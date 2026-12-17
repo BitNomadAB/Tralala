@@ -9,11 +9,19 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
-from dataclasses import asdict
+from typing import TypedDict
+
+from pydantic import JsonValue
 
 from ..core.context import ActorContext
 from ..core.errors import Conflict
-from ..db.generated.board import CardsRow, LoopPhasesRow, LoopQaCyclesRow, LoopsRow
+from ..db.generated.board import (
+    CardsRow,
+    LoopPhasesRow,
+    LoopQaCyclesRow,
+    LoopQaResultsRow,
+    LoopsRow,
+)
 from ..repositories.board import BoardRepositories
 from .activity import activity_entry
 from .loop_identifiers import format_ticket_key
@@ -22,14 +30,54 @@ from .plan_views import delivery_tickets
 from .ticket_completion import placement
 
 QA_PHASE_NAME = "Verification"
-# The instruction and attestation columns are answered parsed, under names without ``_json``.
-_JSON_COLUMNS = ("ai_instructions_json", "human_instructions_json", "attestation_json")
-
 type Entry = dict[str, object]
 
 
-def _json_object(raw: str) -> object:
-    return json.loads(raw or "{}")
+class QaResultEntry(TypedDict):
+    """A QA result as a cycle answers it: the fields ``QaResultOut`` declares, taken one by one."""
+
+    id: str
+    cycle_id: str
+    scenario_id: str
+    status: str
+    reason: str
+    evidence: str
+    actor_id: str
+    actor_type: str
+    actor_name: str
+    tested_baseline: str
+    instruction_revision: int
+    disposition_approved_by_actor_id: str | None
+    disposition_note: str
+    created_at: str
+
+
+class QaCycleEntry(TypedDict):
+    """A QA cycle as the API answers it: the fields ``QaCycleOut`` declares, taken one by one, with
+    the instruction and attestation columns parsed under names without ``_json``."""
+
+    id: str
+    loop_id: str
+    cycle_number: int
+    status: str
+    card_id: str | None
+    instruction_revision: int
+    delivery_baseline: str
+    generation_run_id: str | None
+    created_at: str
+    updated_at: str
+    decided_at: str | None
+    decided_by_actor_id: str | None
+    decision_note: str
+    ai_instructions: JsonValue
+    human_instructions: JsonValue
+    attestation: JsonValue
+    results: list[QaResultEntry]
+
+
+def _json_object(raw: str) -> JsonValue:
+    value: JsonValue = json.loads(raw or "{}")
+    return value
 
 
 def active_cycle(cycles: list[LoopQaCyclesRow]) -> LoopQaCyclesRow | None:
@@ -215,12 +263,44 @@ def delivery_baseline(repos: BoardRepositories, loop_id: str) -> str:
     return json.dumps(records, sort_keys=True)
 
 
-def serialize_cycle(repos: BoardRepositories, cycle: LoopQaCyclesRow) -> Entry:
-    entry: Entry = {
-        name: value for name, value in asdict(cycle).items() if name not in _JSON_COLUMNS
+def result_entry(result: LoopQaResultsRow) -> QaResultEntry:
+    """A QA result as a cycle answers it: the declared fields, taken one by one."""
+    return {
+        "id": result.id,
+        "cycle_id": result.cycle_id,
+        "scenario_id": result.scenario_id,
+        "status": result.status,
+        "reason": result.reason,
+        "evidence": result.evidence,
+        "actor_id": result.actor_id,
+        "actor_type": result.actor_type,
+        "actor_name": result.actor_name,
+        "tested_baseline": result.tested_baseline,
+        "instruction_revision": result.instruction_revision,
+        "disposition_approved_by_actor_id": result.disposition_approved_by_actor_id,
+        "disposition_note": result.disposition_note,
+        "created_at": result.created_at,
     }
-    entry["ai_instructions"] = _json_object(cycle.ai_instructions_json)
-    entry["human_instructions"] = _json_object(cycle.human_instructions_json)
-    entry["attestation"] = _json_object(cycle.attestation_json)
-    entry["results"] = [asdict(result) for result in repos.qa.results(cycle.id)]
-    return entry
+
+
+def serialize_cycle(repos: BoardRepositories, cycle: LoopQaCyclesRow) -> QaCycleEntry:
+    """A QA cycle as the API answers it: the declared fields, taken one by one, and its results."""
+    return {
+        "id": cycle.id,
+        "loop_id": cycle.loop_id,
+        "cycle_number": cycle.cycle_number,
+        "status": cycle.status,
+        "card_id": cycle.card_id,
+        "instruction_revision": cycle.instruction_revision,
+        "delivery_baseline": cycle.delivery_baseline,
+        "generation_run_id": cycle.generation_run_id,
+        "created_at": cycle.created_at,
+        "updated_at": cycle.updated_at,
+        "decided_at": cycle.decided_at,
+        "decided_by_actor_id": cycle.decided_by_actor_id,
+        "decision_note": cycle.decision_note,
+        "ai_instructions": _json_object(cycle.ai_instructions_json),
+        "human_instructions": _json_object(cycle.human_instructions_json),
+        "attestation": _json_object(cycle.attestation_json),
+        "results": [result_entry(result) for result in repos.qa.results(cycle.id)],
+    }

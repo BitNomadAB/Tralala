@@ -162,7 +162,7 @@ def _upgrade(
                     name: created_by.get(name, revision) for name in runner.table_names(connection)
                 }
                 checks.append((revision, _checks_now(connection)))
-        if chain == "board" and not ensure_fts(engine):
+        if chain == "board" and not ensure_fts(engine).available:
             raise BuildError(
                 "this Python's SQLite cannot create FTS5 tables, so the board's search statements"
                 " cannot be checked; build with a Python whose SQLite has FTS5"

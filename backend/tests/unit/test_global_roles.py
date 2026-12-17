@@ -22,7 +22,9 @@ from app.schemas.discussions import DiscussionCreate, DiscussionMessageCreate
 from app.services.agents import AgentService
 from app.services.board_work import BoardWorkService
 from app.services.discussion_privacy import thread_reader
-from app.services.discussions import DiscussionService
+from app.services.discussion_route_access import WriteReach
+from app.services.discussions import DiscussionEntry, DiscussionService
+from app.services.events import EventService
 from app.services.global_roles import no_roles, roles_view
 from app.services.orchestrator import Orchestrator
 from app.services.organisation_overview import (
@@ -33,7 +35,7 @@ from app.services.organisation_overview import (
     RepositoryLine,
     organisation_briefing,
 )
-from app.services.runs import RunEntry, RunService
+from app.services.runs import RunService, RunSummary
 from tests.unit.fakes.board import (
     BoardState,
     FakeBoardChecks,
@@ -171,7 +173,21 @@ def world(settings: Settings, *, roles: bool = True, unreadable: bool = False) -
         overview=overview.read,
     )
     checks = FakeBoardChecks()
-    runs = RunService(RunSettings(), checks, engine, store_of_boards, clock=lambda: NOW, new_id=ids)
+    # As the composition root builds them: a round is a write in the thread, checked against the
+    # same reading of the boards as every other write, and the run service comes first.
+    reach = WriteReach(work)
+    events = EventService(checks, store_of_boards, clock=lambda: NOW)
+    runs = RunService(
+        RunSettings(),
+        checks,
+        engine,
+        store_of_boards,
+        events,
+        write_reach=reach,
+        standing=lambda _actor, _scope: True,
+        clock=lambda: NOW,
+        new_id=ids,
+    )
     # Nothing executes a background round in a unit test: a test runs the round itself.
     runs.shutdown()
     discussions = DiscussionService(
@@ -179,17 +195,17 @@ def world(settings: Settings, *, roles: bool = True, unreadable: bool = False) -
         AgentService(settings, store),
         store_of_boards,
         store,
+        runs=runs,
+        events=events,
+        overview=overview.read,
+        reach=reach,
         clock=lambda: NOW,
         new_id=ids,
-        board_work=work,
     )
-    discussions.runs = runs
-    # As the composition root wires it: a round is a write in the thread.
-    runs.write_check = discussions.ensure_may_write
     return World(state, boards, agents, work, engine, runs, discussions)
 
 
-def ask(w: World, **extra: object) -> dict[str, object]:
+def ask(w: World, **extra: object) -> DiscussionEntry:
     payload = DiscussionCreate.model_validate(
         {
             "title": "Who owns the payment API?",
@@ -355,8 +371,8 @@ def test_a_global_thread_starts_a_round_with_the_organisation_roles(settings: Se
     (run,) = state.runs.values()
     assert (run.discussion_id, run.status, run.rounds_requested) == (thread_id, "running", 1)
     assert run.started_by_actor_id == "key-claude"
-    assert created["roles"] == roles_view(2, run, 0)
-    assert created["roles"] == {
+    assert created.get("roles") == roles_view(2, run, 0)
+    assert created.get("roles") == {
         "state": "answering",
         "reason": None,
         "message": "The organisation's roles are answering.",
@@ -425,11 +441,12 @@ def test_without_an_organisation_role_the_thread_says_so_and_stays_open(
     w = world(settings, roles=False)
     with caplog.at_level(logging.INFO, logger="tralala.discussions"):
         created = ask(w)
-    assert created["roles"] == no_roles()
+    assert created.get("roles") == no_roles()
     assert created["status"] == "open"
     assert w.boards[GLOBAL].state.runs == {}
     thread_id = str(created["id"])
-    assert [entry["roles"] for entry in w.discussions.list(GLOBAL, reader=OPENER)] == [no_roles()]
+    listed = w.discussions.list(GLOBAL, reader=OPENER)
+    assert [entry.get("roles") for entry in listed] == [no_roles()]
     assert events(caplog.records) == [
         {"event": "global_thread_without_roles", "board_id": GLOBAL, "discussion_id": thread_id}
     ]
@@ -437,9 +454,9 @@ def test_without_an_organisation_role_the_thread_says_so_and_stays_open(
 
 def test_a_round_whose_calls_all_fail_says_why(settings: Settings) -> None:
     w = world(settings)
-    w.discussions.runs = None  # opened without a start, then asked inline as a person would
+    without_a_round(w)  # opened without a start, then asked inline as a person would
     thread_id = str(ask(w)["id"])
-    assert w.discussions.get(GLOBAL, thread_id, reader=OPENER)["roles"] == {
+    assert w.discussions.get(GLOBAL, thread_id, reader=OPENER).get("roles") == {
         "state": "not_started",
         "reason": None,
         "message": "The organisation's roles take part but no round has run.",
@@ -448,7 +465,7 @@ def test_a_round_whose_calls_all_fail_says_why(settings: Settings) -> None:
     (run,) = w.boards[GLOBAL].state.runs.values()
     assert (run.status, run.stop_reason) == ("failed", "all_participants_failed")
     assert run.error == "Architect: could_not_connect; Coordinator: could_not_connect"
-    roles = w.discussions.get(GLOBAL, thread_id, reader=OPENER)["roles"]
+    roles = w.discussions.get(GLOBAL, thread_id, reader=OPENER).get("roles")
     assert roles == {
         "state": "failed",
         "reason": "Architect: could_not_connect; Coordinator: could_not_connect",
@@ -460,14 +477,14 @@ def test_a_round_whose_calls_all_fail_says_why(settings: Settings) -> None:
 
 def test_a_round_with_an_answer_says_the_roles_answered(settings: Settings) -> None:
     w = world(settings)
-    w.discussions.runs = None
+    without_a_round(w)
     thread_id = str(ask(w)["id"])
     w.agents.scripts = {
         "agent-arch": [answer("Both call shop-api.", "yes", guidance="Ask the shop team.")],
         "agent-coord": [answer("Billing owns it.", "yes", guidance="Ask the billing team.")],
     }
     w.runs.start(OPENER, GLOBAL, thread_id, rounds=1, background=False)
-    assert w.discussions.get(GLOBAL, thread_id, reader=OPENER)["roles"] == {
+    assert w.discussions.get(GLOBAL, thread_id, reader=OPENER).get("roles") == {
         "state": "answered",
         "reason": None,
         "message": "The organisation's roles answered.",
@@ -478,7 +495,7 @@ def test_a_role_that_cannot_be_reached_says_so_under_its_name_and_fails_the_run(
     settings: Settings,
 ) -> None:
     w = world(settings)
-    w.discussions.runs = None
+    without_a_round(w)
     thread_id = str(ask(w)["id"])
     # The Coordinator has no script: its provider cannot be reached.
     w.agents.scripts = {
@@ -508,10 +525,10 @@ def test_a_role_that_cannot_be_reached_says_so_under_its_name_and_fails_the_run(
     ]
     # The Architect's answer stands; the Coordinator has no position and reads as not answered.
     assert [p["participant"] for p in detail_rows(detail, "positions")] == ["Architect"]
-    synthesis = detail["synthesis"]
+    synthesis = detail.get("synthesis")
     assert isinstance(synthesis, dict)
     assert synthesis["missing"] == ["Coordinator"]
-    assert detail["roles"] == {
+    assert detail.get("roles") == {
         "state": "answered",
         "reason": "Coordinator: could_not_connect",
         "message": "The organisation's roles answered. Some could not; the thread says which.",
@@ -541,7 +558,8 @@ def detail_rows(detail: Mapping[str, object], key: str) -> list[Mapping[str, obj
 
 
 class RefusingRuns(RunService):
-    """A run service whose start is refused, as a board under repair refuses it."""
+    """A run service whose start is refused, as a board under repair refuses it: a thread then
+    opens without its round."""
 
     def start(
         self,
@@ -554,22 +572,35 @@ class RefusingRuns(RunService):
         token_budget: int | None = None,
         time_budget_seconds: int | None = None,
         background: bool | None = None,
-    ) -> RunEntry:
+    ) -> RunSummary:
         del actor, board_id, discussion_id, rounds, autonomous
         del token_budget, time_budget_seconds, background
         raise ServiceUnavailable("Board is being repaired", code="board_schema_outdated")
+
+
+def without_a_round(w: World) -> None:
+    """The threads the world opens from here on start no round of their own (the start is
+    refused), so a test runs the round itself through ``w.runs``."""
+    refusing = RefusingRuns(
+        RunSettings(),
+        FakeBoardChecks(),
+        w.engine,
+        Boards(w.boards),
+        write_reach=w.discussions.reach,
+        standing=lambda _actor, _scope: True,
+    )
+    refusing.shutdown()
+    w.discussions.runs = refusing
 
 
 def test_a_start_that_is_refused_never_fails_the_question(
     settings: Settings, caplog: pytest.LogCaptureFixture
 ) -> None:
     w = world(settings)
-    refusing = RefusingRuns(RunSettings(), FakeBoardChecks(), w.engine, Boards(w.boards))
-    refusing.shutdown()
-    w.discussions.runs = refusing
+    without_a_round(w)
     with caplog.at_level(logging.WARNING, logger="tralala.discussions"):
         created = ask(w)
-    assert created["roles"] == {
+    assert created.get("roles") == {
         "state": "not_started",
         "reason": "board_schema_outdated",
         "message": "The organisation's roles take part but no round has run.",
@@ -635,7 +666,7 @@ def test_a_run_that_failed_with_some_roles_reads_answered_only_when_a_role_answe
 def test_a_thread_with_only_a_key_s_messages_has_no_agent_answer(settings: Settings) -> None:
     """A key writes as an agent too; its question and its comment are no answer of the roles."""
     w = world(settings)
-    w.discussions.runs = None
+    without_a_round(w)
     thread_id = str(ask(w)["id"])
     w.discussions.add_message(
         OPENER,
@@ -650,6 +681,6 @@ def test_a_thread_with_only_a_key_s_messages_has_no_agent_answer(settings: Setti
     state.runs["run-1"] = run_row(status="completed").__replace__(discussion_id=thread_id)
     with w.boards[GLOBAL].reader(GLOBAL) as repos:
         assert repos.messages.agent_answers(thread_id) == 0
-    roles = w.discussions.get(GLOBAL, thread_id, reader=OPENER)["roles"]
+    roles = w.discussions.get(GLOBAL, thread_id, reader=OPENER).get("roles")
     assert isinstance(roles, dict)
     assert roles["state"] == "failed"

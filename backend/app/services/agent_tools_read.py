@@ -1,4 +1,4 @@
-"""The worker tools that only read, and the helpers every tool handler shares.
+"""The worker tools that only read, and the helpers many tool handlers share.
 
 The catalogue in ``agent_tools`` declares each tool's name, description, scopes and input schema;
 the handlers here run the read-only entries (``list_boards``, ``read_board``,
@@ -30,11 +30,10 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Final, Literal, Protocol, TypedDict
 
-from pydantic import JsonValue
-
 from ..core.context import ActorContext
 from ..core.errors import ApiError, NotFound, ValidationFailure
 from ..core.identifiers import canonical_board_id
+from .agent_tools_args import ToolArguments, required_text, text_or_none, whole_number
 from .attachments import attachment_summary
 from .decision_links import Decision, decision_link
 from .find import DirectHit, FindResult, TicketHit, read_text
@@ -53,8 +52,6 @@ if TYPE_CHECKING:  # the composition root imports this module lazily, so keep th
     from .poc_decisions import PocDecisionList
     from .search import SearchHit, SearchService
 
-# A tool's arguments: the JSON object an MCP ``tools/call`` carried, untrusted.
-type ToolArguments = Mapping[str, JsonValue]
 # A tool's answer: an object built from the services' entries, sent back as JSON.
 type ToolResult = dict[str, object]
 
@@ -140,36 +137,6 @@ class TicketSearching(Protocol):
     def list(self) -> ListService: ...
 
 
-def _text(value: object) -> str | None:
-    if value is None:
-        return None
-    cleaned = str(value).strip()
-    return cleaned or None
-
-
-def _require(args: ToolArguments, key: str) -> str:
-    value = _text(args.get(key))
-    if value is None:
-        raise ValidationFailure(f"{key} is required", details={"argument": key})
-    return value
-
-
-def _whole_number(args: ToolArguments, key: str, *, default: int, maximum: int) -> int:
-    """An optional whole number from 1 to ``maximum``; a refusal names the argument."""
-    value = args.get(key)
-    if value is None:
-        return default
-    if isinstance(value, bool) or not isinstance(value, int | float) or value != int(value):
-        raise ValidationFailure(f"{key} must be a whole number", details={"argument": key})
-    number = int(value)
-    if not 1 <= number <= maximum:
-        raise ValidationFailure(
-            f"{key} must be between 1 and {maximum}",
-            details={"argument": key, "minimum": 1, "maximum": maximum},
-        )
-    return number
-
-
 def find_loop(services: LoopFinding, board_id: str, reference: str) -> LoopEntry:
     """The Loop a worker named by its id or by its key (``AN001``, in any case), completed and
     archived ones included; an unknown one is refused with the keys there are."""
@@ -197,7 +164,18 @@ def _ticket_location(
     return loop_id, services.card.get(board_id, loop_id, card_id)
 
 
-def unreported_rows(entries: Sequence[UnreportedEntry]) -> list[ToolResult]:
+class UnreportedRow(TypedDict):
+    """A Ticket a key took and has not reported on since, as the worker tools and the Loop
+    summaries answer it under ``unreported``."""
+
+    id: str
+    key: str | None
+    title: str
+    loop: str
+    taken_at: str
+
+
+def unreported_rows(entries: Sequence[UnreportedEntry]) -> list[UnreportedRow]:
     """The Tickets a key took and has not reported on since, as the worker tools answer them under
     ``unreported``: id, key, title, the Loop's key and when the key first moved it."""
     return [
@@ -212,13 +190,13 @@ def unreported_rows(entries: Sequence[UnreportedEntry]) -> list[ToolResult]:
     ]
 
 
-def unreported_besides(entries: Sequence[UnreportedEntry], card_id: str) -> list[ToolResult]:
+def unreported_besides(entries: Sequence[UnreportedEntry], card_id: str) -> list[UnreportedRow]:
     """What ``read_ticket`` answers under ``unreported``: the Tickets other than ``card_id`` that
     the key has not reported on, the ones that make its move of this Ticket refused."""
     return unreported_rows([entry for entry in entries if entry["id"] != card_id])
 
 
-def report_first(unreported: Sequence[ToolResult], advice: str) -> str:
+def report_first(unreported: Sequence[object], advice: str) -> str:
     """A ``next_step``: ``advice``, after ``REPORT_FIRST`` while ``unreported`` is not empty."""
     return f"{REPORT_FIRST} {advice}" if unreported else advice
 
@@ -296,10 +274,10 @@ def list_boards(services: BoardListing, actor: ActorContext, args: ToolArguments
     global board (threads that belong to no project) is never one of them; ``global_board`` names
     it, or is null before the application has created it."""
     actor.require("boards:read")
-    status = _text(args.get("status"))
+    status = text_or_none(args.get("status"))
     include_archived = bool(args.get("include_archived", False)) or status == "archived"
     entries, total = services.board.list(
-        q=_text(args.get("query")),
+        q=text_or_none(args.get("query")),
         status=status,
         sort="name",
         order="asc",
@@ -459,10 +437,10 @@ def search_tickets(
     id (``find.read_text``) is found as the web's search field finds it (``_search_by_id``): the
     Ticket that bears it first. ``loop_id`` takes a Loop's id or its key (``find_loop``)."""
     actor.require("cards:read")
-    query = _require(args, "query")
-    limit = _whole_number(args, "limit", default=SEARCH_DEFAULT, maximum=SEARCH_LIMIT)
-    board_id = _text(args.get("board_id"))
-    loop_ref = _text(args.get("loop_id"))
+    query = required_text(args, "query")
+    limit = whole_number(args, "limit", default=SEARCH_DEFAULT, maximum=SEARCH_LIMIT)
+    board_id = text_or_none(args.get("board_id"))
+    loop_ref = text_or_none(args.get("loop_id"))
     if loop_ref is not None and board_id is None:
         raise ValidationFailure(
             "board_id is required with loop_id", details={"argument": "board_id"}
@@ -532,7 +510,7 @@ def _read_board(
 ) -> ToolResult:
     actor.require("boards:read")
     actor.require("loops:read")
-    board_id = _require(args, "board_id")
+    board_id = required_text(args, "board_id")
     board = services.board.get(board_id)
     loops = services.loop.list(
         board_id,
@@ -613,8 +591,8 @@ def _read_ticket(
     services: Services, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
     actor.require("cards:read")
-    board_id = _require(args, "board_id")
-    card_id = _require(args, "card_id")
+    board_id = required_text(args, "board_id")
+    card_id = required_text(args, "card_id")
     loop_id, card = _ticket_location(services, board_id, card_id)
     readiness = services.loop.readiness(board_id, loop_id)
     column = next(
@@ -806,13 +784,11 @@ __all__ = [
     "TicketSearching",
     "ToolArguments",
     "ToolResult",
+    "UnreportedRow",
     "_loop_lists",
     "_read_board",
     "_read_ticket",
-    "_require",
-    "_text",
     "_ticket_location",
-    "_whole_number",
     "allowed_actions",
     "find_loop",
     "list_boards",

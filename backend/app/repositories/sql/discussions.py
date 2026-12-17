@@ -820,7 +820,7 @@ _PAUSE = text(
 _RESUME = text("UPDATE discussion_runs SET status = 'running', stop_reason = NULL WHERE id = :id")
 _END = text(
     "UPDATE discussion_runs SET status = :status, stop_reason = :reason, error = :error,"
-    " finished_at = :now WHERE id = :id AND status = 'running'"
+    " finished_at = :now WHERE id = :id AND status IN ('running','paused')"
 )
 _STOP = text(
     "UPDATE discussion_runs SET status = 'stopped', stop_reason = 'human_stop',"

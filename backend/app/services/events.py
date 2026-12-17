@@ -67,8 +67,29 @@ SUBSCRIBER_QUEUE_SIZE = 256
 DISCUSSION = "discussion"
 CARD = "card"
 
-Event = dict[str, object]
-"""An event as it is published and replayed: the JSON the streams and replay routes send."""
+
+
+class EventFields(TypedDict):
+    """What every event says: its number in its scope, its id and type, what happened
+    (``payload``, as recorded) and who did it, and when."""
+
+    seq: int
+    id: str
+    type: str
+    payload: object
+    actor_id: str | None
+    actor_type: str | None
+    actor_name: str | None
+    created_at: str
+
+
+class Event(EventFields, total=False):
+    """An event as it is published and replayed: the JSON the streams and replay routes send. It
+    names its scope, a thread (``discussion_id``) or a Ticket (``card_id``), never both."""
+
+    discussion_id: str
+    card_id: str
+
 
 Subscriber = queue.Queue[Event]
 
@@ -163,9 +184,13 @@ class EventService:
 
     @staticmethod
     def _key(board_id: str, event: Event) -> tuple[str, str, str]:
-        if event.get("discussion_id"):
-            return (board_id, DISCUSSION, str(event["discussion_id"]))
-        return (board_id, CARD, str(event["card_id"]))
+        discussion_id = event.get("discussion_id")
+        if discussion_id:
+            return (board_id, DISCUSSION, discussion_id)
+        card_id = event.get("card_id")
+        if card_id is None:
+            raise KeyError("card_id")
+        return (board_id, CARD, card_id)
 
     def publish(self, board_id: str, event: Event) -> None:
         with self._lock:
@@ -265,10 +290,22 @@ def _published(
     seq: int, event: NewEvent, column: str, scope_id: str, payload: Mapping[str, object] | None
 ) -> Event:
     """The live event, keys in the order the streams have always sent them."""
+    if column == "discussion_id":
+        return {
+            "seq": seq,
+            "id": event["id"],
+            "discussion_id": scope_id,
+            "type": event["type"],
+            "payload": dict(payload or {}),
+            "actor_id": event["actor_id"],
+            "actor_type": event["actor_type"],
+            "actor_name": event["actor_name"],
+            "created_at": event["created_at"],
+        }
     return {
         "seq": seq,
         "id": event["id"],
-        column: scope_id,
+        "card_id": scope_id,
         "type": event["type"],
         "payload": dict(payload or {}),
         "actor_id": event["actor_id"],
@@ -282,22 +319,33 @@ def _replayed(row: DiscussionEventsRow | CardEventsRow, column: str, scope_id: s
     """A stored event, keys in the order the replay routes have always sent them. Both replays
     (a thread's and a Ticket's) answer through here, so an ``agent_failed`` stored before its
     error became the class of the failure is answered with the class (``failed_payload``)."""
-    return failed_payload(
-        {
+    payload = failed_payload({"type": row.type, "payload_json": row.payload_json})["payload"]
+    if column == "discussion_id":
+        return {
             "seq": row.seq,
             "id": row.id,
             "type": row.type,
-            "payload_json": row.payload_json,
             "actor_id": row.actor_id,
             "actor_type": row.actor_type,
             "actor_name": row.actor_name,
             "created_at": row.created_at,
-            column: scope_id,
+            "discussion_id": scope_id,
+            "payload": payload,
         }
-    )
+    return {
+        "seq": row.seq,
+        "id": row.id,
+        "type": row.type,
+        "actor_id": row.actor_id,
+        "actor_type": row.actor_type,
+        "actor_name": row.actor_name,
+        "created_at": row.created_at,
+        "card_id": scope_id,
+        "payload": payload,
+    }
 
 
-def failed_payload(row: Mapping[str, object]) -> Event:
+def failed_payload(row: Mapping[str, object]) -> dict[str, object]:
     """``serialize_event``, with the ``error`` of an ``agent_failed`` read as its class
     (``failure_kinds.reader_kind``): such an event stored before the rule holds the call's own
     error, which may carry the provider's words. Every other event is answered as stored."""
@@ -316,7 +364,7 @@ def failed_payload(row: Mapping[str, object]) -> Event:
     return event
 
 
-def serialize_event(row: Mapping[str, object]) -> Event:
+def serialize_event(row: Mapping[str, object]) -> dict[str, object]:
     """A stored event row as JSON, with ``payload_json`` parsed into ``payload`` (or ``{}``)."""
     entry = dict(row)
     raw = entry.pop("payload_json", "{}")

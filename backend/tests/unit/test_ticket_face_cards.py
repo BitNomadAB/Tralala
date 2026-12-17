@@ -21,8 +21,8 @@ from app.core.errors import Forbidden, ValidationFailure, VersionConflict
 from app.schemas.cards import CardCreate, CardUpdate
 from app.services.agent_tools import ToolResult, create_ticket, tool_catalog
 from app.services.cards import CardService
+from app.services.comments import CommentService
 from app.services.lists import ListService
-from app.services.subresources import CommentService
 from app.services.ticket_face import face_from_text
 from tests.unit.faces import FACE
 from tests.unit.fakes.board import (
@@ -36,6 +36,7 @@ from tests.unit.fakes.board import (
 )
 from tests.unit.fakes.plans import FakePlanViews, plan_views, readiness_item
 from tests.unit.fakes.registry import FakeRegistryUnitOfWork, RegistryState
+from tests.unit.test_subresource_services import Queue
 
 NOW = datetime(2026, 11, 8, 10, 0, tzinfo=UTC)
 LOOP = "loop-a"
@@ -76,7 +77,8 @@ def world(settings: Settings) -> World:
     cards = CardService(
         settings, checks, store, accounts, plans=plan_views(views), clock=lambda: NOW
     )
-    return World(cards, CommentService(checks, store, accounts), ListService(checks, store), state)
+    comments = CommentService(checks, store, accounts, mentions=Queue())
+    return World(cards, comments, ListService(checks, store), state)
 
 
 def face_only(face: Mapping[str, JsonValue]) -> dict[str, JsonValue]:

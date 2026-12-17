@@ -19,14 +19,15 @@ from app.core.errors import Conflict, Forbidden, NotFound
 from app.db.generated.board import AttachmentsRow, CommentsRow, LoopNotesRow
 from app.schemas.loops import HistorySummary, LegacyImportRequest
 from app.schemas.subresources import CommentCreate
+from app.services.comments import CommentService
 from app.services.loop_history import (
     LEGACY_LABEL,
     LoopHistoryService,
     canonical,
     fts_query,
-    serialize,
+    record_entry,
+    summary_entry,
 )
-from app.services.subresources import CommentService
 from tests.unit.fakes.board import (
     BOARD_ID,
     BoardState,
@@ -37,6 +38,7 @@ from tests.unit.fakes.board import (
     loop_row,
 )
 from tests.unit.fakes.registry import FakeRegistryUnitOfWork, RegistryState
+from tests.unit.test_subresource_services import Queue
 
 NOW = "2026-11-03T10:00:00Z"
 LOOP = "loop-a"
@@ -189,6 +191,7 @@ def test_a_comment_written_after_completion_leaves_the_snapshot_and_its_hash_alo
         FakeBoardChecks(),
         store,
         FakeRegistryUnitOfWork(RegistryState()),
+        mentions=Queue(),
         clock=lambda: datetime(2026, 11, 3, 11, 0, tzinfo=UTC),
         new_id=lambda: next(ids),
     )
@@ -431,9 +434,9 @@ def test_every_record_says_whether_its_loop_ran_without_a_plan(tmp_path: Path) -
     stored = state.history[str(closed["id"])]
     older = stored.__replace__(envelope_json='{"loop": {"id": "loop-a"}}')
     empty = stored.__replace__(envelope_json="")
-    assert serialize(older, with_envelope=False)["without_plan"] is False
-    assert serialize(empty, with_envelope=True)["without_plan"] is False
-    summary = serialize(older, with_envelope=False)
+    assert summary_entry(older)["without_plan"] is False
+    assert record_entry(empty)["without_plan"] is False
+    summary: dict[str, object] = dict(summary_entry(older))
     summary.pop("without_plan")
     assert HistorySummary.model_validate(summary).without_plan is False
 

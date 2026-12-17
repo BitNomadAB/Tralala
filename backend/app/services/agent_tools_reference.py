@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING, Protocol
 
 from ..core.context import ActorContext
 from ..core.errors import ValidationFailure
-from .agent_tools_read import ToolArguments, ToolResult, _require, _text
+from .agent_tools_args import required_text, text_or_none
+from .agent_tools_read import ToolArguments, ToolResult
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
@@ -58,12 +59,12 @@ def propose_reference_material(
     services: ReferenceProposing, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
     actor.require("boards:write")
-    board_id = _require(args, "board_id")
+    board_id = required_text(args, "board_id")
     content = args.get("content")
     if not isinstance(content, str) or not content.strip():
         raise ValidationFailure("content is required", details={"argument": "content"})
     written = services.board_reference.write(
-        actor, board_id, content, _text(args.get("expected_revision_id"))
+        actor, board_id, content, text_or_none(args.get("expected_revision_id"))
     )
     return {
         "proposal": _revision(written["written"]),

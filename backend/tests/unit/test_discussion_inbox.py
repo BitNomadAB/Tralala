@@ -35,7 +35,6 @@ from tests.unit.fakes.board import (
     BOARD_ID,
     CREATED,
     BoardState,
-    FakeBoardChecks,
     FakeBoardUnitOfWork,
     card_row,
     discussion_row,
@@ -47,7 +46,13 @@ from tests.unit.fakes.discussions import (
     FakeDiscussionRoundRepository,
 )
 from tests.unit.fakes.registry import RegistryState, board_row, registry_unit_of_work
-from tests.unit.test_discussion_services import ADA, Ids, Snapshots, participant
+from tests.unit.test_discussion_services import (
+    ADA,
+    Ids,
+    ScriptedAgents,
+    discussion_services,
+    participant,
+)
 
 NOW = "2026-11-08T10:00:00Z"
 READER = ActorContext(
@@ -409,14 +414,14 @@ def test_a_thread_whose_ticket_has_gone_reads_without_ticket_or_loop() -> None:
 def service(state: BoardState) -> DiscussionService:
     registry = RegistryState()
     registry.boards[BOARD_ID] = board_row(BOARD_ID, name="Board")
-    return DiscussionService(
-        FakeBoardChecks(),
-        Snapshots(),
+    _, _, discussions = discussion_services(
         FakeBoardUnitOfWork(state),
         registry_unit_of_work(registry),
-        clock=lambda: NOW,
-        new_id=Ids(),
+        ScriptedAgents(),
+        Ids(),
+        now=NOW,
     )
+    return discussions
 
 
 def test_the_inbox_names_boards_so_it_needs_both_read_scopes() -> None:

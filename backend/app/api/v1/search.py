@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
 
-from ...schemas.cards import CardOut
+from ...schemas.cards import SearchHitOut
 from ...schemas.envelope import Envelope
 from ...schemas.find import FindOut
 from ...schemas.subresources import ActivityOut
@@ -14,7 +14,7 @@ router = APIRouter(tags=["search"])
 
 
 @router.get(
-    "/boards/{board_id}/loops/{loop_id}/search", response_model=Envelope[list[CardOut]]
+    "/boards/{board_id}/loops/{loop_id}/search", response_model=Envelope[list[SearchHitOut]]
 )
 def search_board(
     board_id: str,
@@ -57,7 +57,7 @@ def search_board(
     )
 
 
-@router.get("/search", response_model=Envelope[list[CardOut]])
+@router.get("/search", response_model=Envelope[list[SearchHitOut]])
 def search_all_boards(
     ctx: Annotated[RequestContext, Depends(get_context)],
     request: Request,

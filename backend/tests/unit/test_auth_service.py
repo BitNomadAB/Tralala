@@ -1846,3 +1846,71 @@ def test_edit_requires_live_key_and_enabled_decisions(registry: Registry) -> Non
     with pytest.raises(Forbidden):
         registry.service.change_scopes(ADMIN, "own", change)
     assert not registry.state.scope_changes
+
+
+# --- whether an actor still stands behind work that goes on ------------------------------------
+
+WRITE = "discussions:write"
+
+
+def _writing_key(registry: Registry) -> ActorContext:
+    token = add_token(registry, "t-1", expires_at=LATER, scopes='["discussions:write"]')
+    return registry.service.actor_from_token(token)
+
+
+def test_a_live_key_still_stands_with_a_scope_it_holds(registry: Registry) -> None:
+    key = _writing_key(registry)
+    assert registry.service.still_stands(key, WRITE)
+    assert not registry.service.still_stands(key, "cards:write")
+
+
+@pytest.mark.parametrize("change", ["revoked", "disabled", "expired", "scope_taken", "gone"])
+def test_a_key_that_would_be_refused_now_no_longer_stands(registry: Registry, change: str) -> None:
+    """What the key held when it was let in is not asked: the registry is, as it is now."""
+    key = _writing_key(registry)
+    state = registry.state
+    stored = state.credentials["t-1"]
+    if change == "revoked":
+        state.credentials["t-1"] = stored.__replace__(revoked_at=NOW_TEXT)
+    elif change == "disabled":
+        state.actors["agent-t-1"] = state.actors["agent-t-1"].__replace__(disabled_at=NOW_TEXT)
+    elif change == "expired":
+        state.credentials["t-1"] = stored.__replace__(expires_at=EARLIER)
+    elif change == "scope_taken":
+        state.credentials["t-1"] = stored.__replace__(scopes='["boards:read"]')
+    else:
+        del state.credentials["t-1"]
+    assert key.has_scope(WRITE)
+    assert not registry.service.still_stands(key, WRITE)
+
+
+def test_a_key_stops_standing_when_the_person_who_issued_it_is_disabled(
+    registry: Registry,
+) -> None:
+    key = _writing_key(registry)
+    registry.service.update_user(ADMIN, MEMBER_ID, role=None, disabled=True)
+    assert not registry.service.still_stands(key, WRITE)
+
+
+def test_a_person_stands_while_the_account_is_enabled_whatever_became_of_the_session(
+    registry: Registry,
+) -> None:
+    signed_in = registry.service.login("Bob", MEMBER_PASSWORD)
+    person = registry.service.actor_from_session(signed_in["session"])
+    assert registry.service.logout(signed_in["session"])
+    assert registry.service.still_stands(person, WRITE)
+    assert not registry.service.still_stands(person, "users:admin")
+    assert registry.service.still_stands(ADMIN, "users:admin")
+
+
+def test_a_disabled_or_removed_person_no_longer_stands(registry: Registry) -> None:
+    registry.service.update_user(ADMIN, MEMBER_ID, role=None, disabled=True)
+    assert not registry.service.still_stands(MEMBER, WRITE)
+    stranger = MEMBER.__replace__(actor_id="nobody")
+    assert not registry.service.still_stands(stranger, WRITE)
+
+
+def test_an_actor_that_is_neither_a_key_nor_a_person_does_not_stand(registry: Registry) -> None:
+    """Nothing in the registry lets such an actor in, so nothing says it still may."""
+    registry.state.actors[AGENT.actor_id] = actor_row(AGENT.actor_id, type_="agent")
+    assert not registry.service.still_stands(AGENT, "boards:read")

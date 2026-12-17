@@ -42,6 +42,7 @@ from tests.unit.fakes.board import (
     FakeBoardUnitOfWork,
     loop_row,
 )
+from tests.unit.fakes.loop_links import WorkflowCalls, bound_links
 
 CATALOGUE = tool_catalog()
 Render = Callable[[Settings], str]
@@ -351,7 +352,10 @@ def info_world(settings: Settings, stage: str, *, public_url: str | None = None)
     state = BoardState()
     state.loops = {INFO_LOOP: loop_row(INFO_LOOP, stage=stage)}
     service = LoopDocumentService(
-        FakeBoardChecks(), FakeBoardUnitOfWork(state), LoopPlanService(clock=lambda: NOW)
+        FakeBoardChecks(),
+        FakeBoardUnitOfWork(state),
+        LoopPlanService(clock=lambda: NOW),
+        human_view=bound_links(WorkflowCalls()).start_human_view,
     )
     return InfoWorld(service, settings.model_copy(update={"public_url": public_url}), state)
 

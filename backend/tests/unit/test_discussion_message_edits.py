@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import TypeIs
 
 from pydantic import JsonValue
@@ -18,8 +18,9 @@ from app.schemas.discussions import (
 )
 from app.services.agent_tools_discussions import thread_view
 from app.services.discussion_editing import deleted_payload, edited_payload
+from app.services.discussions import DiscussionEntry
 from app.services.events import MESSAGE_CREATED, MESSAGE_DELETED, MESSAGE_UPDATED, EventService
-from tests.unit.fakes.board import BOARD_ID, FakeBoardChecks
+from tests.unit.fakes.board import BOARD_ID
 from tests.unit.fakes.registry import actor_row
 from tests.unit.test_discussion_editing import KEY_A, KEY_B, PERSON
 from tests.unit.test_discussion_services import NOW, World, world
@@ -62,9 +63,7 @@ def _with_events(actor_opens: bool = False) -> tuple[World, str, EventService]:
         ),
     )
     thread_id = str(created["id"])
-    events = EventService(FakeBoardChecks(), w.store, clock=lambda: NOW)
-    w.discussions.events = events
-    return w, thread_id, events
+    return w, thread_id, w.discussions.events
 
 
 def _reply(w: World, thread_id: str, content: str = OLD) -> str:
@@ -74,7 +73,7 @@ def _reply(w: World, thread_id: str, content: str = OLD) -> str:
     return str(_messages(after)[-1]["id"])
 
 
-def _edit(w: World, thread_id: str, message_id: str, text: str) -> dict[str, object]:
+def _edit(w: World, thread_id: str, message_id: str, text: str) -> DiscussionEntry:
     return w.discussions.edit_message(
         KEY_B,
         BOARD_ID,
@@ -94,7 +93,7 @@ def _payload(event: Mapping[str, object]) -> Mapping[str, object]:
     return payload
 
 
-def _of_type(events: list[dict[str, object]], kind: str) -> list[Mapping[str, object]]:
+def _of_type(events: Sequence[Mapping[str, object]], kind: str) -> list[Mapping[str, object]]:
     return [_payload(event) for event in events if event["type"] == kind]
 
 
@@ -199,6 +198,6 @@ def test_a_payload_without_the_messages_text_is_left_as_it_is() -> None:
     }
 
 
-def _views(detail: dict[str, object]) -> list[Mapping[str, object]]:
+def _views(detail: DiscussionEntry) -> list[Mapping[str, object]]:
     view = thread_view(detail, include_prose=True)
     return _messages(view)

@@ -1,12 +1,23 @@
 from __future__ import annotations
 
-from typing import Annotated, Literal, Self, get_args
+from typing import Annotated, ClassVar, Literal, Self, get_args
 
 from pydantic import Field, StringConstraints, field_validator, model_validator
 
 from ..core.dates import normalize_timestamp
-from .common import FaceList, FaceText, Id, LongText, Name, OutModel, Priority, StrictModel, Summary
-from .subresources import LabelOut
+from .common import (
+    DeclaredOutModel,
+    DeclaredSparseOutModel,
+    FaceList,
+    FaceText,
+    Id,
+    LongText,
+    Name,
+    Priority,
+    StrictModel,
+    Summary,
+)
+from .subresources import ChecklistOut, CommentOut, LabelOut
 
 # What a Ticket is: a card a person or a key made, one a published plan made, or a QA task. The
 # progress counts take a Ticket by it; board revision 0037 holds the same set as a CHECK.
@@ -169,25 +180,13 @@ class CardMove(StrictModel):
     position: int = Field(ge=0, description="Target index within the destination list")
 
 
-class CardTransfer(StrictModel):
-    version: int = Field(ge=1)
-    target_board_id: Id
-    target_list_id: Id
-
-    @field_validator("target_list_id")
-    @classmethod
-    def _not_empty(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("target_list_id must not be empty")
-        return value
-
-
 class BulkCardCreate(StrictModel):
     cards: list[CardCreate] = Field(min_length=1, max_length=100)
 
 
-class TicketFaceOut(OutModel):
-    """The face for people: the summary, why, if skipped, for and against, the steps."""
+class TicketFaceOut(DeclaredOutModel):
+    """The face for people: the summary, why, if skipped, for and against, the steps
+    (``ticket_face.FaceView``)."""
 
     summary: str
     why: str
@@ -197,16 +196,44 @@ class TicketFaceOut(OutModel):
     steps: list[str]
 
 
-class TicketReturnedOut(OutModel):
+class TicketReturnedOut(DeclaredOutModel):
     """A Ticket's open return: why a person sent the work back from the review column, who and
-    when."""
+    when (``cards_views.ReturnedView``)."""
 
     reason: str
     actor_name: str
     created_at: str
 
 
-class CardOut(OutModel):
+class BlockerOut(DeclaredSparseOutModel):
+    """Why a Ticket cannot start (``plan_views.Blocker``): an incomplete Phase, Ticket or gate.
+    A Phase names its ``name``, a Ticket its ``key`` and ``title``; each is answered only when the
+    blocker carries it."""
+
+    given_only: ClassVar[frozenset[str]] = frozenset({"phase_number", "name", "key", "title"})
+
+    type: str
+    id: str
+    reason: str
+    phase_number: int | None = None
+    name: str | None = None
+    key: str | None = None
+    title: str | None = None
+
+
+class ConfirmationOut(DeclaredOutModel):
+    """A human-only Ticket a person has not confirmed yet (``plan_views.Confirmation``)."""
+
+    id: str
+    key: str
+    title: str
+
+
+class TicketFieldsOut(DeclaredSparseOutModel):
+    """What every answer about a Ticket carries: its row (``cards_views.CardRecord``), its
+    labels and counts and its readiness. A list that leaves the readiness out answers its
+    defaults, as it always has."""
+
     id: str
     board_id: str
     loop_id: str
@@ -252,9 +279,10 @@ class CardOut(OutModel):
     acceptance_criteria: list[str] = Field(default_factory=list)
     expected_evidence: list[str] = Field(default_factory=list)
     ready: bool = True
-    blockers: list[dict[str, object]] = Field(default_factory=list[dict[str, object]])
+    blockers: list[BlockerOut] = Field(default_factory=list[BlockerOut])
     downstream_phase_numbers: list[int] = Field(default_factory=list[int])
     plan_item_id: str | None = None
+    plan_revision_id: str | None = None
     workplace: Workplace = "unknown"
     waiting_for: WaitingFor = "nothing"
     waiting_reason: str = ""
@@ -304,21 +332,49 @@ class CardOut(OutModel):
     )
 
 
-class BoardTicketOut(CardOut):
-    """Aggregate Board read; each item names the Loop that owns the Ticket."""
+class CardOut(TicketFieldsOut):
+    """A Ticket (``cards_views.CardEntry``): its fields, whether it awaits a person's
+    confirmation and of what, and, when the request asks for them (``?include=``), its
+    checklists and comments."""
+
+    given_only: ClassVar[frozenset[str]] = frozenset({"checklists", "comments"})
+
+    awaiting_confirmation: bool = False
+    confirmations: list[ConfirmationOut] = Field(default_factory=list[ConfirmationOut])
+    checklists: list[ChecklistOut] | None = None
+    comments: list[CommentOut] | None = None
+
+
+class BoardTicketOut(TicketFieldsOut):
+    """Aggregate Board read (``cards_views.BoardTicketEntry``); each item names the Loop that
+    owns the Ticket."""
 
     loop_key: str | None = None
     loop_name: str | None = None
+    loop_stage: str | None = None
 
 
-class CardListOut(OutModel):
-    items: list[CardOut]
-    total: int
-    limit: int
-    offset: int
-    has_more: bool
+class SearchHitOut(TicketFieldsOut):
+    """A Ticket a search found (``search.SearchHit``), with its Loop; the search across boards
+    adds the board's name."""
+
+    given_only: ClassVar[frozenset[str]] = frozenset({"board_name"})
+
+    loop_key: str
+    loop_name: str
+    board_name: str | None = None
 
 
-class BulkCreateResult(OutModel):
+class BulkFailureOut(DeclaredOutModel):
+    """A Ticket of a bulk create that was not created (``cards_views.BulkFailure``)."""
+
+    index: int
+    code: str
+    message: str
+
+
+class BulkCreateResult(DeclaredOutModel):
+    """What a bulk create answers (``cards_views.BulkResult``)."""
+
     created: list[CardOut]
-    failed: list[dict[str, object]]
+    failed: list[BulkFailureOut]

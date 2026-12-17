@@ -16,8 +16,8 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass
-from typing import Protocol
+from dataclasses import dataclass
+from typing import Protocol, TypedDict
 
 from pydantic import JsonValue
 
@@ -53,22 +53,36 @@ from .repository_problems import error_fields, unread_notice
 
 logger = logging.getLogger("tralala.loop_generation")
 
-type RunEntry = dict[str, object]
+
+class GenerationRunEntry(TypedDict):
+    """A generation run as the API answers it: the fields ``GenerationRunOut`` declares, taken one
+    by one, never the whole row. The captured input, the role and who started the run stay in the
+    run's own record, and the JSON columns are answered parsed under names without ``_json``."""
+
+    id: str
+    loop_id: str
+    purpose: str
+    status: str
+    input_hash: str
+    error_code: str | None
+    error_message: str | None
+    attempts: int
+    agent_id: str | None
+    agent_name: str | None
+    model: str | None
+    created_at: str
+    started_at: str | None
+    finished_at: str | None
+    phase: str | None
+    output: JsonValue
+    source_revisions: JsonValue
+    usage: JsonValue
+    # The run's process tree: one plain-language step per event, never a file's content.
+    trace: list[JsonValue]
+
 
 # What a repository entry says about how it was read, carried into the run's record and its answer.
 MIRROR_FIELDS = ("provider", "fetched_at", "stale_mirror")
-# A run's answer leaves these out: the captured input and role stay in the run's own record, and
-# the JSON columns are answered parsed under names without ``_json``.
-_RUN_HIDDEN = (
-    "output_json",
-    "source_revisions_json",
-    "usage_json",
-    "input_json",
-    "role_snapshot_json",
-    "created_by_actor_id",
-    "created_by_actor_type",
-    "trace_json",
-)
 # What a repository read through tools says besides the snapshot's fields: how it was read, and
 # how many files the workspace could not hold.
 _READING_FIELDS = ("reading", "left_out")
@@ -167,16 +181,29 @@ def _budget_fields(entry: Mapping[str, JsonValue]) -> JsonObject:
     }
 
 
-def serialize_run(row: LoopGenerationRunsRow) -> RunEntry:
-    entry: RunEntry = {
-        name: value for name, value in asdict(row).items() if name not in _RUN_HIDDEN
+def serialize_run(row: LoopGenerationRunsRow) -> GenerationRunEntry:
+    """A run as the API answers it: the declared fields, taken one by one."""
+    return {
+        "id": row.id,
+        "loop_id": row.loop_id,
+        "purpose": row.purpose,
+        "status": row.status,
+        "input_hash": row.input_hash,
+        "error_code": row.error_code,
+        "error_message": row.error_message,
+        "attempts": row.attempts,
+        "agent_id": row.agent_id,
+        "agent_name": row.agent_name,
+        "model": row.model,
+        "created_at": row.created_at,
+        "started_at": row.started_at,
+        "finished_at": row.finished_at,
+        "phase": row.phase,
+        "output": _loads(row.output_json),
+        "source_revisions": _public_sources(_loads(row.source_revisions_json)),
+        "usage": _loads(row.usage_json),
+        "trace": parse_steps(row.trace_json),
     }
-    entry["output"] = _loads(row.output_json)
-    entry["source_revisions"] = _public_sources(_loads(row.source_revisions_json))
-    entry["usage"] = _loads(row.usage_json)
-    # The run's process tree: one plain-language step per event, never a file's content.
-    entry["trace"] = parse_steps(row.trace_json)
-    return entry
 
 
 def _paths(files: JsonValue) -> list[JsonValue]:

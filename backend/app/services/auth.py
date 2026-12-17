@@ -620,6 +620,11 @@ class AuthService:
             self.store, self.settings, key, workflow_mode=workflow_mode
         )
 
+    def still_stands(self, actor: ActorContext, scope: str) -> bool:
+        """Whether the actor would be let in again now and hold the scope, as the registry is
+        now: for work that goes on after the request that started it."""
+        return auth_tokens.still_stands(self.store, actor, scope, stamp=self._stamp)
+
     def grant_vocabulary(self) -> auth_tokens.GrantVocabulary:
         """The scope lists and the editor-decisions setting, as ``/meta`` publishes them."""
         return auth_tokens.grant_vocabulary(self.settings)

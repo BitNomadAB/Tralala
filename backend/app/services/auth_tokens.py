@@ -353,6 +353,42 @@ def actor_from_token(store: RegistryUnitOfWork, token: str, *, stamp: Stamp) -> 
     )
 
 
+def still_stands(
+    store: RegistryUnitOfWork, actor: ActorContext, scope: str, *, stamp: Stamp
+) -> bool:
+    """Whether what let ``actor`` in still stands in the registry and gives ``scope``.
+
+    Asked of work that goes on after the request that started it (the later rounds of a discussion
+    run), where the context made when that request was let in says nothing of today. Only the
+    registry as it is now is read, never what the context holds.
+
+    A key stands while it is there, neither revoked nor expired, its agent account is not
+    disabled and ``scope`` is on it. Disabling a person revokes the keys they issued, so such a
+    key no longer stands either. A person stands while the account is there and enabled and the
+    role gives ``scope``. The person's session is not asked: one that ended (signed out, ran
+    out, revoked by a changed or reset password) withdraws nothing the person started, so only
+    disabling the account ends what a person's session began. An actor that is neither is let in
+    by nothing in the registry, so it does not stand.
+    """
+    with store.reader() as repos:
+        if actor.credential_id is not None:
+            found = repos.credentials.get(actor.credential_id)
+            if found is None:
+                return False
+            credential = found.credential
+            if credential.revoked_at is not None or found.actor.disabled_at is not None:
+                return False
+            if credential.expires_at and credential.expires_at < stamp():
+                return False
+            return scope in stored_scopes(credential.scopes)
+        if not actor.is_user:
+            return False
+        person = repos.users.get(actor.actor_id)
+    if person is None or person.actor.disabled_at is not None:
+        return False
+    return scope in scopes_for_role(person.credentials.role)
+
+
 def _credential_expiry(settings: Settings, stamp: Stamp, expires_in_days: int | None) -> str | None:
     days = int(settings.credential_default_ttl_days) if expires_in_days is None else expires_in_days
     if days <= 0:

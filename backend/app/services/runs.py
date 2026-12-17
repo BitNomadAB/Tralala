@@ -16,15 +16,15 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 from typing import ClassVar, Protocol
 from uuid import uuid4
-from weakref import WeakValueDictionary
 
 from ..core.context import ActorContext
 from ..core.dates import utcnow
-from ..core.errors import Conflict, NotFound, ValidationFailure
+from ..core.errors import Conflict, Forbidden, NotFound, ValidationFailure
 from ..core.logging import carry_request_id
-from ..db.generated.board import DiscussionRunsRow
+from ..db.generated.board import DiscussionRunsRow, DiscussionThreadsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
-from .discussion_privacy import effective, readable
+from .board_work import BoardReach
+from .discussion_privacy import NOT_FOUND, effective, ensure_may_write, readable
 from .events import RUN_FINISHED, RUN_STARTED, STATUS_CHANGED, Event, EventService
 from .orchestrator import Failure, RoundOutcome
 from .runs_rounds import (
@@ -36,17 +36,29 @@ from .runs_rounds import (
     run_error,
     time_exhausted,
 )
-from .runs_views import RunEntry, recent_runs, require_run, serialize_run
+from .runs_views import (
+    ACTIVE_RUN_STATUSES,
+    RunEntry,
+    RunSummary,
+    recent_runs,
+    require_run,
+    serialize_run,
+)
 
 __all__ = [
+    "ACCESS_ENDED",
     "ACTIVE_RUN_STATUSES",
     "CLOSED_THREAD_STATUSES",
     "WORKER_THREADS",
+    "WRITE_SCOPE",
     "BoardChecks",
     "RoundEngine",
     "RunEntry",
     "RunService",
     "RunSettings",
+    "RunSummary",
+    "Standing",
+    "ThreadWriteReach",
     "classify",
     "recent_runs",
     "serialize_run",
@@ -55,10 +67,12 @@ __all__ = [
 
 logger = logging.getLogger("tralala.runs")
 
-ACTIVE_RUN_STATUSES = ("running", "paused")
 # A thread in one of these starts no run and takes no review; ``closed`` is its opener's word.
 CLOSED_THREAD_STATUSES = frozenset({"approved", "vetoed", "cancelled", "closed"})
 WORKER_THREADS = 4
+# The stop reason of a run that ended before a round because the one who set it going may no
+# longer write in its thread; the run is ``stopped``.
+ACCESS_ENDED = "access_ended"
 
 
 class BoardChecks(Protocol):
@@ -94,6 +108,18 @@ def _new_id() -> str:
     return str(uuid4())
 
 
+# The boards as a route reads them for a write by the actor on the board, read from the registry
+# (``DiscussionService.write_reach``): ``None`` when no route can narrow the actor there.
+ThreadWriteReach = Callable[[ActorContext, str], BoardReach | None]
+
+WRITE_SCOPE = "discussions:write"
+"""The right every run action asks of its caller (``actor.require``), and a round with it."""
+
+# Whether the actor would be let in again now and hold the scope, as the registry is now
+# (``AuthService.still_stands``).
+Standing = Callable[[ActorContext, str], bool]
+
+
 class RunService:
     """Owns run records, the round loop, budgets and the duplicate guard."""
 
@@ -107,6 +133,8 @@ class RunService:
         store: BoardUnitOfWork,
         events: EventService | None = None,
         *,
+        write_reach: ThreadWriteReach,
+        standing: Standing,
         clock: Callable[[], str] = utcnow,
         new_id: Callable[[], str] = _new_id,
     ) -> None:
@@ -115,22 +143,91 @@ class RunService:
         self.engine = engine
         self.store = store
         self.events = events
+        # A round is a write in its thread: not in a private thread the actor may not read, and
+        # not as a key outside a routed global thread's route. The rule itself is
+        # ``discussion_privacy.ensure_may_write`` and runs here, inside the transaction that
+        # writes the run (``_admit``); this is only the registry's half of what it reads.
+        # Required, so no run service is built without it.
+        self._write_reach = write_reach
+        # A request is let in when it arrives; a run's later rounds come long after. Before each
+        # of them the registry is asked whether the one behind the run would still be let in
+        # (a key revoked, an account disabled, the right taken off the key). Required too.
+        self._standing = standing
         self._clock = clock
         self._new_id = new_id
         self._executor: ThreadPoolExecutor | None = ThreadPoolExecutor(
             max_workers=WORKER_THREADS, thread_name_prefix="discussion-run"
         )
         self._lock = Lock()
-        self._run_locks: WeakValueDictionary[str, Lock] = WeakValueDictionary()
-        self._run_locks_guard = Lock()
-        # Whether the actor may write in the thread at all: not in a private thread it may not
-        # read, and not as a key outside a routed global thread's route
-        # (``DiscussionService.ensure_may_write``); set by the composition root.
-        self.write_check: Callable[[ActorContext, str, str], None] | None = None
+        # The runs a worker has: one worker a run, so a resumed run never races the round it
+        # just interrupted, and a resume of a run its worker still has asks for no second one.
+        self._claimed: set[str] = set()
+        self._claimed_guard = Lock()
+        # Who stands behind the rounds of each run that is not over: the one who started it or,
+        # after a pause, the one who resumed it. Kept here and not handed to the worker, because
+        # a run resumed while its worker is still in a round goes on in that same worker.
+        self._behind: dict[str, ActorContext] = {}
+        self._behind_guard = Lock()
 
-    def _admit(self, actor: ActorContext, board_id: str, discussion_id: str) -> None:
-        if self.write_check is not None:
-            self.write_check(actor, board_id, discussion_id)
+    def _admit(
+        self,
+        repos: BoardRepositories,
+        actor: ActorContext,
+        discussion_id: str,
+        reach: BoardReach | None,
+    ) -> DiscussionThreadsRow:
+        """The thread, when the actor may write in it as it stands in ``repos``: a thread that
+        does not exist and a private one the actor may not read are the same ``404``, and a key
+        outside a routed global thread's route is ``403 routed_elsewhere``. Every run action calls
+        it first inside the transaction that writes, so the thread, its route and its participants
+        are the ones the write is made against and no change of them falls between the check and
+        the write. ``reach`` was read from the registry just before, as for every other write in
+        a thread."""
+        thread = repos.threads.get(discussion_id)
+        if thread is None:
+            raise NotFound(NOT_FOUND)
+        ensure_may_write(repos, actor, thread, reach)
+        return thread
+
+    def _stand_behind(self, run_id: str, actor: ActorContext) -> None:
+        with self._behind_guard:
+            self._behind[run_id] = actor
+
+    def _forget(self, run_id: str) -> None:
+        with self._behind_guard:
+            self._behind.pop(run_id, None)
+
+    def _who_stands_behind(self, run_id: str) -> ActorContext | None:
+        with self._behind_guard:
+            return self._behind.get(run_id)
+
+    def _access_ended(self, board_id: str, discussion_id: str, run_id: str) -> str | None:
+        """Why the one who stands behind the run may no longer write in its thread, or ``None``
+        while they may; asked before each of its rounds, with everything a request for the same
+        write is asked: whether the registry still lets them in with the right a round needs
+        (``standing``), whether the board still takes writes (``board``), and the thread's own
+        rule (``thread``). A run nobody stands behind gets no round (``nobody``). A thread or a
+        board that is gone is not an access that ended: that raises, and the run fails as any
+        broken round does."""
+        actor = self._who_stands_behind(run_id)
+        if actor is None:
+            return "nobody"
+        if not self._standing(actor, WRITE_SCOPE):
+            return "standing"
+        try:
+            self.board_service.ensure_active(board_id)
+        except Conflict:
+            return "board"
+        reach = self._write_reach(actor, board_id)
+        with self.store.reader(board_id) as repos:
+            thread = repos.threads.get(discussion_id)
+            if thread is None:
+                raise NotFound(NOT_FOUND)
+            try:
+                ensure_may_write(repos, actor, thread, reach)
+            except (NotFound, Forbidden):
+                return "thread"
+        return None
 
     def shutdown(self) -> None:
         with self._lock:
@@ -224,21 +321,33 @@ class RunService:
         token_budget: int | None = None,
         time_budget_seconds: int | None = None,
         background: bool | None = None,
-    ) -> RunEntry:
+    ) -> RunSummary:
         """Start a run. A single interactive round runs inline; anything longer runs in the back."""
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
-        self._admit(actor, board_id, discussion_id)
-        run_id, deferred = self._prepare(
-            actor,
-            board_id,
-            discussion_id,
-            rounds=rounds,
-            autonomous=autonomous,
-            token_budget=token_budget,
-            time_budget_seconds=time_budget_seconds,
-            background=background,
-        )
+        run_id = self._new_id()
+        # Before the run can be seen: once it is committed, a pause and a resume may come at
+        # once, and the resume must find who stands behind the run and that it has its worker
+        # (this request, or the one it asks for below), so it asks for no second one.
+        self._stand_behind(run_id, actor)
+        self._claim(run_id)
+        try:
+            deferred = self._prepare(
+                actor,
+                board_id,
+                discussion_id,
+                self._write_reach(actor, board_id),
+                run_id=run_id,
+                rounds=rounds,
+                autonomous=autonomous,
+                token_budget=token_budget,
+                time_budget_seconds=time_budget_seconds,
+                background=background,
+            )
+        except BaseException:
+            self._release(run_id)
+            self._forget(run_id)
+            raise
         if deferred:
             self._submit(board_id, discussion_id, run_id)
             return {**self._summary(board_id, discussion_id, run_id), "pending": True}
@@ -246,11 +355,12 @@ class RunService:
 
     def pause(
         self, actor: ActorContext, board_id: str, discussion_id: str, run_id: str
-    ) -> RunEntry:
+    ) -> RunSummary:
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
-        self._admit(actor, board_id, discussion_id)
+        reach = self._write_reach(actor, board_id)
         with self.store.writer(board_id) as repos:
+            self._admit(repos, actor, discussion_id, reach)
             run = require_run(repos, discussion_id, run_id)
             if run.status != "running":
                 raise Conflict("Only a running run can be paused", details={"status": run.status})
@@ -265,11 +375,12 @@ class RunService:
 
     def resume(
         self, actor: ActorContext, board_id: str, discussion_id: str, run_id: str
-    ) -> RunEntry:
+    ) -> RunSummary:
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
-        self._admit(actor, board_id, discussion_id)
+        reach = self._write_reach(actor, board_id)
         with self.store.writer(board_id) as repos:
+            self._admit(repos, actor, discussion_id, reach)
             run = require_run(repos, discussion_id, run_id)
             if run.status != "paused":
                 raise Conflict("Only a paused run can be resumed", details={"status": run.status})
@@ -279,17 +390,21 @@ class RunService:
             resumed_event = self._record(
                 repos, discussion_id, STATUS_CHANGED, {"run_state": "running", "run_id": run_id}
             )
+            # Before the commit, so a worker that reads the run as running again already checks
+            # its next round against the one who resumed it.
+            self._stand_behind(run_id, actor)
         self._publish(board_id, resumed_event)
-        self._submit(board_id, discussion_id, run_id)
+        self._hand_over(board_id, discussion_id, run_id)
         return {**self._summary(board_id, discussion_id, run_id), "pending": True}
 
     def stop(
         self, actor: ActorContext, board_id: str, discussion_id: str, run_id: str
-    ) -> RunEntry:
+    ) -> RunSummary:
         actor.require("discussions:write")
         self.board_service.ensure_active(board_id)
-        self._admit(actor, board_id, discussion_id)
+        reach = self._write_reach(actor, board_id)
         with self.store.writer(board_id) as repos:
+            self._admit(repos, actor, discussion_id, reach)
             run = require_run(repos, discussion_id, run_id)
             if run.status not in ACTIVE_RUN_STATUSES:
                 raise Conflict("Run is already finished", details={"status": run.status})
@@ -309,6 +424,7 @@ class RunService:
             self._log(
                 repos, actor, "discussion.run_stopped", discussion_id, {"run_id": run_id}, now
             )
+        self._forget(run_id)
         self._publish(board_id, stopped_event, status_event)
         return self._summary(board_id, discussion_id, run_id)
 
@@ -319,19 +435,19 @@ class RunService:
         actor: ActorContext,
         board_id: str,
         discussion_id: str,
+        reach: BoardReach | None,
         *,
+        run_id: str,
         rounds: int | None,
         autonomous: bool,
         token_budget: int | None,
         time_budget_seconds: int | None,
         background: bool | None,
-    ) -> tuple[str, bool]:
+    ) -> bool:
+        """Write the run ``run_id`` as running; whether its rounds are answered in the back."""
         now = self._clock()
-        run_id = self._new_id()
         with self.store.writer(board_id) as repos:
-            stored = repos.threads.get(discussion_id)
-            if stored is None:
-                raise NotFound("Discussion not found")
+            stored = self._admit(repos, actor, discussion_id, reach)
             # A private thread whose silence ran out is closed and starts no round.
             thread = effective(stored, now)
             if thread.status in CLOSED_THREAD_STATUSES:
@@ -411,16 +527,45 @@ class RunService:
                 now,
             )
         self._publish(board_id, started_event)
-        return run_id, deferred
+        return deferred
 
     # --- execution -----------------------------------------------------------
 
+    def _claim(self, run_id: str) -> bool:
+        """Take the run for one worker; False while another has it."""
+        with self._claimed_guard:
+            if run_id in self._claimed:
+                return False
+            self._claimed.add(run_id)
+            return True
+
+    def _release(self, run_id: str) -> None:
+        with self._claimed_guard:
+            self._claimed.discard(run_id)
+
+    def _hand_over(self, board_id: str, discussion_id: str, run_id: str) -> None:
+        """Give a resumed run to a worker, unless one has it: a run resumed while its worker is
+        still in a round goes on in that worker (``_execute``), so pausing and resuming it any
+        number of times never takes a second worker from the other runs."""
+        if self._claim(run_id):
+            self._submit(board_id, discussion_id, run_id)
+
     def _submit(self, board_id: str, discussion_id: str, run_id: str) -> None:
+        """Ask for a worker for a run the caller claimed. When none can be asked for (the
+        service is shutting down) the claim goes back and nobody stands behind the run any more:
+        it gets no round in this process, and the next start fails it (``recover``)."""
         with self._lock:
             executor = self._executor
         if executor is None:
+            self._release(run_id)
+            self._forget(run_id)
             return
-        executor.submit(carry_request_id(self._worker), board_id, discussion_id, run_id)
+        try:
+            executor.submit(carry_request_id(self._worker), board_id, discussion_id, run_id)
+        except RuntimeError:
+            self._release(run_id)
+            self._forget(run_id)
+            raise
 
     def _worker(self, board_id: str, discussion_id: str, run_id: str) -> None:
         try:
@@ -429,21 +574,34 @@ class RunService:
             logger.error("Discussion run %s crashed (%s)", run_id, type(exc).__name__)
             self._fail(board_id, discussion_id, run_id, "worker_crashed")
 
-    def _run_lock(self, run_id: str) -> Lock:
-        """One worker per run: a resumed run must never race the round it just interrupted."""
-        with self._run_locks_guard:
-            lock = self._run_locks.get(run_id)
-            if lock is None:
-                lock = Lock()
-                self._run_locks[run_id] = lock
-            return lock
-
-    def _execute(self, board_id: str, discussion_id: str, run_id: str) -> RunEntry:
-        with self._run_lock(run_id):
-            return self._run_loop(board_id, discussion_id, run_id)
-
-    def _run_loop(self, board_id: str, discussion_id: str, run_id: str) -> RunEntry:
+    def _execute(self, board_id: str, discussion_id: str, run_id: str) -> RunSummary:
+        """The run's rounds, by the worker that claimed the run (``_claim``). When the rounds
+        stop, the worker lets the run go and then reads it once more: a resume that found the
+        run still claimed asked for no worker, so a run that is running again by then is taken
+        back and goes on here. The resume commits before it looks at the claim and the worker
+        lets go before it reads, so one of the two always sees the other."""
         failures: list[Failure] = []
+        while True:
+            try:
+                summary = self._run_loop(board_id, discussion_id, run_id, failures)
+            finally:
+                self._release(run_id)
+            if self._read_run(board_id, run_id).status != "running" or not self._claim(run_id):
+                return summary
+
+    def _run_loop(
+        self, board_id: str, discussion_id: str, run_id: str, failures: list[Failure]
+    ) -> RunSummary:
+        """Round after round until the run ends or is paused; the calls that failed on the way
+        are added to ``failures``, which the answer carries. Each round is a write in the thread
+        on the word of the one who stands behind the run (who started or, after a pause, resumed
+        it), so before every round everything that admitted that action is asked again
+        (``_access_ended``): a key that was revoked or lost the right, an account that was
+        disabled, a board that stopped taking writes and a key that a new route leaves out get no
+        further round, and the run stops with ``ACCESS_ENDED``. The participant rule of a private
+        thread is asked the same way, though nothing removes a participant today. A route never
+        narrows a person, so it never ends a run a person started or resumed. A round that is
+        already being answered is not interrupted; the answers it brings stand."""
         try:
             while True:
                 run = self._read_run(board_id, run_id)
@@ -455,6 +613,37 @@ class RunService:
                 if time_exhausted(run):
                     self._finish(
                         board_id, discussion_id, run_id, "budget_exhausted", "time_budget"
+                    )
+                    break
+                behind = self._who_stands_behind(run_id)
+                cause = self._access_ended(board_id, discussion_id, run_id)
+                if cause is not None and self._who_stands_behind(run_id) is not behind:
+                    # Someone else resumed the run while the question was asked: it is asked
+                    # again, of them, once the run is read again.
+                    continue
+                if cause is not None:
+                    # The ending is written only while the one who was asked about still stands
+                    # behind the run. A resume names who stands behind it inside its own write,
+                    # so the two writes see each other: resumed by someone else since, the run
+                    # is not ended for the first one, and the question is asked again of them.
+                    if not self._finish(
+                        board_id,
+                        discussion_id,
+                        run_id,
+                        "stopped",
+                        ACCESS_ENDED,
+                        still=lambda behind=behind: self._who_stands_behind(run_id) is behind,
+                    ):
+                        continue
+                    logger.info(
+                        "discussion_run_access_ended",
+                        extra={
+                            "board_id": board_id,
+                            "discussion_id": discussion_id,
+                            "run_id": run_id,
+                            "round": run.rounds_completed + 1,
+                            "cause": cause,
+                        },
                     )
                     break
                 outcome = self.engine.run_round(
@@ -472,12 +661,19 @@ class RunService:
                     # failure, so the thread can say why that participant did not answer.
                     error = run_error(reason, outcome["failures"])
                     self._finish(board_id, discussion_id, run_id, status, reason, error=error)
+                    if status == "paused":
+                        # The pause is on the run already: that is how the round saw it. Read the
+                        # run again: still paused, this worker is done; resumed while the round
+                        # was being answered, it is running and its next round is answered here.
+                        continue
                     break
         except Exception as exc:  # noqa: BLE001 - recorded on the run, surfaced to the caller
             # Exception text can carry SQL values from the board database; keep only the type.
             logger.error("Discussion run %s failed (%s)", run_id, type(exc).__name__)
             self._fail(board_id, discussion_id, run_id, f"round_failed:{type(exc).__name__}")
         summary = self._summary(board_id, discussion_id, run_id)
+        if summary["run_status"] not in ACTIVE_RUN_STATUSES:
+            self._forget(run_id)
         summary["failures"] = failures
         return summary
 
@@ -512,9 +708,15 @@ class RunService:
         reason: str | None,
         *,
         error: str | None = None,
-    ) -> None:
+        still: Callable[[], bool] | None = None,
+    ) -> bool:
+        """End the run, or note that it stays paused. ``still`` is asked inside the write, after
+        every write that came before it: when it says no, nothing is written and the answer is
+        False."""
         now = self._clock()
         with self.store.writer(board_id) as repos:
+            if still is not None and not still():
+                return False
             published = finish_run(
                 repos,
                 discussion_id,
@@ -528,23 +730,34 @@ class RunService:
                 error=error,
             )
         self._publish(board_id, *published)
+        return True
 
     def _fail(self, board_id: str, discussion_id: str, run_id: str, error: str) -> None:
+        """Fail a run that has rounds ahead of it. One that is over already (a person stopped
+        it) is left as it is and nothing is told of it: the thread's state may be a newer run's."""
         now = self._clock()
+        failed_event: Event | None = None
         with self.store.writer(board_id) as repos:
-            repos.runs.fail(run_id, error=error[:2000], now=now)
-            repos.threads.set_run_state(discussion_id, "idle", now=now)
-            failed_event = self._record(
-                repos,
-                discussion_id,
-                RUN_FINISHED,
-                {"run_id": run_id, "run_status": "failed", "stop_reason": "error", "error": error},
-            )
+            run = repos.runs.get(run_id)
+            if run is not None and run.status in ACTIVE_RUN_STATUSES:
+                repos.runs.fail(run_id, error=error[:2000], now=now)
+                repos.threads.set_run_state(discussion_id, "idle", now=now)
+                failed_event = self._record(
+                    repos,
+                    discussion_id,
+                    RUN_FINISHED,
+                    {
+                        "run_id": run_id,
+                        "run_status": "failed",
+                        "stop_reason": "error",
+                        "error": error,
+                    },
+                )
         self._publish(board_id, failed_event)
 
     # --- summaries -----------------------------------------------------------
 
-    def _summary(self, board_id: str, discussion_id: str, run_id: str) -> RunEntry:
+    def _summary(self, board_id: str, discussion_id: str, run_id: str) -> RunSummary:
         with self.store.reader(board_id) as repos:
             thread = repos.threads.get(discussion_id)
             run = require_run(repos, discussion_id, run_id)

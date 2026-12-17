@@ -140,6 +140,32 @@ def _entry(row: BoardTemplatesRow) -> TemplateEntry:
     }
 
 
+class TemplateCatalogue:
+    """The templates as the registry holds them, read alone: what a new board starts from.
+
+    ``BoardService`` is given it when it is built, and ``TemplateService`` reads through it, so
+    the two services, which would otherwise need each other, are both built complete: this first,
+    then the board service, then the template service."""
+
+    def __init__(self, store: RegistryUnitOfWork) -> None:
+        self.store = store
+
+    def find(self, template_id: str) -> TemplateEntry | None:
+        with self.store.reader() as repos:
+            row = repos.board_templates.get(template_id)
+        return None if row is None else _entry(row)
+
+    def resolve(self, template_id: str) -> TemplateEntry:
+        """Resolve a template for board creation; raises when it no longer exists."""
+        template = self.find(template_id)
+        if template is None:
+            raise ValidationFailure(
+                "Template not found",
+                details={"template_id": template_id},
+            )
+        return template
+
+
 class TemplateService:
     """Board templates stored in the registry database and reusable across new boards."""
 
@@ -155,15 +181,14 @@ class TemplateService:
         self.store = store
         self.boards = boards
         self.board_service = board_service
+        self.catalogue = TemplateCatalogue(store)
         self._clock = clock
         self._new_id = new_id
 
     # --- helpers ---------------------------------------------------------------------------------
 
     def find(self, template_id: str) -> TemplateEntry | None:
-        with self.store.reader() as repos:
-            row = repos.board_templates.get(template_id)
-        return None if row is None else _entry(row)
+        return self.catalogue.find(template_id)
 
     def get(self, template_id: str) -> TemplateEntry:
         template = self.find(template_id)
@@ -173,13 +198,7 @@ class TemplateService:
 
     def resolve(self, template_id: str) -> TemplateEntry:
         """Resolve a template for board creation; raises when it no longer exists."""
-        template = self.find(template_id)
-        if template is None:
-            raise ValidationFailure(
-                "Template not found",
-                details={"template_id": template_id},
-            )
-        return template
+        return self.catalogue.resolve(template_id)
 
     def _write(
         self,

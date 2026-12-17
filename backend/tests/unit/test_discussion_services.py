@@ -4,6 +4,7 @@ call replaced by a scripted answer: no model, no network, no database."""
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
@@ -16,22 +17,31 @@ from app.core.build import BUILD_UNKNOWN
 from app.core.context import ActorContext
 from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailure
 from app.db.generated.board import DiscussionParticipantsRow, DiscussionRunsRow
+from app.repositories.registry import RegistryUnitOfWork
 from app.schemas.discussions import DiscussionCreate, DiscussionMessageCreate, DiscussionRunStart
 from app.services.agents import AgentService, RoleSnapshot
+from app.services.board_work import BoardWorkService
 from app.services.discussion_answers import (
     ROUND_INSTRUCTIONS_VERSION,
     answer_instructions,
     read_answer,
 )
 from app.services.discussion_ask import AnswerCall
+from app.services.discussion_messages import requests_agent_reply
+from app.services.discussion_route_access import WriteReach
 from app.services.discussions import (
     DiscussionService,
     RoleSnapshots,
-    requests_agent_reply,
 )
-from app.services.events import AGENT_FAILED, EventService
+from app.services.events import (
+    AGENT_FAILED,
+    HUMAN_REVIEW_COMPLETED,
+    STATUS_CHANGED,
+    EventService,
+)
 from app.services.global_roles import failure_error, roles_view
 from app.services.orchestrator import Orchestrator, RoundOutcome, usage_tokens
+from app.services.organisation_overview import OrganisationOverviewService
 from app.services.role_answers import role_answer_instructions
 from app.services.runs import RunService, classify, serialize_run
 from app.services.runtime import Completion, CredentialUnusable, ResponseSchema, timeout_error
@@ -284,26 +294,69 @@ def world(
     for agent_id in agent_ids:
         registry.agents[agent_id] = agent_row(agent_id, name=agent_id.title())
     store = FakeBoardUnitOfWork(state)
-    registry_store = registry_unit_of_work(registry)
     agents = ScriptedAgents() if agents is None else agents
-    ids = Ids()
+    engine, runs, discussions = discussion_services(
+        store,
+        registry_unit_of_work(registry),
+        agents,
+        Ids(),
+        monotonic=monotonic,
+        build=build,
+    )
+    return World(state, store, registry, agents, engine, runs, discussions)
+
+
+def discussion_services(
+    store: FakeBoardUnitOfWork,
+    registry_store: RegistryUnitOfWork,
+    agents: ScriptedAgents,
+    ids: Ids,
+    *,
+    now: str = NOW,
+    monotonic: Callable[[], float] = lambda: 0.0,
+    build: str = BUILD_UNKNOWN,
+) -> tuple[Orchestrator, RunService, DiscussionService]:
+    """The round engine, the run service and the discussion service over the fakes, as the
+    composition root builds them: one reading of the boards for both services, the run service
+    first, and the discussion service with its rounds, events and overview."""
     engine = Orchestrator(
         object(),
         store,
         registry_store,
         call_completion=agents,
-        clock=lambda: NOW,
+        clock=lambda: now,
         new_id=ids,
         monotonic=monotonic,
         build=build,
     )
     checks = FakeBoardChecks()
-    runs = RunService(Settings(), checks, engine, store, clock=lambda: NOW, new_id=ids)
-    discussions = DiscussionService(
-        checks, Snapshots(), store, registry_store, clock=lambda: NOW, new_id=ids
+    work = BoardWorkService(registry_store)
+    reach = WriteReach(work)
+    events = EventService(checks, store, clock=lambda: now)
+    runs = RunService(
+        Settings(),
+        checks,
+        engine,
+        store,
+        events,
+        write_reach=reach,
+        standing=lambda _actor, _scope: True,
+        clock=lambda: now,
+        new_id=ids,
     )
-    discussions.runs = runs
-    return World(state, store, registry, agents, engine, runs, discussions)
+    discussions = DiscussionService(
+        checks,
+        Snapshots(),
+        store,
+        registry_store,
+        runs=runs,
+        events=events,
+        overview=OrganisationOverviewService(registry_store, store, work).read,
+        reach=reach,
+        clock=lambda: now,
+        new_id=ids,
+    )
+    return engine, runs, discussions
 
 
 def round_of(w: World, run_id: str = "run-1", round_number: int = 1) -> RoundOutcome:
@@ -793,6 +846,7 @@ def test_a_message_reopens_an_open_thread_and_checks_its_parent() -> None:
     )
     assert w.state.discussions[THREAD].status == "discussing"
     # Only a person's message starts a run on its own.
+    assert "auto_run" in detail
     assert detail["auto_run"] is None
 
 
@@ -809,6 +863,27 @@ def test_review_is_a_human_decision_with_a_reason_for_a_veto() -> None:
     w.discussions.review(ADA, BOARD_ID, THREAD, decision="approve")
     assert w.state.discussions[THREAD].status == "approved"
     assert w.state.outcomes[-1].summary == "approve by Ada"
+
+
+def test_a_discussion_service_cannot_be_built_without_its_rounds_events_overview_or_reach() -> None:
+    """Each part is a required argument, so no composition can leave one out and have the
+    service skip events, rounds or a route's check without a word."""
+    parameters = inspect.signature(DiscussionService).parameters
+    for name in ("runs", "events", "overview", "reach"):
+        assert parameters[name].kind is inspect.Parameter.KEYWORD_ONLY, name
+        assert parameters[name].default is inspect.Parameter.empty, name
+
+
+def test_a_review_records_its_events_for_the_thread() -> None:
+    w = world("alpha")
+    w.state.discussions[THREAD] = w.state.discussions[THREAD].__replace__(
+        status="consensus_proposed"
+    )
+    w.discussions.review(ADA, BOARD_ID, THREAD, decision="approve")
+    assert [event.type for event in w.state.discussion_events] == [
+        HUMAN_REVIEW_COMPLETED,
+        STATUS_CHANGED,
+    ]
 
 
 def test_a_participant_name_or_at_agents_asks_for_an_answer() -> None:
@@ -961,19 +1036,19 @@ def test_each_round_stores_its_synthesis_and_the_thread_answers_the_newest() -> 
     )
     assert json.loads(second.synthesis_json)["thread_round"] == 2
     detail = w.discussions.get(BOARD_ID, THREAD, reader=ADA)
-    synthesis = detail["synthesis"]
+    synthesis = detail.get("synthesis")
     assert isinstance(synthesis, dict)
     assert synthesis["round_id"] == second.id
     assert synthesis["suggestion"] == {
         "verdict": "unclear",
         "reason": "Not settled yet: 1 for going ahead and 1 cannot tell; read the open questions.",
     }
-    stances = entries(detail["positions"])
+    stances = entries(detail.get("positions"))
     assert [(s["participant"], s["position"]) for s in stances] == [
         ("Alpha", "yes"),
         ("Beta", "unclear"),
     ]
-    messages = entries(detail["messages"])
+    messages = entries(detail.get("messages"))
     assert [answered_position(m) for m in messages] == ["yes", "no", "yes", "unclear"]
     assert all("answer_json" not in m for m in messages)
 
@@ -982,6 +1057,7 @@ def test_a_persons_message_has_no_answer_and_a_thread_without_rounds_no_synthesi
     w = world("alpha")
     w.discussions.add_message(BOT, BOARD_ID, THREAD, DiscussionMessageCreate(content="Note."))
     detail = w.discussions.get(BOARD_ID, THREAD, reader=ADA)
+    assert "synthesis" in detail
     assert detail["synthesis"] is None
-    assert detail["positions"] == []
-    assert [m["answer"] for m in entries(detail["messages"])] == [None]
+    assert detail.get("positions") == []
+    assert [m["answer"] for m in entries(detail.get("messages"))] == [None]

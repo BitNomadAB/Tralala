@@ -64,6 +64,7 @@ from ..core.errors import ApiError, ValidationFailure
 from ..core.identifiers import canonical_board_id
 from ..schemas.cards import TicketWaitClear
 from ..schemas.loops import ApprovalRequest, HumanConfirmation, ImplementationAcceptance
+from .agent_tools_args import required_text, text_or_none
 from .agent_tools_decide import (
     FORM_RULE,
     NEVER_ANSWER,
@@ -77,7 +78,7 @@ from .agent_tools_decide import (
     revision_ids,
 )
 from .agent_tools_loops import next_decision, next_step, ticket_counts
-from .agent_tools_read import ToolArguments, ToolResult, _require, _text, tool_decision_link
+from .agent_tools_read import ToolArguments, ToolResult, tool_decision_link
 from .agent_tools_schema import (
     NO_INPUT,
     AgentTool,
@@ -212,7 +213,7 @@ class _Situation:
 
 
 def _decision(args: ToolArguments) -> AskedDecision:
-    value = _require(args, "decision")
+    value = required_text(args, "decision")
     for decision in ASKED_DECISIONS:
         if value == decision:
             return decision
@@ -223,10 +224,10 @@ def _decision(args: ToolArguments) -> AskedDecision:
 
 
 def _request(args: ToolArguments) -> _Request:
-    board_id = canonical_board_id(_require(args, "board_id"))
-    loop_id = _require(args, "loop_id")
+    board_id = canonical_board_id(required_text(args, "board_id"))
+    loop_id = required_text(args, "loop_id")
     decision = _decision(args)
-    card_id = _text(args.get("card_id"))
+    card_id = text_or_none(args.get("card_id"))
     if decision in TICKET_DECISIONS and card_id is None:
         raise ValidationFailure(
             f"A {decision} is taken on a Ticket: card_id is required",

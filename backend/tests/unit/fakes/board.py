@@ -2314,8 +2314,8 @@ def _fts_tokens(text: str) -> list[str]:
 
 
 def fts_matches(expression: str, card: CardsRow) -> bool:
-    """FTS5 ``MATCH`` for the expressions ``search.fts_query`` writes: prefix phrases joined by
-    AND. A phrase matches consecutive tokens of the title or of the description, the last one by
+    """FTS5 ``MATCH`` for the expressions ``search_query.fts_query`` writes: prefix phrases joined
+    by AND. A phrase matches consecutive tokens of the title or of the description, the last one by
     prefix; a phrase without a token matches nothing, and an expression without a phrase is a
     syntax error, as SQLite answers."""
     phrases = _FTS_PHRASE.findall(expression)

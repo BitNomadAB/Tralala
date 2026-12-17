@@ -35,6 +35,7 @@ from app.services.agent_tools import (
     tool_catalog,
 )
 from app.services.cards import CardEntry, CardService, card_entry
+from app.services.comments import CommentService
 from app.services.lists import ListService
 from app.services.loop_generation_prompts import (
     PURPOSE_PROMPTS,
@@ -46,7 +47,6 @@ from app.services.loop_plans import LoopPlanService
 from app.services.loop_stops import same_stop
 from app.services.loops import LoopService
 from app.services.plan_views import ReadinessItem
-from app.services.subresources import CommentService
 from app.services.ticket_state import loop_closed, needs_person, ticket_state
 from app.services.ticket_work import TicketWorkService
 from tests.unit.decision_questions import (
@@ -70,6 +70,7 @@ from tests.unit.fakes.board import (
 )
 from tests.unit.fakes.plans import FakePlanViews, plan_views, readiness_item
 from tests.unit.fakes.registry import FakeRegistryUnitOfWork, RegistryState
+from tests.unit.test_subresource_services import Queue
 
 NOW = datetime(2026, 11, 7, 9, 0, tzinfo=UTC)
 STAMP = "2026-11-07T09:00:00Z"
@@ -251,7 +252,7 @@ def world(settings: Settings, *, public_url: str | None = None) -> World:
     cards = CardService(settings, checks, store, accounts, plans=views, clock=lambda: NOW)
     return World(
         card=cards,
-        comment=CommentService(checks, store, accounts),
+        comment=CommentService(checks, store, accounts, mentions=Queue()),
         loop=LoopService(settings, checks, store, plans=views, tickets=cards, clock=lambda: NOW),
         list=ListService(checks, store),
         ticket_work=TicketWorkService(checks, store, cards, clock=lambda: NOW),

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -23,10 +24,8 @@ from ..core.dates import iso_utc
 from ..core.errors import (
     ApiError,
     Conflict,
-    Forbidden,
     NotFound,
     ValidationFailure,
-    VersionConflict,
 )
 from ..db.generated.board import LoopApprovalsRow, LoopQaCyclesRow, LoopQaResultsRow, LoopsRow
 from ..repositories.board import BoardRepositories, BoardUnitOfWork
@@ -44,11 +43,13 @@ from .cards_writes import complete_at_acceptance
 from .decision_requests import AskedThrough, open_questions, with_asked_through
 from .idempotency import remember, request_fingerprint, stored_answer
 from .lists import BoardChecks
+from .loop_acceptance_rules import ACCEPTING, CLOSING_QA_STATUSES, check_key_channel
 from .loop_history import LoopHistoryService
 from .loop_links import LoopWorkflowLinks
 from .loop_qa_cycles import (
     QA_PHASE_NAME,
     Entry,
+    QaCycleEntry,
     active_cycle,
     cycle_by_id,
     delivery_baseline,
@@ -66,6 +67,7 @@ from .loop_qa_instructions import (
 from .loop_qa_render import render_qa_ai, render_qa_human, render_qa_task
 from .loops import (
     QA_OPEN_STATUSES,
+    check_version,
     ensure_execution_allowed,
     ensure_writable,
     refresh_stage,
@@ -85,14 +87,6 @@ def _now() -> datetime:
 
 def _new_id() -> str:
     return str(uuid4())
-
-
-def _check_version(loop: LoopsRow, expected: int) -> None:
-    if loop.version != expected:
-        raise VersionConflict(
-            "Loop was modified by another actor",
-            details={"expected_version": expected, "current_version": loop.version},
-        )
 
 
 def check_unfinished_seen(
@@ -155,6 +149,27 @@ def outside_plan_seen(
 
 def _keys(tickets: list[OpenDeliveryTicket]) -> list[str]:
     return [ticket["ticket_key"] or ticket["id"] for ticket in tickets]
+
+
+@dataclass(frozen=True, slots=True)
+class Settled:
+    """What the acceptance of a Loop with a plan settled before its decision was recorded."""
+
+    unplanned_open: list[UnplannedTicket]  # the open Tickets outside the plan, which never block
+    done: list[OpenDeliveryTicket]  # the delivery Tickets the decision completed
+    unfinished: list[OpenDeliveryTicket]  # the delivery Tickets it left
+    left_outside: list[str]  # the Tickets outside the plan a close through a Fasttrack key left
+    accepted_poc_keys: list[str]  # the POC decisions it marked OK
+
+
+def _with_settled(entry: Entry, settled: Settled, payload: ImplementationAcceptance) -> Entry:
+    """The answer, naming what the acceptance settled."""
+    entry["unplanned_open"] = settled.unplanned_open
+    entry["completed"] = settled.done
+    entry["unfinished"] = settled.unfinished
+    if payload.accept_open_poc_decisions:
+        entry["accepted_poc_decisions"] = settled.accepted_poc_keys
+    return entry
 
 
 class LoopQaService:
@@ -284,7 +299,7 @@ class LoopQaService:
         in the same writer (``LoopHistoryService.finalize``), and nothing undoes it. Calling
         Tickets done (``completed_tickets``) is a signed-in person's own session only
         (``require_human``): no key carries it, the editor form and a Fasttrack key included."""
-        actor.require_person_or_editor_decision("Accepting implementation as complete")
+        actor.require_person_or_editor_decision(ACCEPTING)
         actor.require("loops:review")
         if payload.completed_tickets:
             # Completing Tickets out of the plan's order, and confirming a person's Ticket, by
@@ -294,9 +309,7 @@ class LoopQaService:
             raise ValidationFailure("Implementation was not accepted by the reviewer")
         board = self.board_service.ensure_active(board_id)
         workflow_mode = board_workflow_mode(board)
-        actor.require_decision_board(
-            "Accepting implementation as complete", workflow_mode=workflow_mode
-        )
+        actor.require_decision_board(ACCEPTING, workflow_mode=workflow_mode)
         if payload.qa_status == "fasttrack_verified" and not verified_close_allowed(workflow_mode):
             raise ValidationFailure(
                 "fasttrack_verified closing is only allowed on Fasttrack boards",
@@ -305,37 +318,11 @@ class LoopQaService:
         with self.store.writer(board_id) as repos:
             loop = require_loop(repos, loop_id)
             ensure_writable(loop)
-            _check_version(loop, payload.version)
+            check_version(loop, payload.version)
             ensure_execution_allowed(loop)
-            if actor.credential_id is not None:
-                granted = actor.editor_decision
-                fasttrack_key = (
-                    granted is not None
-                    and granted.channel == "fasttrack_key"
-                    and workflow_mode == "fasttrack"
-                )
-                if fasttrack_key:
-                    if not (without_plan(loop) or payload.qa_status == "fasttrack_verified"):
-                        raise Forbidden(
-                            "Formal QA and external attestations are decided in Tralala",
-                            code="human_action_required",
-                            details={
-                                "action": "Accepting implementation as complete",
-                                "actor_type": actor.actor_type,
-                            },
-                        )
-                elif (
-                    without_plan(loop)
-                    or payload.qa_status in {"passed", "fasttrack_verified"}
-                    or payload.accept_unfinished
-                    or payload.accept_open_poc_decisions
-                ):
-                    raise Forbidden(
-                        "Closing a Loop, passing its QA or leaving Tickets unfinished is decided "
-                        "in Tralala",
-                        code="human_action_required",
-                        details={"action": "Finalizing a Loop", "actor_type": actor.actor_type},
-                    )
+            check_key_channel(
+                actor, payload, workflow_mode=workflow_mode, plan_less=without_plan(loop)
+            )
             # A coding session's open question about the implementation is answered here.
             through = open_questions(
                 repos, loop_id=loop_id, decision="implementation", card_id=None, now=self._now()
@@ -350,137 +337,194 @@ class LoopQaService:
                     through,
                     workflow_mode=workflow_mode,
                 )
-            # Work outside the plan never blocks; the answer names what is still open of it.
-            unplanned_open = [
-                ticket
-                for ticket in unplanned_tickets(repos, loop)
-                if ticket["completed_at"] is None and ticket["archived_at"] is None
-            ]
-            settling = payload
-            left_outside: list[str] = []
-            if actor.through_fasttrack_key and unplanned_open:
-                # Through a Fasttrack key this acceptance is a close (checked above), which
-                # leaves those Tickets not done for good: it names them.
-                settling = outside_plan_seen(open_delivery(repos, loop), unplanned_open, payload)
-                left_outside = [ticket["key"] or ticket["id"] for ticket in unplanned_open]
-            done, unfinished = self._settle_open(
-                repos, loop, actor, settling, refusal="Delivery Tickets are still open"
+            settled = self._settle_with_plan(repos, loop, actor, payload)
+            approval_id = self._record_implementation(
+                repos, loop, actor, payload, settled, through
             )
-            accepted_poc_keys = (
-                self._accept_open_poc_decisions(repos, loop_id, actor, self._now(), payload)
-                if payload.accept_open_poc_decisions
-                else []
-            )
-            extra: dict[str, object] = {
-                "qa_status": payload.qa_status,
-                "attestation": payload.attestation,
-            }
-            # The decision names what it completed and what it left unfinished, so the history
-            # snapshot holds both.
-            if done:
-                extra["completed"] = _keys(done)
-            if unfinished:
-                extra["unfinished"] = _keys(unfinished)
-            if left_outside:
-                # The Tickets outside the plan the close named and left: the record holds them
-                # beside the plan's own, so the history says what the person let go.
-                extra["unfinished_outside_plan"] = left_outside
-            if accepted_poc_keys:
-                extra["accepted_poc_decisions"] = accepted_poc_keys
-            extra = with_asked_through(extra, through, actor)
-            approval_id = self._record_decision(
-                repos,
-                loop,
-                actor,
-                scope="implementation",
-                decision="approved",
-                feedback=payload.note,
-                extra=extra,
-            )
-            self._name_settled(repos, actor, loop_id, done, unfinished)
-            if payload.qa_status in {"passed", "fasttrack_verified"}:
-                if payload.qa_status == "passed":
-                    self._validate_attestation(payload.attestation)
-                    qa_extra: dict[str, object] = {
-                        "attestation": payload.attestation,
-                        "external": True,
-                    }
-                    history_qa_status = "accepted"
-                else:
-                    qa_extra = with_asked_through(
-                        {
-                            "attestation": payload.attestation,
-                            "fasttrack_verified": True,
-                        },
-                        (),
-                        actor,
-                    )
-                    history_qa_status = "fasttrack_verified"
-                qa_approval_id = self._record_decision(
+            if payload.qa_status in CLOSING_QA_STATUSES:
+                return self._close_with_plan(
                     repos,
                     loop,
                     actor,
-                    scope="qa",
-                    decision="approved",
-                    feedback=payload.note,
-                    extra=qa_extra,
-                )
-                repos.loops.accept_delivery(
-                    loop_id,
-                    implementation_approval_id=approval_id,
-                    qa_approval_id=qa_approval_id,
-                    now=self._now(),
-                )
-                # External verification replaces an open cycle without inventing scenario results.
-                pending = active_cycle(repos.qa.cycles(loop_id))
-                if pending is not None:
-                    now = self._now()
-                    repos.qa.supersede_open(loop_id, now=now)
-                    finish_qa_task(repos, pending, now)
-                finalized = self.history.finalize(
-                    repos,
-                    loop_id,
-                    board_id=board_id,
-                    actor=actor,
-                    qa_approval_id=qa_approval_id,
-                    attestation=payload.attestation,
-                    qa_status=history_qa_status,
+                    board_id,
+                    payload,
+                    settled,
+                    approval_id,
                     workflow_mode=workflow_mode,
                 )
-                finalized["unplanned_open"] = unplanned_open
-                finalized["completed"] = done
-                finalized["unfinished"] = unfinished
-                if payload.accept_open_poc_decisions:
-                    finalized["accepted_poc_decisions"] = accepted_poc_keys
-                return finalized
-            cycle = self.ensure_cycle(repos, loop, actor)
-            now = self._now()
-            repos.loops.start_qa(
-                loop_id, implementation_approval_id=approval_id, cycle_id=cycle.id, now=now
-            )
-            self._log(
-                repos,
-                actor,
-                "loop.implementation_accepted",
-                loop_id,
-                with_asked_through(
-                    {"qa_status": payload.qa_status, "cycle": cycle.cycle_number}, through, actor
-                ),
-                now,
-            )
-            refresh_stage(repos, loop_id, now=now)
+            self._hand_to_qa(repos, loop, actor, payload, approval_id, through)
         self._request_instructions(actor, board_id, loop_id)
         with self.store.reader(board_id) as repos:
             loop = require_loop(repos, loop_id)
-            result = self._latest_entry(repos, loop_id)
+            # The cycle as the QA route answers it, and what the acceptance adds to it.
+            result: Entry = dict(self._latest_entry(repos, loop_id))
             result["finalized"] = False
             result["stage"] = loop.stage
-            result["unplanned_open"] = unplanned_open
-            result["completed"] = done
-            result["unfinished"] = unfinished
-            if payload.accept_open_poc_decisions:
-                result["accepted_poc_decisions"] = accepted_poc_keys
-        return result
+        return _with_settled(result, settled, payload)
+
+    def _settle_with_plan(
+        self,
+        repos: BoardRepositories,
+        loop: LoopsRow,
+        actor: ActorContext,
+        payload: ImplementationAcceptance,
+    ) -> Settled:
+        """The open Tickets of a Loop with a plan, settled as the acceptance says, and the POC
+        decisions it marks OK, inside the caller's writer."""
+        # Work outside the plan never blocks; the answer names what is still open of it.
+        unplanned_open = [
+            ticket
+            for ticket in unplanned_tickets(repos, loop)
+            if ticket["completed_at"] is None and ticket["archived_at"] is None
+        ]
+        settling = payload
+        left_outside: list[str] = []
+        if actor.through_fasttrack_key and unplanned_open:
+            # Through a Fasttrack key this acceptance is a close (``check_key_channel``), which
+            # leaves those Tickets not done for good: it names them.
+            settling = outside_plan_seen(open_delivery(repos, loop), unplanned_open, payload)
+            left_outside = [ticket["key"] or ticket["id"] for ticket in unplanned_open]
+        done, unfinished = self._settle_open(
+            repos, loop, actor, settling, refusal="Delivery Tickets are still open"
+        )
+        accepted_poc_keys = (
+            self._accept_open_poc_decisions(repos, loop.id, actor, self._now(), payload)
+            if payload.accept_open_poc_decisions
+            else []
+        )
+        return Settled(unplanned_open, done, unfinished, left_outside, accepted_poc_keys)
+
+    def _record_implementation(
+        self,
+        repos: BoardRepositories,
+        loop: LoopsRow,
+        actor: ActorContext,
+        payload: ImplementationAcceptance,
+        settled: Settled,
+        through: list[AskedThrough],
+    ) -> str:
+        """The implementation decision, recorded inside the caller's writer; its id."""
+        extra: dict[str, object] = {
+            "qa_status": payload.qa_status,
+            "attestation": payload.attestation,
+        }
+        # The decision names what it completed and what it left unfinished, so the history
+        # snapshot holds both.
+        if settled.done:
+            extra["completed"] = _keys(settled.done)
+        if settled.unfinished:
+            extra["unfinished"] = _keys(settled.unfinished)
+        if settled.left_outside:
+            # The Tickets outside the plan the close named and left: the record holds them
+            # beside the plan's own, so the history says what the person let go.
+            extra["unfinished_outside_plan"] = settled.left_outside
+        if settled.accepted_poc_keys:
+            extra["accepted_poc_decisions"] = settled.accepted_poc_keys
+        extra = with_asked_through(extra, through, actor)
+        approval_id = self._record_decision(
+            repos,
+            loop,
+            actor,
+            scope="implementation",
+            decision="approved",
+            feedback=payload.note,
+            extra=extra,
+        )
+        self._name_settled(repos, actor, loop.id, settled.done, settled.unfinished)
+        return approval_id
+
+    def _close_with_plan(
+        self,
+        repos: BoardRepositories,
+        loop: LoopsRow,
+        actor: ActorContext,
+        board_id: str,
+        payload: ImplementationAcceptance,
+        settled: Settled,
+        approval_id: str,
+        *,
+        workflow_mode: str,
+    ) -> Entry:
+        """An acceptance that also decides the Loop's QA (``passed`` with an external
+        attestation, or ``fasttrack_verified``) closes the Loop inside the caller's writer: the QA
+        decision is recorded, an open cycle is replaced and the history is finalized."""
+        if payload.qa_status == "passed":
+            self._validate_attestation(payload.attestation)
+            qa_extra: dict[str, object] = {
+                "attestation": payload.attestation,
+                "external": True,
+            }
+            history_qa_status = "accepted"
+        else:
+            qa_extra = with_asked_through(
+                {
+                    "attestation": payload.attestation,
+                    "fasttrack_verified": True,
+                },
+                (),
+                actor,
+            )
+            history_qa_status = "fasttrack_verified"
+        qa_approval_id = self._record_decision(
+            repos,
+            loop,
+            actor,
+            scope="qa",
+            decision="approved",
+            feedback=payload.note,
+            extra=qa_extra,
+        )
+        repos.loops.accept_delivery(
+            loop.id,
+            implementation_approval_id=approval_id,
+            qa_approval_id=qa_approval_id,
+            now=self._now(),
+        )
+        # External verification replaces an open cycle without inventing scenario results.
+        pending = active_cycle(repos.qa.cycles(loop.id))
+        if pending is not None:
+            now = self._now()
+            repos.qa.supersede_open(loop.id, now=now)
+            finish_qa_task(repos, pending, now)
+        finalized = self.history.finalize(
+            repos,
+            loop.id,
+            board_id=board_id,
+            actor=actor,
+            qa_approval_id=qa_approval_id,
+            attestation=payload.attestation,
+            qa_status=history_qa_status,
+            workflow_mode=workflow_mode,
+        )
+        return _with_settled(finalized, settled, payload)
+
+    def _hand_to_qa(
+        self,
+        repos: BoardRepositories,
+        loop: LoopsRow,
+        actor: ActorContext,
+        payload: ImplementationAcceptance,
+        approval_id: str,
+        through: list[AskedThrough],
+    ) -> None:
+        """The plain acceptance hands the Loop to its QA, inside the caller's writer: the one
+        active cycle, the Loop's stage and the activity that names the cycle."""
+        cycle = self.ensure_cycle(repos, loop, actor)
+        now = self._now()
+        repos.loops.start_qa(
+            loop.id, implementation_approval_id=approval_id, cycle_id=cycle.id, now=now
+        )
+        self._log(
+            repos,
+            actor,
+            "loop.implementation_accepted",
+            loop.id,
+            with_asked_through(
+                {"qa_status": payload.qa_status, "cycle": cycle.cycle_number}, through, actor
+            ),
+            now,
+        )
+        refresh_stage(repos, loop.id, now=now)
 
     def _accept_open_poc_decisions(
         self,
@@ -604,10 +648,9 @@ class LoopQaService:
         return finalized
 
     def _request_instructions(self, actor: ActorContext, board_id: str, loop_id: str) -> None:
-        """Start QA instruction generation when a provider exists; never block acceptance."""
+        """Start QA instruction generation; no agent or a run already active never blocks
+        acceptance."""
         start = self.links.start_generation
-        if start is None:
-            return
         try:
             start(
                 actor,
@@ -690,7 +733,7 @@ class LoopQaService:
 
     def submit_instructions(
         self, actor: ActorContext, board_id: str, loop_id: str, payload: QaInstructions
-    ) -> Entry:
+    ) -> QaCycleEntry:
         """A human or an external agent may supply the scenario set without a provider."""
         actor.require("loops:generate")
         self.board_service.ensure_active(board_id)
@@ -720,7 +763,7 @@ class LoopQaService:
         board_id: str,
         loop_id: str,
         payload: QaResultSubmission,
-    ) -> Entry:
+    ) -> QaCycleEntry:
         actor.require("loops:write")
         self.board_service.ensure_active(board_id)
         with self.store.writer(board_id) as repos:
@@ -808,7 +851,7 @@ class LoopQaService:
                     )
                 return self.history.existing(board_id, loop_id)
             ensure_writable(loop)
-            _check_version(loop, payload.version)
+            check_version(loop, payload.version)
             if cycle is None:
                 raise NotFound("QA cycle not found", code="qa_incomplete")
             if cycle.status == "accepted":
@@ -908,18 +951,18 @@ class LoopQaService:
 
     _serialize_cycle = staticmethod(serialize_cycle)
 
-    def _latest_entry(self, repos: BoardRepositories, loop_id: str) -> Entry:
+    def _latest_entry(self, repos: BoardRepositories, loop_id: str) -> QaCycleEntry:
         entry = self.cycle_for(repos, loop_id)
         if entry is None:
             raise NotFound("This Loop has no QA cycle", code="qa_incomplete")
         return entry
 
-    def cycle(self, board_id: str, loop_id: str) -> Entry:
+    def cycle(self, board_id: str, loop_id: str) -> QaCycleEntry:
         with self.store.reader(board_id) as repos:
             require_loop(repos, loop_id)
             return self._latest_entry(repos, loop_id)
 
-    def cycle_for(self, repos: BoardRepositories, loop_id: str) -> Entry | None:
+    def cycle_for(self, repos: BoardRepositories, loop_id: str) -> QaCycleEntry | None:
         cycles = repos.qa.cycles(loop_id)
         return self._serialize_cycle(repos, cycles[-1]) if cycles else None
 

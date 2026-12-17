@@ -1,8 +1,16 @@
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    StringConstraints,
+    model_serializer,
+)
 
 SUMMARY_MAX_CHARS = 400
 
@@ -44,10 +52,6 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
 
 
-class OrmModel(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-
 class OutModel(BaseModel):
     """Response model: documented in OpenAPI while tolerating additive fields."""
 
@@ -62,8 +66,22 @@ class DeclaredOutModel(OutModel):
     model_config = ConfigDict(extra="ignore")
 
 
-class Page(BaseModel):
-    total: int
-    limit: int
-    offset: int
-    has_more: bool
+class DeclaredSparseOutModel(DeclaredOutModel):
+    """A ``DeclaredOutModel`` with fields that are answered only when the service gave them.
+
+    ``given_only`` names the fields the service's ``TypedDict`` marks ``NotRequired``. Each is
+    declared with a default, so the OpenAPI document names it, and stays out of an answer that
+    does not carry it, as it did before it was declared, instead of reading as ``null``. Every
+    other field is answered as declared, its default included."""
+
+    given_only: ClassVar[frozenset[str]] = frozenset()
+
+    # No return annotation: pydantic would describe the annotation instead of the fields.
+    @model_serializer(mode="wrap")
+    def _given_fields(self, handler: SerializerFunctionWrapHandler):
+        answered = handler(self)
+        return {
+            name: value
+            for name, value in answered.items()
+            if name not in self.given_only or name in self.model_fields_set
+        }

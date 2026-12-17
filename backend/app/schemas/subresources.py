@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from pydantic import Field
 
-from .common import CommentText, Id, Name, OutModel, StrictModel
+from .common import CommentText, DeclaredOutModel, Name, OutModel, StrictModel
 
 
-class LabelOut(OutModel):
+class LabelOut(DeclaredOutModel):
+    """A label (``labels.LabelEntry``)."""
+
     id: str
     name: str
     color: str
@@ -34,7 +36,9 @@ class ChecklistItemUpdate(StrictModel):
     position: int | None = Field(default=None, ge=0)
 
 
-class ChecklistItemOut(OutModel):
+class ChecklistItemOut(DeclaredOutModel):
+    """A checklist item (``checklists.ChecklistItemEntry``)."""
+
     id: str
     checklist_id: str
     text: str
@@ -52,7 +56,9 @@ class ChecklistUpdate(StrictModel):
     expected_title: str | None = Field(default=None, max_length=200)
 
 
-class ChecklistOut(OutModel):
+class ChecklistOut(DeclaredOutModel):
+    """A checklist with its items in display order (``checklists.ChecklistEntry``)."""
+
     id: str
     card_id: str
     title: str
@@ -65,7 +71,10 @@ class CommentCreate(StrictModel):
     human_content: CommentText | None = None
 
 
-class CommentOut(OutModel):
+class CommentOut(DeclaredOutModel):
+    """A comment, who wrote it, and whether after its Loop completed
+    (``comments.CommentEntry``)."""
+
     id: str
     card_id: str
     actor_id: str
@@ -80,7 +89,9 @@ class CommentOut(OutModel):
     after_loop_completed: bool = False
 
 
-class CommentMentionOut(OutModel):
+class CommentMentionOut(DeclaredOutModel):
+    """A mention job: the fields ``serialize_job`` gives (``MentionJobEntry``), no other."""
+
     id: str
     card_id: str
     comment_id: str
@@ -136,7 +147,3 @@ class ActivityOut(OutModel):
     request_id: str | None = None
     timestamp: str
     changes: dict[str, object] | None = None
-
-
-class IdRef(StrictModel):
-    id: Id

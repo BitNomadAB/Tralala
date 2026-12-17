@@ -38,7 +38,6 @@ from ..core.build import BUILD_UNKNOWN
 from ..core.dates import utcnow
 from ..core.errors import NotFound
 from ..db.generated.board import (
-    DiscussionMessagesRow,
     DiscussionParticipantsRow,
     DiscussionRunsRow,
     DiscussionThreadsRow,
@@ -77,13 +76,13 @@ from .discussion_routes import (
     is_empty,
     joining,
     merge_routes,
-    participant_row,
     reachable_agents,
     read_route,
     role_may_route,
     route_json,
     route_view,
 )
+from .discussion_rows import agent_message_row, agent_participant_row
 from .events import (
     AGENT_COMPLETED,
     AGENT_FAILED,
@@ -583,26 +582,19 @@ class Orchestrator:
             else:
                 message_id = self._new_id()
                 repos.messages.add(
-                    DiscussionMessagesRow(
-                        id=message_id,
+                    agent_message_row(
+                        message_id=message_id,
                         discussion_id=discussion_id,
-                        parent_message_id=None,
-                        author_actor_id=participant.participant_id,
-                        author_type="agent",
-                        author_name=participant.display_name,
-                        author_role=participant.role_template_name,
+                        participant_id=participant.participant_id,
+                        name=participant.display_name,
+                        role=participant.role_template_name,
                         content=answer,
                         status="posted",
                         model=model,
-                        created_at=now,
-                        deleted_at=None,
                         round_number=step.round_number,
                         content_sha256=digest,
                         answer_json=json.dumps(stored),
-                        after_closed=0,
-                        ref_card_id=None,
-                        human_content=None,
-                        edited_at=None,
+                        now=now,
                     )
                 )
                 message_event = self._record(
@@ -709,26 +701,19 @@ class Orchestrator:
         content = could_not_answer(participant.display_name, error)
         with self.store.writer(board_id) as repos:
             repos.messages.add(
-                DiscussionMessagesRow(
-                    id=message_id,
+                agent_message_row(
+                    message_id=message_id,
                     discussion_id=discussion_id,
-                    parent_message_id=None,
-                    author_actor_id=participant.participant_id,
-                    author_type="agent",
-                    author_name=participant.display_name,
-                    author_role=participant.role_template_name,
+                    participant_id=participant.participant_id,
+                    name=participant.display_name,
+                    role=participant.role_template_name,
                     content=content,
                     status=COULD_NOT_ANSWER,
                     model=None,
-                    created_at=self._clock(),
-                    deleted_at=None,
                     round_number=step.round_number,
                     content_sha256=None,
                     answer_json="{}",
-                    after_closed=0,
-                    ref_card_id=None,
-                    human_content=None,
-                    edited_at=None,
+                    now=self._clock(),
                 )
             )
             message_event = self._record(
@@ -810,7 +795,9 @@ class Orchestrator:
         if snapshots:
             with self.store.writer(board_id) as repos:
                 for entry in snapshots:
-                    row = participant_row(entry, discussion_id, row_id=self._new_id(), now=now)
+                    row = agent_participant_row(
+                        entry, discussion_id, row_id=self._new_id(), now=now
+                    )
                     repos.participants.add(row)
                     joined.append(row)
         if tally.routes or joined:

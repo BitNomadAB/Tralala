@@ -12,6 +12,7 @@ from app.services.events import (
     MESSAGE_CREATED,
     SUBSCRIBER_QUEUE_SIZE,
     BoardRowCheck,
+    Event,
     EventService,
     serialize_event,
 )
@@ -84,7 +85,7 @@ def test_an_event_without_actor_or_payload_records_nulls_and_an_empty_payload() 
     service, state, store, _ = make()
     with store.writer(BOARD_ID) as repos:
         event = service.record_card(repos, card_id=CARD, type=MESSAGE_CREATED)
-    assert (event["actor_id"], event["payload"], event["card_id"]) == (None, {}, CARD)
+    assert (event["actor_id"], event["payload"], event.get("card_id")) == (None, {}, CARD)
     (stored,) = state.card_events
     assert (stored.payload_json, stored.actor_name) == ("{}", None)
 
@@ -123,7 +124,44 @@ def test_replay_of_a_ticket_reads_only_that_tickets_events() -> None:
     with store.writer(BOARD_ID) as repos:
         service.record_card(repos, card_id=CARD, type=MESSAGE_CREATED)
         service.record(repos, discussion_id=THREAD, type=MESSAGE_CREATED)
-    assert [event["card_id"] for event in service.replay_card(BOARD_ID, CARD)] == [CARD]
+    assert [event.get("card_id") for event in service.replay_card(BOARD_ID, CARD)] == [CARD]
+
+
+def test_a_tickets_event_keeps_the_order_of_a_threads_with_its_own_scope() -> None:
+    service, _, store, _ = make()
+    with store.writer(BOARD_ID) as repos:
+        live = service.record_card(repos, card_id=CARD, type=MESSAGE_CREATED, payload={"n": 1})
+    (replayed,) = service.replay_card(BOARD_ID, CARD)
+    assert list(live) == [
+        "seq",
+        "id",
+        "card_id",
+        "type",
+        "payload",
+        "actor_id",
+        "actor_type",
+        "actor_name",
+        "created_at",
+    ]
+    assert list(replayed) == [
+        "seq",
+        "id",
+        "type",
+        "actor_id",
+        "actor_type",
+        "actor_name",
+        "created_at",
+        "card_id",
+        "payload",
+    ]
+    assert replayed == {**live, "seq": 1}
+
+
+def test_an_event_names_one_scope_beside_the_fields_every_event_has() -> None:
+    assert Event.__required_keys__ == frozenset(
+        {"seq", "id", "type", "payload", "actor_id", "actor_type", "actor_name", "created_at"}
+    )
+    assert Event.__optional_keys__ == frozenset({"discussion_id", "card_id"})
 
 
 def test_replay_checks_the_board_row_and_the_scope() -> None:
@@ -148,11 +186,26 @@ def test_publish_reaches_only_the_subscribers_of_that_thread() -> None:
     assert ticket.empty()
 
 
+def numbered(seq: int) -> Event:
+    """An event in the thread with the number ``seq``."""
+    return {
+        "seq": seq,
+        "id": f"event-{seq}",
+        "discussion_id": THREAD,
+        "type": MESSAGE_CREATED,
+        "payload": {},
+        "actor_id": None,
+        "actor_type": None,
+        "actor_name": None,
+        "created_at": NOW,
+    }
+
+
 def test_a_full_subscriber_drops_its_oldest_event_for_the_newest() -> None:
     service, _, _, _ = make()
     listening = service.subscribe(BOARD_ID, THREAD)
     for n in range(SUBSCRIBER_QUEUE_SIZE + 1):
-        service.publish(BOARD_ID, {"discussion_id": THREAD, "seq": n})
+        service.publish(BOARD_ID, numbered(n))
     first = listening.get_nowait()
     assert first["seq"] == 1
     assert listening.qsize() == SUBSCRIBER_QUEUE_SIZE - 1

@@ -87,7 +87,7 @@ def test_a_round_in_a_private_thread_asks_its_agents_and_keeps_an_entry_for_one_
 
     assert w.scripted.calls == [LEAD, COORDINATOR]
     detail = w.discussions.get(GLOBAL, thread_id, reader=ADA)
-    rows = [(m["author_name"], m["status"], m["content"]) for m in items(detail["messages"])]
+    rows = [(m["author_name"], m["status"], m["content"]) for m in items(detail.get("messages"))]
     assert rows[-2:] == [
         ("Lead", "posted", "Shop renames it."),
         (
@@ -96,12 +96,12 @@ def test_a_round_in_a_private_thread_asks_its_agents_and_keeps_an_entry_for_one_
             "Coordinator could not answer: its provider could not be reached.",
         ),
     ]
-    lead = items(detail["messages"])[-2]["answer"]
+    lead = items(detail.get("messages"))[-2]["answer"]
     assert isinstance(lead, dict)
     assert lead["recommendation"] == "Shop renames loopQuestions."  # the key's words are known
     with w.boards.reader(GLOBAL) as repos:
         assert repos.messages.agent_answers(thread_id) == 1
-    assert [p["participant"] for p in items(detail["positions"])] == ["Lead"]
+    assert [p["participant"] for p in items(detail.get("positions"))] == ["Lead"]
     # The entry is activity like any message: the thread stays open and readable.
     assert (detail["state"], detail["closed_by_silence"]) == ("open", False)
     kinds = [m["kind"] for m in items(detail["members"])]

@@ -9,6 +9,7 @@ clock and the id source are the typed fakes in ``tests/unit/fakes``.
 
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 from collections.abc import Callable
@@ -36,6 +37,9 @@ from app.schemas.subresources import (
     LabelUpdate,
 )
 from app.services.boards import BoardService
+from app.services.checklists import ChecklistService
+from app.services.comments import CommentService, MentionQueue
+from app.services.labels import LabelService
 from app.services.lists import BoardChecks
 from app.services.loops import (
     after_completion,
@@ -43,12 +47,6 @@ from app.services.loops import (
     ensure_ticket_writable,
 )
 from app.services.mentions import MentionService
-from app.services.subresources import (
-    ChecklistService,
-    CommentService,
-    LabelService,
-    MentionQueue,
-)
 from tests.unit.fakes.board import (
     BOARD_ID,
     CREATED,
@@ -180,8 +178,9 @@ def world() -> World:
     accounts = FakeRegistryUnitOfWork(registry)
     ids = Ids()
     queue = Queue()
-    comments = CommentService(checks, store, accounts, clock=lambda: NOW, new_id=ids)
-    comments.mentions = queue
+    comments = CommentService(
+        checks, store, accounts, mentions=queue, clock=lambda: NOW, new_id=ids
+    )
     return World(
         state=state,
         store=store,
@@ -902,11 +901,11 @@ def test_a_failing_mention_queue_leaves_the_comment_saved(
     ]
 
 
-def test_without_a_mention_queue_a_mention_is_only_a_comment() -> None:
-    w = world()
-    w.comments.mentions = None
-    entry = w.comments.create(PERSON, BOARD_ID, "c1", CommentCreate(content="@Helper"))
-    assert entry["content"] == "@Helper"
+def test_a_comment_service_cannot_be_built_without_its_mention_queue() -> None:
+    """No comment service exists that drops a mention without a word: the queue is required."""
+    mentions = inspect.signature(CommentService).parameters["mentions"]
+    assert mentions.kind is inspect.Parameter.KEYWORD_ONLY
+    assert mentions.default is inspect.Parameter.empty
 
 
 def test_the_same_key_answers_the_first_comment_and_writes_no_second() -> None:

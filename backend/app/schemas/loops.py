@@ -9,11 +9,23 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, Self, get_args
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, JsonValue, field_validator, model_validator
 
 from .briefs import HumanBrief, RoadmapBrief
 from .cards import WaitingFor, WaitingReason, Workplace, wait_needs_reason
-from .common import FaceList, FaceText, Id, LongText, Name, OutModel, Priority, StrictModel, Summary
+from .common import (
+    DeclaredOutModel,
+    FaceList,
+    FaceText,
+    Id,
+    LongText,
+    Name,
+    OutModel,
+    Priority,
+    StrictModel,
+    Summary,
+)
+from .poc_decisions import PocCountsOut
 
 DocumentKind = Literal["info", "analysis_ai", "analysis", "roadmap_ai", "roadmap"]
 DOCUMENT_KINDS: tuple[str, ...] = get_args(DocumentKind)
@@ -431,14 +443,6 @@ class ReadinessOut(OutModel):
     )
 
 
-class ChangePreviewOut(OutModel):
-    added: list[dict[str, object]] = Field(default_factory=list[dict[str, object]])
-    changed: list[dict[str, object]] = Field(default_factory=list[dict[str, object]])
-    retained: list[dict[str, object]] = Field(default_factory=list[dict[str, object]])
-    superseded: list[dict[str, object]] = Field(default_factory=list[dict[str, object]])
-    revalidation_required: list[dict[str, object]] = Field(default_factory=list[dict[str, object]])
-
-
 class HumanConfirmation(StrictModel):
     version: int = Field(ge=1)
     note: ShortText = ""
@@ -526,22 +530,85 @@ class LoopAgentPreferencesOut(OutModel):
     qa_agent_id: str | None = None
 
 
-class GenerationRunOut(OutModel):
+class LoopTicketCountsOut(DeclaredOutModel):
+    """A Loop's Tickets by state and by column (``agent_tools_loops.LoopTicketCounts``)."""
+
+    ready: int
+    needs_input: int
+    blocked: int
+    not_done: int
+    completed: int
+    total: int
+    needs_person: int
+    awaiting_confirmation: int
+    by_column: dict[str, int]
+
+
+class LoopSummaryOut(DeclaredOutModel):
+    """One Loop as its summary row answers it (``agent_tools_loops.LoopSummaryRow``)."""
+
+    id: str
+    key: str
+    name: str
+    goal: str
+    stage: str
+    execution_policy: str
+    without_plan: bool
+    next: str
+    waiting_on: Literal["person", "agent", "anyone", "nobody"]
+    decision_link: str | None
+    execution_allowed: bool
+    tickets: LoopTicketCountsOut
+    documents: dict[str, str]
+    poc_decisions: PocCountsOut
+
+
+class UnreportedTicketOut(DeclaredOutModel):
+    """A Ticket the calling key took and has not reported on since
+    (``agent_tools_read.UnreportedRow``)."""
+
+    id: str
+    key: str | None
+    title: str
+    loop: str
+    taken_at: str
+
+
+class LoopSummariesOut(DeclaredOutModel):
+    """Where each Loop of a board stands (``agent_tools_loops.LoopSummariesEntry``)."""
+
+    board_id: str
+    workflow_mode: str
+    default_execution_policy: str
+    loops: list[LoopSummaryOut]
+    count: int
+    unreported: list[UnreportedTicketOut]
+    next_step: str
+
+
+class GenerationRunOut(DeclaredOutModel):
+    """A generation run: the fields ``serialize_run`` gives (``GenerationRunEntry``), no other."""
+
     id: str
     loop_id: str
     purpose: str
     status: str
+    input_hash: str = ""
     error_code: str | None = None
     error_message: str | None = None
     attempts: int = 0
+    agent_id: str | None = None
+    agent_name: str | None = None
+    model: str | None = None
     output: dict[str, object] = Field(default_factory=dict)
     source_revisions: dict[str, object] = Field(default_factory=dict)
+    usage: dict[str, object] = Field(default_factory=dict)
     created_at: str
     started_at: str | None = None
     finished_at: str | None = None
-    model: str | None = None
-    agent_name: str | None = None
-    usage: dict[str, object] = Field(default_factory=dict)
+    # The step the run is on while it works, and its process tree.
+    phase: str | None = None
+    trace: list[JsonValue] = Field(default_factory=list[JsonValue])
 
 
 class LoopContextOut(OutModel):
@@ -683,7 +750,28 @@ class QaDecision(StrictModel):
     idempotency_key: Annotated[str, Field(max_length=200)] | None = None
 
 
-class QaCycleOut(OutModel):
+class QaResultOut(DeclaredOutModel):
+    """One QA result of a cycle: the fields ``QaResultEntry`` gives, no other."""
+
+    id: str
+    cycle_id: str
+    scenario_id: str
+    status: str
+    reason: str = ""
+    evidence: str = ""
+    actor_id: str
+    actor_type: str
+    actor_name: str
+    tested_baseline: str = ""
+    instruction_revision: int = 0
+    disposition_approved_by_actor_id: str | None = None
+    disposition_note: str = ""
+    created_at: str
+
+
+class QaCycleOut(DeclaredOutModel):
+    """A QA cycle: the fields ``serialize_cycle`` gives (``QaCycleEntry``), no other."""
+
     id: str
     loop_id: str
     cycle_number: int
@@ -691,13 +779,15 @@ class QaCycleOut(OutModel):
     card_id: str | None = None
     instruction_revision: int = 0
     delivery_baseline: str = ""
+    generation_run_id: str | None = None
     ai_instructions: dict[str, object] = Field(default_factory=dict)
     human_instructions: dict[str, object] = Field(default_factory=dict)
-    results: list[dict[str, object]] = Field(default_factory=list[dict[str, object]])
+    results: list[QaResultOut] = Field(default_factory=list[QaResultOut])
     attestation: dict[str, object] = Field(default_factory=dict)
     created_at: str
     updated_at: str
     decided_at: str | None = None
+    decided_by_actor_id: str | None = None
     decision_note: str = ""
 
 
@@ -706,8 +796,23 @@ class QaCycleOut(OutModel):
 HistorySourceKind = Literal["native", "imported_legacy"]
 
 
-class HistorySummary(OutModel):
+class HistoryArtifactOut(DeclaredOutModel):
+    """An evidence file of a stored snapshot, without its bytes."""
+
     id: str
+    filename: str
+    media_type: str
+    content_hash: str
+    size_bytes: int
+    inclusion: str
+
+
+class HistorySummary(DeclaredOutModel):
+    """A stored snapshot in the history list: the fields ``summary_entry`` gives
+    (``HistorySummaryEntry``), no other."""
+
+    id: str
+    history_schema_version: int = 1
     source_kind: str
     conformance: str
     board_id: str
@@ -717,6 +822,11 @@ class HistorySummary(OutModel):
     qa_status: str
     completed_at: str | None = None
     imported_at: str | None = None
+    imported_by_actor_id: str | None = None
+    source_project: str | None = None
+    source_reference: str | None = None
+    source_format: str | None = None
+    source_version: str | None = None
     created_at: str
     content_hash: str
     warnings: list[str] = Field(default_factory=list)
@@ -725,8 +835,11 @@ class HistorySummary(OutModel):
 
 
 class HistoryDetail(HistorySummary):
+    """A stored snapshot with the snapshot itself and its evidence files
+    (``HistoryDetailEntry``), no other."""
+
     envelope: dict[str, object] = Field(default_factory=dict)
-    artifacts: list[dict[str, object]] = Field(default_factory=list[dict[str, object]])
+    artifacts: list[HistoryArtifactOut] = Field(default_factory=list[HistoryArtifactOut])
 
 
 class LegacyImportRequest(StrictModel):

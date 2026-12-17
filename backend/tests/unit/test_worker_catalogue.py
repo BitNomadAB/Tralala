@@ -38,12 +38,37 @@ and of the service methods it calls, and holds each entry to five rules:
    ``fasttrack_decide`` reach the seven methods of the daily Fasttrack decisions, each opening with
    one of the two checks and gated on the board (``require_decision_board``, or
    ``require_person_or_fasttrack_decision`` given the board's ``workflow_mode``). For this rule
-   the guard follows the service methods all the way down, through ``self.<method>`` and through
-   ``self.<attribute>.<method>`` of a service ``__init__`` stores (``reached_through``), so a
-   decision a reached method hands to another service is found however deep it is. A rule-11a
-   method reached below an exception by design is named in ``REACHED_BY_DESIGN`` with its reason
-   and holds only while it opens with its Fasttrack branch: today only finalizing a Loop, which a
-   close through a Fasttrack key reaches.
+   the guard follows the service methods down through the service object (``walk_through``):
+   ``self.<method>`` and ``self.<attribute>.<method>`` of a service ``__init__`` stores, called
+   or only named (a bound method passed on as a value), the methods a class inherits from a
+   class of a service module and what every ``__init__`` up that line stores included; and into
+   a function or method that is handed the object or a service it holds (``close(self, ...)``,
+   ``store(plans=self.plans)``), where the parameter that received it stands for it. A function
+   beside a class that opens with ``require_human`` is reported like a method. Three things are
+   a problem, never a silent end of the walk: a call that is handed the service object itself
+   and that the guard cannot read, a call to a replaced base method (``super().<method>``), and
+   a handler or helper that takes ``services.<attribute>`` other than to call a method on it. A
+   rule-11a method reached below an exception by design is named in ``REACHED_BY_DESIGN`` with
+   its reason and holds only while it opens with its Fasttrack branch: today only finalizing a
+   Loop, which a close through a Fasttrack key reaches.
+
+   What the walk does not read, so a decision behind it is not found by this rule: a service held
+   under a ``Protocol`` or an unannotated name (the walk stops at the Protocol's own empty
+   methods), a callable injected as a value (``bind(...)``, a function passed to ``__init__``), a
+   service held by an object that is not a service (a context or a value built in a method), a
+   held service handed to a call the guard cannot read, a service reached through a local name
+   other than the one that received it (``plans = self.plans``, a name bound again), a property
+   that returns a service, a method called on its class (``Service.method(self.held, ...)``), an
+   annotation that is not ``T`` or ``T | None`` (``Optional[T]``, a quoted name), and dynamic
+   access (``getattr``). Classes are known by name alone, the first module that names one, and a
+   class with several bases is read base by base in the order written, not in Python's own
+   order; no service class has two service bases today. ``refuses_a_token`` and
+   ``_enforces_fasttrack_board_gate`` look for their check in the method and the methods of its
+   class it calls, anywhere in them, not in the functions beside it. And a decision is known by
+   the method that takes it: one written straight through a repository inside another method
+   (the POC decisions an acceptance marks OK, the approval an execution policy gives) is that
+   method's own, and is held by naming that method. The names listed per decision in
+   ``HUMAN_DECISIONS`` still hold a tool that calls one directly.
 5. **Tested.** A unit test other than this guard names the tool (its name as a string literal) or
    its handler (imported from, or read as an attribute of, the catalogue module). ``UNTESTED_TOOLS``
    lists the exceptions with their reason; an exception that is no longer needed fails.
@@ -306,6 +331,74 @@ class Entry:
 
 
 @dataclass(frozen=True, slots=True)
+class ModuleNames:
+    """What one service module defines and what it imports from its siblings."""
+
+    functions: Mapping[str, Function]  # its module-level functions
+    names: Mapping[str, tuple[str, str]]  # local name -> (sibling module, the name there)
+    modules: Mapping[str, str]  # local name -> the sibling module `from . import` binds to it
+
+
+class Library:
+    """The service modules, each read and parsed once, when it is first asked for."""
+
+    def __init__(self, read_module: Callable[[str], str]) -> None:
+        self._read = read_module
+        self._trees: dict[str, ast.Module | None] = {}
+        self._names: dict[str, ModuleNames | None] = {}
+
+    def tree(self, module: str) -> ast.Module | None:
+        if module not in self._trees:
+            try:
+                self._trees[module] = ast.parse(self._read(module), f"{module}.py")
+            except (KeyError, OSError):
+                self._trees[module] = None  # not a service module the guard can read
+        return self._trees[module]
+
+    def names(self, module: str) -> ModuleNames | None:
+        if module not in self._names:
+            tree = self.tree(module)
+            self._names[module] = None if tree is None else _module_names(tree)
+        return self._names[module]
+
+    def function(self, module: str, name: str) -> tuple[str, Function] | None:
+        """The module-level function ``name`` means in ``module``, with the module that defines
+        it: its own, or the one a sibling it is imported from defines, however often it was
+        imported on. None for anything else."""
+        seen: set[tuple[str, str]] = set()
+        while (module, name) not in seen:
+            seen.add((module, name))
+            found = self.names(module)
+            if found is None:
+                return None
+            function = found.functions.get(name)
+            if function is not None:
+                return module, function
+            origin = found.names.get(name)
+            if origin is None:
+                return None
+            module, name = origin
+        return None
+
+
+def _module_names(tree: ast.Module) -> ModuleNames:
+    """The relative imports anywhere in the module (one inside a function included) and the
+    functions at its top level."""
+    names: dict[str, tuple[str, str]] = {}
+    modules: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.ImportFrom) and node.level == 1):
+            continue
+        for alias in node.names:
+            if node.module:
+                names[alias.asname or alias.name] = (node.module, alias.name)
+            else:
+                modules[alias.asname or alias.name] = alias.name
+    functions = {node.name: node for node in tree.body if isinstance(node, Function)}
+    return ModuleNames(functions, names, modules)
+
+
+@dataclass(frozen=True, slots=True)
 class Code:
     """The syntax the guard reads: the catalogue module, the composition root and the services."""
 
@@ -316,6 +409,9 @@ class Code:
     methods: Mapping[str, Function]
     # class -> `self` attribute -> the service class `__init__` stores there
     members: Mapping[str, Mapping[str, str]]
+    # "Class.method" -> the service module its body is in: the class's own, or a base class's
+    homes: Mapping[str, str]
+    library: Library  # the service modules, for the functions a method hands its `self` to
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,6 +422,8 @@ class Reach:
     checked: frozenset[str]  # every scope an `actor.require` in those bodies names
     methods: frozenset[str]  # every service method reached, as "Class.method"
     problems: tuple[str, ...]
+    beside: tuple[Body, ...] = ()  # the functions beside a class the walk read for a service
+    unread: tuple[str, ...] = ()  # where a service is handed to a call the guard cannot read
 
 
 def handler_name(tool: AgentTool) -> str:
@@ -435,17 +533,51 @@ def held_by(init: Function) -> dict[str, str]:
     return held
 
 
+def lineage(
+    library: Library, module: str, class_name: str
+) -> list[tuple[str, ast.ClassDef, dict[str, str]]]:
+    """The class and the base classes the guard can read, nearest first (the class, then each
+    base in the order it is named, a base's own bases before the next one): the module that
+    defines each, its syntax and the classes that module names. A base that is not a class of a
+    service module (``Protocol``, a class of another package) is left out."""
+    found: list[tuple[str, ast.ClassDef, dict[str, str]]] = []
+    pending = [(module, class_name)]
+    seen: set[tuple[str, str]] = set()
+    while pending:
+        current = pending.pop(0)
+        if current in seen:
+            continue
+        seen.add(current)
+        home, name = current
+        tree = library.tree(home)
+        if tree is None:
+            continue
+        siblings = _sibling_classes(tree, home)
+        for node in tree.body:
+            if isinstance(node, ast.ClassDef) and node.name == name:
+                found.append((home, node, siblings))
+                pending[:0] = [
+                    (siblings[base.id], base.id)
+                    for base in node.bases
+                    if isinstance(base, ast.Name) and base.id in siblings
+                ]
+    return found
+
+
 def build_code(catalogue: Sequence[str], root: str, read_module: Callable[[str], str]) -> Code:
     """The catalogue's functions, the composition root, and every service class it builds or one
-    of those holds, followed until no new class turns up."""
+    of those holds, followed until no new class turns up. A class has the methods it defines and
+    the ones it inherits (``lineage``), the nearest definition of each, and holds what any
+    ``__init__`` up that line stores."""
     functions: dict[str, Function] = {}
     for source in catalogue:
         functions.update(module_functions(source))
     attributes, imported = composition(root)
     where: dict[str, str] = dict(imported)
-    trees: dict[str, ast.Module | None] = {}
+    library = Library(read_module)
     methods: dict[str, Function] = {}
     members: dict[str, Mapping[str, str]] = {}
+    homes: dict[str, str] = {}
     pending = sorted(set(attributes.values()))
     read: set[str] = set()
     while pending:
@@ -454,34 +586,27 @@ def build_code(catalogue: Sequence[str], root: str, read_module: Callable[[str],
         if class_name in read or module is None:
             continue  # built from elsewhere (storage, repositories); reach() reports a call to it
         read.add(class_name)
-        if module not in trees:
-            try:
-                trees[module] = ast.parse(read_module(module), f"{module}.py")
-            except (KeyError, OSError):
-                trees[module] = None  # not a service module the guard can read
-        tree = trees[module]
-        if tree is None:
-            continue
-        siblings = _sibling_classes(tree, module)
-        for node in tree.body:
-            if not (isinstance(node, ast.ClassDef) and node.name == class_name):
-                continue
+        held: dict[str, str] | None = None
+        for home, node, siblings in lineage(library, module, class_name):
             for item in node.body:
                 if not isinstance(item, Function):
                     continue
+                if item.name == "__init__":
+                    # Every `__init__` up the line may store a service (`super().__init__(...)`
+                    # runs the next one); the nearest class to store an attribute names it.
+                    held = {} if held is None else held
+                    for attribute, held_class in held_by(item).items():
+                        if held_class in siblings and attribute not in held:
+                            held[attribute] = held_class
+                            where.setdefault(held_class, siblings[held_class])
+                            pending.append(held_class)
+                if f"{class_name}.{item.name}" in methods:
+                    continue  # a nearer class defines it
                 methods[f"{class_name}.{item.name}"] = item
-                if item.name != "__init__":
-                    continue
-                held = {
-                    attribute: held_class
-                    for attribute, held_class in held_by(item).items()
-                    if held_class in siblings
-                }
-                members[class_name] = held
-                for held_class in held.values():
-                    where.setdefault(held_class, siblings[held_class])
-                    pending.append(held_class)
-    return Code(functions, attributes, methods, members)
+                homes[f"{class_name}.{item.name}"] = home
+        if held is not None:
+            members[class_name] = held
+    return Code(functions, attributes, methods, members, homes, library)
 
 
 def read_service_module(module: str) -> str:
@@ -601,49 +726,257 @@ def _receiver(call: ast.Call, function: Function, name: str | None, offset: int)
     return None
 
 
-def held_call(code: Code, owner: str, call: ast.Call) -> str | None:
-    """``self.<method>(...)`` or ``self.<attribute>.<method>(...)`` in a method of ``owner``, as
-    "Class.method"; None for anything else or for an attribute that holds no service."""
-    func = call.func
-    if not isinstance(func, ast.Attribute):
-        return None
-    holder = func.value
-    if isinstance(holder, ast.Name) and holder.id == "self":
-        return f"{owner}.{func.attr}"
-    if (
+@dataclass(frozen=True, slots=True)
+class Body:
+    """A body the walk reads for a service: a method, or a module-level function, in which one
+    name stands for an object of a service class."""
+
+    owner: str  # the service class whose object the body holds
+    host: str  # the name it holds it under: "self", or the parameter that received it
+    module: str  # the service module the body is in
+    name: str  # "Class.method" of a method, the function's own name otherwise
+    is_method: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Walked:
+    """What a walk from some service methods arrived at."""
+
+    methods: frozenset[str]  # every service method read, as "Class.method"
+    beside: tuple[Body, ...]  # every function beside a class read for a service
+    # "<body>:<line>" of a service handed to a call the guard cannot read, or of a `super()` call
+    unread: tuple[str, ...]
+
+
+def held_method(code: Code, body: Body, reference: ast.Attribute) -> str | None:
+    """``host.<method>`` or ``host.<attribute>.<method>`` in a body, as the "Class.method" the
+    guard read; None for anything else, for an attribute that holds no service and for a name
+    that is no method of the class."""
+    holder = reference.value
+    key: str | None = None
+    if isinstance(holder, ast.Name) and holder.id == body.host:
+        key = f"{body.owner}.{reference.attr}"
+    elif (
         isinstance(holder, ast.Attribute)
         and isinstance(holder.value, ast.Name)
-        and holder.value.id == "self"
+        and holder.value.id == body.host
     ):
-        held = code.members.get(owner, {}).get(holder.attr)
-        return None if held is None else f"{held}.{func.attr}"
+        held = code.members.get(body.owner, {}).get(holder.attr)
+        key = None if held is None else f"{held}.{reference.attr}"
+    return key if key in code.methods else None
+
+
+def _method_body(code: Code, key: str, host: str = "self") -> Body:
+    return Body(key.split(".", 1)[0], host, code.homes.get(key, ""), key, True)
+
+
+def _function_of(code: Code, body: Body) -> Function | None:
+    if body.is_method:
+        return code.methods.get(body.name)
+    names = code.library.names(body.module)
+    return None if names is None else names.functions.get(body.name)
+
+
+def _stands_for(code: Code, body: Body, value: ast.expr) -> str | None:
+    """The service class ``value`` is an object of in the body: the host itself, or a service
+    the host's class holds (``host.<attribute>``)."""
+    if isinstance(value, ast.Name) and value.id == body.host:
+        return body.owner
+    if (
+        isinstance(value, ast.Attribute)
+        and isinstance(value.value, ast.Name)
+        and value.value.id == body.host
+    ):
+        return code.members.get(body.owner, {}).get(value.attr)
     return None
 
 
-def reached_through(code: Code, methods: Iterable[str]) -> frozenset[str]:
-    """``methods`` and every service method they reach through ``self``, all the way down: a
-    method of their own class (``self.<method>``) and a method of a service they hold
-    (``self.<attribute>.<method>``), each body read once."""
-    pending = list(methods)
-    seen: set[str] = set()
+def _bindings(call: ast.Call, function: Function, offset: int) -> Iterator[tuple[ast.expr, str]]:
+    """Each argument of ``call`` with the parameter of ``function`` that receives it, as far as
+    the guard can tell: positional ones up to a starred argument, and the keywords it names."""
+    positional = _parameters(function)[offset:]
+    for index, argument in enumerate(call.args):
+        if isinstance(argument, ast.Starred) or index >= len(positional):
+            break
+        yield argument, positional[index]
+    accepted = _all_parameters(function)
+    for keyword in call.keywords:
+        if keyword.arg in accepted:
+            yield keyword.value, keyword.arg
+
+
+def _callee(code: Code, body: Body, call: ast.Call) -> tuple[Body, Function, int] | None:
+    """What ``call`` runs, when the guard can read it: a service method (``host.<method>``,
+    ``host.<attribute>.<method>``), or a module-level function of a service module, named
+    directly (``function(...)``, however it was imported) or through its module
+    (``module.function(...)``). With the body it would be read as before anything is handed to
+    it, and the number of leading parameters the call does not fill (a method's ``self``)."""
+    func = call.func
+    if isinstance(func, ast.Attribute):
+        key = held_method(code, body, func)
+        if key is not None:
+            method = code.methods[key]
+            return _method_body(code, key), method, 0 if _is_static(method) else 1
+    found: tuple[str, Function] | None = None
+    if isinstance(func, ast.Name):
+        found = code.library.function(body.module, func.id)
+    elif isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+        names = code.library.names(body.module)
+        sibling = None if names is None else names.modules.get(func.value.id)
+        if sibling is not None:
+            found = code.library.function(sibling, func.attr)
+    if found is None:
+        return None
+    module, function = found
+    return Body("", "", module, function.name, False), function, 0
+
+
+def handed_to(code: Code, body: Body, call: ast.Call) -> list[tuple[ast.expr, Body]]:
+    """The bodies ``call`` hands a service object to, each with the argument that carries it:
+    the body's own service (``function(self, ...)``) or one it holds
+    (``function(plans=self.plans)``), positionally or by keyword, to a function or a method the
+    guard can read (``_callee``). In the body it arrives in, the parameter that received it stands
+    for an object of that service class."""
+    callee = _callee(code, body, call)
+    if callee is None:
+        return []
+    target, function, offset = callee
+    return [
+        (value, Body(owner, parameter, target.module, target.name, target.is_method))
+        for value, parameter in _bindings(call, function, offset)
+        if (owner := _stands_for(code, body, value)) is not None
+    ]
+
+
+def _is_static(function: Function) -> bool:
+    return any(
+        isinstance(decorator, ast.Name) and decorator.id == "staticmethod"
+        for decorator in function.decorator_list
+    )
+
+
+# Calls that look at an object and run nothing of it.
+LOOKS_ONLY = frozenset({"isinstance", "id", "type", "repr", "str"})
+
+
+def _hands_its_host(body: Body, call: ast.Call) -> list[ast.expr]:
+    """The arguments of ``call`` that are the body's service object itself, or that unpack
+    something it is in (``*parts``, ``**options``), which the guard cannot bind to a parameter."""
+    if isinstance(call.func, ast.Name) and call.func.id in LOOKS_ONLY:
+        return []
+    named = (*call.args, *(keyword.value for keyword in call.keywords if keyword.arg))
+    unpacked = (
+        *(argument for argument in call.args if isinstance(argument, ast.Starred)),
+        *(keyword.value for keyword in call.keywords if keyword.arg is None),
+    )
+    return [
+        *(value for value in named if isinstance(value, ast.Name) and value.id == body.host),
+        *(
+            value
+            for value in unpacked
+            if any(isinstance(node, ast.Name) and node.id == body.host for node in ast.walk(value))
+        ),
+    ]
+
+
+def _calls_a_base(call: ast.Call) -> bool:
+    """``super().<method>(...)``: the body of a base class that the class replaced, which the
+    guard holds under no name. ``super().__init__(...)`` is not one: what every ``__init__`` up
+    the line stores is read when the class is (``build_code``)."""
+    func = call.func
+    return (
+        isinstance(func, ast.Attribute)
+        and func.attr != "__init__"
+        and isinstance(func.value, ast.Call)
+        and isinstance(func.value.func, ast.Name)
+        and func.value.func.id == "super"
+    )
+
+
+def walk_through(code: Code, methods: Iterable[str]) -> Walked:
+    """``methods`` and everything they reach through the service object, all the way down, each
+    body read once per name that stands for a service in it:
+
+    - a method of the object's class or of a service it holds that the body names,
+      ``self.<method>`` and ``self.<attribute>.<method>``, called or only named (a bound method
+      passed on as a value is run by whoever takes it), inherited methods included;
+    - a function or method the body hands the object, or a service it holds, to (``handed_to``),
+      which reaches the same way through the parameter that received it and may hand it on.
+
+    A call that is handed the service object itself and that the guard cannot read (a callee
+    it has no source of, an unpacked argument) and a call to a replaced base method
+    (``super().<method>``) end the walk there and are named in ``unread``, so the guard never
+    passes in silence on them."""
+    pending = [_method_body(code, key) for key in methods]
+    seen: set[Body] = set()
+    unread: set[str] = set()
     while pending:
-        key = pending.pop()
-        function = code.methods.get(key)
-        if key in seen or function is None:
+        body = pending.pop()
+        function = _function_of(code, body)
+        if body in seen or function is None:
             continue
-        seen.add(key)
-        owner = key.split(".", 1)[0]
-        for call in _calls(function):
-            target = held_call(code, owner, call)
-            if target is not None:
-                pending.append(target)
-    return frozenset(seen)
+        seen.add(body)
+        for node in ast.walk(function):
+            if isinstance(node, ast.Attribute):
+                key = held_method(code, body, node)
+                if key is not None:
+                    pending.append(_method_body(code, key))
+            if not isinstance(node, ast.Call):
+                continue
+            handed = handed_to(code, body, node)
+            pending += [new for _, new in handed]
+            followed = [value for value, _ in handed]
+            if _calls_a_base(node) or any(
+                all(value is not other for other in followed)
+                for value in _hands_its_host(body, node)
+            ):
+                unread.add(f"{body.name}:{node.lineno}")
+    return Walked(
+        frozenset(body.name for body in seen if body.is_method),
+        tuple(sorted({body for body in seen if not body.is_method}, key=_body_order)),
+        tuple(sorted(unread)),
+    )
+
+
+def _body_order(body: Body) -> tuple[str, str, str, str]:
+    return (body.module, body.name, body.owner, body.host)
+
+
+def reached_through(code: Code, methods: Iterable[str]) -> frozenset[str]:
+    """Every service method ``walk_through`` reads from ``methods``."""
+    return walk_through(code, methods).methods
+
+
+def _taken_as_values(
+    code: Code, function: Function, name: str, services: str | None
+) -> list[str]:
+    """A handler or helper reaches a service only by calling a method on it,
+    ``services.<attribute>.<method>(...)``. A service taken any other way (kept under a name,
+    handed to a function, reached into, a method taken without calling it) is a problem: the
+    guard would not see what is called on it."""
+    if services is None:
+        return []
+    called = {
+        id(call.func.value)
+        for call in _calls(function)
+        if isinstance(call.func, ast.Attribute) and _service_call(call, services) is not None
+    }
+    return [
+        f"{name}:{node.lineno} takes services.{node.attr} other than to call a method on it, "
+        "which the guard cannot follow"
+        for node in ast.walk(function)
+        if isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and node.value.id == services
+        and node.attr in code.services
+        and id(node) not in called
+    ]
 
 
 def reach(code: Code, handler: str) -> Reach:
     """Follow the handler into catalogue-module helpers and into the service methods it calls:
     one level for its scopes (rule 3), and all the way down through ``self`` for the methods it
-    reaches (rule 4, ``reached_through``)."""
+    reaches (rule 4, ``walk_through``)."""
     opening: set[str] = set()
     checked: set[str] = set()
     methods: set[str] = set()
@@ -663,6 +996,7 @@ def reach(code: Code, handler: str) -> Reach:
             found, unreadable = _required(function, actor, name)
             checked |= found
             problems += unreadable
+        problems += _taken_as_values(code, function, name, services)
         for call in _calls(function):
             target = _service_call(call, services)
             if target is not None:
@@ -691,8 +1025,14 @@ def reach(code: Code, handler: str) -> Reach:
                         _receiver(call, helper, actor, 0),
                     )
                 )
+    walked = walk_through(code, methods)
     return Reach(
-        frozenset(opening), frozenset(checked), reached_through(code, methods), tuple(problems)
+        frozenset(opening),
+        frozenset(checked),
+        walked.methods,
+        tuple(problems),
+        walked.beside,
+        walked.unread,
     )
 
 
@@ -947,7 +1287,8 @@ def human_problems(
         allowed_editor = editor.get(entry.name, frozenset[str]())
         allowed_fasttrack = fasttrack.get(entry.name, frozenset[str]())
         designed = by_design.get(entry.name, {})
-        for method in sorted(reach(code, entry.handler).methods):
+        found = reach(code, entry.handler)
+        for method in sorted(found.methods):
             if method in allowed_editor:
                 if not _opens_with_editor_check(code.methods[method]):
                     problems.append(
@@ -984,6 +1325,19 @@ def human_problems(
                 )
             elif _opens_with_require_human(code.methods[method]):
                 problems.append(f"{entry.name} reaches {method}, which opens with require_human")
+        beside = dict.fromkeys((body.module, body.name) for body in found.beside)
+        for module, function_name in beside:
+            function = code.library.function(module, function_name)
+            if function is not None and _opens_with_require_human(function[1]):
+                problems.append(
+                    f"{entry.name} reaches {module}.{function_name}, which opens with "
+                    "require_human"
+                )
+        problems += [
+            f"{entry.name} reaches {where}, which hands the service to a call the guard cannot "
+            "read"
+            for where in found.unread
+        ]
     return problems
 
 
@@ -1290,12 +1644,16 @@ EDITOR_REVIEW = FIXTURE_DOCUMENTS.replace(
 )
 
 
-def _fixture_code(documents: str = FIXTURE_DOCUMENTS, qa: str = FIXTURE_QA) -> Code:
+def _fixture_code(
+    documents: str = FIXTURE_DOCUMENTS, qa: str = FIXTURE_QA, **beside: str
+) -> Code:
+    """The fixture services; ``beside`` adds modules of functions next to them, by name."""
     modules = {
         "cards": FIXTURE_CARDS,
         "documents": documents,
         "loops": FIXTURE_LOOPS,
         "qa": qa,
+        **beside,
     }
     return build_code([FIXTURE_HANDLERS], FIXTURE_ROOT, modules.__getitem__)
 
@@ -1718,6 +2076,454 @@ def test_the_guard_reads_the_services_a_class_holds_from_its_init() -> None:
         "LoopArchiveService.purge",
         "LoopHistoryService.finalize",
     }
+
+
+# A service whose methods keep their bodies in functions beside the class: the method hands the
+# function its ``self``, and the function calls the service's own methods and the services it
+# holds through that parameter.
+HANDING_QA = (
+    "from . import closing\n"
+    + DEEP_QA.replace(
+        """    def _close(self, actor, loop_id):
+        self.links.ping(loop_id)
+        self.archive.purge(actor, loop_id)
+        return self.history.finalize(None, loop_id, actor)
+""",
+        """    def _close(self, actor, loop_id):
+        return closing.close(self, actor, loop_id)
+
+    def _finish(self, actor, loop_id):
+        return self.history.finalize(None, loop_id, actor)
+""",
+    )
+)
+FIXTURE_CLOSING = """
+from .steps import purge_all as purge
+
+
+def close(host, actor, loop_id):
+    purge(actor, loop_id, service=host)
+    return host._finish(actor, loop_id)
+"""
+FIXTURE_STEPS = """
+def purge_all(actor, loop_id, *, service):
+    service.archive.purge(actor, loop_id)
+"""
+
+
+def test_the_guard_follows_a_method_into_the_function_it_hands_its_self_to() -> None:
+    """By module attribute and by an imported name under another name, positionally and by
+    keyword, one function handing it on to the next: the parameter stands for ``self``."""
+    code = _fixture_code(qa=HANDING_QA, closing=FIXTURE_CLOSING, steps=FIXTURE_STEPS)
+    assert reached_through(code, ["LoopQaService.accept_implementation"]) == {
+        "LoopQaService.accept_implementation",
+        "LoopQaService._close",
+        "LoopQaService._finish",
+        "LoopArchiveService.purge",
+        "LoopHistoryService.finalize",
+    }
+
+
+def test_a_decision_below_a_function_beside_the_class_is_reported() -> None:
+    code = _fixture_code(
+        documents=EDITOR_REVIEW, qa=HANDING_QA, closing=FIXTURE_CLOSING, steps=FIXTURE_STEPS
+    )
+    assert _human(_entry("ask_person", "_ask_person", "loops:read"), code=code) == [
+        "ask_person reaches LoopArchiveService.purge, which opens with require_human",
+        "ask_person reaches LoopHistoryService.finalize: finalizing a Loop is a person's "
+        "decision (AGENTS.md rule 11a)",
+    ]
+
+
+def test_a_function_that_is_not_handed_the_service_is_not_read_as_it() -> None:
+    """What stands for ``self`` in a function is the parameter the service was passed to, and
+    nothing else: a function called with other things holds no service."""
+    handed, other = "closing.close(self, actor, loop_id)", "closing.close(actor, 0, 0)"
+    without = HANDING_QA.replace(handed, other)
+    assert without != HANDING_QA
+    code = _fixture_code(qa=without, closing=FIXTURE_CLOSING, steps=FIXTURE_STEPS)
+    assert reached_through(code, ["LoopQaService.accept_implementation"]) == {
+        "LoopQaService.accept_implementation",
+        "LoopQaService._close",
+    }
+
+
+def test_a_function_the_guard_cannot_read_ends_the_walk_there_and_is_named() -> None:
+    code = _fixture_code(qa=HANDING_QA, closing=FIXTURE_CLOSING)  # no module `steps`
+    walked = walk_through(code, ["LoopQaService.accept_implementation"])
+    assert walked.methods == {
+        "LoopQaService.accept_implementation",
+        "LoopQaService._close",
+        "LoopQaService._finish",
+        "LoopHistoryService.finalize",
+    }
+    assert walked.unread == ("close:6",)
+
+
+def test_a_service_handed_to_a_call_the_guard_cannot_read_is_a_problem() -> None:
+    code = _fixture_code(documents=EDITOR_REVIEW, qa=HANDING_QA)  # no module `closing`
+    (problem,) = _human(_entry("ask_person", "_ask_person", "loops:read"), code=code)
+    assert problem.startswith("ask_person reaches LoopQaService._close:")
+    assert problem.endswith("which hands the service to a call the guard cannot read")
+
+
+REQUIRING_CLOSING = """
+def close(host, actor, loop_id):
+    actor.require_human("Closing a Loop")
+    return None
+"""
+
+
+def test_a_function_beside_a_class_that_opens_with_require_human_is_reported() -> None:
+    code = _fixture_code(documents=EDITOR_REVIEW, qa=HANDING_QA, closing=REQUIRING_CLOSING)
+    assert _human(_entry("ask_person", "_ask_person", "loops:read"), code=code) == [
+        "ask_person reaches closing.close, which opens with require_human"
+    ]
+
+
+# A service that inherits its `__init__` and its closing from a class in another module, and
+# replaces one of the inherited methods.
+INHERITING_QA = """
+from .parts import ClosingParts
+
+
+class LoopQaService(ClosingParts):
+    def accept_implementation(self, actor, board_id, loop_id):
+        actor.require_person_or_editor_decision("Accepting implementation as complete")
+        return self._close(actor, loop_id)
+
+    def _sweep(self, actor, loop_id):
+        return None
+
+
+class LoopArchiveService:
+    def purge(self, actor, loop_id):
+        actor.require_human("Purging a Loop")
+
+
+class LoopHistoryService:
+    def finalize(self, repos, loop_id, actor):
+        actor.require_human("Finalizing a Loop")
+"""
+FIXTURE_PARTS = """
+from . import closing
+from .qa import LoopArchiveService, LoopHistoryService
+
+
+class ClosingParts:
+    def __init__(self, history: LoopHistoryService, archive: LoopArchiveService):
+        self.history = history
+        self.archive = archive
+
+    def _close(self, actor, loop_id):
+        self._sweep(actor, loop_id)
+        return closing.close(self, actor, loop_id)
+
+    def _sweep(self, actor, loop_id):
+        self.archive.purge(actor, loop_id)
+
+    def _finish(self, actor, loop_id):
+        return self.history.finalize(None, loop_id, actor)
+"""
+FIXTURE_FINISHING = """
+def close(host, actor, loop_id):
+    return host._finish(actor, loop_id)
+"""
+
+
+def test_a_class_has_the_methods_and_the_services_it_inherits() -> None:
+    """The inherited ``__init__`` says what the class holds, an inherited method is read in the
+    module that defines it (only ``parts`` imports ``closing``), and the nearest definition of a
+    method is the one that runs: the base's ``_sweep``, which purges, is replaced."""
+    code = _fixture_code(qa=INHERITING_QA, parts=FIXTURE_PARTS, closing=FIXTURE_FINISHING)
+    assert dict(code.members["LoopQaService"]) == {
+        "history": "LoopHistoryService",
+        "archive": "LoopArchiveService",
+    }
+    assert (code.homes["LoopQaService._close"], code.homes["LoopQaService._sweep"]) == (
+        "parts",
+        "qa",
+    )
+    assert reached_through(code, ["LoopQaService.accept_implementation"]) == {
+        "LoopQaService.accept_implementation",
+        "LoopQaService._close",
+        "LoopQaService._sweep",
+        "LoopQaService._finish",
+        "LoopHistoryService.finalize",
+    }
+
+
+def _closing_with(close: str) -> str:
+    """``DEEP_QA`` with another body of ``_close``."""
+    before = """    def _close(self, actor, loop_id):
+        self.links.ping(loop_id)
+        self.archive.purge(actor, loop_id)
+        return self.history.finalize(None, loop_id, actor)
+"""
+    assert before in DEEP_QA
+    return DEEP_QA.replace(before, textwrap.indent(textwrap.dedent(close), "    "))
+
+
+def test_a_bound_method_passed_on_as_a_value_is_reached() -> None:
+    """Whoever takes ``self._finish`` or ``self.archive.purge`` as a value runs it."""
+    qa = _closing_with(
+        """
+        def _close(self, actor, loop_id):
+            later(self.archive.purge)
+            return carry(target=self._finish)
+
+        def _finish(self, actor, loop_id):
+            return self.history.finalize(None, loop_id, actor)
+        """
+    )
+    walked = walk_through(_fixture_code(qa=qa), ["LoopQaService.accept_implementation"])
+    assert walked.methods == {
+        "LoopQaService.accept_implementation",
+        "LoopQaService._close",
+        "LoopQaService._finish",
+        "LoopArchiveService.purge",
+        "LoopHistoryService.finalize",
+    }
+    assert walked.unread == ()
+
+
+FIXTURE_SWEEPING = """
+def sweep(actor, loop_id, *, archive, history):
+    archive.purge(actor, loop_id)
+    return _end(history, loop_id, actor)
+
+
+def _end(history, loop_id, actor):
+    return history.finalize(None, loop_id, actor)
+"""
+
+
+def test_a_held_service_handed_to_a_function_is_followed_there() -> None:
+    """The parameter that received ``self.archive`` stands for the archive service, and the
+    function hands the history service on to the next one."""
+    qa = "from . import closing\n" + _closing_with(
+        """
+        def _close(self, actor, loop_id):
+            return closing.sweep(actor, loop_id, archive=self.archive, history=self.history)
+        """
+    )
+    walked = walk_through(
+        _fixture_code(qa=qa, closing=FIXTURE_SWEEPING), ["LoopQaService.accept_implementation"]
+    )
+    assert walked.methods == {
+        "LoopQaService.accept_implementation",
+        "LoopQaService._close",
+        "LoopArchiveService.purge",
+        "LoopHistoryService.finalize",
+    }
+    assert [(body.name, body.owner, body.host) for body in walked.beside] == [
+        ("_end", "LoopHistoryService", "history"),
+        ("sweep", "LoopArchiveService", "archive"),
+        ("sweep", "LoopHistoryService", "history"),
+    ]
+
+
+def test_a_held_service_handed_to_a_method_is_followed_there() -> None:
+    qa = _closing_with(
+        """
+        def _close(self, actor, loop_id):
+            return self._end(loop_id, actor, self.history)
+
+        def _end(self, loop_id, actor, kept):
+            return kept.finalize(None, loop_id, actor)
+        """
+    )
+    assert reached_through(_fixture_code(qa=qa), ["LoopQaService.accept_implementation"]) == {
+        "LoopQaService.accept_implementation",
+        "LoopQaService._close",
+        "LoopQaService._end",
+        "LoopHistoryService.finalize",
+    }
+
+
+FIXTURE_ARCHIVING = """
+def close(host, actor, loop_id):
+    host.archive.purge(actor, loop_id)
+"""
+FIXTURE_GATE = "from .door import close\n"
+FIXTURE_DOOR = "from .hall import finish as close\n"
+FIXTURE_HALL = """
+def finish(host, actor, loop_id):
+    return host.history.finalize(None, loop_id, actor)
+"""
+
+
+def test_a_function_is_found_however_it_was_imported() -> None:
+    """A module imported under another name inside the method, and a function that reaches the
+    method's module through two modules that only pass it on, the last under another name."""
+    qa = _closing_with(
+        """
+        def _close(self, actor, loop_id):
+            from . import closing as shut
+            from .gate import close as end
+
+            shut.close(self, actor, loop_id)
+            return end(self, actor, loop_id)
+        """
+    )
+    code = _fixture_code(
+        qa=qa, closing=FIXTURE_ARCHIVING, gate=FIXTURE_GATE, door=FIXTURE_DOOR, hall=FIXTURE_HALL
+    )
+    walked = walk_through(code, ["LoopQaService.accept_implementation"])
+    assert walked.methods == {
+        "LoopQaService.accept_implementation",
+        "LoopQaService._close",
+        "LoopArchiveService.purge",
+        "LoopHistoryService.finalize",
+    }
+    assert [(body.module, body.name) for body in walked.beside] == [
+        ("closing", "close"),
+        ("hall", "finish"),
+    ]
+    assert walked.unread == ()
+
+
+def test_a_class_holds_what_every_init_up_its_line_stores() -> None:
+    """The class has an ``__init__`` of its own that stores one service and leaves the other to
+    the base's: both are held, so the close the base stores the history service for is found."""
+    qa = INHERITING_QA.replace(
+        "    def _sweep(self, actor, loop_id):\n        return None\n",
+        "    def __init__(self, history, archive: LoopArchiveService):\n"
+        "        super().__init__(history)\n"
+        "        self.archive = archive\n",
+    )
+    parts = FIXTURE_PARTS.replace(
+        "    def __init__(self, history: LoopHistoryService, archive: LoopArchiveService):\n"
+        "        self.history = history\n"
+        "        self.archive = archive\n",
+        "    def __init__(self, history: LoopHistoryService):\n        self.history = history\n",
+    )
+    assert qa != INHERITING_QA
+    assert parts != FIXTURE_PARTS
+    code = _fixture_code(qa=qa, parts=parts, closing=FIXTURE_FINISHING)
+    assert dict(code.members["LoopQaService"]) == {
+        "archive": "LoopArchiveService",
+        "history": "LoopHistoryService",
+    }
+    walked = walk_through(code, ["LoopQaService.accept_implementation"])
+    assert {"LoopArchiveService.purge", "LoopHistoryService.finalize"} <= walked.methods
+    assert walked.unread == ()
+
+
+def test_a_call_to_a_replaced_base_method_is_named_as_unread() -> None:
+    """``super()._sweep(...)`` runs the base's body, which purges; the guard holds that body
+    under no name, so it says where the walk ended."""
+    qa = INHERITING_QA.replace(
+        "    def _sweep(self, actor, loop_id):\n        return None\n",
+        "    def _sweep(self, actor, loop_id):\n        return super()._sweep(actor, loop_id)\n",
+    )
+    assert qa != INHERITING_QA
+    code = _fixture_code(qa=qa, parts=FIXTURE_PARTS, closing=FIXTURE_FINISHING)
+    walked = walk_through(code, ["LoopQaService.accept_implementation"])
+    assert "LoopArchiveService.purge" not in walked.methods
+    assert [where.split(":")[0] for where in walked.unread] == ["LoopQaService._sweep"]
+
+
+def test_a_static_method_is_bound_from_its_first_parameter() -> None:
+    qa = _closing_with(
+        """
+        def _close(self, actor, loop_id):
+            return self._end(self.history, loop_id, actor)
+
+        @staticmethod
+        def _end(kept, loop_id, actor):
+            return kept.finalize(None, loop_id, actor)
+        """
+    )
+    walked = walk_through(_fixture_code(qa=qa), ["LoopQaService.accept_implementation"])
+    assert "LoopHistoryService.finalize" in walked.methods
+    assert walked.unread == ()
+
+
+@pytest.mark.parametrize(
+    ("call", "unread"),
+    [
+        ("closing.close(*[self, actor, loop_id])", True),
+        ("closing.close(**{'host': self})", True),
+        ("isinstance(self, object)", False),
+        ("print(actor, self.links)", False),
+    ],
+)
+def test_an_unpacked_hand_over_is_named_and_a_look_at_the_object_is_not(
+    call: str, unread: bool
+) -> None:
+    qa = "from . import closing\n" + _closing_with(
+        f"""
+        def _close(self, actor, loop_id):
+            return {call}
+        """
+    )
+    walked = walk_through(
+        _fixture_code(qa=qa, closing=FIXTURE_ARCHIVING), ["LoopQaService.accept_implementation"]
+    )
+    assert bool(walked.unread) is unread
+    assert "LoopArchiveService.purge" not in walked.methods
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "return services.loop_qa.history.finalize(None, args, actor)",
+        "accept = services.loop_qa.accept_implementation\n    return accept(actor, 1, 2)",
+        "return _run(services.loop_qa, actor, args)",
+        "qa = services.loop_qa\n    return qa.decide(actor, 1, 2)",
+    ],
+    ids=["reached-into", "method-as-a-value", "handed-to-a-helper", "kept-under-a-name"],
+)
+def test_a_handler_that_takes_a_service_other_than_to_call_it_is_a_problem(body: str) -> None:
+    """Each of these reaches a decision the guard would not see: it says so."""
+    handlers = (
+        FIXTURE_HANDLERS
+        + f"\n\ndef _sly(services, actor, args):\n    {body}\n"
+        + "\n\ndef _run(qa, actor, args):\n    return qa.decide(actor, 1, 2)\n"
+    )
+    modules = {
+        "cards": FIXTURE_CARDS,
+        "documents": FIXTURE_DOCUMENTS,
+        "loops": FIXTURE_LOOPS,
+        "qa": DEEP_QA,
+    }
+    code = build_code([handlers], FIXTURE_ROOT, modules.__getitem__)
+    (problem,) = reach(code, "_sly").problems
+    assert problem.startswith("_sly:")
+    assert problem.endswith(
+        "takes services.loop_qa other than to call a method on it, which the guard cannot follow"
+    )
+    assert scope_problems([_entry("sly", "_sly")], code) == [f"sly: {problem}"]
+
+
+def test_no_real_handler_takes_a_service_other_than_to_call_it(code: Code) -> None:
+    for entry in CATALOGUE:
+        problems = reach(code, entry.handler).problems
+        assert [problem for problem in problems if "takes services." in problem] == []
+
+
+def test_the_real_services_are_read_through_what_they_inherit_and_hand_on(code: Code) -> None:
+    """The comment service inherits its activity entry, the run service passes its worker on as
+    a value, and the document service hands the plan service to the functions that publish."""
+    assert "boards" in code.members["LabelService"]
+    assert {"boards", "mentions"} <= set(code.members["CommentService"])
+    assert "CommentService._log" in reached_through(code, ["CommentService.create"])
+    assert "RunService._worker" in reached_through(code, ["RunService.start"])
+    assert "LoopPlanService.publish" in reached_through(code, ["LoopDocumentService.review"])
+
+
+def test_no_real_service_is_handed_to_a_call_the_guard_cannot_read(code: Code) -> None:
+    assert walk_through(code, code.methods).unread == ()
+
+
+def test_the_discussion_service_is_followed_into_the_modules_that_hold_its_bodies(
+    code: Code,
+) -> None:
+    """The discussion service keeps its bodies in functions beside it and starts runs from
+    there; the walk has to arrive at the run service through them."""
+    reached = reached_through(code, ["DiscussionService.add_message", "DiscussionService.create"])
+    assert {"RunService.start", "DiscussionService.get"} <= reached
 
 
 def test_a_decision_two_levels_below_an_exception_is_reported() -> None:
