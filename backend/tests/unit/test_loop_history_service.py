@@ -15,6 +15,7 @@ import pytest
 from pydantic import TypeAdapter
 
 from app.core.context import ActorContext
+from app.core.dates import Clock
 from app.core.errors import Conflict, Forbidden, NotFound
 from app.db.generated.board import AttachmentsRow, CommentsRow, LoopNotesRow, LoopQaResultsRow
 from app.schemas.loop_history import HistorySummary, LegacyImportRequest
@@ -28,7 +29,7 @@ from app.services.loop_history import (
     record_entry,
     summary_entry,
 )
-from tests.unit.clocks import clock_at
+from tests.unit.clocks import clock_at, moment
 from tests.unit.fakes.board import (
     BOARD_ID,
     BoardState,
@@ -80,7 +81,7 @@ class Ids:
 
 
 def make(
-    tmp_path: Path, *, fts: bool = False
+    tmp_path: Path, *, fts: bool = False, clock: Clock | None = None, ids: Ids | None = None
 ) -> tuple[LoopHistoryService, BoardState, FakeBoardUnitOfWork]:
     state = BoardState()
     state.loops[LOOP] = loop_row(LOOP, stage="qa")
@@ -88,9 +89,20 @@ def make(
     state.cards["card-1"] = card_row("card-1", "list-a", LOOP)
     store = FakeBoardUnitOfWork(state)
     service = LoopHistoryService(
-        FakeBoardChecks(), store, Files(tmp_path), Index(fts), clock=clock_at(NOW), new_id=Ids()
+        FakeBoardChecks(),
+        store,
+        Files(tmp_path),
+        Index(fts),
+        clock=clock or clock_at(NOW),
+        new_id=ids or Ids(),
     )
     return service, state, store
+
+
+def ticking(*texts: str) -> Clock:
+    """A clock that gives the moments ``texts`` name, one a call, then stays at the last."""
+    moments = [moment(text) for text in texts]
+    return lambda: moments.pop(0) if len(moments) > 1 else moments[0]
 
 
 def finalize(
@@ -308,6 +320,55 @@ def test_a_legacy_import_is_a_human_labelled_reference_and_replays_its_key(
     assert (again["id"], replayed) == (record["id"], True)
     assert len(state.history) == 1
     assert state.loops[LOOP].stage == "qa"
+
+
+def test_the_same_import_sent_again_later_is_answered_with_the_first_record(
+    tmp_path: Path,
+) -> None:
+    clock = ticking(NOW, "2026-11-04T08:30:00Z")
+    service, state, _ = make(tmp_path, clock=clock)
+    request = LegacyImportRequest(loop_name="Old", raw_text="notes", idempotency_key="k-1")
+    record, _ = service.import_legacy(ADA, BOARD_ID, request)
+    again, replayed = service.import_legacy(ADA, BOARD_ID, request.model_copy())
+    assert (again["id"], replayed) == (record["id"], True)
+    assert (len(state.history), len(state.activity)) == (1, 1)
+
+
+def test_another_import_under_a_used_key_is_refused_before_anything_is_written(
+    tmp_path: Path,
+) -> None:
+    ids = Ids()
+    service, state, _ = make(tmp_path, clock=ticking(NOW, "2026-11-04T08:30:00Z"), ids=ids)
+    first = LegacyImportRequest(loop_name="Old", raw_text="notes", idempotency_key="k-1")
+    service.import_legacy(ADA, BOARD_ID, first)
+    kept = (dict(state.history), list(state.activity), dict(state.idempotency), ids.issued)
+    other = first.model_copy(update={"loop_name": "Another project"})
+    with pytest.raises(Conflict) as reused:
+        service.import_legacy(ADA, BOARD_ID, other)
+    assert reused.value.code == "idempotency_key_reused"
+    assert reused.value.message == "Idempotency key was already used with a different payload"
+    assert (dict(state.history), list(state.activity), dict(state.idempotency)) == kept[:3]
+    assert ids.issued == kept[3]
+
+
+def test_a_key_stored_before_imports_were_compared_still_answers_its_record(
+    tmp_path: Path,
+) -> None:
+    service, state, _ = make(tmp_path, clock=ticking(NOW, "2026-11-04T08:30:00Z"))
+    request = LegacyImportRequest(loop_name="Old", raw_text="notes", idempotency_key="k-1")
+    record, _ = service.import_legacy(ADA, BOARD_ID, request)
+    # Until imports were compared, the record held the hash of the stored envelope, which names
+    # the moment of the import, so a later request is not compared with it.
+    key = (ADA.actor_id, "k-1")
+    stored = state.history[str(record["id"])]
+    state.idempotency[key] = state.idempotency[key].__replace__(
+        request_hash=stored.content_hash, expires_at=stored.created_at
+    )
+    other = request.model_copy(update={"loop_name": "Another project"})
+    for sent in (request, other):
+        again, replayed = service.import_legacy(ADA, BOARD_ID, sent)
+        assert (again["id"], replayed) == (record["id"], True)
+    assert len(state.history) == 1
 
 
 def test_canonical_json_is_stable() -> None:

@@ -34,6 +34,15 @@ def request_fingerprint(payload: object) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def require_same_request(stored_fingerprint: str, fingerprint: str) -> None:
+    """Refuse a key already used with another request (``409 idempotency_key_reused``)."""
+    if stored_fingerprint != fingerprint:
+        raise Conflict(
+            "Idempotency key was already used with a different payload",
+            code="idempotency_key_reused",
+        )
+
+
 def stored_answer(
     records: BoardIdempotencyRepository,
     *,
@@ -51,11 +60,7 @@ def stored_answer(
     existing = records.get(actor_id, key)
     if existing is None:
         return None
-    if existing.request_hash != fingerprint:
-        raise Conflict(
-            "Idempotency key was already used with a different payload",
-            code="idempotency_key_reused",
-        )
+    require_same_request(existing.request_hash, fingerprint)
     if existing.expires_at >= iso_utc(now):
         answer: JsonValue = json.loads(existing.response_json)
         return answer if _is_object(answer) else None

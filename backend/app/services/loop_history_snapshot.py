@@ -82,6 +82,10 @@ def canonical(payload: object) -> str:
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
 
 
+def digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 @dataclass(frozen=True, slots=True)
 class _Archived:
     """What the Loop held when it was completed, as the archive repositories read it."""
