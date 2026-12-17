@@ -22,7 +22,7 @@ from app.services.repo_mirror import MirrorService
 from app.services.repo_mirror_git import authorization_header
 from app.services.repo_snapshot import RepositorySnapshotService
 from app.services.repo_snapshot_archive import read_snapshot
-from app.services.repositories import RepositoryEntry
+from app.services.repositories_entries import RepositoryEntry
 from app.services.repository_problems import problem_text
 from tests.unit.clocks import moment
 from tests.unit.fakes.mirror import FakeGit, FakeMirrorFiles, FakeRemote

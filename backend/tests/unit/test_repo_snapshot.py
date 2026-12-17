@@ -35,7 +35,7 @@ from app.services.repo_snapshot_archive import (
     file_chars,
     read_snapshot,
 )
-from app.services.repositories import RepositoryEntry
+from app.services.repositories_entries import RepositoryEntry
 from app.services.repository_problems import problem_text
 from tests.unit.fakes.archives import FakeArchiveFiles
 

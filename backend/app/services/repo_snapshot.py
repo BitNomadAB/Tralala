@@ -55,7 +55,8 @@ from .repo_snapshot_select import (
     path_selected,
     select_members,
 )
-from .repositories import API_BASE, RepositoryEntry, RepositoryService
+from .repositories import API_BASE, RepositoryService
+from .repositories_entries import RepositoryEntry
 from .repository_problems import status_problem, unread
 
 if TYPE_CHECKING:  # httpx is imported where a client is built

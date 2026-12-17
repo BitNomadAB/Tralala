@@ -21,7 +21,7 @@ from ..core.errors import Conflict, ValidationFailure
 
 if TYPE_CHECKING:  # annotations only: these services import far more than this needs
     from .board_reference import PromptMaterial
-    from .repositories import RepositoryEntry
+    from .repositories_entries import RepositoryEntry
 
 # The purposes a worker may write itself, and so read the instructions of.
 INSTRUCTION_PURPOSES = ("analysis", "analysis_human", "roadmap", "roadmap_human")
