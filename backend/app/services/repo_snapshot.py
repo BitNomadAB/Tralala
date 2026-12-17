@@ -8,9 +8,10 @@ A repository comes as a tarball of one commit, from one of two providers: ``gith
 through the GitHub API, ``git_https`` fetches the latest main branch into the Tralala-managed
 mirror and archives it there (``repo_mirror.py``). Everything after the tarball is shared, so
 filters, the board link's focus and exclude globs, caps, order and budget are the same for both
-(``repo_snapshot_select.py`` decides which files are considered and in which order).
+(``repo_snapshot_select.py`` decides which files are considered and in which order, and
+``repo_snapshot_archive.py`` reads them).
 
-Three rules shape the code below.
+Three rules shape the snapshot.
 
 - **The archive is untrusted.** A tarball can expand to gigabytes, carry path traversal, or hide
   instructions addressed at the model. It is read into memory with a byte cap while streaming, the
@@ -25,14 +26,11 @@ Three rules shape the code below.
 
 from __future__ import annotations
 
-import io
-import json
 import logging
-import tarfile
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol, TypedDict
+from typing import TYPE_CHECKING, Protocol
 from urllib.parse import urlsplit
 
 from pydantic import JsonValue
@@ -42,13 +40,18 @@ from ..repositories.code_repositories import MirrorRecord
 from .repo_archive_cache import ArchiveCache
 from .repo_mirror import MirrorRequest, MirrorSnapshot
 from .repo_mirror_git import MirrorError
+from .repo_snapshot_archive import (
+    MAX_FILES,
+    MAX_TEXT_BYTES,
+    Snapshot,
+    SnapshotError,
+    read_snapshot,
+)
 from .repo_snapshot_select import (
     MAX_MANIFEST_ENTRIES,
     ManifestEntry,
     empty_reason,
     manifest_entry_chars,
-    manifest_of,
-    manifest_room,
     path_selected,
     select_members,
 )
@@ -60,21 +63,14 @@ if TYPE_CHECKING:  # httpx is imported where a client is built
 
 __all__ = [
     "ARCHIVE_MAX_BYTES",
-    "MAX_FILES",
     "MAX_MANIFEST_ENTRIES",
-    "MAX_TEXT_BYTES",
     "FetchedRepository",
     "ManifestEntry",
     "RepositorySnapshotService",
-    "Snapshot",
-    "SnapshotError",
-    "SnapshotFile",
     "fetch_archive",
-    "file_chars",
     "log_empty",
     "manifest_entry_chars",
     "path_selected",
-    "read_snapshot",
     "resolve_commit",
     "select_members",
 ]
@@ -85,8 +81,6 @@ logger = logging.getLogger("tralala.repo_snapshot")
 # the same bound as a mirror's archive: what a run reads is the model's choice, this only keeps one
 # download from filling the server's memory.
 ARCHIVE_MAX_BYTES = 128 * 1024 * 1024
-MAX_FILES = 200
-MAX_TEXT_BYTES = 200 * 1024
 TIMEOUT_SECONDS = 15.0
 CODELOAD_HOSTS = frozenset({"codeload.github.com"})
 
@@ -95,31 +89,6 @@ type JsonObject = dict[str, JsonValue]
 
 # Set by tests to run the whole path against httpx.MockTransport instead of the network.
 TRANSPORT: httpx.BaseTransport | None = None
-
-
-class SnapshotFile(TypedDict):
-    """One file of the snapshot: its path below the repository root, its size and its text."""
-
-    path: str
-    bytes: int
-    content: str
-
-
-class Snapshot(TypedDict):
-    """The bounded file set read from one archive and the manifest of every file considered;
-    ``chars`` is what its files and its manifest take in a run's context JSON."""
-
-    files: list[SnapshotFile]
-    truncated: bool
-    text_bytes: int
-    chars: int
-    manifest: list[ManifestEntry]
-    manifest_omitted: int
-
-
-def file_chars(file: SnapshotFile) -> int:
-    """What one file takes in the context JSON, with the separator before it."""
-    return len(json.dumps(file, ensure_ascii=False)) + 2
 
 
 def _client() -> httpx.Client:
@@ -178,14 +147,6 @@ def resolve_commit(owner: str, name: str, branch: str | None, token: str | None)
     return sha
 
 
-class SnapshotError(Exception):
-    """A repository that cannot be read. The code is what reaches the prompt and the log."""
-
-    def __init__(self, code: str) -> None:
-        super().__init__(code)
-        self.code = code
-
-
 def fetch_archive(
     owner: str, name: str, sha: str, token: str | None, *, max_bytes: int = ARCHIVE_MAX_BYTES
 ) -> bytes:
@@ -229,95 +190,6 @@ def _download(client: httpx.Client, url: str, token: str | None, max_bytes: int)
     if len(response.content) > max_bytes:
         raise SnapshotError("too_large")
     return response.content
-
-
-def _is_text(payload: bytes) -> bool:
-    return b"\x00" not in payload
-
-
-def _least_chars(relative: str, size: int) -> int:
-    """The fewest characters a file of ``size`` bytes can take in the context JSON: UTF-8 spends at
-    most four bytes on a character and JSON never shortens one, so a file whose least does not fit
-    is skipped without being extracted."""
-    return file_chars({"path": relative, "bytes": size, "content": ""}) + -(-size // 4)
-
-
-def _text(archive: tarfile.TarFile, member: tarfile.TarInfo) -> tuple[str, int] | None:
-    """A member's text and its size in bytes; ``None`` for one that cannot be read or is binary."""
-    handle = archive.extractfile(member)
-    if handle is None:
-        return None
-    payload = handle.read()
-    if not _is_text(payload):
-        return None
-    try:
-        return payload.decode("utf-8"), len(payload)
-    except UnicodeDecodeError:
-        return payload.decode("utf-8", errors="replace"), len(payload)
-
-
-def read_snapshot(
-    archive_bytes: bytes,
-    *,
-    budget_chars: int | None = None,
-    focus: Sequence[str] = (),
-    exclude: Sequence[str] = (),
-) -> Snapshot:
-    """Extract the bounded, ordered file set from one tarball, with the manifest of every file
-    considered. ``focus`` and ``exclude`` are the board link's globs (``select_members``).
-
-    The manifest takes its room of ``budget_chars`` first (``manifest_room``), and the files share
-    what it leaves. A file that would take the text past ``MAX_TEXT_BYTES`` or the files past that
-    room is skipped and reading goes on with the next, so one large file no longer hides every
-    file after it; only ``MAX_FILES`` ends the reading. ``truncated`` says that a file was left
-    out either way.
-    """
-    try:
-        # Opened apart from the `with` below, so only a failed open is malformed_archive.
-        archive = tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:gz")  # noqa: SIM115 - see above
-    except (tarfile.TarError, OSError) as exc:
-        raise SnapshotError("malformed_archive") from exc
-    files: list[SnapshotFile] = []
-    sent: set[int] = set()
-    used_bytes = 0
-    used_chars = 0
-    truncated = False
-    with archive:
-        selected = select_members(archive, focus=focus, exclude=exclude)
-        listed, manifest_chars = manifest_room(selected, budget_chars)
-        room = None if budget_chars is None else budget_chars - manifest_chars
-        for index, (_key, member, relative) in enumerate(selected):
-            if len(files) >= MAX_FILES:
-                truncated = True
-                break
-            least = _least_chars(relative, member.size)
-            if used_bytes + member.size > MAX_TEXT_BYTES or (
-                room is not None and used_chars + least > room
-            ):
-                truncated = True
-                continue
-            text = _text(archive, member)
-            if text is None:
-                continue
-            content, size = text
-            file: SnapshotFile = {"path": relative, "bytes": size, "content": content}
-            cost = file_chars(file)
-            if room is not None and used_chars + cost > room:
-                truncated = True
-                continue
-            files.append(file)
-            sent.add(index)
-            used_bytes += size
-            used_chars += cost
-    manifest = manifest_of(selected, listed, sent)
-    return {
-        "files": files,
-        "truncated": truncated,
-        "text_bytes": used_bytes,
-        "chars": used_chars + sum(manifest_entry_chars(entry) for entry in manifest),
-        "manifest": manifest,
-        "manifest_omitted": len(selected) - listed,
-    }
 
 
 def log_empty(entry: JsonObject, code: str, started: float) -> None:

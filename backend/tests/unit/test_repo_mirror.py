@@ -46,7 +46,7 @@ from app.services.repo_mirror_git import (
     parse_ls_remote,
     valid_branch,
 )
-from app.services.repo_snapshot import read_snapshot
+from app.services.repo_snapshot_archive import read_snapshot
 from tests.unit.clocks import moment
 from tests.unit.fakes.mirror import ROOT, FakeGit, FakeMirrorFiles, FakeRemote
 from tests.unit.log_lines import lines

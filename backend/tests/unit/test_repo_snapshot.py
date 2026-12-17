@@ -21,15 +21,19 @@ from app.services.repo_snapshot import (
     MAX_MANIFEST_ENTRIES,
     ManifestEntry,
     RepositorySnapshotService,
-    Snapshot,
-    SnapshotError,
     fetch_archive,
-    file_chars,
     manifest_entry_chars,
     path_selected,
-    read_snapshot,
     resolve_commit,
     select_members,
+)
+from app.services.repo_snapshot_archive import (
+    MAX_FILES,
+    MAX_TEXT_BYTES,
+    Snapshot,
+    SnapshotError,
+    file_chars,
+    read_snapshot,
 )
 from app.services.repositories import RepositoryEntry
 from app.services.repository_problems import problem_text
@@ -106,10 +110,10 @@ def test_too_many_files_stop_at_the_cap_and_the_manifest_still_lists_them_all() 
     snapshot = read_snapshot(
         _tarball({f"src/file_{index:03d}.py": b"x = 1\n" for index in range(250)})
     )
-    assert len(snapshot["files"]) == repo_snapshot.MAX_FILES
+    assert len(snapshot["files"]) == MAX_FILES
     assert snapshot["truncated"] is True
     assert _sent(snapshot) == [
-        (f"src/file_{index:03d}.py", index < repo_snapshot.MAX_FILES) for index in range(250)
+        (f"src/file_{index:03d}.py", index < MAX_FILES) for index in range(250)
     ]
     assert snapshot["manifest_omitted"] == 0
 
@@ -118,13 +122,13 @@ def test_too_much_text_stops_at_the_cap() -> None:
     chunk = b"x" * 100_000
     snapshot = read_snapshot(_tarball({f"src/big_{index}.py": chunk for index in range(4)}))
     assert snapshot["truncated"] is True
-    assert snapshot["text_bytes"] <= repo_snapshot.MAX_TEXT_BYTES
+    assert snapshot["text_bytes"] <= MAX_TEXT_BYTES
 
 
 def test_a_file_over_the_text_cap_is_skipped_and_the_smaller_files_after_it_still_come() -> None:
     # The fixed snapshot used to end at the first file that did not fit, so every file after it
     # was never sent, and an analysis reported them as missing.
-    huge = b"x" * (repo_snapshot.MAX_TEXT_BYTES + 1)
+    huge = b"x" * (MAX_TEXT_BYTES + 1)
     snapshot = read_snapshot(
         _tarball(
             {
@@ -286,9 +290,9 @@ def test_with_focus_globs_the_cap_falls_on_the_files_they_keep() -> None:
     files.update({"README.md": b"# App\n", "src/app.py": b"x = 1\n"})
     snapshot = read_snapshot(_tarball(files), focus=("docs/**",))
     paths = [file["path"] for file in snapshot["files"]]
-    assert len(paths) == repo_snapshot.MAX_FILES
+    assert len(paths) == MAX_FILES
     assert snapshot["truncated"] is True
-    assert paths == [f"docs/page_{index:03d}.md" for index in range(repo_snapshot.MAX_FILES)]
+    assert paths == [f"docs/page_{index:03d}.md" for index in range(MAX_FILES)]
 
 
 def test_select_members_applies_the_globs_before_the_order() -> None:
@@ -565,7 +569,7 @@ def _files(entry: dict[str, JsonValue]) -> list[dict[str, JsonValue]]:
 
 
 def test_a_github_entry_carries_the_manifest_of_every_file_sent_or_not(github: GitHub) -> None:
-    huge = b"x" * (repo_snapshot.MAX_TEXT_BYTES + 1)
+    huge = b"x" * (MAX_TEXT_BYTES + 1)
     archive = _tarball({"README.md": b"# App\n", "docs/a_huge.md": huge, "src/app.py": b"x = 1\n"})
     github(_github_serving({"app": archive}))
     (entry,) = RepositorySnapshotService(Repositories("app")).for_board("board-1")
