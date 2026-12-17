@@ -372,7 +372,7 @@ class BoardService:
 
     def update(self, actor: ActorContext, board_id: str, payload: BoardUpdate) -> BoardEntry:
         actor.require("boards:write")
-        row = self.require_row(board_id)
+        board_id = (row := self.require_row(board_id)).id
         if payload.name is not None and payload.name != row.name:
             refuse_global(row, "rename")
         if payload.workflow_mode is not None or payload.default_execution_policy is not None:
@@ -398,7 +398,7 @@ class BoardService:
 
     def archive(self, actor: ActorContext, board_id: str) -> BoardEntry:
         actor.require("boards:write")
-        row = self.require_project_board(board_id, "archive")
+        board_id = (row := self.require_project_board(board_id, "archive")).id
         if row.status == "archived":
             return self.serialize(row)
         self._update_row(board_id, {"status": "archived", "archived_at": self._now()})
@@ -418,7 +418,7 @@ class BoardService:
 
     def restore(self, actor: ActorContext, board_id: str) -> BoardEntry:
         actor.require("boards:write")
-        row = self.require_row(board_id)
+        board_id = (row := self.require_row(board_id)).id
         if row.status != "archived":
             raise Conflict("Only archived boards can be restored")
         if not self.boards.exists(board_id):
@@ -430,7 +430,7 @@ class BoardService:
 
     def duplicate(self, actor: ActorContext, board_id: str, name: str | None = None) -> BoardEntry:
         actor.require("boards:write")
-        source = self.require_project_board(board_id, "duplicate")
+        board_id = (source := self.require_project_board(board_id, "duplicate")).id
         if not self.boards.exists(board_id):
             raise NotFound("Board database not found")
         new_id = self._new_id()
@@ -459,7 +459,7 @@ class BoardService:
 
     def delete(self, actor: ActorContext, board_id: str, confirm_name: str) -> None:
         actor.require("boards:admin")
-        row = self.require_project_board(board_id, "delete")
+        board_id = (row := self.require_project_board(board_id, "delete")).id
         check_deletable(row, confirm_name)
         # Order matters: everything on disk goes first, so an interrupted delete leaves a row that
         # can be deleted again rather than a row pointing at files that no longer exist.
@@ -472,7 +472,7 @@ class BoardService:
 
     def export_archive(self, actor: ActorContext, board_id: str) -> bytes:
         actor.require("boards:write")
-        row = self.require_project_board(board_id, "export")
+        board_id = (row := self.require_project_board(board_id, "export")).id
         if not self.boards.exists(board_id):
             raise NotFound("Board database not found")
         return boards_archive.export_archive(
@@ -511,7 +511,7 @@ class BoardService:
         return recovered
 
     def ensure_active(self, board_id: str) -> BoardsRow:
-        row = self.require_row(board_id)
+        board_id = (row := self.require_row(board_id)).id
         require_takes_writes(row)
         if not self.boards.exists(board_id):
             raise NotFound("Board database not found")
