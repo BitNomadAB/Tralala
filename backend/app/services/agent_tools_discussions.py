@@ -24,7 +24,7 @@ reopen) live in ``agent_tools_board_discussions``.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Final, Protocol, TypeIs
+from typing import TYPE_CHECKING, Final, Protocol
 
 from pydantic import BaseModel, ValidationError
 
@@ -47,6 +47,8 @@ from .runs_start import CLOSED_THREAD_STATUSES
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
     from .agents import AgentService
+    from .discussion_private_threads import MemberView, PrivateThreadView
+    from .discussion_views import MessageEntry, ThreadEntry
     from .discussions import DiscussionEntry, DiscussionService
     from .runs import RunService
 
@@ -96,62 +98,47 @@ class DiscussionAsking(Protocol):
     def run(self) -> RunService: ...
 
 
-def _is_mapping(value: object) -> TypeIs[Mapping[str, object]]:
-    return isinstance(value, Mapping)
-
-
-def _is_list(value: object) -> TypeIs[list[object]]:
-    return isinstance(value, list)
-
-
-def _rows(value: object) -> list[Mapping[str, object]]:
-    """A thread's ``messages`` or ``positions``: the rows the discussion service lists."""
-    if not _is_list(value):
-        raise TypeError(f"a thread lists rows, not {type(value).__name__}")
-    return [row for row in value if _is_mapping(row)]
-
-
 def thread_state(status: object) -> str:
     """``closed`` once its opener closed the thread, ``open`` in every other status."""
     return "closed" if status == CLOSED else "open"
 
 
-def _message(message: Mapping[str, object], *, include_prose: bool) -> ToolResult:
-    answer = message.get("answer")
+def _message(message: MessageEntry, *, include_prose: bool) -> ToolResult:
+    answer = message["answer"]
     entry: ToolResult = {
         "id": message["id"],
         "author": message["author_name"],
         "author_type": message["author_type"],
-        "round_number": message.get("round_number"),
+        "round_number": message["round_number"],
         "created_at": message["created_at"],
         # When the message was last edited; null while it never was.
-        "edited_at": message.get("edited_at"),
-        "after_closed": bool(message.get("after_closed")),
-        "ref_ticket": message.get("ref_ticket"),
+        "edited_at": message["edited_at"],
+        "after_closed": message["after_closed"],
+        "ref_ticket": message["ref_ticket"],
         "answer": answer,
     }
-    if message.get("routing") is not None:
+    if message["routing"] is not None:
         entry["routing"] = message["routing"]
-    prose_only = not _is_mapping(answer) or answer.get("format") == "prose"
+    prose_only = answer is None or answer["format"] == "prose"
     if include_prose or prose_only:
         entry["content"] = message["content"]
         entry["for_ai"] = message["content"]
-    if message.get("human_content") is not None:
+    if message["human_content"] is not None:
         entry["for_you"] = message["human_content"]
     return entry
 
 
-def members_view(value: object) -> list[ToolResult]:
+def members_view(members: list[MemberView]) -> list[ToolResult]:
     """Who takes part in a private thread, by kind (``agent``, ``key``, ``person``) and name."""
-    return [{"kind": row["kind"], "name": row["name"]} for row in _rows(value)]
+    return [{"kind": member["kind"], "name": member["name"]} for member in members]
 
 
-def privacy(thread: Mapping[str, object]) -> ToolResult:
+def privacy(thread: ThreadEntry) -> ToolResult:
     """Whether the thread is private (``private``); a private one also names the question it came
     out of (``question``: its id and title) and who takes part (``members``)."""
-    if thread.get("visibility") != PRIVATE:
+    if thread["visibility"] != PRIVATE:
         return {"private": False}
-    parent_id = thread.get("parent_discussion_id")
+    parent_id = thread["parent_discussion_id"]
     return {
         "private": True,
         "question": (
@@ -159,14 +146,14 @@ def privacy(thread: Mapping[str, object]) -> ToolResult:
             if parent_id is None
             else {
                 "discussion_id": parent_id,
-                "title": thread.get("parent_title"),
+                "title": thread["parent_title"],
             }
         ),
-        "members": members_view(thread.get("members", [])),
+        "members": members_view(thread["members"]),
     }
 
 
-def private_threads_view(value: object) -> list[ToolResult]:
+def private_threads_view(threads: list[PrivateThreadView]) -> list[ToolResult]:
     """The private threads of a question that the reader may read, as ``read_discussion`` lists
     them: never one the reader takes no part in, which the service leaves out."""
     return [
@@ -174,12 +161,12 @@ def private_threads_view(value: object) -> list[ToolResult]:
             "discussion_id": row["discussion_id"],
             "title": row["title"],
             "state": row["state"],
-            "closed_by_silence": bool(row.get("closed_by_silence")),
-            "opened_by": row.get("created_by_name"),
-            "last_activity_at": row.get("last_activity_at"),
-            "members": members_view(row.get("participants", [])),
+            "closed_by_silence": row["closed_by_silence"],
+            "opened_by": row["created_by_name"],
+            "last_activity_at": row["last_activity_at"],
+            "members": members_view(row["participants"]),
         }
-        for row in _rows(value)
+        for row in threads
     ]
 
 
@@ -215,11 +202,11 @@ def thread_view(thread: DiscussionEntry, *, include_prose: bool = False) -> Tool
                 "confidence": stance["confidence"],
                 "round_number": stance["round_number"],
             }
-            for stance in _rows(thread.get("positions", []))
+            for stance in thread.get("positions", [])
         ],
         "messages": [
             _message(message, include_prose=include_prose)
-            for message in _rows(thread.get("messages", []))
+            for message in thread.get("messages", [])
         ],
     }
     if "private_threads" in thread and not view["private"] and thread.get("card_id") is None:

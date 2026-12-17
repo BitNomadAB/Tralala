@@ -8,7 +8,6 @@ stands and the runs. ``DiscussionService`` (``discussions``) answers through the
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import asdict
 from typing import TypedDict
 
 from ..core.context import ActorContext
@@ -22,7 +21,7 @@ from ..db.generated.board import (
 from ..repositories.board import BoardRepositories
 from ..repositories.discussions import NO_REPLIES, NamedVote, Replies
 from .board_work import RouteKey
-from .discussion_answers import read_answer
+from .discussion_answers import DiscussionAnswer, read_answer
 from .discussion_inbox import ReplyAuthor, decided_by, last_reply_by, replies_of
 from .discussion_privacy import closed_by_silence, effective, is_private, opener_kind, thread_reader
 from .discussion_private_threads import (
@@ -32,7 +31,7 @@ from .discussion_private_threads import (
     private_thread_view,
     state_of,
 )
-from .discussion_routes import RouteView, read_routing
+from .discussion_routes import RouteView, Routing, read_routing
 from .discussion_synthesis import Stance, latest_answers, positions, read_synthesis
 from .global_roles import RolesView
 from .runs import RunEntry, recent_runs
@@ -107,7 +106,7 @@ class DiscussionEntry(ThreadEntry, total=False):
     and those the service adds."""
 
     participants: list[ParticipantEntry]
-    messages: list[dict[str, object]]
+    messages: list[MessageEntry]
     positions: list[Stance]
     synthesis: dict[str, object] | None
     votes: list[NamedVote]
@@ -131,7 +130,7 @@ class DiscussionDetail(TypedDict):
     """What a thread's detail adds to its entry (``detail``)."""
 
     participants: list[ParticipantEntry]
-    messages: list[dict[str, object]]
+    messages: list[MessageEntry]
     positions: list[Stance]
     synthesis: dict[str, object] | None
     votes: list[NamedVote]
@@ -139,7 +138,44 @@ class DiscussionDetail(TypedDict):
     active_run: RunEntry | None
 
 
-def ref_ticket(card: CardsRow | None) -> dict[str, object] | None:
+class RefTicket(TypedDict):
+    """The Ticket a message points at, as the message answers it."""
+
+    card_id: str
+    ticket_key: str | None
+    title: str
+    loop_id: str
+
+
+class MessageEntry(TypedDict):
+    """A message as the API answers it: its columns but the stored answer and the Ticket's id,
+    ``after_closed`` as a boolean, the stored answer read as ``answer`` (and, for an organisation
+    role's answer on a global thread, its guidance and checked route as ``routing``) and the
+    Ticket it points at as ``ref_ticket``."""
+
+    id: str
+    discussion_id: str
+    parent_message_id: str | None
+    author_actor_id: str
+    author_type: str
+    author_name: str
+    author_role: str | None
+    content: str
+    status: str
+    model: str | None
+    created_at: str
+    deleted_at: str | None
+    round_number: int
+    content_sha256: str | None
+    after_closed: bool
+    human_content: str | None
+    edited_at: str | None
+    answer: DiscussionAnswer | None
+    routing: Routing | None
+    ref_ticket: RefTicket | None
+
+
+def ref_ticket(card: CardsRow | None) -> RefTicket | None:
     """The Ticket a message points at, as the message answers it."""
     if card is None:
         return None
@@ -151,19 +187,31 @@ def ref_ticket(card: CardsRow | None) -> dict[str, object] | None:
     }
 
 
-def message_entry(row: DiscussionMessagesRow, ref: CardsRow | None = None) -> dict[str, object]:
-    """A message as the API answers it: its columns, with the stored answer read as ``answer``
-    (and, for an organisation role's answer on a global thread, its guidance and checked route as
-    ``routing``), ``after_closed`` as a boolean and the Ticket it points at (``ref``) as
-    ``ref_ticket``."""
-    entry: dict[str, object] = dict(asdict(row))
-    entry.pop("answer_json", None)
-    entry.pop("ref_card_id", None)
-    entry["answer"] = read_answer(row.answer_json)
-    entry["routing"] = read_routing(row.answer_json)
-    entry["after_closed"] = bool(row.after_closed)
-    entry["ref_ticket"] = ref_ticket(ref)
-    return entry
+def message_entry(row: DiscussionMessagesRow, ref: CardsRow | None = None) -> MessageEntry:
+    """A message row as the API answers it (``MessageEntry``), with the Ticket it points at
+    (``ref``)."""
+    return {
+        "id": row.id,
+        "discussion_id": row.discussion_id,
+        "parent_message_id": row.parent_message_id,
+        "author_actor_id": row.author_actor_id,
+        "author_type": row.author_type,
+        "author_name": row.author_name,
+        "author_role": row.author_role,
+        "content": row.content,
+        "status": row.status,
+        "model": row.model,
+        "created_at": row.created_at,
+        "deleted_at": row.deleted_at,
+        "round_number": row.round_number,
+        "content_sha256": row.content_sha256,
+        "after_closed": bool(row.after_closed),
+        "human_content": row.human_content,
+        "edited_at": row.edited_at,
+        "answer": read_answer(row.answer_json),
+        "routing": read_routing(row.answer_json),
+        "ref_ticket": ref_ticket(ref),
+    }
 
 
 class ParticipantEntry(TypedDict):

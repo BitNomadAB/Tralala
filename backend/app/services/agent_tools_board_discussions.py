@@ -55,7 +55,7 @@ from .discussion_reading import DiscussionFilters
 from .discussion_titles import TITLE_RULE
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
-    from .discussions import DiscussionService
+    from .discussions import DiscussionEntry, DiscussionService
 
 LIST_DEFAULT = 50
 LIST_LIMIT = 100
@@ -109,7 +109,7 @@ def _choice[Value](args: ToolArguments, key: str, choices: Mapping[str, Value]) 
     return chosen
 
 
-def listed_row(entry: Mapping[str, object]) -> ToolResult:
+def listed_row(entry: DiscussionEntry) -> ToolResult:
     """One thread as list_discussions names it: where it lives and stands and whether it is
     private (a private one with its question and members, ``privacy``), never what was said; a
     global thread also says where the organisation's roles stand (``roles``). The service lists
