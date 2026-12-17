@@ -70,6 +70,7 @@ from .loops import (
     ensure_writable,
     refresh_stage,
     require_loop,
+    verified_close_allowed,
     without_plan,
 )
 from .plan_views import OpenDeliveryTicket, UnplannedTicket, open_delivery, unplanned_tickets
@@ -296,7 +297,7 @@ class LoopQaService:
         actor.require_decision_board(
             "Accepting implementation as complete", workflow_mode=workflow_mode
         )
-        if payload.qa_status == "fasttrack_verified" and workflow_mode != "fasttrack":
+        if payload.qa_status == "fasttrack_verified" and not verified_close_allowed(workflow_mode):
             raise ValidationFailure(
                 "fasttrack_verified closing is only allowed on Fasttrack boards",
                 details={"workflow_mode": workflow_mode, "qa_status": payload.qa_status},

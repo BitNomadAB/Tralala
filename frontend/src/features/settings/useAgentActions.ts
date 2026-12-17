@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
+import { keys } from "@/lib/queries";
 import type { AgentTestResult } from "@/lib/types";
 import { agentPayload, DEFAULT_TIMEOUT_SECONDS, type AgentForm } from "./agentForm";
 
@@ -22,7 +23,7 @@ export function useAgentActions({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["agents"] });
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: keys.agents });
 
   const save = useMutation({
     mutationFn: () => {
@@ -40,7 +41,7 @@ export function useAgentActions({
     },
     onSuccess: (agent) => {
       void invalidate();
-      queryClient.setQueryData(["agent", agent.id], agent);
+      queryClient.setQueryData(keys.agent(agent.id), agent);
       toast.push({ title: "Agent saved", variant: "success" });
       void navigate("/settings");
     },
@@ -75,7 +76,7 @@ export function useAgentActions({
     onSuccess: (result) => {
       onTested(result);
       void invalidate();
-      void queryClient.invalidateQueries({ queryKey: ["agent", agentId] });
+      if (agentId) void queryClient.invalidateQueries({ queryKey: keys.agent(agentId) });
       toast.push({
         title: result.ok ? "Connection works" : "Connection failed",
         description: result.message,

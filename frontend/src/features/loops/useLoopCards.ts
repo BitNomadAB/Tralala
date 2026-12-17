@@ -6,6 +6,12 @@ import type { BoardList, Card } from "@/lib/types";
 import { LIST_LIMIT } from "./loopUi";
 import { ticketHrefResolver } from "./ticketLinks";
 
+/** One column's answer: the cards the server sent and how many the column holds. */
+export interface ColumnPage {
+  items: Card[];
+  total: number;
+}
+
 /** The Kanban's filters: words, a priority and overdue only. */
 export interface TicketFilters {
   q: string;
@@ -19,6 +25,15 @@ export const NO_FILTERS: TicketFilters = { q: "", priority: "", overdue: false }
 export function matchText(count: number): string {
   if (count === 0) return "No Tickets match";
   return count === 1 ? "1 Ticket matches" : `${String(count)} Tickets match`;
+}
+
+/**
+ * `matchText`, and when the server sent fewer matches than it counts (`shown`), how many are
+ * shown: "250 Tickets match, 200 are shown".
+ */
+export function matchShownText(count: number, shown: number): string {
+  const matches = matchText(count);
+  return shown < count ? `${matches}, ${String(shown)} are shown` : matches;
 }
 
 /**
@@ -56,7 +71,7 @@ export function useLoopCards({
   const cardQueries = useQueries({
     queries: lists.map((list) => ({
       queryKey: keys.listCards(boardId, loopId, list.id, LIST_LIMIT),
-      queryFn: () => api.listCards(boardId, loopId, { list_id: list.id, limit: LIST_LIMIT }),
+      queryFn: () => api.listCardPage(boardId, loopId, { list_id: list.id, limit: LIST_LIMIT }),
       enabled: Boolean(boardId && loopId),
     })),
   });
@@ -64,7 +79,17 @@ export function useLoopCards({
   const cardsByList = useMemo(() => {
     const map: Record<string, Card[]> = {};
     lists.forEach((list, index) => {
-      map[list.id] = cardQueries[index]?.data ?? [];
+      map[list.id] = cardQueries[index]?.data?.items ?? [];
+    });
+    return map;
+  }, [lists, cardQueries]);
+
+  // How many cards each column holds, as the server counts them: more than it sent when cut.
+  const totalsByList = useMemo(() => {
+    const map: Record<string, number> = {};
+    lists.forEach((list, index) => {
+      const answer = cardQueries[index]?.data;
+      if (answer) map[list.id] = answer.total;
     });
     return map;
   }, [lists, cardQueries]);
@@ -103,15 +128,20 @@ export function useLoopCards({
   if (matchingIds !== shown) setShown(matchingIds);
 
   const filtering = filtersActive && fresh === undefined && !searchQuery.isError;
-  const matchCount = answer ? answer.length : null;
+  // The server counts every match; it sends at most the search's limit of them.
+  const matchCount =
+    answer && searchQuery.isSuccess ? (searchQuery.data.meta?.total ?? answer.length) : null;
+  const matchShown = answer ? answer.length : null;
   const searchError = filtersActive ? searchQuery.error : null;
 
   return {
     cardsByList,
+    totalsByList,
     pendingLists,
     ticketHref,
     matchingIds,
     matchCount,
+    matchShown,
     filtering,
     searchError,
   };

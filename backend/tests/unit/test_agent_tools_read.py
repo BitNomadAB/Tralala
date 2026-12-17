@@ -573,7 +573,16 @@ NO_COUNTS = CardCounts(checklist_total=0, checklist_completed=0, comment_count=0
 
 def ticket(row: CardsRow, *, loop_closed: bool = False) -> CardEntry:
     """The Ticket as ``CardService.get`` answers it, outside the plan."""
-    return card_entry(BOARD_ID, row, [], NO_COUNTS, None, loop_closed=loop_closed)
+    return card_entry(
+        BOARD_ID,
+        row,
+        [],
+        NO_COUNTS,
+        None,
+        loop_closed=loop_closed,
+        read_only=loop_closed,
+        can_comment=True,
+    )
 
 
 def open_ticket() -> CardsRow:

@@ -85,13 +85,21 @@ _THREADS_BY_ID_PREFIX = text(
     f"SELECT {_T_THREADS} FROM discussion_threads t"  # noqa: S608 - generated
     f" WHERE substr(t.id, 1, length(:prefix)) = :prefix AND {_READABLE} ORDER BY t.id"
 )
-_NEWEST_THREADS = text(
-    f"SELECT {_T_THREADS} FROM discussion_threads t"  # noqa: S608 - generated
+# The threads ``newest`` lists and ``count_newest`` counts: one condition, so a count never counts
+# a thread the list would not show.
+_NEWEST_WHERE: Final = (
     " WHERE (:status IS NULL OR t.status = :status)"
     " AND (:card_id IS NULL OR t.card_id = :card_id)"
     " AND (:board_level IS NULL OR (t.card_id IS NULL) = :board_level)"
     f" AND (:state IS NULL OR {_CLOSED_NOW} = (:state = 'closed'))"
-    f" AND {_READABLE} ORDER BY t.last_activity_at DESC LIMIT :limit"
+    f" AND {_READABLE}"
+)
+_NEWEST_THREADS = text(
+    f"SELECT {_T_THREADS} FROM discussion_threads t"  # noqa: S608 - generated
+    f"{_NEWEST_WHERE} ORDER BY t.last_activity_at DESC LIMIT :limit"
+)
+_COUNT_NEWEST_THREADS = text(
+    f"SELECT COUNT(*) AS total FROM discussion_threads t{_NEWEST_WHERE}"  # noqa: S608 - generated
 )
 _CHILDREN = text(
     f"SELECT {_T_THREADS} FROM discussion_threads t"  # noqa: S608 - generated
@@ -300,6 +308,27 @@ class SqlDiscussionThreadRepository:
         }
         result = self._connection.execute(_NEWEST_THREADS, parameters)
         return [DiscussionThreadsRow.from_mapping(row) for row in result.mappings()]
+
+    def count_newest(
+        self,
+        *,
+        status: str | None,
+        card_id: str | None,
+        reader: ThreadReader,
+        silent_before: str,
+        board_level: bool | None = None,
+        state: ThreadState | None = None,
+    ) -> int:
+        parameters = {
+            "status": status or None,
+            "card_id": card_id or None,
+            "board_level": board_level,
+            "state": state,
+            "silent_before": silent_before,
+            **_reading(reader),
+        }
+        row = self._connection.execute(_COUNT_NEWEST_THREADS, parameters).mappings().one()
+        return values.integer(row, "total")
 
     def inbox(self, *, limit: int, reader: ThreadReader) -> list[InboxThread]:
         result = self._connection.execute(_INBOX, {"limit": limit, **_reading(reader)})
@@ -822,6 +851,11 @@ _NEWEST_ROUND = text(
     f"SELECT {_ROUNDS} FROM discussion_rounds"  # noqa: S608 - generated
     " WHERE discussion_id = :id ORDER BY created_at DESC, rowid DESC LIMIT 1"
 )
+_NEWEST_ROUNDS = text(
+    f"SELECT {_ROUNDS} FROM discussion_rounds r"  # noqa: S608 - generated
+    " WHERE r.discussion_id IN :ids AND r.id = (SELECT n.id FROM discussion_rounds n"
+    "   WHERE n.discussion_id = r.discussion_id ORDER BY n.created_at DESC, n.rowid DESC LIMIT 1)"
+).bindparams(bindparam("ids", expanding=True))
 _ADD_ROUND = text(
     "INSERT INTO discussion_rounds (id, discussion_id, run_id, round_number, status, answers, "
     "failures, repeats, tokens_used, elapsed_ms, created_at, finished_at, synthesis_json) VALUES "
@@ -908,6 +942,14 @@ class SqlDiscussionRoundRepository:
     def newest_for_thread(self, discussion_id: str) -> DiscussionRoundsRow | None:
         row = self._connection.execute(_NEWEST_ROUND, {"id": discussion_id}).mappings().first()
         return None if row is None else DiscussionRoundsRow.from_mapping(row)
+
+    def newest_for_threads(self, discussion_ids: Sequence[str]) -> dict[str, DiscussionRoundsRow]:
+        if not discussion_ids:
+            return {}
+        parameters = {"ids": list(discussion_ids)}
+        result = self._connection.execute(_NEWEST_ROUNDS, parameters).mappings()
+        rows = [DiscussionRoundsRow.from_mapping(row) for row in result]
+        return {row.discussion_id: row for row in rows}
 
     def add(self, row: DiscussionRoundsRow) -> None:
         self._connection.execute(_ADD_ROUND, asdict(row))

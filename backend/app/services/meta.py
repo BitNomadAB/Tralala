@@ -1,7 +1,8 @@
 """What ``GET /api/v1/meta`` answers, and to whom: a pure function the route calls.
 
 Every caller learns the API version, the grant vocabulary (the Settings page keeps no copy of it),
-whether it may issue keys and the features. Two facts describe the inside of the installation and
+whether it may issue keys, the attachment limit and allowlist (the browser keeps no copy of them)
+and the features. Two facts describe the inside of the installation and
 are an administrator's alone (a signed-in person with the role admin; ``ActorContext.is_admin``,
 never a key): the schema revisions the installation is on (``migrations``), which the route reads
 only for them, and whether the generated first password is still on disk
@@ -13,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 
 from ..core.context import ActorContext
+from .attachments import AttachmentRules
 from .auth_tokens import GrantVocabulary
 
 
@@ -23,6 +25,7 @@ def meta_data(
     fts5: bool,
     migrations: Callable[[], Mapping[str, str | int]],
     bootstrap_file: bool | None,
+    attachments: AttachmentRules,
 ) -> dict[str, object]:
     """The ``data`` of ``/meta`` for ``actor``. ``migrations`` is called only for an administrator,
     and ``bootstrap_file`` is left out when it is ``None``."""
@@ -34,6 +37,8 @@ def meta_data(
         # editor), so the Settings page keeps no copy of them.
         **vocabulary,
         "can_issue_tokens": actor.is_user,
+        # What a file may be (``attachment_rules``), so the browser checks the server's rule.
+        "attachments": attachments,
         "features": {
             "webmcp": "client-side capability detection",
             "fts5": fts5,

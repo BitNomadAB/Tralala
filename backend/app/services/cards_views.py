@@ -108,6 +108,11 @@ class CardEntry(CardRecord):
     returned: ReturnedView | None
     """The open return: a person sent the work back from the review column and it was not completed
     since (``services/ticket_returns.py``); ``None`` otherwise."""
+    read_only: bool
+    """The Ticket takes no change: its board is not in use, or its Loop is completed, cancelled or
+    archived (``is_read_only``)."""
+    can_comment: bool
+    """The Ticket takes a comment: its board is in use, whatever its Loop's state (rule 11b)."""
     # The card route adds these when the request asks for them (``?include=``).
     checklists: NotRequired[list[ChecklistEntry]]
     comments: NotRequired[list[CommentEntry]]
@@ -203,12 +208,15 @@ def card_entry(
     item: ReadinessItem | None,
     *,
     loop_closed: bool,
+    read_only: bool,
+    can_comment: bool,
     unreported_since: str | None = None,
     returned: TicketReturnsRow | None = None,
 ) -> CardEntry:
     """A Ticket's JSON; ``item`` is its planned Ticket's readiness, if the plan has one,
     ``loop_closed`` whether its Loop was completed or cancelled, ``unreported_since`` when a key
-    that has not reported on it since took it and ``returned`` its open return."""
+    that has not reported on it since took it, ``returned`` its open return, and ``read_only`` and
+    ``can_comment`` what it takes (``CardService._decorate``)."""
     if item is not None:
         human_action_required = bool(item["human_action_required"])
     else:
@@ -240,6 +248,8 @@ def card_entry(
         "needs_person": needs_person(state, human_action_required=human_action_required),
         "unreported_since": unreported_since,
         "returned": returned_view(returned),
+        "read_only": read_only,
+        "can_comment": can_comment,
     }
 
 

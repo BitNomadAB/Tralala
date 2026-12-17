@@ -104,6 +104,10 @@ export interface Card {
   unreported_since: string | null;
   /** The open return; null for a Ticket never sent back, or completed again since. */
   returned: TicketReturn | null;
+  /** It takes no change: its board is not in use, or its Loop is completed, cancelled or archived. */
+  read_only: boolean;
+  /** It takes a comment: its board is in use, whatever its Loop's state. */
+  can_comment: boolean;
 }
 
 export interface ChecklistItem {

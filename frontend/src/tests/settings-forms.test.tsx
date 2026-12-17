@@ -9,6 +9,7 @@ import { NewAccessDialog } from "@/features/settings/NewAccessDialog";
 import { NewUserDialog } from "@/features/settings/NewUserDialog";
 import type { ApiMeta } from "@/lib/types";
 import { apiPath, failure, ok } from "./msw/envelope";
+import { ATTACHMENT_RULES } from "./msw/meta";
 import { server } from "./msw/server";
 
 function renderWithClient(ui: ReactNode) {
@@ -34,6 +35,7 @@ const META: ApiMeta = {
   member_token_limits: { live: 5, default_days: 30, max_days: 365 },
   can_issue_tokens: true,
   editor_decisions: false,
+  attachments: ATTACHMENT_RULES,
   features: {},
 };
 

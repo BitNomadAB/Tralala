@@ -177,7 +177,7 @@ def test_an_entry_is_the_row_its_labels_counts_and_readiness_in_the_former_key_o
     }
     entry = w.service.get(BOARD_ID, LOOP, "c")
     assert list(entry)[:2] == ["id", "list_id"]
-    assert list(entry)[-24:] == [
+    assert list(entry)[-26:] == [
         "workplace",
         "waiting_for",
         "waiting_reason",
@@ -202,6 +202,8 @@ def test_an_entry_is_the_row_its_labels_counts_and_readiness_in_the_former_key_o
         "needs_person",
         "unreported_since",
         "returned",
+        "read_only",
+        "can_comment",
     ]
     assert entry["returned"] is None
     assert entry["labels"] == [
@@ -231,6 +233,31 @@ def test_a_planned_loop_decorates_each_card_from_its_planned_ticket(settings: Se
     assert planned["downstream_phase_numbers"] == [2]
     assert (manual["ready"], manual["human_action_required"]) == (True, False)
     assert w.views.calls == [("readiness", LOOP, "ready")]
+
+
+@pytest.mark.parametrize(
+    ("loop", "read_only"),
+    [
+        (loop_row(LOOP, stage="in_progress"), False),
+        (loop_row(LOOP, stage="completed", completed_at=CREATED), True),
+        (loop_row(LOOP, stage="cancelled").__replace__(cancelled_at=CREATED), True),
+        (loop_row(LOOP, stage="in_progress").__replace__(archived_at=CREATED), True),
+    ],
+)
+def test_a_ticket_read_says_whether_it_takes_changes_and_comments(
+    settings: Settings, loop: LoopsRow, read_only: bool
+) -> None:
+    """A Ticket of a completed, cancelled or archived Loop is read-only, yet takes a comment while
+    its board is in use (AGENTS.md rule 11b); on an archived board it takes neither."""
+    w = world(settings, loop)
+    put(w, card_row("c", "todo", LOOP))
+    entry = w.service.get(BOARD_ID, LOOP, "c")
+    assert (entry["read_only"], entry["can_comment"]) == (read_only, True)
+    (listed,), _ = w.service.list(BOARD_ID, LOOP)
+    assert (listed["read_only"], listed["can_comment"]) == (read_only, True)
+    w.checks.archived = frozenset({BOARD_ID})
+    entry = w.service.get(BOARD_ID, LOOP, "c")
+    assert (entry["read_only"], entry["can_comment"]) == (True, False)
 
 
 def test_reads_check_the_loop_the_card_and_its_owner(settings: Settings) -> None:

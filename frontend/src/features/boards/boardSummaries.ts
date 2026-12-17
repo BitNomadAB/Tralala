@@ -1,16 +1,12 @@
-import { useQueries } from "@tanstack/react-query";
-import { isFinished, loopNextAction, type LoopNextAction } from "@/features/loops/loopNextAction";
-import { pocAction } from "@/features/loops/pocDecisions";
-import { api } from "@/lib/api";
-import { keys } from "@/lib/queries";
-import { LIST_REFRESH_MS } from "@/lib/refresh";
-import type { Board, LoopSummary } from "@/lib/types";
+import { personActionWords, type LoopNextAction } from "@/features/loops/loopNextAction";
+import { pocWords } from "@/features/loops/pocDecisions";
+import type { Board, LoopSummary, WaitingLoops, WorkflowMode } from "@/lib/types";
 
-/** One board's Loop summaries as the dashboard holds them while they load. */
-export interface BoardSummaries {
-  loops: LoopSummary[] | undefined;
-  pending: boolean;
-  failed: boolean;
+/** The board a row of "Waits for you" names: as the server's answer gives it. */
+export interface WaitingBoard {
+  id: string;
+  name: string;
+  workflow_mode: WorkflowMode;
 }
 
 /**
@@ -18,20 +14,18 @@ export interface BoardSummaries {
  * decisions wait for a review or that misses something from a person (`poc`, to its Decisions tab).
  */
 export interface WaitingRow {
-  board: Board;
+  board: WaitingBoard;
   loop: LoopSummary;
   action: LoopNextAction;
   kind: "next" | "poc";
 }
 
 /**
- * Whether a board's Loops can be summarised: an active board, or an archived one (read-only, but
- * its Loops still stand somewhere). A board in maintenance or after a failed migration cannot be
- * opened, so it is not asked.
+ * What a board's tile says of its Loops: still on their way, not readable, or its open Loops and
+ * how many of them wait for the person.
  */
-export function summarisable(board: Board): boolean {
-  return board.status === "active" || board.status === "archived";
-}
+export type TileLoops =
+  { state: "pending" } | { state: "failed" } | { state: "read"; open: number; waiting: number };
 
 /**
  * The boards as the dashboard groups them: the ones in use, and the archived ones, which are
@@ -45,71 +39,51 @@ export function groupBoards(boards: readonly Board[]): { inUse: Board[]; readOnl
 }
 
 /**
- * The Loop summaries of every board given, one request a board and all of them in parallel; a
- * board listed twice (a tile and the waiting list) is asked once. The map fills in as each answer
- * arrives, so a tile renders before the slowest board has answered. Each is asked again every 30 s
- * while the tab is visible, so what an agent or another person changed shows on the dashboard
- * without Refresh.
+ * The rows of "Waits for you" from the server's answer (`GET /loops/waiting`), in its order: the
+ * server decides which Loops wait for a person and names the action, and the words are the UI's.
  */
-export function useBoardSummaries(boards: readonly Board[]): Map<string, BoardSummaries> {
-  const ids = [...new Set(boards.filter(summarisable).map((board) => board.id))];
-  const results = useQueries({
-    queries: ids.map((id) => ({
-      queryKey: keys.loopSummaries(id),
-      queryFn: () => api.listLoopSummaries(id),
-      refetchInterval: LIST_REFRESH_MS,
-    })),
+export function waitingRows(answer: WaitingLoops | undefined): WaitingRow[] {
+  return (answer?.items ?? []).map((item) => {
+    const board = { id: item.board_id, name: item.board_name, workflow_mode: item.workflow_mode };
+    if (item.action === "review_decisions") {
+      const quietDecisions = item.workflow_mode === "fasttrack";
+      return {
+        board,
+        loop: item.loop,
+        action: pocWords(item.loop, { quietDecisions }),
+        kind: "poc",
+      };
+    }
+    return {
+      board,
+      loop: item.loop,
+      action: personActionWords(item.action, item.loop),
+      kind: "next",
+    };
   });
-  const byBoard = new Map<string, BoardSummaries>();
-  ids.forEach((id, index) => {
-    const result = results[index];
-    if (!result) return;
-    byBoard.set(id, {
-      loops: result.data?.loops,
-      pending: result.isPending,
-      failed: result.isError,
-    });
-  });
-  return byBoard;
 }
 
 /**
- * The Loops that wait for a person's decision, across the boards given, in the boards' order and
- * each board's Loops in the server's order; after a Loop's own row comes its row for POC decisions
- * due or something missing from a person, when it has one. Only an active board decides anything:
- * an archived one is read-only.
+ * What each board's tile says of its Loops, by board id, from the same answer: only a board in use
+ * is counted (an archived one is read-only, and nothing waits there), and while the answer has not
+ * come each of them is still on its way. A board the server could not read, or every board when
+ * the request failed, says so.
  */
-export function waitingRows(
+export function tileLoops(
   boards: readonly Board[],
-  summaries: ReadonlyMap<string, BoardSummaries>,
-): WaitingRow[] {
-  const rows: WaitingRow[] = [];
+  answer: WaitingLoops | undefined,
+  failed: boolean,
+): Map<string, TileLoops> {
+  const counted = new Map((answer?.boards ?? []).map((entry) => [entry.board_id, entry]));
+  const unreadable = new Set(answer?.unreadable ?? []);
+  const tiles = new Map<string, TileLoops>();
   for (const board of boards) {
     if (board.status !== "active") continue;
-    for (const loop of summaries.get(board.id)?.loops ?? []) {
-      const action = loopNextAction(loop);
-      if (action.decision) rows.push({ board, loop, action, kind: "next" });
-      const poc = isFinished(loop.stage)
-        ? null
-        : pocAction(loop, { quietDecisions: board.workflow_mode === "fasttrack" });
-      if (poc) rows.push({ board, loop, action: poc, kind: "poc" });
-    }
+    const entry = counted.get(board.id);
+    if (failed || unreadable.has(board.id)) tiles.set(board.id, { state: "failed" });
+    else if (answer === undefined) tiles.set(board.id, { state: "pending" });
+    else if (entry)
+      tiles.set(board.id, { state: "read", open: entry.open, waiting: entry.waiting });
   }
-  return rows;
-}
-
-/**
- * A tile's small words: how many Loops are in progress (open, neither completed nor cancelled) and
- * how many of them wait for a decision; a read-only board waits for none, since nothing can be
- * decided there.
- */
-export function tileCounts(
-  loops: readonly LoopSummary[],
-  readOnly: boolean,
-): { open: number; waiting: number } {
-  const open = loops.filter((loop) => !isFinished(loop.stage));
-  return {
-    open: open.length,
-    waiting: readOnly ? 0 : open.filter((loop) => loopNextAction(loop).decision).length,
-  };
+  return tiles;
 }

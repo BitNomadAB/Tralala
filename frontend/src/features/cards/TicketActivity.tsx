@@ -198,6 +198,7 @@ export function TicketActivity({
             commentField={comments.commentField}
             onSubmitComment={comments.submitComment}
             sending={comments.sending}
+            canComment={card.can_comment}
           />
         </TabPanel>
         <TabPanel value="discussions">

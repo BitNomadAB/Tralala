@@ -16,6 +16,7 @@ from ..db.generated.board import (
     DiscussionMessagesRow,
     DiscussionOutcomesRow,
     DiscussionParticipantsRow,
+    DiscussionRoundsRow,
     DiscussionThreadsRow,
 )
 from ..db.generated.registry import BoardsRow
@@ -131,6 +132,13 @@ ROUTE_PRIVATE = "route_private"
 """The refusal of a route on a private thread: the route belongs to its question."""
 
 
+class DiscussionPage(TypedDict):
+    """One page of a board's threads and how many the same filters find for the same reader."""
+
+    items: list[DiscussionEntry]
+    total: int
+
+
 class ReadMarker(TypedDict):
     """When an actor last read a thread."""
 
@@ -241,6 +249,15 @@ def resolve_ticket(repos: BoardRepositories, reference: str) -> CardsRow:
     return card
 
 
+def round_synthesis(newest: DiscussionRoundsRow | None) -> dict[str, object] | None:
+    """The decision support of a thread's newest round (the suggested verdict and who stands on
+    which side), with the round's id; ``None`` before a round or without a stored synthesis."""
+    if newest is None:
+        return None
+    stored = read_synthesis(newest.synthesis_json)
+    return None if stored is None else {**stored, "round_id": newest.id}
+
+
 def detail(
     repos: BoardRepositories,
     thread: DiscussionThreadsRow,
@@ -250,11 +267,7 @@ def detail(
     the thread's own, oldest first) and where each participant stands, the decision support of
     the newest round, and the runs."""
     participants = repos.participants.for_thread(thread.id)
-    newest = repos.rounds.newest_for_thread(thread.id)
-    synthesis: dict[str, object] | None = None
-    if newest is not None:
-        stored = read_synthesis(newest.synthesis_json)
-        synthesis = None if stored is None else {**stored, "round_id": newest.id}
+    synthesis = round_synthesis(repos.rounds.newest_for_thread(thread.id))
     runs: list[RunEntry] = recent_runs(repos, thread.id)
     refs = {
         card_id: repos.cards.get(card_id)
@@ -619,6 +632,55 @@ class DiscussionService:
         state: ThreadState | None = None,
         reader: ActorContext,
     ) -> list[DiscussionEntry]:
+        """The threads of ``list_page`` without their count."""
+        return self._list(
+            board_id,
+            status=status,
+            card_id=card_id,
+            limit=limit,
+            scope=scope,
+            state=state,
+            reader=reader,
+            counted=False,
+        )["items"]
+
+    def list_page(
+        self,
+        board_id: str,
+        *,
+        status: str | None = None,
+        card_id: str | None = None,
+        limit: int = 50,
+        scope: DiscussionScope | None = None,
+        state: ThreadState | None = None,
+        reader: ActorContext,
+    ) -> DiscussionPage:
+        """At most ``limit`` threads as ``list`` reads them, and ``total``: how many the same
+        filters find for the same reader, counted in the same reader by the same condition, so a
+        private thread the reader may not read is neither listed nor counted."""
+        return self._list(
+            board_id,
+            status=status,
+            card_id=card_id,
+            limit=limit,
+            scope=scope,
+            state=state,
+            reader=reader,
+            counted=True,
+        )
+
+    def _list(
+        self,
+        board_id: str,
+        *,
+        status: str | None,
+        card_id: str | None,
+        limit: int,
+        scope: DiscussionScope | None,
+        state: ThreadState | None,
+        reader: ActorContext,
+        counted: bool,
+    ) -> DiscussionPage:
         """The board's threads by most recent activity, optionally in one status or on one
         Ticket (its Discussions tab); ``scope`` keeps those on the board itself (``board``) or
         those on a Ticket (``ticket``), ``state`` the open or the closed ones. Each row says
@@ -629,18 +691,33 @@ class DiscussionService:
         self.board_service.require_row(board_id)
         on_global = self._is_global(board_id)
         now = self._clock()
+        board_level = None if scope is None else scope == "board"
         with self.store.reader(board_id) as repos:
             threads = repos.threads.newest(
                 status=status or None,
                 card_id=card_id or None,
                 limit=limit,
-                board_level=None if scope is None else scope == "board",
+                board_level=board_level,
                 state=state,
                 reader=thread_reader(reader),
                 silent_before=silent_before(now),
             )
+            total = len(threads)
+            if counted:
+                total = repos.threads.count_newest(
+                    status=status or None,
+                    card_id=card_id or None,
+                    board_level=board_level,
+                    state=state,
+                    reader=thread_reader(reader),
+                    silent_before=silent_before(now),
+                )
             unread = unread_for(repos, reader, threads)
-            replies = repos.messages.replies([thread.id for thread in threads]) if threads else {}
+            ids = [thread.id for thread in threads]
+            replies = repos.messages.replies(ids) if threads else {}
+            # Each thread's newest round, read once for the page: the verdict and the sides a
+            # Ticket's Discussions tab shows without reading every thread's detail.
+            rounds = repos.rounds.newest_for_threads(ids) if threads else {}
             entries: list[DiscussionEntry] = []
             for thread in threads:
                 entry = serialize(
@@ -650,11 +727,12 @@ class DiscussionService:
                     unread=thread.id in unread,
                     replies=replies.get(thread.id, NO_REPLIES),
                 )
+                entry["synthesis"] = round_synthesis(rounds.get(thread.id))
                 if on_global:
                     entry["roles"] = read_roles(repos, thread.id)
                     entry["route"] = route_view(thread)
                 entries.append(entry)
-            return entries
+            return {"items": entries, "total": total}
 
     def get(self, board_id: str, discussion_id: str, *, reader: ActorContext) -> DiscussionEntry:
         """One thread with its detail, ``unread`` and ``opened_by_me`` as ``list`` reads them; a

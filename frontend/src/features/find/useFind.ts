@@ -10,6 +10,7 @@ import {
 import { flushSync } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
+import { keys } from "@/lib/queries";
 import {
   allRows,
   boardsText,
@@ -55,7 +56,7 @@ export function useFind(input: RefObject<HTMLInputElement | null>) {
   }, [current]);
 
   const query = useQuery({
-    queryKey: ["find", asked],
+    queryKey: keys.find(asked),
     queryFn: asked === null ? skipToken : ({ signal }) => api.find(asked, signal),
     placeholderData: keepPreviousData,
     staleTime: 30_000,

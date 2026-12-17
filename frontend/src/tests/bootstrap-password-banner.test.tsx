@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Actor, ApiMeta } from "@/lib/types";
 import { loadAppModules } from "./loadAppModules";
 import { apiPath, ok } from "./msw/envelope";
+import { ATTACHMENT_RULES } from "./msw/meta";
 import { server } from "./msw/server";
 import { MEMBER, memberSession } from "./msw/session";
 
@@ -17,6 +18,7 @@ const META: ApiMeta = {
   member_token_limits: { live: 5, default_days: 30, max_days: 365 },
   can_issue_tokens: true,
   editor_decisions: false,
+  attachments: ATTACHMENT_RULES,
   features: {},
 };
 

@@ -9,7 +9,7 @@ import { Placeholder, SkeletonRows } from "@/components/ui/placeholder";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
-import { useTemplates } from "@/lib/queries";
+import { keys, useTemplates } from "@/lib/queries";
 import type { BoardTemplate } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
 import { entryControlId, removalFocusTarget, useRemovalFocus } from "./removalFocus";
@@ -36,7 +36,7 @@ export function BoardTemplatesCard() {
           HEADING_ID,
         ),
       );
-      void queryClient.invalidateQueries({ queryKey: ["templates"] });
+      void queryClient.invalidateQueries({ queryKey: keys.templates });
       setDeleting(null);
       toast.push({ title: "Template deleted", variant: "success" });
     },

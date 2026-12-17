@@ -6,11 +6,11 @@ import { ReasonButton } from "@/components/ui/reason-button";
 import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
+import { keys } from "@/lib/queries";
 import type { LogSettings } from "@/lib/types";
 import { ConfirmDialog, type Confirmation } from "./ConfirmDialog";
 import { formatCount } from "./logFormat";
-import { LOG_KEY } from "./logSelection";
-import { LOG_SETTINGS_KEY, useLogSettings } from "./logSettings";
+import { useLogSettings } from "./logSettings";
 
 /** The number of days `draft` names within the limits, or what is wrong with it. */
 function readDays(draft: string, settings: LogSettings): number | string {
@@ -53,8 +53,8 @@ export function LogKeepDays() {
   const save = useMutation({
     mutationFn: (days: number) => api.saveLogSettings(days),
     onSuccess: (saved) => {
-      queryClient.setQueryData(LOG_SETTINGS_KEY, saved);
-      void queryClient.invalidateQueries({ queryKey: LOG_KEY });
+      queryClient.setQueryData(keys.logSettings, saved);
+      void queryClient.invalidateQueries({ queryKey: keys.logPrefix });
       setDraft(null);
       toast.push({
         title: `The log keeps ${formatCount(saved.keep_days)} days`,

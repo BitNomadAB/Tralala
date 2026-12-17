@@ -1,9 +1,9 @@
 import { renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { noteExcerpt, notesHint } from "@/features/cards/ticketText";
-import { CARD_EVENT_TYPES, useCardEvents } from "@/features/cards/useCardEvents";
+import { useCardEvents } from "@/features/cards/useCardEvents";
 import { noteErrorText } from "@/features/cards/useTicketNotes";
-import { ApiError } from "@/lib/api";
+import { ApiError, CARD_EVENT_TYPES } from "@/lib/api";
 import { ticketCard } from "./msw/cards";
 import { BOARD_ID, LOOP_ID } from "./msw/loops";
 import { cardNote, NOTES_PATH } from "./msw/notes";

@@ -11,7 +11,7 @@ import { useToast } from "@/components/ui/useToast";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { providerLabelFor } from "@/lib/providers";
-import { useAgents } from "@/lib/queries";
+import { keys, useAgents } from "@/lib/queries";
 import type { Agent } from "@/lib/types";
 import { formatDateTime } from "@/lib/utils";
 import { entryControlId, removalFocusTarget, useRemovalFocus } from "./removalFocus";
@@ -46,7 +46,7 @@ export function AgentsCard() {
   const [deleting, setDeleting] = useState<Agent | null>(null);
   const removalFocus = useRemovalFocus();
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["agents"] });
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: keys.agents });
 
   const toggleMutation = useMutation({
     mutationFn: (agent: Agent) => api.updateAgent(agent.id, { enabled: !agent.enabled }),

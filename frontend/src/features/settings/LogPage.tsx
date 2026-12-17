@@ -7,6 +7,7 @@ import { useAnnounceResults } from "@/features/boards/resultAnnouncements";
 import { answered } from "@/lib/answered";
 import { ApiError, api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
+import { keys } from "@/lib/queries";
 import { LogExport } from "./LogExport";
 import { LogFilterBar } from "./LogFilterBar";
 import { factsText } from "./logFormat";
@@ -16,7 +17,6 @@ import { LogReport } from "./LogReport";
 import {
   filteredBy,
   isFiltered,
-  LOG_KEY,
   lastPage,
   selectionQuery,
   serverFilters,
@@ -64,7 +64,7 @@ export function LogPage() {
   const { selection, select } = useLogSelection();
   const query = selectionQuery(selection);
   const logQuery = useQuery({
-    queryKey: [...LOG_KEY, query],
+    queryKey: keys.log(query),
     queryFn: () => api.listLog(query),
     enabled: isAdmin,
     placeholderData: keepPreviousData,

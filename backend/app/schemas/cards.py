@@ -288,6 +288,20 @@ class CardOut(OutModel):
             "reason and it was not completed since; null otherwise"
         ),
     )
+    read_only: bool = Field(
+        default=False,
+        description=(
+            "The Ticket takes no change: its board is not in use, or its Loop is completed, "
+            "cancelled or archived. Answered by a Loop's Ticket reads and writes"
+        ),
+    )
+    can_comment: bool = Field(
+        default=True,
+        description=(
+            "The Ticket takes a comment: its board is in use, whatever its Loop's state, so a "
+            "read-only Ticket may still take one. Answered by a Loop's Ticket reads and writes"
+        ),
+    )
 
 
 class BoardTicketOut(CardOut):

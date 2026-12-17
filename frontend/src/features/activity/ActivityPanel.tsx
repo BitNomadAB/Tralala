@@ -8,6 +8,7 @@ import { decisionTrail } from "@/features/history/askedThrough";
 import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
+import { keys } from "@/lib/queries";
 import { formatDateTime } from "@/lib/utils";
 
 /** How a decision was taken and asked for, when it was taken through a key or answered a question. */
@@ -26,7 +27,7 @@ function DecisionTrail({ changes }: { changes: Record<string, unknown> | undefin
  */
 export function ActivityPanel({ boardId, onClose }: { boardId: string; onClose: () => void }) {
   const activity = useQuery({
-    queryKey: ["activity", boardId, "board"],
+    queryKey: keys.activity(boardId),
     queryFn: () => api.listActivity(boardId, { limit: 50 }),
   });
   const panel = useRef<HTMLElement>(null);

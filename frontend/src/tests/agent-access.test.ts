@@ -6,6 +6,7 @@ import {
   scopeChoicesFor,
 } from "@/lib/agentAccess";
 import type { ApiMeta } from "@/lib/types";
+import { ATTACHMENT_RULES } from "./msw/meta";
 
 const meta: ApiMeta = {
   api_version: "v1",
@@ -15,6 +16,7 @@ const meta: ApiMeta = {
   member_token_limits: { live: 10, default_days: 30, max_days: 365 },
   can_issue_tokens: true,
   editor_decisions: false,
+  attachments: ATTACHMENT_RULES,
   features: {},
 };
 

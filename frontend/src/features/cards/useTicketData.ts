@@ -5,7 +5,6 @@ import { api } from "@/lib/api";
 import {
   keys,
   useActivity,
-  useBoard,
   useBoardPeople,
   useLabels,
   useLists,
@@ -17,15 +16,18 @@ import { useTicketChanged } from "./useTicketChanged";
 
 /**
  * What the Ticket view reads: the card with its checklists and comments, the Loop's columns, the
- * board and the Loop (for read-only), the plan's readiness (the Phase's name and the dependencies),
+ * Loop (whose stage words why the notes are read-only), the plan's readiness (the Phase's name and the dependencies),
  * the board's labels and people, and the card's history. Over the Kanban these are the queries the
  * Loop page already holds, so the dialog fetches only the card's own. `refresh` refetches whatever
  * a change of the card touches; `live` says the card's events are followed. `changed` says the
  * Ticket was changed elsewhere since it was read (`useTicketChanged`), and `reload` reads it again
  * with the plan it stands in.
  *
- * `settled` says every answer a decision of the view builds on has come (or failed): the board and
- * the Loop, which make the Ticket read-only; the columns, which make the main button Start work or
+ * Whether the Ticket takes a change (`readOnly`) or a comment (`canComment`) is the server's word,
+ * answered with the card (`read_only`, `can_comment`), so the view never decides it.
+ *
+ * `settled` says every answer a decision of the view builds on has come (or failed): the Loop; the
+ * columns, which make the main button Start work or
  * Mark complete; the plan, which names the Phase and what the Ticket depends on; and the labels and
  * the people its menus offer. The view draws the Ticket only once they have, so no button is
  * offered and then taken away. A failed answer counts, so nobody is locked out: the server still
@@ -38,7 +40,6 @@ export function useTicketData(boardId: string, loopId: string, cardId: string) {
     queryKey: keys.card(boardId, loopId, cardId),
     queryFn: () => api.getCard(boardId, loopId, cardId),
   });
-  const board = useBoard(boardId);
   const loop = useLoop(boardId, loopId);
   const lists = useLists(boardId, loopId);
   const readiness = useReadiness(boardId, loopId);
@@ -61,17 +62,13 @@ export function useTicketData(boardId: string, loopId: string, cardId: string) {
     void queryClient.invalidateQueries({ queryKey: keys.readiness(boardId, loopId) });
   });
 
-  const readOnly =
-    (board.data !== undefined && board.data.status !== "active") ||
-    (loop.data !== undefined &&
-      (loop.data.stage === "completed" ||
-        loop.data.stage === "cancelled" ||
-        loop.data.archived_at !== null));
-  const settled = answered(board, loop, lists, readiness, labels, people);
+  // The view draws the Ticket once the card has answered; until then nothing is offered.
+  const readOnly = card.data?.read_only !== false;
+  const canComment = card.data?.can_comment === true;
+  const settled = answered(loop, lists, readiness, labels, people);
 
   return {
     card,
-    board: board.data,
     loop: loop.data,
     lists: lists.data ?? [],
     columnsFailed: lists.data === undefined && lists.isError,
@@ -86,6 +83,7 @@ export function useTicketData(boardId: string, loopId: string, cardId: string) {
     changed,
     reload,
     readOnly,
+    canComment,
     settled,
   };
 }

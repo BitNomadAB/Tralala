@@ -37,6 +37,7 @@ from ...schemas.loops import (
     ScopeResetOut,
     ScopeResetRequest,
 )
+from ...schemas.waiting_loops import WaitingLoopsOut
 from ...services.agent_tools_loops import loop_summaries
 from ..deps import RequestContext, get_context, idempotency_key, ok
 
@@ -301,6 +302,17 @@ def get_loop_summaries(
     dashboard and the board page read what a worker reads, in one request a board."""
     arguments: dict[str, JsonValue] = {"board_id": board_id, "include_completed": include_completed}
     return ok(request, loop_summaries(ctx.services, ctx.actor, arguments))
+
+
+@router.get("/loops/waiting", response_model=Envelope[WaitingLoopsOut])
+def get_waiting_loops(
+    ctx: Annotated[RequestContext, Depends(get_context)],
+    request: Request,
+) -> dict[str, object]:
+    """The Loops that wait for a person across the boards in use, each with the action the
+    person takes, and every board's count of open Loops: the dashboard's one request for "Waits
+    for you", whatever the number of boards."""
+    return ok(request, ctx.services.waiting_loops.waiting(ctx.actor))
 
 
 @router.get(

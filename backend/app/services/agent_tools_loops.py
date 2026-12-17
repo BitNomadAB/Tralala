@@ -16,11 +16,13 @@ Beside the rows, ``unreported`` names the Tickets on the board the calling key t
 reported on since (``CardService.unreported``), whatever the stage asked for, and ``next_step`` then
 asks for those reports first; it is empty for a person.
 
-When the next step is a person's decision, the row's ``decision_link`` is the address where the
-person takes it (``loop_decision_link``, which ``read_loop`` answers too): approving the analysis or
-the RoadMap under review (a RoadMap handed in while the Loop is still in ``planning`` included),
-accepting the implementation once every Ticket is done (a Loop without a
-plan closes in that one decision) and accepting or rejecting the result in QA. It is null for
+When the next step is a person's decision, ``person_action`` names it (``person_action``, which
+the web words) and ``can_quick_close`` says whether that decision may close the Loop at once, with
+no QA, as the server accepts it (``can_quick_close``). The row's ``decision_link`` is the address
+where the person takes it (``loop_decision_link``, which ``read_loop`` answers too): approving the
+analysis or the RoadMap under review (a RoadMap handed in while the Loop is still in ``planning``
+included), accepting the implementation once every Ticket is done (a Loop without a plan closes
+in that one decision) and accepting or rejecting the result in QA. It is null for
 everything else, a Ticket that waits for a person included: ``read_ticket`` links that one.
 
 A draft is offered both paths: a plan, or a first Ticket that starts the Loop without one. A Loop
@@ -35,7 +37,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, Literal, Protocol
+from typing import TYPE_CHECKING, Final, Literal, Protocol, TypedDict
 
 from ..core.context import ActorContext
 from ..core.errors import ValidationFailure
@@ -51,6 +53,7 @@ from .agent_tools_read import (
     unreported_rows,
 )
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
+from .loops_rules import verified_close_allowed
 from .poc_decision_rules import PocCounts, loop_progress, poc_counts
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
@@ -60,10 +63,21 @@ if TYPE_CHECKING:  # the composition root imports this module lazily, so keep th
     from .lists import ListEntry, ListService
     from .loops import LoopEntry, LoopService
     from .loops_stage import DocumentState
-    from .plan_views import LoopReadiness
+    from .plan_views import SummaryReadiness
     from .poc_decisions import PocDecisionService
 
 type WaitingOn = Literal["person", "agent", "anyone", "nobody"]
+type PersonAction = Literal[
+    "approve_analysis",
+    "approve_roadmap",
+    "clear_wait",
+    "confirm_ticket",
+    "accept_work",
+    "close_loop",
+    "review_qa",
+]
+"""The decision a person takes next in a Loop (``person_action``), named for the web, which words
+it; the dashboard's "Waits for you" lists the Loops that have one."""
 
 GOAL_CHARS: Final = 280
 """The most of a Loop's goal a row shows; read_loop shows the whole goal."""
@@ -84,6 +98,12 @@ _STAGE_DECISIONS: Final[dict[str, Decision]] = {
     "roadmap_review": "roadmap",
     "awaiting_qa": "qa",
 }
+_DECISION_ACTIONS: Final[dict[Decision, PersonAction]] = {
+    "analysis": "approve_analysis",
+    "roadmap": "approve_roadmap",
+    "qa": "review_qa",
+}
+_DELIVERY: Final = ("ready", "in_progress")
 
 
 class LoopSummarising(Protocol):
@@ -123,7 +143,7 @@ class TicketCounts:
     awaiting_confirmation: int = 0
 
 
-def ticket_counts(readiness: LoopReadiness) -> TicketCounts:
+def ticket_counts(readiness: SummaryReadiness) -> TicketCounts:
     """The planned Tickets by state, plus the ones added by hand (outside the plan, or every
     Ticket of a Loop without one; archived ones left out), which only their own wait can hold
     up. An open Ticket held up only by a person's confirmation is ready (``ticket_state``)."""
@@ -174,7 +194,7 @@ def _written(document: DocumentState) -> bool:
 
 
 def next_step(
-    entry: LoopEntry, readiness: LoopReadiness, counts: TicketCounts
+    entry: LoopEntry, readiness: SummaryReadiness, counts: TicketCounts
 ) -> tuple[str, WaitingOn]:
     """What has to happen next in a Loop, in one sentence, and who does it.
 
@@ -253,7 +273,7 @@ def next_step(
 
 
 def next_decision(
-    entry: LoopEntry, readiness: LoopReadiness, counts: TicketCounts
+    entry: LoopEntry, readiness: SummaryReadiness, counts: TicketCounts
 ) -> Decision | None:
     """The decision ``next_step`` waits on a person for, read from its answer so the two never
     disagree: the analysis or the RoadMap a person reviews (a RoadMap handed in while the Loop is
@@ -271,8 +291,61 @@ def next_decision(
     return "implementation" if sentence in (ALL_DONE, ALL_DONE_WITHOUT_PLAN) else None
 
 
+def person_action(
+    entry: LoopEntry, readiness: SummaryReadiness, counts: TicketCounts
+) -> PersonAction | None:
+    """The decision a person takes next in the Loop, read from ``next_step`` and
+    ``next_decision`` so the three never disagree: approving the analysis or the RoadMap, the
+    result in QA, accepting the implementation (closing the Loop when it runs without a plan), and
+    in delivery answering a Ticket's wait or confirming a person's task. None when the next step is
+    no person's, and when the person's step is no decision: writing the Info, or a Loop whose
+    stage holds delivery back."""
+    _, waiting_on = next_step(entry, readiness, counts)
+    if waiting_on != "person":
+        return None
+    decision = next_decision(entry, readiness, counts)
+    if decision == "implementation":
+        return "close_loop" if entry["without_plan"] else "accept_work"
+    if decision is not None:
+        return _DECISION_ACTIONS.get(decision)
+    if entry["stage"] not in _DELIVERY or readiness["blocked_reason"] is not None:
+        return None
+    if counts.needs_input:
+        return "clear_wait"
+    return "confirm_ticket" if counts.needs_person > counts.needs_input else None
+
+
+def can_quick_close(
+    entry: LoopEntry,
+    readiness: SummaryReadiness,
+    counts: TicketCounts,
+    *,
+    workflow_mode: str,
+    board_active: bool,
+) -> bool:
+    """Whether the person's next decision closes the Loop at once, with no QA cycle, as the server
+    accepts it (``LoopQaService.accept_implementation``): every Ticket is done and the board takes
+    decisions (``active``); a Loop without a plan closes in that one decision on any board, and a
+    Loop with a plan only where a verified close is allowed (``verified_close_allowed``)."""
+    if not board_active:
+        return False
+    action = person_action(entry, readiness, counts)
+    if action == "close_loop":
+        return True
+    return action == "accept_work" and verified_close_allowed(workflow_mode)
+
+
+def review_calls(poc: PocCounts, *, workflow_mode: str) -> bool:
+    """Whether a Loop's POC decisions and what is missing from a person call a person to its
+    Decisions tab: a decision due for review, or something missing. On a Fasttrack board the
+    decisions stay quiet, and only something missing calls."""
+    if workflow_mode == "fasttrack":
+        return poc["missing_open"] > 0
+    return poc["due"] > 0 or poc["missing_open"] > 0
+
+
 def loop_decision_link(
-    entry: LoopEntry, readiness: LoopReadiness, *, public_url: str | None
+    entry: LoopEntry, readiness: SummaryReadiness, *, public_url: str | None
 ) -> str | None:
     """The address where a person takes the Loop's next decision (``next_decision``), or None.
     ``loop_summaries`` and ``read_loop`` both answer it, so they never point at different places.
@@ -301,7 +374,7 @@ def _goal(goal: str) -> str:
     return text if len(text) <= GOAL_CHARS else text[: GOAL_CHARS - 1].rstrip() + "…"
 
 
-def poc_summary(marks: Sequence[PocDecisionMark], readiness: LoopReadiness) -> PocCounts:
+def poc_summary(marks: Sequence[PocDecisionMark], readiness: SummaryReadiness) -> PocCounts:
     """A Loop's POC decisions and what is missing from a person, counted against its progress,
     as ``loop_summaries`` and ``read_loop`` both answer them."""
     return poc_counts(marks, loop_progress(readiness, readiness["unplanned"]))
@@ -329,16 +402,55 @@ def review_waiting(open_count: int, missing_open: int) -> str:
     return f"{' and '.join(parts)} {verb} for the person's review."
 
 
+class SummaryTickets(TypedDict):
+    """A Loop's Tickets as its summary counts them (``TicketCounts``), and by column."""
+
+    ready: int
+    needs_input: int
+    blocked: int
+    not_done: int
+    completed: int
+    total: int
+    needs_person: int
+    awaiting_confirmation: int
+    by_column: dict[str, int]
+
+
+class LoopSummaryRow(TypedDict):
+    """One Loop as ``loop_summaries`` shows it (``loop_row``)."""
+
+    id: str
+    key: str
+    name: str
+    goal: str
+    stage: str
+    execution_policy: str
+    without_plan: bool
+    next: str
+    waiting_on: WaitingOn
+    decision_link: str | None
+    person_action: PersonAction | None
+    can_quick_close: bool
+    execution_allowed: bool
+    tickets: SummaryTickets
+    documents: dict[str, str]
+    poc_decisions: PocCounts
+
+
 def loop_row(
     entry: LoopEntry,
-    readiness: LoopReadiness,
+    readiness: SummaryReadiness,
     columns: list[ListEntry],
     *,
     public_url: str | None,
+    workflow_mode: str,
+    board_active: bool,
     poc_marks: Sequence[PocDecisionMark] = (),
-) -> ToolResult:
+) -> LoopSummaryRow:
     """One Loop as ``loop_summaries`` shows it; ``poc_marks`` are the Loop's POC decisions and
-    what is missing from a person, counted against the Loop's progress. Once every Ticket is done
+    what is missing from a person, counted against the Loop's progress. ``workflow_mode`` and
+    ``board_active`` are its board's, which decide whether a quick close is open
+    (``can_quick_close``). Once every Ticket is done
     (``ALL_DONE``, ``ALL_DONE_WITHOUT_PLAN``), ``next`` also says how many of them wait for the
     person's review (``review_waiting``); the decision link stays the implementation's."""
     counts = ticket_counts(readiness)
@@ -358,6 +470,10 @@ def loop_row(
         "next": sentence,
         "waiting_on": waiting_on,
         "decision_link": loop_decision_link(entry, readiness, public_url=public_url),
+        "person_action": person_action(entry, readiness, counts),
+        "can_quick_close": can_quick_close(
+            entry, readiness, counts, workflow_mode=workflow_mode, board_active=board_active
+        ),
         "execution_allowed": readiness["execution_allowed"],
         "tickets": {
             "ready": counts.ready,
@@ -390,18 +506,21 @@ def loop_summaries(
     loops = services.loop.list(board_id, include_completed=include_completed, stage=stage)
     public_url = services.settings.public_url
     marks = services.poc_decisions.board_marks(actor, board_id, [entry["id"] for entry in loops])
+    workflow_mode, default_execution_policy = services.loop.board_policy(board_id)
+    board_active = services.loop.board_active(board_id)
     rows = [
         loop_row(
             entry,
             services.loop.readiness(board_id, entry["id"]),
             services.list.list(board_id, entry["id"]),
             public_url=public_url,
+            workflow_mode=workflow_mode,
+            board_active=board_active,
             poc_marks=marks.get(entry["id"], ()),
         )
         for entry in loops
     ]
     unreported = unreported_rows(services.card.unreported(board_id, actor))
-    workflow_mode, default_execution_policy = services.loop.board_policy(board_id)
     return {
         "board_id": board_id,
         "workflow_mode": workflow_mode,
@@ -427,7 +546,11 @@ def loop_tools(board_id: ArgumentSchema) -> list[AgentTool]:
                 "Say where each Loop of a board stands, one row a Loop: its goal and stage, what "
                 "has to happen next and who it waits for (a person, an agent for a document, "
                 "anyone or nobody), its Tickets by state (ready, needs_input, blocked, not_done, "
-                "completed, total, needs_person) and by column, and each document's state. Open "
+                "completed, total, needs_person) and by column, and each document's state. "
+                "person_action names the decision a person takes next (approve_analysis, "
+                "approve_roadmap, clear_wait, confirm_ticket, accept_work, close_loop, review_qa) "
+                "or is null; can_quick_close is true when that decision closes the Loop at once, "
+                "with no QA. Open "
                 "Loops unless include_completed is true. unreported names the Tickets on the "
                 "board this key took and has not reported on yet. without_plan is true for a "
                 "Loop that runs its Tickets without a plan, which a person closes in one decision. "
@@ -457,15 +580,21 @@ __all__ = [
     "ALL_DONE_WITHOUT_PLAN",
     "GOAL_CHARS",
     "LoopSummarising",
+    "LoopSummaryRow",
+    "PersonAction",
+    "SummaryTickets",
     "TicketCounts",
     "WaitingOn",
+    "can_quick_close",
     "loop_decision_link",
     "loop_row",
     "loop_summaries",
     "loop_tools",
     "next_decision",
     "next_step",
+    "person_action",
     "poc_summary",
+    "review_calls",
     "review_step",
     "review_waiting",
     "ticket_counts",

@@ -120,6 +120,15 @@ export type DiscussionScope = "board" | "ticket";
 /** `open` is every status but closed; `closed` only the closed threads. */
 export type DiscussionOpenState = "open" | "closed";
 
+/**
+ * One page of a board's threads (`GET /boards/{id}/discussions`): at most the limit asked, and
+ * `total`, every thread the same filters find for the reader.
+ */
+export interface ThreadPage {
+  items: Discussion[];
+  total: number;
+}
+
 /** The filters of a board's list of discussions; each one left out filters nothing. */
 export interface DiscussionFilters {
   scope?: DiscussionScope | undefined;

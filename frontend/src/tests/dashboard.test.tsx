@@ -10,10 +10,11 @@ import { DashboardPage } from "@/features/boards/DashboardPage";
 import type { Board, DiscussionInboxRow, LoopSummary } from "@/lib/types";
 import { board, dashboardHandlers, summary } from "./msw/boards";
 import { inboxRow } from "./msw/discussionInbox";
-import { apiPath, failure, ok } from "./msw/envelope";
+import { apiPath, ok } from "./msw/envelope";
 import { heldAnswers } from "./msw/held";
 import { server } from "./msw/server";
 import { MEMBER } from "./msw/session";
+import { waitingAnswer } from "./msw/waitingLoops";
 
 const AUTH = {
   actor: MEMBER,
@@ -108,12 +109,10 @@ describe("the dashboard", () => {
     // No board is archived, so there is no read-only group.
     expect(screen.queryByRole("heading", { name: /^Archived/ })).toBeNull();
 
-    // One request for the boards (the tiles and the waiting list share it), one a board.
+    // One request for the boards and one for what waits on all of them; no board is asked alone.
     expect(state.requests.filter((request) => request === "GET /boards")).toHaveLength(1);
-    expect(state.requests.filter((request) => request.endsWith("/loop-summaries")).sort()).toEqual([
-      "GET /boards/board-1/loop-summaries",
-      "GET /boards/board-2/loop-summaries",
-    ]);
+    expect(state.requests.filter((request) => request === "GET /loops/waiting")).toHaveLength(1);
+    expect(state.requests.filter((request) => request.endsWith("/loop-summaries"))).toEqual([]);
 
     // The button opens the Loop page on the tab where the decision is made.
     await user.click(row.getByRole("link", { name: "Approve analysis: Session expiry" }));
@@ -242,7 +241,8 @@ describe("the dashboard", () => {
       within(readOnly).getByRole("link", { name: "Old site" }).closest("li") ?? readOnly,
     );
     expect(old.getByText("Archived")).toBeInTheDocument();
-    expect(await old.findByText("1 Loop in progress")).toBeInTheDocument();
+    // Nothing waits on a read-only board, so its Loops are not read for the tile.
+    expect(old.queryByText(/in progress/)).toBeNull();
     // The status filter chooses among the boards in use; the archived ones have their own group.
     const filter = screen.getByRole("combobox", { name: "Filter by status" });
     expect(within(filter).queryByRole("option", { name: "Archived" })).toBeNull();
@@ -268,25 +268,19 @@ describe("the dashboard", () => {
     );
   });
 
-  it("renders the tiles before a slow board has answered, and names a board that failed", async () => {
-    renderDashboard([PLATFORM, WEBSITE], {}, [
-      http.get(apiPath("/boards/board-1/loop-summaries"), () =>
-        failure(500, "internal_error", "Something failed"),
-      ),
-    ]);
+  it("renders the tiles before the Loops have answered, and names a board that failed", async () => {
     const slow = heldAnswers();
-    server.use(
-      http.get(apiPath("/boards/board-2/loop-summaries"), async () => {
+    renderDashboard([PLATFORM, WEBSITE], {}, [
+      http.get(apiPath("/loops/waiting"), async () => {
         await slow.wait();
-        return ok({ board_id: "board-2", loops: [], count: 0 });
+        return ok(waitingAnswer([PLATFORM, WEBSITE], {}, ["board-1"]));
       }),
-    );
+    ]);
 
     const tiles = await screen.findByRole("list", { name: "Boards" });
     expect(within(tiles).getByRole("link", { name: "Website" })).toBeVisible();
-    expect(await within(tiles).findByText("Loops could not be read")).toBeInTheDocument();
     await waitFor(() => expect(slow.holding()).toBe(1));
-    // The slow board's tile keeps a quiet line where its Loops go, and says nothing it does not know.
+    // Each tile keeps a quiet line where its Loops go, and says nothing it does not know.
     const website = within(tiles).getByRole("link", { name: "Website" }).closest("li");
     expect(website?.querySelector('[data-quiet] [data-shape="line"]')).not.toBeNull();
     expect(within(tiles).queryByText(/in progress/)).toBeNull();
@@ -297,6 +291,7 @@ describe("the dashboard", () => {
     expect(screen.queryByText(/could not be read; their Loops/)).toBeNull();
 
     slow.release();
+    expect(await within(tiles).findByText("Loops could not be read")).toBeInTheDocument();
     expect(await within(tiles).findByText("No Loops in progress")).toBeInTheDocument();
     expect(await screen.findByText("Nothing waits for you.")).toBeInTheDocument();
     expect(screen.getByText(/1 board could not be read/)).toBeInTheDocument();

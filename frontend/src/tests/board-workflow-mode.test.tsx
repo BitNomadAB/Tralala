@@ -130,13 +130,13 @@ describe("board workflow mode (Strict vs Fasttrack)", () => {
       <ul>
         <BoardTile
           board={strictBoard}
-          summaries={undefined}
+          loops={undefined}
           onLifecycle={() => undefined}
           onDelete={() => undefined}
         />
         <BoardTile
           board={fastBoard}
-          summaries={undefined}
+          loops={undefined}
           onLifecycle={() => undefined}
           onDelete={() => undefined}
         />

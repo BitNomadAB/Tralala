@@ -24,8 +24,8 @@ const MENTION_TONES: Record<MentionJob["status"], "neutral" | "brand" | "success
  * (`CommentComposer`). The thread comes with the Ticket; the "live" line keeps its place and the
  * mention jobs, which come later, stand under the thread, so neither moves it. The composer stays
  * open on a Ticket of a completed, archived or cancelled Loop: such a Loop takes comments on its
- * Tickets (only an archived board refuses one), and a comment written after the Loop was completed
- * says so.
+ * Tickets, and a comment written after the Loop was completed says so. Where the server takes no
+ * comment (`canComment`, false while the board is not in use) a line says so instead.
  */
 export function CardComments({
   live,
@@ -43,6 +43,7 @@ export function CardComments({
   commentField,
   onSubmitComment,
   sending,
+  canComment = true,
 }: {
   live: boolean;
   mentions: MentionJob[];
@@ -60,6 +61,8 @@ export function CardComments({
   onSubmitComment: (content: string) => void;
   /** A comment is on its way: Send is held. */
   sending: boolean;
+  /** The Ticket takes a comment (the server's `can_comment`). */
+  canComment?: boolean | undefined;
 }) {
   const [viewMode, setViewMode] = useState<"you" | "ai">("you");
   const hasDual = comments.some((entry) => Boolean(entry.human_content));
@@ -141,18 +144,25 @@ export function CardComments({
           ))}
         </ul>
       ) : null}
-      <CommentComposer
-        comment={comment}
-        onCommentChange={onCommentChange}
-        onCloseSuggestions={onCloseSuggestions}
-        suggestions={suggestions}
-        mentionIndex={mentionIndex}
-        onMentionIndexChange={onMentionIndexChange}
-        onChooseAgent={onChooseAgent}
-        commentField={commentField}
-        onSubmitComment={onSubmitComment}
-        sending={sending}
-      />
+      {canComment ? null : (
+        <p className="m-0 text-sm text-[var(--muted-foreground)]">
+          No comment can be added while the board is not in use.
+        </p>
+      )}
+      {canComment ? (
+        <CommentComposer
+          comment={comment}
+          onCommentChange={onCommentChange}
+          onCloseSuggestions={onCloseSuggestions}
+          suggestions={suggestions}
+          mentionIndex={mentionIndex}
+          onMentionIndexChange={onMentionIndexChange}
+          onChooseAgent={onChooseAgent}
+          commentField={commentField}
+          onSubmitComment={onSubmitComment}
+          sending={sending}
+        />
+      ) : null}
     </div>
   );
 }

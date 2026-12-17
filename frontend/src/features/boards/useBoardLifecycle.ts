@@ -33,7 +33,7 @@ export function useBoardLifecycle({
   const [confirmName, setConfirmName] = useState("");
 
   function refresh(board: Board) {
-    void queryClient.invalidateQueries({ queryKey: ["boards"] });
+    void queryClient.invalidateQueries({ queryKey: keys.boardsPrefix });
     void queryClient.invalidateQueries({ queryKey: keys.board(board.id) });
   }
 

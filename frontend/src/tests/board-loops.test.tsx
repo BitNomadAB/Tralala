@@ -145,6 +145,36 @@ describe("the board page", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/boards/board-1/loops/loop-5");
   });
 
+  it("lists under Ready to verify exactly the Loops the server says a quick close is open for", async () => {
+    const fast = { ...PLATFORM, workflow_mode: "fasttrack" as const };
+    const open = { stage: "in_progress" } as const;
+    renderBoard(
+      fast,
+      [loop("loop-5", "Offered", open), loop("loop-6", "Withheld", open)],
+      [
+        // Counters that look unfinished, yet the server offers the close.
+        summary("loop-5", "Offered", {
+          stage: "in_progress",
+          waiting_on: "anyone",
+          person_action: null,
+          can_quick_close: true,
+          tickets: { ready: 1, total: 2, completed: 1 },
+        }),
+        // Every Ticket done, yet the server withholds it.
+        summary("loop-6", "Withheld", {
+          stage: "in_progress",
+          person_action: "accept_work",
+          can_quick_close: false,
+          tickets: { total: 2, completed: 2 },
+        }),
+      ],
+    );
+
+    const ready = await screen.findByRole("list", { name: "Ready to verify" });
+    expect(within(ready).getByRole("link", { name: "Offered" })).toBeInTheDocument();
+    expect(within(ready).queryByRole("link", { name: "Withheld" })).toBeNull();
+  });
+
   it("folds completed Loops under a collapsed Completed (N), and the agents and repositories", async () => {
     renderBoard(PLATFORM, [DRAFT, DONE], SUMMARIES);
 

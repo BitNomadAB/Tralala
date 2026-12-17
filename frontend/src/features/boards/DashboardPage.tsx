@@ -14,19 +14,17 @@ import { useWaitingReferenceProposals } from "@/features/reference/useProposalDe
 import { answered } from "@/lib/answered";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
-import { useBoards, useDiscussionInbox } from "@/lib/queries";
+import { keys, useBoards, useDiscussionInbox, useWaitingLoops } from "@/lib/queries";
+import { shownOf } from "@/lib/shownOf";
 import { useDashboardTools } from "@/webmcp/useWebMcp";
 import { BoardGrid } from "./BoardGrid";
-import { groupBoards, useBoardSummaries, waitingRows } from "./boardSummaries";
+import { groupBoards, tileLoops, waitingRows } from "./boardSummaries";
 import { DeleteBoardDialog } from "./DeleteBoardDialog";
 import { NewBoardDialog } from "./NewBoardDialog";
 import { boardCountWords, useAnnounceResults } from "./resultAnnouncements";
 import { useBoardLifecycle } from "./useBoardLifecycle";
 import { useFollowMovedBoard } from "./useFollowMovedBoard";
 import { WaitsForYou } from "./WaitsForYou";
-
-/** The boards every request for "Waits for you" starts from: all of them, recent first. */
-const ALL_BOARDS = { sort: "updated_at", order: "desc" } as const;
 
 const BOARDS_HEADING = "dashboard-boards";
 
@@ -53,10 +51,12 @@ export function DashboardPage() {
       if (type !== "duplicate") followMoved({ boardId: board.id, archived: type === "archive" });
     },
   });
-  // Unfiltered, so filtering the tiles never hides what waits; with no filter set it is the same
-  // query as the tiles', so the dashboard asks for its boards once.
-  const everyBoard = useBoards(ALL_BOARDS);
+  // What waits for the person on every board in use, whatever the filter: one request, which also
+  // counts each board's Loops for its tile.
+  const waiting = useWaitingLoops();
   const boards = data?.items ?? [];
+  // The server sends a page of boards: when it counts more, the list says so.
+  const cut = shownOf(boards.length, data?.meta?.total, "boards");
   const { inUse, readOnly } = groupBoards(boards);
   const filtered = status !== "";
   useAnnounceResults(
@@ -64,22 +64,21 @@ export function DashboardPage() {
     data !== undefined && !isFetching,
     boardCountWords(inUse.length, readOnly.length, filtered),
   );
-  const allBoards = everyBoard.data?.items ?? [];
-  const summaries = useBoardSummaries([...allBoards, ...boards]);
-  const rows = waitingRows(allBoards, summaries);
+  const rows = waitingRows(waiting.data);
+  const loops = tileLoops(boards, waiting.data, waiting.isError);
   const inbox = useDiscussionInbox();
   const proposals = useWaitingReferenceProposals();
   const decisions = (inbox.data?.items ?? []).filter((row) => row.waits_for === "your_decision");
-  const states = allBoards.flatMap((board) => {
-    const entry = summaries.get(board.id);
-    return board.status === "active" && entry ? [entry] : [];
-  });
+  // A request that failed reads no board; otherwise only the ones the server could not open.
+  const unread = waiting.isError
+    ? boards.filter((board) => board.status === "active").length
+    : (waiting.data?.unreadable.length ?? 0);
 
   // A new filter or sort shows the boards of the one before until its answer comes; the grids
   // say they are busy meanwhile, and nothing is announced or followed on them (`isFetching`).
   const tiles = {
     busy: boardsQuery.isPlaceholderData,
-    summaries,
+    loops,
     onLifecycle: lifecycle.run,
     onDelete: lifecycle.askDelete,
   };
@@ -87,7 +86,7 @@ export function DashboardPage() {
   const importMutation = useMutation({
     mutationFn: (file: File) => api.importBoard(file),
     onSuccess: (board) => {
-      void queryClient.invalidateQueries({ queryKey: ["boards"] });
+      void queryClient.invalidateQueries({ queryKey: keys.boardsPrefix });
       toast.push({ title: "Board imported", variant: "success" });
       void navigate(`/boards/${board.id}`);
     },
@@ -137,8 +136,8 @@ export function DashboardPage() {
         rows={rows}
         proposals={proposals.data?.items ?? []}
         discussions={decisions}
-        pending={!answered(everyBoard, inbox, proposals) || states.some((entry) => entry.pending)}
-        failed={states.filter((entry) => entry.failed).length}
+        pending={!answered(boardsQuery, waiting, inbox, proposals)}
+        failed={unread}
       />
 
       <section aria-labelledby={BOARDS_HEADING} className="flex flex-col gap-3">
@@ -191,6 +190,7 @@ export function DashboardPage() {
         ) : (
           <BoardGrid label="Boards" boards={inUse} {...tiles} />
         )}
+        {cut ? <p className="m-0 text-xs text-[var(--foreground-faint)]">{cut}</p> : null}
       </section>
 
       {readOnly.length > 0 ? (

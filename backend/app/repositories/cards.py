@@ -228,6 +228,11 @@ class CardRepository(Protocol):
         creation time and id."""
         ...
 
+    def manual_of_loops(self, loop_ids: Sequence[str]) -> list[CardsRow]:
+        """``manual`` of each Loop named, in one statement: by Loop id, then creation time and
+        id."""
+        ...
+
     def planned(self, loop_id: str) -> list[CardsRow]:
         """The Loop's cards published from a plan (a plan item behind them), archived ones
         included, by creation time and id."""

@@ -100,6 +100,27 @@ def replies_in(state: BoardState, thread: DiscussionThreadsRow) -> Replies:
     )
 
 
+def _newest(
+    state: BoardState,
+    status: str | None,
+    card_id: str | None,
+    reader: ThreadReader,
+    silent_before: str,
+    board_level: bool | None,
+    thread_state: ThreadState | None,
+) -> list[DiscussionThreadsRow]:
+    """The threads ``newest`` and ``count_newest`` find: the one condition of both statements."""
+    return [
+        row
+        for row in state.discussions.values()
+        if (not status or row.status == status)
+        and (not card_id or row.card_id == card_id)
+        and (board_level is None or (row.card_id is None) == board_level)
+        and (thread_state is None or closed_now(row, silent_before) == (thread_state == "closed"))
+        and reads(state, reader, row)
+    ]
+
+
 class FakeDiscussionThreadRepository:
     def __init__(self, state: BoardState) -> None:
         self._state = state
@@ -127,16 +148,20 @@ class FakeDiscussionThreadRepository:
         board_level: bool | None = None,
         state: ThreadState | None = None,
     ) -> list[DiscussionThreadsRow]:
-        rows = [
-            row
-            for row in self._state.discussions.values()
-            if (not status or row.status == status)
-            and (not card_id or row.card_id == card_id)
-            and (board_level is None or (row.card_id is None) == board_level)
-            and (state is None or closed_now(row, silent_before) == (state == "closed"))
-            and reads(self._state, reader, row)
-        ]
+        rows = _newest(self._state, status, card_id, reader, silent_before, board_level, state)
         return sorted(rows, key=lambda row: row.last_activity_at, reverse=True)[:limit]
+
+    def count_newest(
+        self,
+        *,
+        status: str | None,
+        card_id: str | None,
+        reader: ThreadReader,
+        silent_before: str,
+        board_level: bool | None = None,
+        state: ThreadState | None = None,
+    ) -> int:
+        return len(_newest(self._state, status, card_id, reader, silent_before, board_level, state))
 
     def inbox(self, *, limit: int, reader: ThreadReader) -> list[InboxThread]:
         rounds = FakeDiscussionRoundRepository(self._state)
@@ -715,6 +740,10 @@ class FakeDiscussionRoundRepository:
             if row.discussion_id == discussion_id
         ]
         return max(rows, key=lambda entry: (entry[0], entry[1]))[2] if rows else None
+
+    def newest_for_threads(self, discussion_ids: Sequence[str]) -> dict[str, DiscussionRoundsRow]:
+        found = {key: self.newest_for_thread(key) for key in discussion_ids}
+        return {key: row for key, row in found.items() if row is not None}
 
     def add(self, row: DiscussionRoundsRow) -> None:
         self._state.rounds.append(row)

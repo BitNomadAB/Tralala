@@ -98,21 +98,22 @@ describe("Waits for you on the dashboard", () => {
     poc_decisions: { ...NONE, open: 1, missing_open: 1 },
   });
 
-  it("gain a row for a Loop with decisions due or something missing, to its Decisions tab", () => {
-    const rows = waitingRows(
-      [active],
-      new Map([["b1", { loops: [due, missing], pending: false, failed: false }]]),
-    );
+  it("word a row for a Loop with decisions due or something missing, to its Decisions tab", () => {
+    const where = { board_id: "b1", board_name: "Platform", workflow_mode: "strict" } as const;
+    const rows = waitingRows({
+      items: [
+        { ...where, kind: "poc", action: "review_decisions", loop: due },
+        { ...where, kind: "poc", action: "review_decisions", loop: missing },
+      ],
+      total: 2,
+      boards: [],
+      unreadable: [],
+    });
     expect(rows.map((row) => [row.loop.id, row.kind, row.action.waiting, row.action.tab])).toEqual([
       ["l1", "poc", "2 POC decisions wait for your review.", "decisions"],
       ["l2", "poc", "1 thing is missing from a person.", "decisions"],
     ]);
     expect(pocAction(summary("l3", "Quiet", { poc_decisions: { ...NONE, open: 4 } }))).toBeNull();
-    // An archived board decides nothing.
-    const archived = board("b2", "Old", { status: "archived" });
-    expect(
-      waitingRows([archived], new Map([["b2", { loops: [due], pending: false, failed: false }]])),
-    ).toEqual([]);
   });
 
   it("lists the row with its way to the Decisions tab", async () => {

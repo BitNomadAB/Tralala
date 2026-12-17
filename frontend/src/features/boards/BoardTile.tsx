@@ -7,25 +7,19 @@ import { api } from "@/lib/api";
 import type { Board } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import { BOARD_STATUS_WORDS } from "./boardStatusWords";
-import { tileCounts, type BoardSummaries } from "./boardSummaries";
+import type { TileLoops } from "./boardSummaries";
 import { FasttrackChip } from "./FasttrackChip";
 
 export type BoardLifecycleAction = "archive" | "restore" | "duplicate";
 
 /**
- * Whether the board's Loops are still on their way: asked (a board in maintenance is not) and
- * neither answered nor failed.
+ * "2 Loops in progress · 1 waits for you"; empty while there is nothing to say yet, and for a board
+ * whose Loops are not counted (an archived one).
  */
-function reading(summaries: BoardSummaries | undefined): boolean {
-  return summaries !== undefined && !summaries.failed && summaries.loops === undefined;
-}
-
-/** "2 Loops in progress · 1 waits for you"; empty while there is nothing to say yet. */
-function loopWords(board: Board, summaries: BoardSummaries | undefined): string {
-  if (summaries === undefined) return "";
-  if (summaries.failed) return "Loops could not be read";
-  if (summaries.loops === undefined) return "";
-  const { open, waiting } = tileCounts(summaries.loops, board.status !== "active");
+function loopWords(loops: TileLoops | undefined): string {
+  if (loops === undefined || loops.state === "pending") return "";
+  if (loops.state === "failed") return "Loops could not be read";
+  const { open, waiting } = loops;
   const progress = open === 1 ? "1 Loop in progress" : `${open} Loops in progress`;
   if (open === 0) return "No Loops in progress";
   return waiting === 0
@@ -41,12 +35,12 @@ function loopWords(board: Board, summaries: BoardSummaries | undefined): string 
  */
 export function BoardTile({
   board,
-  summaries,
+  loops,
   onLifecycle,
   onDelete,
 }: {
   board: Board;
-  summaries: BoardSummaries | undefined;
+  loops: TileLoops | undefined;
   onLifecycle: (type: BoardLifecycleAction) => void;
   onDelete: () => void;
 }) {
@@ -82,7 +76,7 @@ export function BoardTile({
       onSelect: onDelete,
     },
   ];
-  const words = loopWords(board, summaries);
+  const words = loopWords(loops);
 
   return (
     <li className="card-surface flex flex-col gap-2 p-4" data-board-id={board.id}>
@@ -106,7 +100,7 @@ export function BoardTile({
         <Menu label={`More actions for ${board.name}`} items={items} />
       </div>
       <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-[var(--foreground-faint)]">
-        {reading(summaries) ? (
+        {loops?.state === "pending" ? (
           <QuietPlaceholder>
             <SkeletonLine className="w-40" />
           </QuietPlaceholder>

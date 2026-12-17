@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
 
@@ -23,6 +23,10 @@ _ACTIVE_FOR_LOOP = text(
     f"SELECT {_COLUMNS} FROM lists"  # noqa: S608 - from LISTS_COLUMNS
     " WHERE loop_id = :loop_id AND archived_at IS NULL ORDER BY position, id"
 )
+_ACTIVE_FOR_LOOPS = text(
+    f"SELECT {_COLUMNS} FROM lists"  # noqa: S608 - from LISTS_COLUMNS
+    " WHERE loop_id IN :ids AND archived_at IS NULL ORDER BY loop_id, position, id"
+).bindparams(bindparam("ids", expanding=True))
 _REVIEW_COLUMN = text(
     f"SELECT {_COLUMNS} FROM lists"  # noqa: S608 - from LISTS_COLUMNS
     " WHERE loop_id = :loop_id AND archived_at IS NULL AND is_review = 1"
@@ -58,6 +62,10 @@ _ACTIVE_CARD_COUNTS = text(
     "SELECT list_id, COUNT(*) AS total FROM cards"
     " WHERE loop_id = :loop_id AND archived_at IS NULL GROUP BY list_id"
 )
+_ACTIVE_CARD_COUNTS_FOR_LOOPS = text(
+    "SELECT list_id, COUNT(*) AS total FROM cards"
+    " WHERE loop_id IN :ids AND archived_at IS NULL GROUP BY list_id"
+).bindparams(bindparam("ids", expanding=True))
 _ACTIVE_CARD_COUNT = text(
     "SELECT COUNT(*) AS total FROM cards WHERE list_id = :id AND archived_at IS NULL"
 )
@@ -77,6 +85,10 @@ class SqlListRepository:
     def for_loop(self, loop_id: str, *, include_archived: bool) -> list[ListsRow]:
         statement = _FOR_LOOP if include_archived else _ACTIVE_FOR_LOOP
         result = self._connection.execute(statement, {"loop_id": loop_id}).mappings()
+        return [ListsRow.from_mapping(row) for row in result]
+
+    def active_for_loops(self, loop_ids: Sequence[str]) -> list[ListsRow]:
+        result = self._connection.execute(_ACTIVE_FOR_LOOPS, {"ids": list(loop_ids)}).mappings()
         return [ListsRow.from_mapping(row) for row in result]
 
     def active_names(self, loop_id: str) -> list[str]:
@@ -141,6 +153,11 @@ class SqlListRepository:
 
     def active_card_counts(self, loop_id: str) -> dict[str, int]:
         result = self._connection.execute(_ACTIVE_CARD_COUNTS, {"loop_id": loop_id}).mappings()
+        return {values.text(row, "list_id"): values.integer(row, "total") for row in result}
+
+    def active_card_counts_for_loops(self, loop_ids: Sequence[str]) -> dict[str, int]:
+        statement = _ACTIVE_CARD_COUNTS_FOR_LOOPS
+        result = self._connection.execute(statement, {"ids": list(loop_ids)}).mappings()
         return {values.text(row, "list_id"): values.integer(row, "total") for row in result}
 
     def active_card_count(self, list_id: str) -> int:

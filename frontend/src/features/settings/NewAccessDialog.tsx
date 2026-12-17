@@ -12,10 +12,10 @@ import { DECIDE_SCOPE } from "@/lib/agentAccess";
 import { api, ApiError } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
 import { fieldProblems, problemAt, type FieldProblem } from "@/lib/fieldProblems";
+import { useApiMeta } from "@/lib/queries";
 import type { Credential } from "@/lib/types";
 import { accessDefaults, type AccessDefaults } from "./accessDefaults";
 import { ScopePicker } from "./ScopePicker";
-import { useApiMeta } from "./settingsQueries";
 
 /** The first scope checkbox: where focus goes when the scopes are what is wrong. */
 const SCOPES_ID = "credential-scopes";

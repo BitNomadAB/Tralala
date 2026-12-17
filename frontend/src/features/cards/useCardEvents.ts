@@ -1,17 +1,5 @@
 import { useEffect, useState } from "react";
-
-/**
- * The card events that change what the view shows: an agent's mention work, and a person's note
- * (`NOTE_EVENT_TYPES` in `backend/app/services/card_notes.py`).
- */
-export const CARD_EVENT_TYPES = [
-  "agent_started",
-  "agent_completed",
-  "agent_failed",
-  "note_added",
-  "note_edited",
-  "note_deleted",
-] as const;
+import { api, CARD_EVENT_TYPES } from "@/lib/api";
 
 const COALESCE_MS = 120;
 
@@ -34,9 +22,7 @@ export function useCardEvents(
       // Nothing to follow: `live` starts false, and the previous subscription's cleanup resets it.
       return;
     }
-    const source = new EventSource(
-      `/api/v1/boards/${boardId}/loops/${loopId}/cards/${cardId}/events`,
-    );
+    const source = new EventSource(api.cardEventsUrl(boardId, loopId, cardId));
     let timer: number | undefined;
     const notify = () => {
       if (timer !== undefined) return;

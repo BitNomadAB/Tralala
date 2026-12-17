@@ -12,9 +12,10 @@ import type { DiscussionInboxRow, LoopSummary } from "@/lib/types";
 import { announcer } from "./announcer";
 import { board, dashboardHandlers, summary } from "./msw/boards";
 import { inboxRow } from "./msw/discussionInbox";
-import { apiPath, failure } from "./msw/envelope";
+import { apiPath, ok } from "./msw/envelope";
 import { server } from "./msw/server";
 import { MEMBER } from "./msw/session";
+import { waitingAnswer } from "./msw/waitingLoops";
 
 const AUTH = {
   actor: MEMBER,
@@ -145,8 +146,8 @@ describe("Waits for you on the dashboard", () => {
       reviews(12),
       [],
       [
-        http.get(apiPath("/boards/board-2/loop-summaries"), () =>
-          failure(500, "internal_error", "Something failed"),
+        http.get(apiPath("/loops/waiting"), () =>
+          ok(waitingAnswer([PLATFORM, WEBSITE], { "board-1": reviews(12) }, ["board-2"])),
         ),
       ],
     );

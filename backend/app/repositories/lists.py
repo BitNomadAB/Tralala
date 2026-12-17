@@ -15,6 +15,11 @@ class ListRepository(Protocol):
         """The Loop's lists in display order (position, then id)."""
         ...
 
+    def active_for_loops(self, loop_ids: Sequence[str]) -> list[ListsRow]:
+        """The unarchived lists of each Loop named, in one statement: by Loop id, then in display
+        order."""
+        ...
+
     def active_names(self, loop_id: str) -> list[str]:
         """Names of the Loop's unarchived lists by position, then creation, as a template takes
         them."""
@@ -53,6 +58,10 @@ class ListRepository(Protocol):
 
     def active_card_counts(self, loop_id: str) -> dict[str, int]:
         """Unarchived cards of the Loop per list id; a list without one is absent."""
+        ...
+
+    def active_card_counts_for_loops(self, loop_ids: Sequence[str]) -> dict[str, int]:
+        """``active_card_counts`` of each Loop named, in one statement, per list id."""
         ...
 
     def active_card_count(self, list_id: str) -> int: ...

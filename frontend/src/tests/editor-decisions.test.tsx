@@ -14,6 +14,7 @@ import {
 } from "@/lib/agentAccess";
 import type { ApiMeta, Credential } from "@/lib/types";
 import { apiPath, failure, ok } from "./msw/envelope";
+import { ATTACHMENT_RULES } from "./msw/meta";
 import { server } from "./msw/server";
 
 const META: ApiMeta = {
@@ -24,6 +25,7 @@ const META: ApiMeta = {
   member_token_limits: { live: 10, default_days: 30, max_days: 365 },
   can_issue_tokens: true,
   editor_decisions: true,
+  attachments: ATTACHMENT_RULES,
   features: {},
 };
 

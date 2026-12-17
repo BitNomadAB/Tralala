@@ -118,7 +118,7 @@ same way even when it could hold the scope.
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/health` | Liveness |
-| GET | `/meta` | API version, `scopes`, `token_scopes` (the subset a token may hold), `member_token_scopes` and `member_token_limits` (what a person may grant themselves), `editor_decisions` (whether `TRALALA_EDITOR_DECISIONS` is on, so a person may give their own key `loops:decide`), feature flags, and for an administrator only (a signed-in person with the role admin, never a key) `migrations` (the schema heads the installation is on) and `bootstrap_password_file_present` (authenticated) |
+| GET | `/meta` | API version, `scopes`, `token_scopes` (the subset a token may hold), `member_token_scopes` and `member_token_limits` (what a person may grant themselves), `editor_decisions` (whether `TRALALA_EDITOR_DECISIONS` is on, so a person may give their own key `loops:decide`), `attachments` (`max_bytes`, the per-file limit `TRALALA_ATTACHMENT_MAX_BYTES`, and `types`, the allowlist from extension to content type, which the web checks a file against before it sends it), feature flags, and for an administrator only (a signed-in person with the role admin, never a key) `migrations` (the schema heads the installation is on) and `bootstrap_password_file_present` (authenticated) |
 
 ### Auth and credentials
 
@@ -409,7 +409,8 @@ document slots; there is no Board-level Kanban.
 | GET | `/boards/{board_id}/loops` | `include_completed`, `include_archived`, `stage` filters |
 | POST | `/boards/{board_id}/loops` | Creates the Loop with its own columns and five empty documents; accepts `Idempotency-Key` |
 | GET/PATCH | `/boards/{board_id}/loops/{loop_id}` | `PATCH` requires the Loop `version` |
-| GET | `/boards/{board_id}/loop-summaries` | One row a Loop, as `loop_summaries` gives it: stage, `without_plan`, the next step, who it waits for (`person`, `agent`, `anyone`, `nobody`), `decision_link` (where a person takes the next decision, see Worker tools), Tickets by state and column, each document's state; open Loops unless `include_completed=true`. The dashboard and the board page read it, one request a board |
+| GET | `/boards/{board_id}/loop-summaries` | One row a Loop, as `loop_summaries` gives it: stage, `without_plan`, the next step, who it waits for (`person`, `agent`, `anyone`, `nobody`), `decision_link` (where a person takes the next decision, see Worker tools), `person_action` (the decision a person takes next: `approve_analysis`, `approve_roadmap`, `clear_wait`, `confirm_ticket`, `accept_work`, `close_loop` or `review_qa`; null when the next step is no person's decision), `can_quick_close` (true when that decision closes the Loop at once, with no QA, as the server accepts it: every Ticket is done, the board is in use, and the Loop runs without a plan or the board is Fasttrack), Tickets by state and column, each document's state; open Loops unless `include_completed=true`. The board page reads it |
+| GET | `/loops/waiting` | `boards:read` + `loops:read`. What waits for a person across the boards in use (`active`; an archived board, the global board and a board whose database cannot be read now are left out), most recently changed board first: `{items, total, boards, unreadable}`. Each item is `{board_id, board_name, workflow_mode, kind, action, loop}`: `kind` `next` when the Loop's next step is a person's decision, with `action` `approve_analysis`, `approve_roadmap`, `clear_wait`, `confirm_ticket`, `accept_work`, `close_loop` or `review_qa`; `kind` `poc` with `action` `review_decisions` when its POC decisions are due for a review or something is missing from a person (on a Fasttrack board only what is missing). `loop` is the Loop's `loop-summaries` row, by the same rule; for a `next` item its `person_action` is the item's `action`. `boards` gives each board read `{board_id, open, waiting}`: its open Loops and how many wait for a person's decision; `unreadable` names the boards that could not be read. Each board's database is opened once, with the same statements however many Loops it holds. The dashboard reads it in one request, however many boards |
 | POST | `/boards/{board_id}/loops/{loop_id}/cancel` | Human-only; records `cancelled_at` |
 | POST | `/boards/{board_id}/loops/{loop_id}/archive` | Hides the Loop from active views |
 | GET | `/boards/{board_id}/loops/{loop_id}/documents` | Current and approved revisions per kind |
@@ -904,7 +905,7 @@ Editing a template therefore changes future work and never rewrites a past discu
 | Method | Path | Scope |
 | --- | --- | --- |
 | GET | `/discussions/inbox` (the threads that are not cancelled on every board that is not archived, by who they wait for) | `boards:read` + `discussions:read` |
-| GET | `/boards/{board_id}/discussions?status=&card_id=&scope=&state=&limit=` | `discussions:read` |
+| GET | `/boards/{board_id}/discussions?status=&card_id=&scope=&state=&limit=` (`{items, total}`: at most `limit` threads, newest activity first, and `total`, every thread the same filters find for the caller, a private one only where the caller may read it; each thread carries `synthesis`, its newest round's decision support with the suggested verdict and who stands on which side, or `null` before a round, read once for the page, so a Ticket's Discussions tab needs no read per thread) | `discussions:read` |
 | POST | `/boards/{board_id}/discussions` (on a Ticket with `card_id`, on the board with a `title` and no `card_id`) | `discussions:write` |
 | GET | `/boards/{board_id}/discussions/{id}` (participants, messages with their answers, positions, synthesis, votes, runs) | `discussions:read` |
 | POST | `/boards/{board_id}/discussions/{id}/read` (sets the caller's read marker to now) | `discussions:read` |
@@ -1283,7 +1284,8 @@ Allowlist: `.docx .ppt .pptx .xlsx .pdf .txt .md .json .jpg .jpeg .png .gif`. Th
 first bytes must agree (ZIP for OOXML, `%PDF`, PNG/JPEG/GIF signatures, UTF-8 for text). Size limits:
 `TRALALA_ATTACHMENT_MAX_BYTES` (default 8 MiB per file, the same as the request ceiling) and
 `TRALALA_BOARD_ATTACHMENT_MAX_BYTES`
-(default 200 MiB per board). Bytes are stored as `data/boards/{uuid}/attachments/{attachment_id}.bin`;
+(default 200 MiB per board). `GET /meta` gives the allowlist and the per-file limit in force
+(`attachments`). Bytes are stored as `data/boards/{uuid}/attachments/{attachment_id}.bin`;
 the original filename is metadata only and is sanitized (no separators, no leading dots).
 
 The file is written to a staging name and moved into place before the row that names it is inserted,
@@ -1415,6 +1417,12 @@ A person owns every Ticket; nothing here names who does it. A Ticket answers:
   The Loop's card list, a card read and every card write answer it, read once for all the Tickets
   of an answer; the board-wide Ticket list and the search answer `null`. The Kanban card shows it as
   *No report*, the Ticket view as "No report since" the date and time.
+- `read_only` and `can_comment`, computed on every read and never stored: `read_only` is true when
+  the Ticket takes no change, because its board is not in use or its Loop is completed, cancelled
+  or archived; `can_comment` is true while its board is in use, whatever its Loop's state, so a
+  read-only Ticket of a finished Loop still takes a comment. The Ticket view takes both from the
+  answer. The Loop's card list, a card read and every card write answer them; the board-wide
+  Ticket list and the search answer `false` and `true`.
 
 | Method | Path | Scope |
 | --- | --- | --- |

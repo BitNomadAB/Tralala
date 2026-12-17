@@ -65,6 +65,11 @@ def board_workflow_mode(row: object) -> str:
     return row.workflow_mode if isinstance(row, BoardsRow) else "strict"
 
 
+def board_status(row: object) -> str | None:
+    """The board's status from its registry row, or None for anything else."""
+    return row.status if isinstance(row, BoardsRow) else None
+
+
 def board_default_execution_policy(row: object) -> str:
     """The board's default Loop execution policy for Fasttrack boards."""
     if isinstance(row, BoardsRow) and row.workflow_mode == "fasttrack":
@@ -758,6 +763,7 @@ __all__ = [
     "RepositorySelection",
     "TemplateResolver",
     "board_default_execution_policy",
+    "board_status",
     "board_workflow_mode",
     "project_boards",
     "refuse_global",

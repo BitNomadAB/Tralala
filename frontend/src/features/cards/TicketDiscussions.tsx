@@ -26,7 +26,7 @@ function item(discussion: Discussion): DiscussionRowItem {
  * agents answer, the title, what it waits for or the decision, and the id, who opened it, when and
  * the replies), each opening the discussion where the Ticket is shown (`hrefFor`). With
  * none it says so and offers "Ask the agents" (`onAsk`, absent on a read-only Ticket). Until the
- * list and every thread in it have come, their place holds rows, so the list comes in one step.
+ * list has come, with each thread's verdict in it, its place holds rows.
  */
 export function TicketDiscussions({
   discussions,

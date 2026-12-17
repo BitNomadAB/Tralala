@@ -66,6 +66,8 @@ export function ticketCard(extra: Partial<CardDetail> = {}): CardDetail {
     needs_person: false,
     unreported_since: null,
     returned: null,
+    read_only: false,
+    can_comment: true,
     checklists: [],
     comments: [],
     ...extra,

@@ -177,7 +177,9 @@ def test_a_ticket_from_before_the_revision_reads_unknown_and_waits_for_nothing()
     assert set(mapping) == set(CARDS_COLUMNS)
     row = CardsRow.from_mapping(mapping)
     counts = CardCounts(checklist_total=0, checklist_completed=0, comment_count=0)
-    entry = card_entry(BOARD_ID, row, [], counts, None, loop_closed=False)
+    entry = card_entry(
+        BOARD_ID, row, [], counts, None, loop_closed=False, read_only=False, can_comment=True
+    )
     assert (entry["workplace"], entry["waiting_for"], entry["waiting_reason"]) == (
         "unknown",
         "nothing",
@@ -191,7 +193,9 @@ def test_a_ticket_entry_carries_its_state_from_its_wait_and_its_plan() -> None:
     row = card_row("c", "todo", LOOP)
     counts = CardCounts(checklist_total=0, checklist_completed=0, comment_count=0)
     def entry(card: CardsRow, item: ReadinessItem | None, *, closed: bool = False) -> CardEntry:
-        return card_entry(BOARD_ID, card, [], counts, item, loop_closed=closed)
+        return card_entry(
+            BOARD_ID, card, [], counts, item, loop_closed=closed, read_only=closed, can_comment=True
+        )
 
     assert entry(row, blocked)["state"] == "blocked"
     asked = row.__replace__(waiting_for="decision", waiting_reason="Which one?")

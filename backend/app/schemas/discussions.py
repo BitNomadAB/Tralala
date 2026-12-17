@@ -476,7 +476,9 @@ class DiscussionOut(DeclaredOutModel):
 
 class DiscussionListOut(DeclaredOutModel):
     items: list[DiscussionOut]
-    total: int
+    total: int = Field(
+        description="Every thread the same filters find for the caller, not only those sent"
+    )
 
 
 class DiscussionReadOut(DeclaredOutModel):

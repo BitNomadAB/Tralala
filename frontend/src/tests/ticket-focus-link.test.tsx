@@ -172,7 +172,8 @@ describe("a link to a Ticket's decision on its page", () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const shown = renderPage(ticketCard(PERSON_TASK), "confirm", [
+    // The server answers a completed Loop's Ticket read-only.
+    const shown = renderPage(ticketCard({ ...PERSON_TASK, read_only: true }), "confirm", [
       http.get(apiPath(LOOP_PATH), async () => {
         await held;
         return ok({ ...LOOP, stage: "completed", completed_at: NOW });

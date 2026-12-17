@@ -7,7 +7,7 @@ import { useOptionalAuth } from "@/features/auth/useAuth";
 import type { Loop, LoopSummary, WorkflowMode } from "@/lib/types";
 import { cn, formatDate } from "@/lib/utils";
 import { BulkCloseLoopsDialog } from "./BulkCloseLoopsDialog";
-import { isReadyToQuickClose, toCloseableTarget } from "./fasttrackReady";
+import { toCloseableTarget } from "./fasttrackReady";
 import {
   STAGE_WORDS,
   actionHref,
@@ -177,7 +177,7 @@ export function LoopList({
     if (!canBulkClose) return map;
     for (const loop of loops) {
       const summary = summaries.get(loop.id);
-      if (summary && isReadyToQuickClose(summary, workflowMode)) {
+      if (summary?.can_quick_close) {
         map.set(
           loop.id,
           toCloseableTarget(

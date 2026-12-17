@@ -42,7 +42,10 @@ from tests.unit.fakes.board import (
     list_row,
     loop_row,
 )
-from tests.unit.fakes.discussions import FakeDiscussionReadRepository
+from tests.unit.fakes.discussions import (
+    FakeDiscussionReadRepository,
+    FakeDiscussionRoundRepository,
+)
 from tests.unit.fakes.registry import RegistryState, board_row, registry_unit_of_work
 from tests.unit.test_discussion_services import ADA, Ids, Snapshots, participant
 
@@ -454,6 +457,40 @@ def test_a_decision_carries_the_deciders_name_on_the_thread() -> None:
     assert json.loads(state.outcomes[-1].payload_json)["actor_name"] == "Ada"
     (listed,) = discussions.list(BOARD_ID, card_id="card-1", reader=READER)
     assert listed["decided_by_name"] == "Ada"
+
+
+def test_the_ticket_list_carries_each_thread_s_verdict_and_sides_in_one_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Discussions tab needs no detail per thread: each listed thread carries its newest
+    round's decision support (the verdict and who stands on which side), read once for all of
+    them; a thread before its first round carries none."""
+    state = board_state()
+    thread(state, "decided", at="2026-11-02T00:00:00Z")
+    thread(state, "fresh", at="2026-11-01T00:00:00Z")
+    state.rounds += [
+        round_row("decided", synthesis("stop", go=1), created_at="2026-11-01T10:00:00Z"),
+        round_row("decided", synthesis("go", go=2, unclear=1), created_at="2026-11-01T11:00:00Z"),
+    ]
+    calls: list[list[str]] = []
+    newest = FakeDiscussionRoundRepository.newest_for_threads
+
+    def counted(
+        self: FakeDiscussionRoundRepository, discussion_ids: Sequence[str]
+    ) -> dict[str, DiscussionRoundsRow]:
+        calls.append(list(discussion_ids))
+        return newest(self, discussion_ids)
+
+    monkeypatch.setattr(FakeDiscussionRoundRepository, "newest_for_threads", counted)
+    decided, fresh = service(state).list(BOARD_ID, card_id="card-1", reader=READER)
+    support = decided["synthesis"]
+    assert isinstance(support, dict)
+    assert support["suggestion"] == {"verdict": "go", "reason": "Every participant agrees."}
+    stance = [{"participant": "P0"}, {"participant": "P1"}]
+    assert (support["go"], support["stop"], support["unclear"]) == (stance, [], stance[:1])
+    assert support["round_id"] == state.rounds[-1].id
+    assert fresh["synthesis"] is None
+    assert calls == [["decided", "fresh"]]
 
 
 # --- what is new for whom ------------------------------------------------------------------------

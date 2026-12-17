@@ -1,5 +1,5 @@
 import type { MarkTone } from "@/components/ui/chip";
-import type { Discussion } from "@/lib/types";
+import type { Discussion, ThreadPage } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import {
   answersText,
@@ -29,6 +29,11 @@ export function noBoardDiscussion(filter: BoardDiscussionFilter, readOnly: boole
   return readOnly
     ? "No open discussion on this board."
     : "No open discussion on this board. Start one with New discussion.";
+}
+
+/** A page of the board's threads with its threads newest activity first, `total` as it came. */
+export function newestPage(page: ThreadPage): ThreadPage {
+  return { items: newestFirst(page.items), total: page.total };
 }
 
 /** The board's threads, newest activity first. */

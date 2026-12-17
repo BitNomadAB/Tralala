@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -18,15 +17,14 @@ import { DeleteBoardDialog } from "@/features/boards/DeleteBoardDialog";
 import { useBoardLifecycle } from "@/features/boards/useBoardLifecycle";
 import { BoardDiscussions } from "@/features/discussions/BoardDiscussions";
 import { answered } from "@/lib/answered";
-import { api } from "@/lib/api";
 import { describeError } from "@/lib/describeError";
-import { useAgents, useBoard, useLoopSummaries, useLoops } from "@/lib/queries";
+import { useAgents, useBoard, useLoopSummaries, useLoops, useRepositories } from "@/lib/queries";
 import type { LoopSummary } from "@/lib/types";
 import { BoardContext } from "./BoardContext";
 import { BoardHeader, READ_ONLY_BOARD } from "./BoardHeader";
 import { BoardStatusNotice } from "./BoardStatusNotice";
 import { EditBoardDialog } from "./EditBoardDialog";
-import { isReadyToQuickClose, toCloseableTarget } from "./fasttrackReady";
+import { toCloseableTarget } from "./fasttrackReady";
 import { LoopList } from "./LoopList";
 import { isFinished, loopHref } from "./loopNextAction";
 import { NewLoopDialog } from "./NewLoopDialog";
@@ -53,11 +51,7 @@ export function BoardLoopsPage() {
   // Each row's line and next action come from the summaries; a board that is not asked has none.
   const summariesPending = summariesAsked && !answered(summariesQuery);
   const agentsQuery = useAgents();
-  const repositoriesQuery = useQuery({
-    queryKey: ["repositories"],
-    queryFn: () => api.listRepositories(),
-    staleTime: 60_000,
-  });
+  const repositoriesQuery = useRepositories();
   const [creating, setCreating] = useState(false);
   const editing = useBoardEditing(boardId);
   const lifecycle = useBoardLifecycle({
@@ -90,14 +84,12 @@ export function BoardLoopsPage() {
   const awaitingQa = active.filter((loop) => loop.stage === "awaiting_qa");
   const finished = loops.filter((loop) => isFinished(loop.stage));
   const empty = loopsQuery.isSuccess && loops.length === 0;
+  // The server says which Loops a quick close is open for; the close reads the Loop's version.
   const readyTargets = readOnly
     ? []
-    : active.flatMap((loop) => {
-        const summary = summaries.get(loop.id);
-        return summary && isReadyToQuickClose(summary, board.workflow_mode)
-          ? [toCloseableTarget(board, summary, loop.version)]
-          : [];
-      });
+    : (summariesQuery.data?.loops ?? [])
+        .filter((summary) => summary.can_quick_close)
+        .map((summary) => toCloseableTarget(board, summary));
 
   return (
     <section className="flex flex-col gap-6">

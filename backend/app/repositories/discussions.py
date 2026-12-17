@@ -170,6 +170,20 @@ class DiscussionThreadRepository(Protocol):
         filters nothing."""
         ...
 
+    def count_newest(
+        self,
+        *,
+        status: str | None,
+        card_id: str | None,
+        reader: ThreadReader,
+        silent_before: str,
+        board_level: bool | None = None,
+        state: ThreadState | None = None,
+    ) -> int:
+        """How many threads ``newest`` finds with the same filters and no limit: the threads the
+        reader reads, never one more."""
+        ...
+
     def inbox(self, *, limit: int, reader: ThreadReader) -> list[InboxThread]:
         """Every thread the reader reads that is not cancelled, by most recent activity, read in
         one statement with its Ticket, its Loop, its newest round, its newest outcome, how many
@@ -422,6 +436,11 @@ class DiscussionRoundRepository(Protocol):
 
     def newest_for_thread(self, discussion_id: str) -> DiscussionRoundsRow | None:
         """The thread's latest round over all its runs, the one whose synthesis is current."""
+        ...
+
+    def newest_for_threads(self, discussion_ids: Sequence[str]) -> dict[str, DiscussionRoundsRow]:
+        """``newest_for_thread`` for every thread named, in one read, by thread id; a thread
+        without a round is not in it."""
         ...
 
     def add(self, row: DiscussionRoundsRow) -> None: ...

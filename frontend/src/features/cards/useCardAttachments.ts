@@ -3,10 +3,10 @@ import { useRef, useState } from "react";
 import { useAnnounce } from "@/components/ui/useAnnounce";
 import { answered } from "@/lib/answered";
 import { ApiError, api } from "@/lib/api";
-import { attachmentRefusal } from "@/lib/api/attachmentRules";
+import { attachmentRefusal, uploadContentType } from "@/lib/api/attachmentRules";
 import { describeError } from "@/lib/describeError";
 import { keys } from "@/lib/queries";
-import type { Attachment } from "@/lib/types";
+import type { Attachment, AttachmentRules } from "@/lib/types";
 
 /** What the server could not be asked: the request never came back. */
 export const NETWORK_HINT = "The server could not be reached. Check the connection and try again.";
@@ -47,15 +47,18 @@ export function uploadAnnouncement(entry: Pick<UploadEntry, "name" | "status" | 
  * A Ticket's files: the list from its query, uploads one after another with a result each, and a
  * delete that asks once. A successful change writes into the list's query at once and calls
  * `onChanged`, so the dialog refetches what records it (the Ticket's activity). Each upload's
- * result is announced as it comes, a refused file at once.
+ * result is announced as it comes, a refused file at once. `rules` are the server's (`/meta`); a
+ * file is checked against them before it is sent, and only for emptiness while they are unknown.
  */
 export function useCardAttachments({
   boardId,
   cardId,
+  rules,
   onChanged,
 }: {
   boardId: string;
   cardId: string;
+  rules: AttachmentRules | undefined;
   onChanged?: (() => void) | undefined;
 }) {
   const queryClient = useQueryClient();
@@ -74,7 +77,8 @@ export function useCardAttachments({
   const counter = useRef(0);
 
   const upload = useMutation({
-    mutationFn: (file: File) => api.uploadAttachment(boardId, cardId, file),
+    mutationFn: (file: File) =>
+      api.uploadAttachment(boardId, cardId, file, uploadContentType(file, rules?.types)),
     onSuccess: (row: Attachment) => {
       queryClient.setQueryData<Attachment[]>(queryKey, (current) => [...(current ?? []), row]);
       onChanged?.();
@@ -122,7 +126,7 @@ export function useCardAttachments({
   function addFiles(files: readonly File[]) {
     const checked = files.map((file) => {
       counter.current += 1;
-      const refusal = attachmentRefusal(file);
+      const refusal = attachmentRefusal(file, rules);
       const entry: UploadEntry = {
         key: `upload-${counter.current}`,
         name: file.name,

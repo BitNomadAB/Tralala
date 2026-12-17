@@ -6,7 +6,7 @@ import { HeldButton } from "@/components/ui/held-button";
 import { Section } from "@/components/ui/section";
 import { useOptionalAuth } from "@/features/auth/useAuth";
 import { BulkCloseLoopsDialog } from "@/features/loops/BulkCloseLoopsDialog";
-import { isReadyToQuickClose, toCloseableTarget } from "@/features/loops/fasttrackReady";
+import { toCloseableTarget } from "@/features/loops/fasttrackReady";
 import { ReadyToVerifyList } from "@/features/loops/ReadyToVerifyList";
 import type { DiscussionInboxRow, WaitingReferenceProposal } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -78,7 +78,7 @@ export function WaitsForYou({
   const readyByKey = useMemo(() => {
     const map = new Map<string, ReturnType<typeof toCloseableTarget>>();
     for (const row of rows) {
-      if (row.kind === "next" && isReadyToQuickClose(row.loop, row.board.workflow_mode)) {
+      if (row.kind === "next" && row.loop.can_quick_close) {
         map.set(`${row.board.id}/${row.loop.id}`, toCloseableTarget(row.board, row.loop));
       }
     }

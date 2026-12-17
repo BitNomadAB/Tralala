@@ -28,6 +28,13 @@ function moveCard(server: KanbanServer, card: Card, listId: string, position: nu
   return moved;
 }
 
+/** One page of `cards` as the server answers a list: at most `limit` (50 unless asked), all counted. */
+function page(cards: Card[], query: URLSearchParams) {
+  const limit = Number(query.get("limit") ?? 50);
+  const total = cards.length;
+  return ok(cards.slice(0, limit), { total, limit, offset: 0, has_more: limit < total });
+}
+
 /**
  * Handlers for the Kanban's reads and writes over `server`: the columns, each column's cards, the
  * search, and the moves, renames, archives, restores and new cards, each recorded in
@@ -44,12 +51,16 @@ export function kanbanHandlers(server: KanbanServer) {
   return [
     http.get(apiPath(`${LOOP_PATH}/lists`), () => ok(server.lists)),
     http.get(apiPath(`${LOOP_PATH}/cards`), ({ request }) => {
-      const listId = new URL(request.url).searchParams.get("list_id") ?? "";
-      return ok(inColumn(server, listId));
+      const query = new URL(request.url).searchParams;
+      return page(inColumn(server, query.get("list_id") ?? ""), query);
     }),
     http.get(apiPath(`${LOOP_PATH}/search`), ({ request }) => {
-      const words = (new URL(request.url).searchParams.get("q") ?? "").toLowerCase();
-      return ok(server.cards.filter((card) => card.title.toLowerCase().includes(words)));
+      const query = new URL(request.url).searchParams;
+      const words = (query.get("q") ?? "").toLowerCase();
+      return page(
+        server.cards.filter((card) => card.title.toLowerCase().includes(words)),
+        query,
+      );
     }),
     http.post(apiPath(`${LOOP_PATH}/cards`), async ({ request }) => {
       const body = await record(request);

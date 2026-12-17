@@ -3,7 +3,7 @@ import { useState } from "react";
 import { api } from "@/lib/api";
 import { keys } from "@/lib/queries";
 import { threadListInterval } from "@/lib/refresh";
-import { newestFirst, type BoardDiscussionFilter } from "./boardDiscussionRules";
+import { newestPage, type BoardDiscussionFilter } from "./boardDiscussionRules";
 
 /**
  * The global threads under the filter (open or closed), newest activity first, read as a board
@@ -16,12 +16,12 @@ export function useGlobalThreads(boardId: string) {
   const [filter, setFilter] = useState<BoardDiscussionFilter>("open");
   const query = useQuery({
     queryKey: keys.boardDiscussions(boardId, filter),
-    queryFn: () => api.listDiscussions(boardId, { scope: "board", state: filter }),
+    queryFn: () => api.listDiscussionPage(boardId, { scope: "board", state: filter }),
     enabled: Boolean(boardId),
-    select: newestFirst,
+    select: newestPage,
     // Follows the server while the tab is visible: faster while a thread on screen has a round
     // running, whose answers then show as they come.
-    refetchInterval: (current) => threadListInterval(current.state.data),
+    refetchInterval: (current) => threadListInterval(current.state.data?.items),
     placeholderData: keepPreviousData,
   });
   const [shown, setShown] = useState<BoardDiscussionFilter>(filter);

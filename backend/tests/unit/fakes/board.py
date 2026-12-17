@@ -688,6 +688,14 @@ class FakeListRepository:
         ]
         return sorted(rows, key=_display_order)
 
+    def active_for_loops(self, loop_ids: Sequence[str]) -> list[ListsRow]:
+        rows = [
+            row
+            for row in self._state.lists.values()
+            if row.loop_id in loop_ids and row.archived_at is None
+        ]
+        return sorted(rows, key=lambda row: (row.loop_id, *_display_order(row)))
+
     def active_names(self, loop_id: str) -> list[str]:
         rows = [
             row
@@ -773,6 +781,15 @@ class FakeListRepository:
                 card.list_id
                 for card in self._state.cards.values()
                 if card.loop_id == loop_id and card.archived_at is None
+            )
+        )
+
+    def active_card_counts_for_loops(self, loop_ids: Sequence[str]) -> dict[str, int]:
+        return dict(
+            Counter(
+                card.list_id
+                for card in self._state.cards.values()
+                if card.loop_id in loop_ids and card.archived_at is None
             )
         )
 
@@ -1270,6 +1287,11 @@ class FakeLoopPhaseRepository:
         # ORDER BY number: ties keep insertion (rowid) order.
         return sorted(_active_phases(self._state, loop_id), key=lambda phase: phase.number)
 
+    def of_active_plans(self, loop_ids: Sequence[str]) -> list[LoopPhasesRow]:
+        # ORDER BY loop_id, number: ties keep insertion (rowid) order.
+        phases = [phase for loop_id in loop_ids for phase in _active_phases(self._state, loop_id)]
+        return sorted(phases, key=lambda phase: (phase.loop_id, phase.number))
+
     def _check_number(self, row: LoopPhasesRow) -> None:
         for phase in self._state.phases.values():
             if phase.id != row.id and (phase.plan_id, phase.number) == (row.plan_id, row.number):
@@ -1378,14 +1400,24 @@ class FakeLoopPlanItemRepository:
         return [item for _, item in found[:limit]]
 
     def active_with_cards(self, loop_id: str) -> list[PlannedItem]:
+        return _items_with_cards(self._state, [loop_id])
+
+    def active_with_cards_of_loops(self, loop_ids: Sequence[str]) -> list[PlannedItem]:
+        return _items_with_cards(self._state, sorted(set(loop_ids)))
+
+
+def _items_with_cards(state: BoardState, loop_ids: Sequence[str]) -> list[PlannedItem]:
+    """The active plan's items of each Loop in turn, by Phase number, Ticket sequence and key, each
+    joined to its cards as ``active_with_cards`` reads them."""
+    found: list[PlannedItem] = []
+    for loop_id in loop_ids:
         items = sorted(
-            _active_items(self._state, loop_id),
+            _active_items(state, loop_id),
             key=lambda item: (item.phase_number, item.ticket_sequence, item.key),
         )
-        found: list[PlannedItem] = []
         for item in items:
             # LEFT JOIN cards: one row per card published from the item, or one without a card.
-            cards = [card for card in self._state.cards.values() if card.plan_item_id == item.id]
+            cards = [card for card in state.cards.values() if card.plan_item_id == item.id]
             found += [
                 PlannedItem(
                     item=item,
@@ -1396,7 +1428,7 @@ class FakeLoopPlanItemRepository:
                 )
                 for card in cards
             ] or [PlannedItem(item=item, card_id=None, completed_at=None)]
-        return found
+    return found
 
 
 class FakeLoopDependencyRepository:
@@ -1405,6 +1437,11 @@ class FakeLoopDependencyRepository:
 
     def for_loop(self, loop_id: str) -> list[LoopDependenciesRow]:
         return [edge for edge in self._state.dependencies if edge.loop_id == loop_id]
+
+    def for_loops(self, loop_ids: Sequence[str]) -> list[LoopDependenciesRow]:
+        # ORDER BY loop_id, rowid: the list keeps insertion order.
+        edges = [edge for edge in self._state.dependencies if edge.loop_id in loop_ids]
+        return sorted(edges, key=lambda edge: edge.loop_id)
 
     def clear(self, loop_id: str) -> None:
         self._state.dependencies = [
@@ -1830,6 +1867,16 @@ class FakeCardRepository:
                 if card.loop_id == loop_id and card.kind == "manual"
             ),
             key=lambda card: (card.created_at, card.id),
+        )
+
+    def manual_of_loops(self, loop_ids: Sequence[str]) -> list[CardsRow]:
+        return sorted(
+            (
+                card
+                for card in self._state.cards.values()
+                if card.loop_id in loop_ids and card.kind == "manual"
+            ),
+            key=lambda card: (card.loop_id, card.created_at, card.id),
         )
 
     def planned(self, loop_id: str) -> list[CardsRow]:

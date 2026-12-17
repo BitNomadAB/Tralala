@@ -18,6 +18,7 @@ import {
 import { CARD_ID, CARD_PATH, changeCard, isRecord, ticketCard, ticketWorkHandlers } from "./cards";
 import { apiPath, failure, ok, requestPath } from "./envelope";
 import { BOARD_ID, LOOP, LOOP_ID, LOOP_PATH, NOW } from "./loops";
+import { META } from "./meta";
 import { noteHandlers } from "./notes";
 import { MEMBER } from "./session";
 
@@ -177,12 +178,13 @@ function patched(body: Record<string, unknown>): Partial<CardDetail> {
 
 /**
  * Everything the Ticket view reads and writes over one card in `state.card`: the card and its
- * wait routes (`ticketWorkHandlers`), the board, the Loop, its columns, the plan's readiness, the
- * labels, the people, the history, mentions and files, and the card's `PATCH`, move, archive,
- * restore and confirm, each checking the version as the server does, and the card's notes
- * (`noteHandlers`).
+ * wait routes (`ticketWorkHandlers`), the board, `/meta` (the attachment rules), the Loop, its
+ * columns, the plan's readiness, the labels, the people, the history, mentions and files, and the
+ * card's `PATCH`, move, archive, restore and confirm, each checking the version as the server
+ * does, and the card's notes (`noteHandlers`).
  * `state.bodies` holds every write's body, `state.csrf` the CSRF header of every write. `options`
- * give the Loop's fields (a completed stage), the notes, the card's history, its discussions
+ * give the Loop's fields (a completed stage, which makes the card answer `read_only`), the notes,
+ * the card's history, its discussions
  * (`GET /discussions?card_id=` and each one's detail; none by default), the agents the board
  * may ask (none), the Loop's Tickets that are not completed (`open`, read by reference on every
  * request, so a test changes the list by changing the array; none by default) and the Loop's
@@ -200,7 +202,11 @@ export function ticketViewHandlers(
     lists?: BoardList[];
   } = {},
 ) {
-  const work = ticketWorkHandlers(initial);
+  const loop = { ...LOOP, stage: "in_progress" as const, ...options.loop };
+  // The server's rule (`is_read_only`): a completed, cancelled or archived Loop's Ticket.
+  const finished =
+    loop.stage === "completed" || loop.stage === "cancelled" || loop.archived_at !== null;
+  const work = ticketWorkHandlers(finished ? { ...initial, read_only: true } : initial);
   const notes = noteHandlers(options.notes);
   const state = Object.assign(work.state, { csrf: [] as (string | null)[] });
   const change = (
@@ -219,7 +225,8 @@ export function ticketViewHandlers(
     http.get(apiPath(`/boards/${BOARD_ID}`), () =>
       ok({ id: BOARD_ID, name: "Platform", status: "active", agent_ids: [], repository_ids: [] }),
     ),
-    http.get(apiPath(LOOP_PATH), () => ok({ ...LOOP, stage: "in_progress", ...options.loop })),
+    http.get(apiPath(LOOP_PATH), () => ok(loop)),
+    http.get(apiPath("/meta"), () => ok(META)),
     http.get(apiPath(`${LOOP_PATH}/lists`), () => ok(options.lists ?? COLUMNS)),
     http.get(apiPath(`${LOOP_PATH}/cards`), () => ok(options.open ?? [])),
     http.get(apiPath(`${LOOP_PATH}/readiness`), () => ok(READINESS)),

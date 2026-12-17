@@ -1,18 +1,22 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { http } from "msw";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { ToastProvider } from "@/components/ui/toast";
 import { TicketState } from "@/features/cards/TicketState";
+import { STOPS_UNREADABLE } from "@/features/cards/TicketWaitForm";
 import { WAIT_REASON_FIRST } from "@/features/cards/ticketWork";
 import { TicketCard } from "@/features/loops/TicketCard";
 import { api } from "@/lib/api";
 import { keys } from "@/lib/queries";
 import type { CardDetail } from "@/lib/types";
 import { CARD_ID, CARD_PATH, PERSON_ID, ticketCard, ticketWorkHandlers } from "./msw/cards";
-import { BOARD_ID, LOOP_ID, NOW } from "./msw/loops";
+import { apiPath, failure, ok } from "./msw/envelope";
+import { BOARD_ID, LOOP_ID, LOOP_PATH, NOW } from "./msw/loops";
 import { server } from "./msw/server";
+import { DEFAULT_STOP_LIST } from "./msw/stops";
 
 /** The rail's state block as the view holds it: the card from its query, a change refetches it. */
 function Section() {
@@ -163,6 +167,33 @@ describe("where a Ticket's work is done and what it waits for", () => {
         body: { version: 3, waiting_for: "decision", reason: "Payments go live.", stop: "Money" },
       },
     ]);
+  });
+
+  it("says when the stop list could not be read, holds Save and reads it again on Retry", async () => {
+    let failing = true;
+    const { work, section, user } = await renderSection(ticketCard());
+    // After the section's own handlers, so this answer of the stop list is the one used.
+    server.use(
+      http.get(apiPath(`${LOOP_PATH}/stops`), () =>
+        failing ? failure(503, "service_unavailable", "The board is busy") : ok(DEFAULT_STOP_LIST),
+      ),
+    );
+    await user.click(within(section).getByRole("button", { name: "Mark as waiting…" }));
+    await user.type(within(section).getByLabelText("Why (required)"), "Payments go live.");
+    expect(await within(section).findByRole("alert")).toHaveTextContent(
+      "The Loop's stop list could not be read: The board is busy",
+    );
+    const save = within(section).getByRole("button", { name: "Save the wait" });
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    expect(save).toHaveAccessibleDescription(STOPS_UNREADABLE);
+    await user.click(save);
+    expect(work.state.bodies).toEqual([]);
+
+    failing = false;
+    await user.click(within(section).getByRole("button", { name: "Retry" }));
+    expect(await within(section).findByLabelText("Stop (optional)")).toBeInTheDocument();
+    expect(within(section).queryByRole("alert")).toBeNull();
+    expect(save).not.toHaveAttribute("aria-disabled");
   });
 
   it("clears a wait with one click and the wait disappears", async () => {

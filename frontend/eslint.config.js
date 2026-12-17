@@ -115,6 +115,32 @@ const APP_SYNTAX_RESTRICTIONS = [
     message:
       "Decide only once the query has answered (answered() in @/lib/answered), then read the value without a default: a default is a guess until then.",
   },
+  // A query key comes from `keys` (src/lib/queryKeys.ts, re-exported by @/lib/queries): an
+  // invalidation by prefix only matches when every file spells the key alike, and a literal
+  // renamed in one file leaves another's data stale without a type error.
+  {
+    selector:
+      "Property[key.name='queryKey'] > ArrayExpression, CallExpression[callee.property.name=/^(get|set)QueryData$/] > ArrayExpression:first-child",
+    message:
+      "Take the query key from keys in @/lib/queries (src/lib/queryKeys.ts): a literal key is spelled again in every file that reads or invalidates it.",
+  },
+];
+
+const API_PATH_MESSAGE =
+  "Build the address in src/lib/api from API_BASE and call it from there: a path of the API spelled outside the client stays behind when the base or the route changes.";
+
+/**
+ * A path of the API written outside src/lib/api, as a string or the start of a template. The client
+ * is the one place that knows the base and the routes, the event streams' included.
+ *
+ * @type {{ selector: string; message: string }[]}
+ */
+const API_PATH_RESTRICTIONS = [
+  { selector: "Literal[value=/^\\/api\\//]", message: API_PATH_MESSAGE },
+  {
+    selector: "TemplateLiteral > TemplateElement:first-child[value.raw=/^\\/api\\//]",
+    message: API_PATH_MESSAGE,
+  },
 ];
 
 /** A text that starts with "Loading" or "Reading" and ends with an ellipsis: "Loading boards…". */
@@ -241,13 +267,15 @@ export default allErrors(
         ],
         // On: the browser console is not the app's log; the one reporter is allowed below.
         "no-console": "error",
-        // On: the shared restrictions (sign-out, MSW), the app's own (APP_SYNTAX_RESTRICTIONS) and
-        // no loading text of a view's own (LOADING_TEXT_RESTRICTIONS).
+        // On: the shared restrictions (sign-out, MSW), the app's own (APP_SYNTAX_RESTRICTIONS), no
+        // loading text of a view's own (LOADING_TEXT_RESTRICTIONS) and no path of the API outside
+        // the client (API_PATH_RESTRICTIONS).
         "no-restricted-syntax": [
           "error",
           ...SHARED_SYNTAX_RESTRICTIONS,
           ...APP_SYNTAX_RESTRICTIONS,
           ...LOADING_TEXT_RESTRICTIONS,
+          ...API_PATH_RESTRICTIONS,
         ],
         // On: Radix's dialog and alert dialog are reached only through src/components/ui/dialog.tsx
         // (exempt below), so every dialog closes on Escape, keeps Tab inside and returns the focus
@@ -284,6 +312,20 @@ export default allErrors(
           "error",
           ...SHARED_SYNTAX_RESTRICTIONS,
           ...APP_SYNTAX_RESTRICTIONS,
+          ...API_PATH_RESTRICTIONS,
+        ],
+      },
+    },
+    {
+      // Without the API path entries: src/lib/api builds every address from API_BASE, and the test
+      // helpers answer the paths the client sends. Test files themselves get the block below.
+      files: ["src/lib/api/**/*.ts", "src/tests/**/*.{ts,tsx}"],
+      rules: {
+        "no-restricted-syntax": [
+          "error",
+          ...SHARED_SYNTAX_RESTRICTIONS,
+          ...APP_SYNTAX_RESTRICTIONS,
+          ...LOADING_TEXT_RESTRICTIONS,
         ],
       },
     },

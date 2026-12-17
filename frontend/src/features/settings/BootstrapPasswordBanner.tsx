@@ -1,5 +1,5 @@
 import { AlertTriangle } from "lucide-react";
-import { useApiMeta } from "./settingsQueries";
+import { useApiMeta } from "@/lib/queries";
 
 /**
  * Tells an administrator that the generated first password is still on the server. Only an

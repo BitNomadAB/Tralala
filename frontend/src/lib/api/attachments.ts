@@ -1,5 +1,4 @@
 import type { Attachment } from "../types";
-import { uploadContentType } from "./attachmentRules";
 import { API_BASE, json, request } from "./client";
 
 const attachmentsPath = (boardId: string): string => `/boards/${boardId}/attachments`;
@@ -15,13 +14,19 @@ export const attachmentsApi = {
     return json(await request<Attachment[]>(`${attachmentsPath(boardId)}?${query.toString()}`));
   },
 
-  async uploadAttachment(boardId: string, cardId: string, file: File): Promise<Attachment> {
+  /** `contentType` is the file's (`uploadContentType`, from the server's allowlist). */
+  async uploadAttachment(
+    boardId: string,
+    cardId: string,
+    file: File,
+    contentType: string,
+  ): Promise<Attachment> {
     const query = new URLSearchParams({ card_id: cardId, filename: file.name });
     return json(
       await request<Attachment>(`${attachmentsPath(boardId)}?${query.toString()}`, {
         method: "POST",
         body: file,
-        headers: { "Content-Type": uploadContentType(file) },
+        headers: { "Content-Type": contentType },
       }),
     );
   },

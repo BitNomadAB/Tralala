@@ -52,6 +52,7 @@ export function useUnblock({
     void queryClient.invalidateQueries({ queryKey: keys.lists(boardId, loopId) });
     void queryClient.invalidateQueries({ queryKey: keys.loop(boardId, loopId) });
     void queryClient.invalidateQueries({ queryKey: keys.loopSummaries(boardId) });
+    void queryClient.invalidateQueries({ queryKey: keys.waitingLoops });
     onChanged();
   };
 

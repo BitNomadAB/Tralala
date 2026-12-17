@@ -29,6 +29,8 @@ import type { CardControl, ColumnControl } from "./useKanbanMoves";
 export function KanbanColumn({
   list,
   cards,
+  count,
+  cut = null,
   pending,
   emptyText,
   readOnly,
@@ -47,6 +49,10 @@ export function KanbanColumn({
 }: {
   list: BoardList;
   cards: Card[];
+  /** The column's count: every card it holds, or under a filter the ones it shows. */
+  count: number;
+  /** "200 of 250 Tickets are shown." when the column holds more cards than it shows. */
+  cut?: string | null | undefined;
   /** The column's cards have not answered yet: no count, no "Drop cards here". */
   pending: boolean;
   emptyText: string;
@@ -194,9 +200,7 @@ export function KanbanColumn({
           <h2 className="m-0 flex min-w-0 flex-1 items-baseline justify-between gap-2 text-[13px] font-semibold text-[var(--muted-foreground)]">
             <span className="min-w-0 break-words">{list.name}</span>
             {pending ? null : (
-              <span className="shrink-0 tabular-nums text-[var(--foreground-faint)]">
-                {cards.length}
-              </span>
+              <span className="shrink-0 tabular-nums text-[var(--foreground-faint)]">{count}</span>
             )}
           </h2>
         )}
@@ -238,6 +242,10 @@ export function KanbanColumn({
         onCardFocused={onCardFocused}
         onOpenCard={onOpenCard}
       />
+
+      {cut ? (
+        <p className="m-0 px-2.5 pb-1.5 text-xs text-[var(--foreground-faint)]">{cut}</p>
+      ) : null}
 
       <div ref={footer} className="px-2.5 pb-2.5">
         {adding ? (

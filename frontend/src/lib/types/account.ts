@@ -38,6 +38,14 @@ export interface Credential {
   token?: string;
 }
 
+/** What the server accepts as a file (`GET /meta`): the per-file limit and the allowlist. */
+export interface AttachmentRules {
+  /** One file's limit in bytes (`TRALALA_ATTACHMENT_MAX_BYTES`). */
+  max_bytes: number;
+  /** Extension (".pdf") to the content type the server stores, in the server's order. */
+  types: Record<string, string>;
+}
+
 export interface ApiMeta {
   api_version: string;
   scopes: string[];
@@ -47,6 +55,7 @@ export interface ApiMeta {
   can_issue_tokens: boolean;
   /** The installation lets a person give a key of their own the right to decide in the editor. */
   editor_decisions: boolean;
+  attachments: AttachmentRules;
   features: Record<string, unknown>;
   /** Sent to an administrator only: the generated first password is still in the data directory. */
   bootstrap_password_file_present?: boolean | undefined;

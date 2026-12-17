@@ -5,7 +5,7 @@ import { Input, Select } from "@/components/ui/input";
 import { useAnnounceWhen } from "@/components/ui/useAnnounce";
 import { describeError } from "@/lib/describeError";
 import type { Priority } from "@/lib/types";
-import { matchText, type TicketFilters } from "./useLoopCards";
+import { matchShownText, type TicketFilters } from "./useLoopCards";
 
 /**
  * The Kanban's filters: words, a priority, overdue only. The server searches. Once it has
@@ -17,14 +17,18 @@ export function KanbanFilters({
   filters,
   onFiltersChange,
   matchCount,
+  matchShown = null,
   searchError = null,
 }: {
   filters: TicketFilters;
   onFiltersChange: Dispatch<SetStateAction<TicketFilters>>;
+  /** Every Ticket the filters match, as the server counts them. */
   matchCount: number | null;
+  /** How many of them the server sent, fewer than `matchCount` when the answer is cut. */
+  matchShown?: number | null | undefined;
   searchError?: Error | null | undefined;
 }) {
-  const matches = matchCount === null ? "" : matchText(matchCount);
+  const matches = matchCount === null ? "" : matchShownText(matchCount, matchShown ?? matchCount);
   useAnnounceWhen(matchCount !== null, matches);
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">

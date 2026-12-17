@@ -15,6 +15,7 @@ instead of one per Loop.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -95,6 +96,10 @@ class LoopPhaseRepository(Protocol):
         """The Phases of the Loop's active plan, by number; none without one."""
         ...
 
+    def of_active_plans(self, loop_ids: Sequence[str]) -> list[LoopPhasesRow]:
+        """``of_active_plan`` of each Loop named, in one statement: by Loop id, then number."""
+        ...
+
     def add(self, row: LoopPhasesRow) -> None: ...
 
     def update(self, row: LoopPhasesRow) -> None:
@@ -125,6 +130,11 @@ class LoopPlanItemRepository(Protocol):
         there is none."""
         ...
 
+    def active_with_cards_of_loops(self, loop_ids: Sequence[str]) -> list[PlannedItem]:
+        """``active_with_cards`` of each Loop named, in one statement: by Loop id, then as
+        ``active_with_cards`` orders one Loop's items."""
+        ...
+
     def approved_faces(self, limit: int) -> list[LoopPlanItemsRow]:
         """At most ``limit`` items of any Loop of the board that carry a face (``face`` is not
         empty) and whose stored text is that of an approved RoadMap: the item's plan was published
@@ -136,6 +146,11 @@ class LoopPlanItemRepository(Protocol):
 class LoopDependencyRepository(Protocol):
     def for_loop(self, loop_id: str) -> list[LoopDependenciesRow]:
         """The Loop's edges in the order they were added."""
+        ...
+
+    def for_loops(self, loop_ids: Sequence[str]) -> list[LoopDependenciesRow]:
+        """The edges of each Loop named, in one statement: by Loop id, then in the order they
+        were added."""
         ...
 
     def clear(self, loop_id: str) -> None: ...

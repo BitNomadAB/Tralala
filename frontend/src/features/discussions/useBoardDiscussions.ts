@@ -7,7 +7,7 @@ import { keys } from "@/lib/queries";
 import { threadListInterval } from "@/lib/refresh";
 import {
   newDiscussionRequest,
-  newestFirst,
+  newestPage,
   type BoardDiscussionFilter,
 } from "./boardDiscussionRules";
 import { ASK_NOT_STARTED } from "./inboxRules";
@@ -21,12 +21,12 @@ export function useBoardDiscussions(boardId: string) {
   const [creating, setCreating] = useState(false);
   const query = useQuery({
     queryKey: keys.boardDiscussions(boardId, filter),
-    queryFn: () => api.listDiscussions(boardId, { scope: "board", state: filter }),
+    queryFn: () => api.listDiscussionPage(boardId, { scope: "board", state: filter }),
     enabled: Boolean(boardId),
-    select: newestFirst,
+    select: newestPage,
     // Follows the server while the tab is visible: faster while a thread on screen has a round
     // running, whose answers then show as they come.
-    refetchInterval: (current) => threadListInterval(current.state.data),
+    refetchInterval: (current) => threadListInterval(current.state.data?.items),
   });
   return { query, filter, setFilter, creating, setCreating };
 }

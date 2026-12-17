@@ -50,7 +50,9 @@ export function boardDiscussionHandlers(threads: Discussion[], answer: Discussio
           (scope === null || (scope === "board") === (thread.card_id === null)) &&
           (wanted === null || (wanted === "closed") === (thread.status === "closed")),
       );
-      return ok({ items, total: items.length });
+      // The server sends at most `limit` (50 unless asked) and counts them all.
+      const limit = Number(query.get("limit") ?? 50);
+      return ok({ items: items.slice(0, limit), total: items.length });
     }),
     http.post(path, async ({ request }) => {
       const body: unknown = await request.json();

@@ -49,6 +49,23 @@ ALLOWED_TYPES: dict[str, str] = {
     ".gif": "image/gif",
 }
 
+
+
+class AttachmentRules(TypedDict):
+    """What the server accepts as a file, as ``GET /meta`` tells every caller: the per-file limit
+    (``Settings.attachment_max_bytes``) and the allowlist, extension to stored content type, in
+    the order above. The board's total depends on what the board holds, so only an upload
+    checks it."""
+
+    max_bytes: int
+    types: dict[str, str]
+
+
+def attachment_rules(max_bytes: int) -> AttachmentRules:
+    """The rules for a per-file limit of ``max_bytes``; the allowlist is ``ALLOWED_TYPES``."""
+    return {"max_bytes": max_bytes, "types": dict(ALLOWED_TYPES)}
+
+
 TEXT_TYPES = {".txt", ".md", ".json"}
 TEXT_CONTENT_TYPES = frozenset(ALLOWED_TYPES[extension] for extension in TEXT_TYPES)
 """The content types the service stores for a text file, the only ones read as text."""

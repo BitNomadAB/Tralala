@@ -1,5 +1,4 @@
 import type { LoopSummary, WorkflowMode } from "@/lib/types";
-import { isFinished } from "./loopNextAction";
 
 /** One Loop ready to be quick-closed or fixed from an overview list. */
 export interface CloseableLoopTarget {
@@ -18,22 +17,10 @@ export interface CloseableLoopTarget {
   version?: number | undefined;
 }
 
-/** Whether a Loop's work is done and eligible for one-click verification close. */
-export function isReadyToQuickClose(summary: LoopSummary, workflowMode: WorkflowMode): boolean {
-  if (isFinished(summary.stage)) return false;
-  if (summary.stage !== "ready" && summary.stage !== "in_progress") return false;
-  if (!summary.without_plan && workflowMode !== "fasttrack") return false;
-  const { tickets } = summary;
-  return (
-    tickets.total > 0 &&
-    tickets.completed === tickets.total &&
-    tickets.needs_input === 0 &&
-    tickets.needs_person === 0 &&
-    tickets.blocked === 0
-  );
-}
-
-/** Build a closeable target from a board + Loop summary (and optional known Loop version). */
+/**
+ * Build a closeable target from a board + Loop summary (and optional known Loop version). Which
+ * Loops may be closed so is the server's word: the summary's `can_quick_close`.
+ */
 export function toCloseableTarget(
   board: { id: string; name?: string | undefined; workflow_mode: WorkflowMode },
   summary: LoopSummary,

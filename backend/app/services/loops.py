@@ -44,7 +44,7 @@ from ..schemas.loops import (
 )
 from . import idempotency
 from .activity import activity_entry
-from .boards import board_default_execution_policy, board_workflow_mode
+from .boards import board_default_execution_policy, board_status, board_workflow_mode
 from .decision_requests import add_answer_comment, open_questions, with_asked_through
 from .lists import BoardChecks
 from .loop_identifiers import format_loop_key, loop_prefix
@@ -59,6 +59,7 @@ from .loops_rules import (
     refresh_stage,
     require_loop,
     ticket_loop,
+    verified_close_allowed,
 )
 from .loops_stage import (
     ANALYSIS_KINDS,
@@ -243,6 +244,10 @@ class LoopService:
         """The board's governance mode and default Loop execution policy."""
         row = self.boards.require_row(board_id)
         return board_workflow_mode(row), board_default_execution_policy(row)
+
+    def board_active(self, board_id: str) -> bool:
+        """Whether the board is in use (``active``), the only status a decision is taken in."""
+        return board_status(self.boards.require_row(board_id)) == "active"
 
     def get(self, board_id: str, loop_id: str) -> LoopEntry:
         self.boards.require_row(board_id)
@@ -800,5 +805,6 @@ __all__ = [
     "roadmap_approved",
     "stale_reasons",
     "ticket_loop",
+    "verified_close_allowed",
     "without_plan",
 ]

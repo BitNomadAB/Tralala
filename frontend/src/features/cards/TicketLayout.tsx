@@ -77,7 +77,7 @@ export function TicketLayout({
   const [activityTab, setActivityTab] = useState<ActivityTab>("comments");
   // The title is h1 on the page and h2 in the dialog; the sections are one level under it.
   const level = modal ? 3 : 2;
-  const discussions = useTicketDiscussions(boardId, card.id, activityTab === "discussions");
+  const discussions = useTicketDiscussions(boardId, card.id);
   const discussionHref = (discussionId: string) =>
     ticketDiscussionPath(modal ? "modal" : "page", boardId, loopId, card.id, discussionId);
   const onAsk = data.readOnly
@@ -175,6 +175,7 @@ export function TicketLayout({
             primary={primary}
             pending={actions.pending}
             readOnly={data.readOnly}
+            canComment={data.canComment}
             completed={completed}
             waiting={card.waiting_for !== "nothing"}
             onWait={() => setWaitOpen(true)}

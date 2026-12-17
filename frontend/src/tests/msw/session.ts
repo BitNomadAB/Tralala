@@ -1,6 +1,7 @@
 import { http } from "msw";
-import type { Actor, ApiMeta, PageMeta } from "@/lib/types";
+import type { Actor, PageMeta } from "@/lib/types";
 import { apiPath, failure, ok, requestPath } from "./envelope";
+import { META } from "./meta";
 
 export const MEMBER: Actor = {
   id: "user-1",
@@ -12,17 +13,6 @@ export const MEMBER: Actor = {
 };
 
 export const MEMBER_PASSWORD = "old-password-1";
-
-const META: ApiMeta = {
-  api_version: "v1",
-  scopes: [],
-  token_scopes: [],
-  member_token_scopes: [],
-  member_token_limits: { live: 5, default_days: 30, max_days: 365 },
-  can_issue_tokens: true,
-  editor_decisions: false,
-  features: {},
-};
 
 const EMPTY_PAGE: PageMeta = { total: 0, limit: 50, offset: 0, has_more: false };
 

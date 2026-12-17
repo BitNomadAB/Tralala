@@ -1,20 +1,5 @@
 import { useEffect, useState } from "react";
-
-const EVENT_TYPES = [
-  "message_created",
-  "message_updated",
-  "message_deleted",
-  "agent_started",
-  "agent_completed",
-  "agent_failed",
-  "vote_recorded",
-  "consensus_proposed",
-  "discussion_status_changed",
-  "human_review_completed",
-  "run_started",
-  "run_finished",
-  "round_completed",
-] as const;
+import { api, DISCUSSION_EVENT_TYPES } from "@/lib/api";
 
 const COALESCE_MS = 120;
 
@@ -36,7 +21,7 @@ export function useDiscussionEvents(
       // Nothing to follow: `live` starts false, and the previous subscription's cleanup resets it.
       return;
     }
-    const source = new EventSource(`/api/v1/boards/${boardId}/discussions/${discussionId}/events`);
+    const source = new EventSource(api.discussionEventsUrl(boardId, discussionId));
     let timer: number | undefined;
     const notify = () => {
       if (timer !== undefined) return;
@@ -51,10 +36,10 @@ export function useDiscussionEvents(
     source.onerror = () => {
       setLive(false);
     };
-    for (const type of EVENT_TYPES) source.addEventListener(type, notify);
+    for (const type of DISCUSSION_EVENT_TYPES) source.addEventListener(type, notify);
     return () => {
       if (timer !== undefined) window.clearTimeout(timer);
-      for (const type of EVENT_TYPES) source.removeEventListener(type, notify);
+      for (const type of DISCUSSION_EVENT_TYPES) source.removeEventListener(type, notify);
       source.close();
       setLive(false);
     };

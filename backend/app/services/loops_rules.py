@@ -119,6 +119,14 @@ def ensure_execution_allowed(loop: LoopsRow) -> None:
     )
 
 
+def verified_close_allowed(workflow_mode: str) -> bool:
+    """Whether accepting the implementation of a Loop with a plan may close it at once, verified
+    without a QA cycle (``fasttrack_verified``): only on a Fasttrack board.
+    ``LoopQaService.accept_implementation`` refuses it anywhere else, and a Loop summary offers
+    the quick close by the same rule (``agent_tools_loops.can_quick_close``)."""
+    return workflow_mode == "fasttrack"
+
+
 def refresh_stage(repos: BoardRepositories, loop_id: str, *, now: str) -> str:
     """Compute the Loop's stage from its documents, approvals, plan and Tickets, and store it when
     it changed; returns the stage. The manual Tickets count without the archived ones."""

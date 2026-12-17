@@ -185,6 +185,30 @@ def test_list_leaves_a_private_thread_out_for_a_key_that_takes_no_part(settings:
         assert s.private not in ids(s.discussions.list(GLOBAL, reader=SHOP_KEY, state=state))
 
 
+def test_the_page_counts_every_thread_the_reader_may_read_not_only_those_sent(
+    settings: Settings,
+) -> None:
+    s = scene(settings)
+    s.w.clock.now = LATER
+    say(s, OPENER, s.private, "One more detail.")
+    page = s.discussions.list_page(GLOBAL, reader=BO, limit=1)
+    assert ids(page["items"]) == [s.private]
+    assert page["total"] == 2
+
+
+def test_the_page_counts_no_private_thread_for_a_key_that_takes_no_part(
+    settings: Settings,
+) -> None:
+    s = scene(settings)
+    outsider = s.discussions.list_page(GLOBAL, reader=SHOP_KEY, limit=1)
+    assert (ids(outsider["items"]), outsider["total"]) == ([s.w.question], 1)
+    codex = s.discussions.list_page(GLOBAL, reader=CODEX, limit=1)
+    assert codex["total"] == 2
+    # A filter narrows the count as it narrows the list.
+    closed = s.discussions.list_page(GLOBAL, reader=BO, state="closed")
+    assert (closed["items"], closed["total"]) == ([], 0)
+
+
 # --- DiscussionService.get, read_discussion -------------------------------------------------------
 
 
