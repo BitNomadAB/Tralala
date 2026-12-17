@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from app.core.build import BUILD_UNKNOWN
+from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import Conflict, NotFound
 from app.db.generated.board import (
@@ -41,6 +42,7 @@ from tests.unit.fakes.board import (
 )
 from tests.unit.fakes.registry import RegistryState, actor_row, agent_row, registry_unit_of_work
 from tests.unit.log_lines import events
+from tests.unit.unit_settings import UNIT_SETTINGS
 
 NOW = "2026-11-03T10:00:00Z"
 STAMP = "2334d0f1a2b3 2026-12-03"
@@ -92,7 +94,7 @@ class Calls:
 
     def __call__(
         self,
-        settings: object,
+        settings: Settings,
         agent_row: AgentsRow,
         *,
         system_prompt: str,
@@ -144,7 +146,7 @@ def world(tmp_path: Path, *, build: str = BUILD_UNKNOWN) -> World:
     calls = Calls()
     agents = Agents()
     service = MentionService(
-        object(),
+        UNIT_SETTINGS,
         FakeBoardChecks(),
         agents,
         FakeBoardUnitOfWork(state),

@@ -35,6 +35,7 @@ from typing import Protocol
 from weakref import WeakValueDictionary
 
 from ..core.build import BUILD_UNKNOWN
+from ..core.config import Settings
 from ..core.context import ActorContext
 from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import Conflict, NotFound
@@ -96,7 +97,7 @@ class MentionService:
 
     def __init__(
         self,
-        settings: object,
+        settings: Settings,
         board_service: BoardChecks,
         agents: MentionAgents,
         store: BoardUnitOfWork,

@@ -14,6 +14,7 @@ from typing import TypeIs
 import pytest
 
 from app.core.build import BUILD_UNKNOWN
+from app.core.config import Settings as AppSettings
 from app.core.context import ActorContext
 from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailure
 from app.db.generated.board import DiscussionParticipantsRow, DiscussionRunsRow
@@ -61,6 +62,7 @@ from tests.unit.fakes.board import (
 )
 from tests.unit.fakes.registry import RegistryState, agent_row, board_row, registry_unit_of_work
 from tests.unit.log_lines import events
+from tests.unit.unit_settings import UNIT_SETTINGS
 
 NOW = "2026-11-03T10:00:00Z"
 STAMP = "2334d0f1a2b3 2026-12-03"
@@ -116,7 +118,7 @@ class ScriptedAgents:
 
     def __call__(
         self,
-        settings: object,
+        settings: AppSettings,
         agent_row: AgentsRow,
         *,
         system_prompt: str,
@@ -260,7 +262,7 @@ class SlowAgents(ScriptedAgents):
 
     def __call__(
         self,
-        settings: object,
+        settings: AppSettings,
         agent_row: AgentsRow,
         *,
         system_prompt: str,
@@ -323,7 +325,7 @@ def discussion_services(
     composition root builds them: one reading of the boards for both services, the run service
     first, and the discussion service with its rounds, events and overview."""
     engine = Orchestrator(
-        object(),
+        UNIT_SETTINGS,
         store,
         registry_store,
         call_completion=agents,

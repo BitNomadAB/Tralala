@@ -24,6 +24,7 @@ from typing import Protocol
 
 from pydantic import ValidationError
 
+from ..core.config import Settings
 from ..core.errors import ValidationFailure
 from ..db.generated.registry import AgentsRow
 from .loop_documents_human_limits import BriefRefusal
@@ -74,7 +75,7 @@ class CompletionCall(Protocol):
 
     def __call__(
         self,
-        settings: object,
+        settings: Settings,
         agent_row: AgentsRow,
         *,
         system_prompt: str,
@@ -254,7 +255,7 @@ def generate(
     *,
     system_prompt: str,
     call_completion: CompletionCall,
-    settings: object,
+    settings: Settings,
     context_chars: int,
     trace: RunTrace | None = None,
     ids: RunIds | None = None,

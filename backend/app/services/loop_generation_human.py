@@ -22,6 +22,7 @@ from collections.abc import Mapping
 
 from pydantic import JsonValue, ValidationError
 
+from ..core.config import Settings
 from ..db.generated.registry import AgentsRow
 from ..schemas.briefs import HumanBrief, RoadmapBrief
 from .loop_documents_human import check_brief
@@ -100,7 +101,7 @@ def write_for_people(
     *,
     system_prompt: str,
     call_completion: CompletionCall,
-    settings: object,
+    settings: Settings,
     trace: RunTrace | None = None,
     ids: RunIds | None = None,
 ) -> Outcome:

@@ -63,6 +63,7 @@ from tests.unit.test_global_roles import (
     project_state,
     registry,
 )
+from tests.unit.unit_settings import UNIT_SETTINGS
 
 READ_WRITE = frozenset({"discussions:read", "discussions:write"})
 # The question's opener is ``OPENER``, a key. Codex is a second key, Shop's key works with the Shop
@@ -153,7 +154,7 @@ def private_world(settings: Settings) -> Private:
     )
     scripted = ScriptedAgents()
     engine = Orchestrator(
-        object(),
+        UNIT_SETTINGS,
         boards,
         store,
         call_completion=scripted,

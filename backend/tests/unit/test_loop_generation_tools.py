@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 import pytest
 from pydantic import JsonValue
 
+from app.core.config import Settings
 from app.db.generated.board import LoopGenerationRunsRow
 from app.db.generated.registry import AgentsRow
 from app.schemas.loop_generation import GenerationRequest
@@ -59,7 +60,6 @@ from tests.unit.test_loop_generation_service import (
     ANALYSIS,
     LOOP,
     MOMENT,
-    SETTINGS,
     TICKET,
     TOO_MANY_STEPS,
     Boards,
@@ -69,6 +69,7 @@ from tests.unit.test_loop_generation_service import (
     long_steps_roadmap,
     roadmap,
 )
+from tests.unit.unit_settings import UNIT_SETTINGS
 
 SHA = "a" * 40
 # File content the trace must never hold: it records what was asked for, never what was read.
@@ -156,7 +157,7 @@ class ToolProvider:
 
     def __call__(
         self,
-        settings: object,
+        settings: Settings,
         agent_row: AgentsRow,
         *,
         system_prompt: str,
@@ -262,7 +263,7 @@ def make(
         new_id=ids,
     )
     service = LoopGenerationService(
-        SETTINGS,
+        UNIT_SETTINGS,
         Boards(),
         store,
         registry_unit_of_work(registry),

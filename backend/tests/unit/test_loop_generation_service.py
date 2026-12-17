@@ -17,6 +17,7 @@ import pytest
 from pydantic import JsonValue
 
 from app.core.build import BUILD_UNKNOWN
+from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import Conflict, Forbidden, NotFound, ServiceUnavailable, ValidationFailure
 from app.db.generated.board import LoopDocumentsRow, LoopGenerationRunsRow, LoopsRow
@@ -66,12 +67,12 @@ from tests.unit.fakes.registry import (
 )
 from tests.unit.log_lines import events
 from tests.unit.signs import SIGN
+from tests.unit.unit_settings import UNIT_SETTINGS
 
 MOMENT = datetime(2026, 11, 3, 10, 0, tzinfo=UTC)
 STAMP = "2026-11-03T10:00:00Z"
 LOOP = "loop-a"
 OTHER = "loop-b"
-SETTINGS = object()
 ADA = ActorContext(
     actor_id="actor-1", actor_type="user", actor_name="Ada", scopes=frozenset({"loops:generate"})
 )
@@ -212,7 +213,7 @@ FAILED: Answer = {"ok": False, "error": "boom", "text": "", "tool_calls": []}
 
 @dataclass(slots=True)
 class Call:
-    settings: object
+    settings: Settings
     agent_id: object
     system_prompt: str
     messages: list[Message]
@@ -234,7 +235,7 @@ class Provider:
 
     def __call__(
         self,
-        settings: object,
+        settings: Settings,
         agent_row: AgentsRow,
         *,
         system_prompt: str,
@@ -486,7 +487,7 @@ def make(
         new_id=ids,
     )
     service = LoopGenerationService(
-        SETTINGS,
+        UNIT_SETTINGS,
         Boards(workflow_mode=workflow_mode, description=board_description),
         store,
         registry_unit_of_work(registry),
@@ -732,7 +733,7 @@ def test_an_analysis_run_is_captured_generated_and_promoted() -> None:
     assert captured["context"]["documents"]["info"]["content"] == "Users must confirm."
     # The model got the agent's role, the purpose and the context, while the run was generating.
     (call,) = w.provider.calls
-    assert (call.settings, call.agent_id) == (SETTINGS, "alpha")
+    assert (call.settings, call.agent_id) == (UNIT_SETTINGS, "alpha")
     assert call.running == {"id-1": "generating"}
     assert call.system_prompt.startswith("You are alpha.\n\n")
     assert PURPOSE_PROMPTS["analysis"] in call.system_prompt

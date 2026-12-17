@@ -92,13 +92,6 @@ class AgentAnswer(Completion):
     justification: str
 
 
-def _app_settings(settings: object) -> Settings:
-    """The application settings, which the agent-call protocols pass on as ``object``."""
-    if isinstance(settings, Settings):
-        return settings
-    raise TypeError(f"an agent call needs the application Settings, not {type(settings).__name__}")
-
-
 def _failed(error: str) -> Completion:
     return {"ok": False, "error": error, "text": "", "tool_calls": []}
 
@@ -217,9 +210,9 @@ def _structured_verdict(text: str) -> tuple[str, str] | None:
     return None
 
 
-def _endpoint_slot(settings: object, base_url: str) -> AbstractContextManager[None]:
+def _endpoint_slot(settings: Settings, base_url: str) -> AbstractContextManager[None]:
     """A slot on ``base_url``'s model server, as many as ``agents_endpoint_concurrency`` allows."""
-    limit = _app_settings(settings).agents_endpoint_concurrency
+    limit = settings.agents_endpoint_concurrency
     return endpoint_limits.LIMITER.slot(base_url, limit)
 
 
@@ -240,12 +233,12 @@ class CredentialUnusable(ValidationFailure):
     agent's failure (``CREDENTIAL_UNUSABLE``)."""
 
 
-def _agent_key(settings: object, agent_row: AgentsRow) -> str | None:
+def _agent_key(settings: Settings, agent_row: AgentsRow) -> str | None:
     ciphertext = agent_row.api_key_ciphertext
     if not ciphertext:
         return None
     try:
-        return open_secret(_app_settings(settings), ciphertext)
+        return open_secret(settings, ciphertext)
     except CredentialError as exc:
         raise CredentialUnusable("Agent credential cannot be decrypted") from exc
 
@@ -281,7 +274,7 @@ def _text_parts(value: object) -> list[str]:
 
 
 def call_a2a(
-    settings: object,
+    settings: Settings,
     agent_row: AgentsRow,
     *,
     system_prompt: str,
@@ -308,7 +301,7 @@ def call_a2a(
             _endpoint_slot(settings, base_url),
             connections.endpoint_client(
                 timeout=timeout,
-                allow_private=_app_settings(settings).agents_allow_private_endpoints,
+                allow_private=settings.agents_allow_private_endpoints,
                 deadline=Deadline(timeout, monotonic),
             ) as client,
         ):
@@ -371,7 +364,7 @@ def call_a2a(
 
 
 def call_completion(
-    settings: object,
+    settings: Settings,
     agent_row: AgentsRow,
     *,
     system_prompt: str,
@@ -449,7 +442,7 @@ def call_completion(
             _endpoint_slot(settings, base_url),
             connections.endpoint_client(
                 timeout=timeout,
-                allow_private=_app_settings(settings).agents_allow_private_endpoints,
+                allow_private=settings.agents_allow_private_endpoints,
                 deadline=Deadline(timeout, monotonic),
             ) as client,
         ):
@@ -491,7 +484,7 @@ def call_completion(
 
 
 def call_agent(
-    settings: object,
+    settings: Settings,
     agent_row: AgentsRow,
     *,
     system_prompt: str,

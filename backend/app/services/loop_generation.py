@@ -25,6 +25,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Protocol
 
 from ..core.build import BUILD_UNKNOWN
+from ..core.config import Settings
 from ..core.context import ActorContext
 from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import ApiError, Conflict, NotFound, ServiceUnavailable, ValidationFailure
@@ -148,7 +149,7 @@ class BoardRows(Protocol):
 class LoopGenerationService:
     def __init__(
         self,
-        settings: object,
+        settings: Settings,
         board_service: BoardRows,
         store: BoardUnitOfWork,
         registry: RegistryUnitOfWork,

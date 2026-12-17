@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 
 from pydantic import JsonValue, ValidationError
 
+from ..core.config import Settings
 from ..core.errors import ValidationFailure
 from ..db.generated.registry import AgentsRow
 from ..repositories.board import BoardUnitOfWork
@@ -240,7 +241,7 @@ def read_and_answer(
     *,
     system_prompt: str,
     call_completion: CompletionCall,
-    settings: object,
+    settings: Settings,
     limits: ReadingLimits,
     trace: RunTrace,
     ids: RunIds | None = None,
@@ -283,7 +284,7 @@ class _Reading:
     workspace: RepositoryWorkspace
     system_prompt: str
     call_completion: CompletionCall
-    settings: object
+    settings: Settings
     limits: ReadingLimits
     trace: RunTrace
     messages: list[ChatMessage]

@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 
 from pydantic import JsonValue
 
+from ..core.config import Settings
 from ..core.context import ActorContext
 from ..core.dates import Clock, iso_utc
 from ..core.errors import ApiError
@@ -86,7 +87,7 @@ class RunContext:
     """What executing a run needs from the service: the stores, the collaborators, the provider
     call, the system prompt of a purpose and an agent, the clock and the context window's limits."""
 
-    settings: object
+    settings: Settings
     store: BoardUnitOfWork
     registry: RegistryUnitOfWork
     documents: LoopDocumentService

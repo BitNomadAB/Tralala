@@ -58,6 +58,7 @@ from tests.unit.fakes.registry import (
 from tests.unit.log_lines import events
 from tests.unit.test_agent_tools_global_threads import Boards
 from tests.unit.test_discussion_services import Ids, ScriptedAgents, answer, run_row
+from tests.unit.unit_settings import UNIT_SETTINGS
 
 NOW = "2026-12-02T09:00:00Z"
 PROJECT = "11111111-1111-4111-8111-111111111111"
@@ -165,7 +166,7 @@ def world(settings: Settings, *, roles: bool = True, unreadable: bool = False) -
     agents = ScriptedAgents()
     ids = Ids()
     engine = Orchestrator(
-        object(),
+        UNIT_SETTINGS,
         store_of_boards,
         store,
         call_completion=agents,

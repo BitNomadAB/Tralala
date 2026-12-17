@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from ..core.build import BUILD_UNKNOWN
+from ..core.config import Settings
 from ..core.dates import Clock, iso_utc, utc_moment
 from ..core.errors import NotFound
 from ..core.identifiers import new_uuid
@@ -109,7 +110,7 @@ class AgentCall(Protocol):
 
     def __call__(
         self,
-        settings: object,
+        settings: Settings,
         agent_row: AgentsRow,
         *,
         system_prompt: str,
@@ -180,7 +181,7 @@ class Orchestrator:
 
     def __init__(
         self,
-        settings: object,
+        settings: Settings,
         store: BoardUnitOfWork,
         registry: RegistryUnitOfWork,
         events: EventService | None = None,

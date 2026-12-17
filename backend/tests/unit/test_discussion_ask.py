@@ -39,6 +39,7 @@ from app.services.runtime import Completion, ResponseSchema, timeout_error
 from app.services.runtime_tools import Message
 from tests.unit.fakes.registry import agent_row
 from tests.unit.log_lines import events
+from tests.unit.unit_settings import UNIT_SETTINGS
 
 ABOUT = AnswerFor(discussion_id="d-1", participant_id="a-1", round_number=2)
 WHERE = {"discussion_id": "d-1", "participant_id": "a-1", "round_number": 2}
@@ -84,7 +85,7 @@ class Provider:
 
     def __call__(
         self,
-        settings: object,
+        settings: Settings,
         agent_row: AgentsRow,
         *,
         system_prompt: str,
@@ -102,7 +103,7 @@ QUESTION: list[Message] = [{"role": "user", "content": "Ship it?"}]
 
 def ask(provider: Provider) -> dict[str, object]:
     asked = ask_participant(
-        provider, object(), agent_row("a"), Asking("s", QUESTION, ABOUT)
+        provider, UNIT_SETTINGS, agent_row("a"), Asking("s", QUESTION, ABOUT)
     )
     return dict(asked)
 
