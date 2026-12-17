@@ -40,7 +40,6 @@ CATALOGUE_BUILDER = re.compile(r"^tool_catalog$|_tools$")
 # Modules over ``MAX_LINES`` when the limit came; the list only shrinks.
 OVERSIZED: frozenset[str] = frozenset(
     {
-        "app/repositories/sql/discussions.py",
         "app/services/agent_tools_decisions.py",
         "app/services/agent_tools_loops.py",
         "app/services/agent_tools_plan.py",

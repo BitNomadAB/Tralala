@@ -60,15 +60,14 @@ from .cards import SqlCardRepository
 from .checklists import SqlChecklistItemRepository, SqlChecklistRepository
 from .comments import SqlCommentRepository
 from .counters import SqlCounterRepository
-from .discussions import (
-    SqlDiscussionMessageRepository,
+from .discussions import SqlDiscussionThreadRepository
+from .discussions_members import SqlDiscussionParticipantRepository, SqlDiscussionVoteRepository
+from .discussions_messages import SqlDiscussionMessageRepository
+from .discussions_reads import SqlDiscussionReadRepository
+from .discussions_runs import (
     SqlDiscussionOutcomeRepository,
-    SqlDiscussionParticipantRepository,
-    SqlDiscussionReadRepository,
     SqlDiscussionRoundRepository,
     SqlDiscussionRunRepository,
-    SqlDiscussionThreadRepository,
-    SqlDiscussionVoteRepository,
 )
 from .events import SqlEventRepository
 from .generation_runs import SqlGenerationRunRepository
