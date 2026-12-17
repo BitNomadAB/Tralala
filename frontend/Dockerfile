@@ -1,6 +1,6 @@
 # Built from the repository root: `docker compose build`, or by hand
 # `docker build -f frontend/Dockerfile .` (see public_docs/Installation.md).
-FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
+FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS build
 
 RUN corepack enable
 WORKDIR /app
