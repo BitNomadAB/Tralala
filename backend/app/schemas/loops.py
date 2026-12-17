@@ -159,7 +159,7 @@ class LoopSummaryOut(DeclaredOutModel):
 
 class UnreportedTicketOut(DeclaredOutModel):
     """A Ticket the calling key took and has not reported on since
-    (``agent_tools_read.UnreportedRow``)."""
+    (``agent_tools_reports.UnreportedRow``)."""
 
     id: str
     key: str | None

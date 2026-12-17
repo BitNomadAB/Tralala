@@ -12,8 +12,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Protocol
 
 from ..core.context import ActorContext
-from .agent_tools_args import required_text, text_or_none, whole_number
-from .agent_tools_read import ToolArguments, ToolResult
+from .agent_tools_args import ToolArguments, ToolResult, required_text, text_or_none, whole_number
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
     from .loop_notes import LoopNoteService

@@ -19,8 +19,7 @@ from ..core.context import ActorContext
 from ..core.errors import ValidationFailure
 from ..schemas.cards import WAITING_FOR, WORKPLACES
 from ..schemas.common import Priority
-from .agent_tools_args import text_or_none, whole_number
-from .agent_tools_read import ToolArguments, ToolResult
+from .agent_tools_args import ToolArguments, ToolResult, text_or_none, whole_number
 from .ticket_state import TICKET_STATES
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out

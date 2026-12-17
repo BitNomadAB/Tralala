@@ -1,9 +1,10 @@
-"""The arguments of a worker tool call, read the same way by every handler.
+"""The arguments of a worker tool call, read the same way by every handler, and its answer.
 
-An MCP ``tools/call`` carries its arguments as an untrusted JSON object (``ToolArguments``). A
-handler reads a text with ``text_or_none`` or ``required_text`` and a count with ``whole_number``;
-a refusal is ``422`` and names the argument. ``seconds_since`` tells how long ago a timestamp a
-handler read was written, so a repeated call can be recognised.
+An MCP ``tools/call`` carries its arguments as an untrusted JSON object (``ToolArguments``) and is
+answered with a JSON object (``ToolResult``). A handler reads a text with ``text_or_none`` or
+``required_text`` and a count with ``whole_number``; a refusal is ``422`` and names the argument.
+``seconds_since`` tells how long ago a timestamp a handler read was written, so a repeated call
+can be recognised.
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ from ..core.errors import ValidationFailure
 
 # A tool's arguments: the JSON object an MCP ``tools/call`` carried, untrusted.
 type ToolArguments = Mapping[str, JsonValue]
+# A tool's answer: an object built from the services' entries, sent back as JSON.
+type ToolResult = dict[str, object]
 
 
 def text_or_none(value: object) -> str | None:
@@ -58,4 +61,11 @@ def seconds_since(timestamp: str) -> float:
     return (datetime.now(UTC) - moment).total_seconds()
 
 
-__all__ = ["ToolArguments", "required_text", "seconds_since", "text_or_none", "whole_number"]
+__all__ = [
+    "ToolArguments",
+    "ToolResult",
+    "required_text",
+    "seconds_since",
+    "text_or_none",
+    "whole_number",
+]

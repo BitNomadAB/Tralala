@@ -52,8 +52,8 @@ from ..core.errors import ApiError, Conflict, NotFound, ValidationFailure, Versi
 from ..schemas.cards import CardCreate, CardUpdate
 from ..schemas.common import Priority
 from ..schemas.subresources import CommentCreate
-from .agent_tools_args import required_text, seconds_since, text_or_none
-from .agent_tools_read import ToolArguments, ToolResult, tool_decision_link
+from .agent_tools_args import ToolArguments, ToolResult, required_text, seconds_since, text_or_none
+from .agent_tools_decision_links import tool_decision_link
 from .agent_tools_write import DEDUPE_WINDOW_SECONDS
 from .ticket_face import FACE_FIELDS
 
@@ -61,7 +61,7 @@ if TYPE_CHECKING:  # the composition root imports this module lazily, so keep th
     from ..core.config import Settings
     from .cards import CardEntry, CardService
     from .comments import CommentEntry, CommentService
-    from .lists import ListService
+    from .lists import ListEntry, ListService
     from .loops import LoopService
 
 # The refusals a completion meets on a Ticket that still takes comments; any other error (a
@@ -270,6 +270,79 @@ def _face_arguments(args: ToolArguments) -> dict[str, object]:
     return {name: args[name] for name in FACE_FIELDS if args.get(name) is not None}
 
 
+def _follow_up_origin(
+    services: TicketCreating, board_id: str, origin_id: str | None
+) -> CardEntry | None:
+    """The Ticket a follow-up names, found on the board before anything is written; None when the
+    call names none."""
+    if origin_id is None:
+        return None
+    origin_loop, _ = services.card.locate(board_id, origin_id)
+    return services.card.get(board_id, origin_loop, origin_id)
+
+
+def _loop_columns(services: TicketCreating, board_id: str, loop_id: str) -> list[ListEntry]:
+    """The Loop's columns; a new Ticket goes into the first one, and a Loop without any is
+    refused."""
+    columns = services.list.list(board_id, loop_id)
+    if not columns:
+        raise ValidationFailure("The Loop has no column to add a Ticket to")
+    return columns
+
+
+def _work_arguments(args: ToolArguments) -> dict[str, str]:
+    """Where the work is done and what it waits for, with the defaults of a Ticket that says
+    neither."""
+    return {
+        "workplace": text_or_none(args.get("workplace")) or "unknown",
+        "waiting_for": text_or_none(args.get("waiting_for")) or "nothing",
+        "waiting_reason": text_or_none(args.get("waiting_reason")) or "",
+    }
+
+
+def _card_payload(fields: dict[str, object]) -> CardCreate:
+    """The new Ticket as the schema reads it; a schema error answers one ``loc: message`` part per
+    error."""
+    try:
+        return CardCreate.model_validate(fields)
+    except ValidationError as error:
+        raise ValidationFailure(
+            "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors())
+        ) from None
+
+
+def _created_answer(card: CardEntry, column: str) -> ToolResult:
+    """The Ticket ``create_ticket`` added, and whether it is outside the plan."""
+    return {
+        "ticket": {
+            "id": card["id"],
+            "key": card["ticket_key"],
+            "title": card["title"],
+            "column": column,
+            "version": card["version"],
+            "state": card["state"],
+            "workplace": card["workplace"],
+            "labels": [label["name"] for label in card["labels"]],
+        },
+        "unplanned": card["ticket_key"] is not None,
+    }
+
+
+def _note_follow_up(
+    services: TicketCreating, actor: ActorContext, board_id: str, origin_id: str, note: str
+) -> CommentEntry:
+    """The comment on the Ticket a follow-up came from that points at the new one."""
+    return services.comment.create(
+        actor,
+        board_id,
+        origin_id,
+        CommentCreate(
+            content=note,
+            human_content="A follow-up Ticket was created for this work.",
+        ),
+    )
+
+
 def create_ticket(
     services: TicketCreating, actor: ActorContext, args: ToolArguments
 ) -> ToolResult:
@@ -282,38 +355,25 @@ def create_ticket(
     summary = text_or_none(args.get("summary")) or ""
     priority = _priority(args)
     origin_id = text_or_none(args.get("follow_up_of"))
-    origin: CardEntry | None = None
-    if origin_id is not None:
-        origin_loop, _ = services.card.locate(board_id, origin_id)
-        origin = services.card.get(board_id, origin_loop, origin_id)
+    origin = _follow_up_origin(services, board_id, origin_id)
+    if origin is not None:
         description = f"Follow-up of {origin['ticket_key'] or origin['title']}: {description}"
-    columns = services.list.list(board_id, loop_id)
-    if not columns:
-        raise ValidationFailure("The Loop has no column to add a Ticket to")
-    work = {
-        "workplace": text_or_none(args.get("workplace")) or "unknown",
-        "waiting_for": text_or_none(args.get("waiting_for")) or "nothing",
-        "waiting_reason": text_or_none(args.get("waiting_reason")) or "",
-    }
+    columns = _loop_columns(services, board_id, loop_id)
+    work = _work_arguments(args)
     labels = _labels(args)
     face = _face_arguments(args)
-    try:
-        payload = CardCreate.model_validate(
-            {
-                "list_id": columns[0]["id"],
-                "title": title,
-                "description": description,
-                "summary": summary,
-                "priority": priority,
-                "labels": labels,
-                **work,
-                **face,
-            }
-        )
-    except ValidationError as error:
-        raise ValidationFailure(
-            "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors())
-        ) from None
+    payload = _card_payload(
+        {
+            "list_id": columns[0]["id"],
+            "title": title,
+            "description": description,
+            "summary": summary,
+            "priority": priority,
+            "labels": labels,
+            **work,
+            **face,
+        }
+    )
     created, replayed = services.card.create(
         actor,
         board_id,
@@ -325,32 +385,12 @@ def create_ticket(
         known_labels_only=True,
     )
     card = services.card.get(board_id, loop_id, str(created["id"]))
-    answer: ToolResult = {
-        "ticket": {
-            "id": card["id"],
-            "key": card["ticket_key"],
-            "title": card["title"],
-            "column": columns[0]["name"],
-            "version": card["version"],
-            "state": card["state"],
-            "workplace": card["workplace"],
-            "labels": [label["name"] for label in card["labels"]],
-        },
-        "unplanned": card["ticket_key"] is not None,
-    }
+    answer = _created_answer(card, columns[0]["name"])
     if origin is not None:
         note = f"Follow-up: {card['ticket_key'] or card['title']} - {card['title']}"
         kept = _recent(services, actor, board_id, origin["id"], note)
         if kept is None and not replayed:
-            kept = services.comment.create(
-                actor,
-                board_id,
-                origin["id"],
-                CommentCreate(
-                    content=note,
-                    human_content="A follow-up Ticket was created for this work.",
-                ),
-            )
+            kept = _note_follow_up(services, actor, board_id, origin["id"], note)
         answer["follow_up_of"] = {
             "id": origin["id"],
             "key": origin["ticket_key"],

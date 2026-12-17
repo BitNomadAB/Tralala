@@ -52,21 +52,39 @@ caller that can be asked nothing; ``ask_person_with_input`` is the one the trans
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Final, Protocol
+from typing import Final
 
 from pydantic import JsonValue
 
 from ..core.context import ActorContext
 from ..core.dates import iso_utc
-from ..core.errors import ApiError, ValidationFailure
-from ..core.identifiers import canonical_board_id
+from ..core.errors import ApiError
 from ..schemas.cards import TicketWaitClear
 from ..schemas.loop_documents import ApprovalRequest
 from ..schemas.loop_plans import HumanConfirmation
 from ..schemas.loop_qa import ImplementationAcceptance
-from .agent_tools_args import required_text, text_or_none
+from .agent_tools_args import ToolArguments, ToolResult
+from .agent_tools_ask_answers import (
+    CALL_AGAIN,
+    NOT_TAKEN,
+    REQUEST_KEY,
+    STILL_OPEN,
+    about_decision,
+    answer_action,
+    ask_message,
+    decided,
+    not_pending,
+    still_in_force,
+)
+from .agent_tools_ask_situation import (
+    ASK_PERSON,
+    AskRequest,
+    AskSituation,
+    DecisionAsking,
+    pending_call,
+    read_request,
+    read_situation,
+)
 from .agent_tools_decide import (
     FORM_RULE,
     NEVER_ANSWER,
@@ -79,8 +97,7 @@ from .agent_tools_decide import (
     read_answer,
     revision_ids,
 )
-from .agent_tools_loops import next_decision, next_step, ticket_counts
-from .agent_tools_read import ToolArguments, ToolResult, tool_decision_link
+from .agent_tools_decision_links import tool_decision_link
 from .agent_tools_schema import (
     NO_INPUT,
     AgentTool,
@@ -90,300 +107,17 @@ from .agent_tools_schema import (
     object_schema,
     string_argument,
 )
-from .decision_outcomes import ASKED_DECISIONS, TICKET_DECISIONS, AskedDecision, DecisionTaken
 from .decision_requests import VIA_FORM, VIA_LINK
-from .loop_documents_review import ANALYSIS_SCOPE_KINDS, ROADMAP_SCOPE_KINDS
-from .request_state import OpenedState, PendingCall, RequestStateRefused
+from .request_state import OpenedState, RequestStateRefused
 
-if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out
-    from ..core.config import Settings
-    from .auth import AuthService
-    from .cards import CardEntry, CardService
-    from .decision_outcomes import DecisionOutcomeService
-    from .decision_requests import DecisionRequestService
-    from .loop_documents import LoopDocumentService
-    from .loop_qa import LoopQaService
-    from .loops import LoopEntry, LoopService
-    from .request_state import RequestStateService
-    from .ticket_work import TicketWorkService
-
-ASK_PERSON: Final = "ask_person"
-# The key of the one input request the tool sends, and of the answer it reads back.
-REQUEST_KEY: Final = "decision"
-
-# What each decision is called in a sentence.
-_NAMES: Final[dict[AskedDecision, str]] = {
-    "analysis": "analysis",
-    "roadmap": "RoadMap",
-    "wait": "wait",
-    "confirmation": "confirmation",
-    "implementation": "implementation",
-    "qa": "QA",
-}
-# The English message the client shows its person, by decision.
-_MESSAGES: Final[dict[AskedDecision, str]] = {
-    "analysis": "Open Tralala to approve the analysis of {loop} or ask for changes.",
-    "roadmap": "Open Tralala to approve the RoadMap of {loop} or ask for changes.",
-    "wait": "Open Tralala to answer and clear the wait on {ticket} in {loop}.",
-    "confirmation": "Open Tralala to confirm that the person's task {ticket} in {loop} is done.",
-    "implementation": "Open Tralala to accept the implementation of {loop}.",
-    "qa": "Open Tralala to accept or reject the QA of {loop}.",
-}
 # The tool in one sentence: the MCP instructions give it in these words.
 ASK_PERSON_RULE: Final = (
     "ask_person asks your person for such a decision and later says what they decided; the "
     "decision is always the person's, in Tralala or in their editor, never yours. " + FORM_RULE
 )
-# What a subject sealed for a form holds besides what the question was about.
-_FORM_MARKS: Final = ("mode", "version")
-CALL_AGAIN: Final = (
-    "A person takes this decision in Tralala at decision_link; call ask_person again later to "
-    "learn what they decided."
-)
-NOT_TAKEN: Final = (
-    "Your person's answer could not be taken now, for the reason in why; nothing was decided. "
-    "Ask again with ask_person when that has passed, or your person decides at decision_link."
-)
-STILL_OPEN: Final = (
-    "The decision is still open in Tralala at decision_link; ask again only when your person "
-    "wants to take it."
-)
 
 
-class DecisionAsking(Protocol):
-    """What ``ask_person`` uses of the composition root."""
-
-    @property
-    def loop(self) -> LoopService: ...
-
-    @property
-    def card(self) -> CardService: ...
-
-    @property
-    def decision_outcome(self) -> DecisionOutcomeService: ...
-
-    @property
-    def decision_request(self) -> DecisionRequestService: ...
-
-    @property
-    def request_state(self) -> RequestStateService: ...
-
-    @property
-    def settings(self) -> Settings: ...
-
-    @property
-    def auth(self) -> AuthService: ...
-
-    @property
-    def loop_document(self) -> LoopDocumentService: ...
-
-    @property
-    def ticket_work(self) -> TicketWorkService: ...
-
-    @property
-    def loop_qa(self) -> LoopQaService: ...
-
-
-@dataclass(frozen=True, slots=True)
-class _Request:
-    """The call's arguments, checked: the board's canonical id and the decision asked about."""
-
-    board_id: str
-    loop_id: str
-    decision: AskedDecision
-    card_id: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class _Situation:
-    """Where the decision stands now: the Loop's and the Ticket's ids and keys, whether it waits
-    for a person, why not, and what it is about (its ``subject``) while it waits. ``version`` is
-    the Ticket's version for a decision on a Ticket and the Loop's otherwise, ``revision`` the
-    revision number of the document a review approves, and ``without_plan`` whether the Loop has
-    no plan (accepting its implementation closes it)."""
-
-    loop_id: str
-    loop_key: str
-    card_id: str | None
-    ticket_key: str | None
-    pending: bool
-    why: str = ""
-    subject: dict[str, JsonValue] = field(default_factory=dict[str, JsonValue])
-    version: int = 0
-    revision: int | None = None
-    without_plan: bool = False
-
-
-def _decision(args: ToolArguments) -> AskedDecision:
-    value = required_text(args, "decision")
-    for decision in ASKED_DECISIONS:
-        if value == decision:
-            return decision
-    raise ValidationFailure(
-        "decision must be one of " + ", ".join(ASKED_DECISIONS),
-        details={"argument": "decision", "allowed": list(ASKED_DECISIONS)},
-    )
-
-
-def _request(args: ToolArguments) -> _Request:
-    board_id = canonical_board_id(required_text(args, "board_id"))
-    loop_id = required_text(args, "loop_id")
-    decision = _decision(args)
-    card_id = text_or_none(args.get("card_id"))
-    if decision in TICKET_DECISIONS and card_id is None:
-        raise ValidationFailure(
-            f"A {decision} is taken on a Ticket: card_id is required",
-            details={"argument": "card_id"},
-        )
-    if decision not in TICKET_DECISIONS and card_id is not None:
-        raise ValidationFailure(
-            f"The {_NAMES[decision]} is taken on the Loop: it takes no card_id",
-            details={"argument": "card_id"},
-        )
-    return _Request(board_id, loop_id, decision, card_id)
-
-
-def _read_only(entry: LoopEntry) -> str | None:
-    """How a read-only Loop is closed (completed, cancelled or archived), else None."""
-    if entry["completed_at"] is not None or entry["stage"] == "completed":
-        return "completed"
-    if entry["cancelled_at"] is not None or entry["stage"] == "cancelled":
-        return "cancelled"
-    if entry["archived_at"] is not None:
-        return "archived"
-    return None
-
-
-def _revisions(entry: LoopEntry, kinds: tuple[str, ...]) -> dict[str, JsonValue]:
-    """The current revision of every document a review of the scope binds to."""
-    revisions: dict[str, JsonValue] = {}
-    for kind in kinds:
-        current = entry["documents"][kind]["current"]
-        revisions[kind] = None if current is None else current["id"]
-    return revisions
-
-
-def _loop_situation(services: DecisionAsking, request: _Request, entry: LoopEntry) -> _Situation:
-    """A decision taken on the Loop: pending while it is the Loop's next decision."""
-    key = entry["key"]
-    name = _NAMES[request.decision]
-    readiness = services.loop.readiness(request.board_id, entry["id"])
-    counts = ticket_counts(readiness)
-    if next_decision(entry, readiness, counts) != request.decision:
-        sentence, _ = next_step(entry, readiness, counts)
-        why = f"The {name} of {key} does not wait for a person now. {sentence}"
-        return _Situation(entry["id"], key, None, None, False, why)
-    subject: dict[str, JsonValue] = {}
-    revision: int | None = None
-    if request.decision == "analysis":
-        subject = {"revisions": _revisions(entry, ANALYSIS_SCOPE_KINDS)}
-        revision = _revision_number(entry, "analysis")
-    elif request.decision == "roadmap":
-        subject = {"revisions": _revisions(entry, ROADMAP_SCOPE_KINDS)}
-        revision = _revision_number(entry, "roadmap")
-    elif request.decision == "qa":
-        subject = {"cycle_id": entry["active_qa_cycle_id"]}
-    return _Situation(
-        entry["id"],
-        key,
-        None,
-        None,
-        True,
-        subject=subject,
-        version=entry["version"],
-        revision=revision,
-        without_plan=entry["without_plan"],
-    )
-
-
-def _revision_number(entry: LoopEntry, kind: str) -> int | None:
-    """The revision number of the document a person reads and approves."""
-    current = entry["documents"][kind]["current"]
-    return None if current is None else current["revision_number"]
-
-
-def _ticket_why(decision: AskedDecision, card: CardEntry, label: str) -> str | None:
-    """Why a decision on the Ticket does not wait for a person, or None while it does."""
-    if card["completed_at"] is not None:
-        return f"{label} is completed: nothing on it waits for a person."
-    if card["archived_at"] is not None:
-        return f"{label} is archived: nothing on it waits for a person."
-    if decision == "wait":
-        return None if card["waiting_for"] != "nothing" else f"{label} waits for nothing."
-    if card["human_confirmed_at"] is not None:
-        return f"{label} is already confirmed."
-    if card["human_action_required"]:
-        return None
-    return f"{label} is not a person's task."
-
-
-def _ticket_situation(
-    services: DecisionAsking, request: _Request, entry: LoopEntry, card_id: str
-) -> _Situation:
-    """A decision taken on a Ticket: its wait while it waits, its confirmation while it is a
-    person's task."""
-    card = services.card.get(request.board_id, entry["id"], card_id)
-    ticket_key = card["ticket_key"]
-    label = f"Ticket {ticket_key}" if ticket_key else "The Ticket"
-    why = _ticket_why(request.decision, card, label)
-    if why is not None:
-        return _Situation(entry["id"], entry["key"], card["id"], ticket_key, False, why)
-    subject: dict[str, JsonValue] = {}
-    if request.decision == "wait":
-        subject = {"waiting_for": card["waiting_for"], "waiting_set_at": card["waiting_set_at"]}
-        if card["waiting_stop"] is not None:
-            # The line of the stop list the wait names: a wait moved to another stop since the
-            # question was asked is another subject, so the answer does not land on it.
-            subject["waiting_stop"] = card["waiting_stop"]
-    return _Situation(
-        entry["id"],
-        entry["key"],
-        card["id"],
-        ticket_key,
-        True,
-        subject=subject,
-        version=card["version"],
-        without_plan=entry["without_plan"],
-    )
-
-
-def _situation(services: DecisionAsking, request: _Request) -> _Situation:
-    entry = services.loop.get(request.board_id, request.loop_id)
-    closed = _read_only(entry)
-    if closed is not None:
-        why = (
-            f"The Loop {entry['key']} is {closed} and read-only: nothing in it waits for a person."
-        )
-        return _Situation(entry["id"], entry["key"], request.card_id, None, False, why)
-    if request.card_id is None:
-        return _loop_situation(services, request, entry)
-    return _ticket_situation(services, request, entry, request.card_id)
-
-
-def _call(request: _Request, situation: _Situation) -> PendingCall:
-    """The call a state belongs to, by the ids the services read: the same however the key wrote
-    them."""
-    return PendingCall(
-        ASK_PERSON,
-        {
-            "board_id": request.board_id,
-            "loop_id": situation.loop_id,
-            "decision": request.decision,
-            "card_id": situation.card_id,
-        },
-    )
-
-
-def _about(request: _Request, situation: _Situation) -> ToolResult:
-    """What every answer says about the decision it is about."""
-    return {
-        "decision": request.decision,
-        "loop_key": situation.loop_key,
-        "ticket_key": situation.ticket_key,
-    }
-
-
-def _link(services: DecisionAsking, request: _Request, situation: _Situation) -> str:
+def _link(services: DecisionAsking, request: AskRequest, situation: AskSituation) -> str:
     return tool_decision_link(
         request.decision,
         board_id=request.board_id,
@@ -393,16 +127,11 @@ def _link(services: DecisionAsking, request: _Request, situation: _Situation) ->
     )
 
 
-def ask_message(decision: AskedDecision, loop_key: str, ticket_key: str | None) -> str:
-    """The English sentence the client shows its person: the Loop, the decision, the Ticket."""
-    return _MESSAGES[decision].format(loop=loop_key, ticket=ticket_key or "the Ticket")
-
-
 def _ask(
     services: DecisionAsking,
     actor: ActorContext,
-    request: _Request,
-    situation: _Situation,
+    request: AskRequest,
+    situation: AskSituation,
     given: ToolInput,
 ) -> ToolResult | InputRequired:
     """The decision waits: ask in mode ``form`` when the person may decide in the editor, in mode
@@ -430,7 +159,9 @@ def _ask(
         via=VIA_LINK,
     )
     if given.url and services.settings.public_url:
-        state = services.request_state.seal(actor, _call(request, situation), situation.subject)
+        state = services.request_state.seal(
+            actor, pending_call(request, situation), situation.subject
+        )
         return InputRequired(
             {
                 REQUEST_KEY: {
@@ -442,45 +173,23 @@ def _ask(
         )
     return {
         "status": "waiting_for_person",
-        **_about(request, situation),
+        **about_decision(request, situation),
         "decision_link": link,
         "message": message,
         "next_step": CALL_AGAIN,
     }
 
 
-def _not_pending(request: _Request, situation: _Situation) -> ToolResult:
-    return {"status": "not_pending", **_about(request, situation), "why": situation.why}
-
-
-def _decided(request: _Request, situation: _Situation, taken: DecisionTaken) -> ToolResult:
-    return {
-        "status": "decided",
-        **_about(request, situation),
-        "outcome": taken["outcome"],
-        "decided_by": taken["decided_by"],
-        "decided_by_id": taken["decided_by_id"],
-        "decided_at": taken["decided_at"],
-    }
-
-
-def _action(responses: Mapping[str, Mapping[str, JsonValue]]) -> str | None:
-    """The person's action on the request, when the client answered it."""
-    answer = responses.get(REQUEST_KEY)
-    action = None if answer is None else answer.get("action")
-    return action if isinstance(action, str) else None
-
-
 def _retry(
     services: DecisionAsking,
     actor: ActorContext,
-    request: _Request,
-    situation: _Situation,
+    request: AskRequest,
+    situation: AskSituation,
     opened: OpenedState,
     given: ToolInput,
 ) -> ToolResult | InputRequired:
     """The call repeated with a state that opened: the person's answer, then the decision."""
-    action = _action(given.responses)
+    action = answer_action(given.responses)
     if action in ("decline", "cancel"):
         return _withdrawn(services, actor, request, situation, action)
     if opened.subject.get("mode") == VIA_FORM:
@@ -494,20 +203,20 @@ def _retry(
         since=iso_utc(opened.issued_at),
     )
     if taken is not None:
-        return _decided(request, situation, taken)
+        return decided(request, situation, taken)
     if situation.pending and situation.subject == dict(opened.subject):
         return _ask(services, actor, request, situation, given)
     if situation.pending:
         # The question was about a revision or a wait that is no longer the one that waits.
         raise RequestStateRefused("wrong_call")
-    return _not_pending(request, situation)
+    return not_pending(request, situation)
 
 
 def _withdrawn(
     services: DecisionAsking,
     actor: ActorContext,
-    request: _Request,
-    situation: _Situation,
+    request: AskRequest,
+    situation: AskSituation,
     action: str,
 ) -> ToolResult:
     """The person declined or cancelled the question: no decision, and a later one does not
@@ -520,7 +229,7 @@ def _withdrawn(
         )
         return {
             "status": status,
-            **_about(request, situation),
+            **about_decision(request, situation),
             "decision_link": _link(services, request, situation),
             "next_step": STILL_OPEN,
         }
@@ -530,8 +239,8 @@ def _withdrawn(
 def _ask_in_form(
     services: DecisionAsking,
     actor: ActorContext,
-    request: _Request,
-    situation: _Situation,
+    request: AskRequest,
+    situation: AskSituation,
     decision: FormDecision,
 ) -> InputRequired:
     """Ask the person in the editor: the form, and a state sealed with what the question is about
@@ -547,7 +256,7 @@ def _ask_in_form(
     subject: dict[str, JsonValue] = {**situation.subject, "mode": VIA_FORM}
     if decision in ("wait", "confirmation", "implementation"):
         subject["version"] = situation.version
-    state = services.request_state.seal(actor, _call(request, situation), subject)
+    state = services.request_state.seal(actor, pending_call(request, situation), subject)
     stop = situation.subject.get("waiting_stop")
     question = form_request(
         decision,
@@ -559,21 +268,11 @@ def _ask_in_form(
     return InputRequired({REQUEST_KEY: question}, state)
 
 
-def _still_in_force(situation: _Situation, opened: OpenedState) -> bool:
-    """Whether what the form asked about is what waits now: the same revisions or wait, and the
-    same version of the Ticket or the Loop when the question bound one."""
-    about = {key: value for key, value in opened.subject.items() if key not in _FORM_MARKS}
-    if situation.subject != about:
-        return False
-    version = opened.subject.get("version")
-    return version is None or version == situation.version
-
-
 def _form_retry(
     services: DecisionAsking,
     actor: ActorContext,
-    request: _Request,
-    situation: _Situation,
+    request: AskRequest,
+    situation: AskSituation,
     opened: OpenedState,
     given: ToolInput,
 ) -> ToolResult | InputRequired:
@@ -591,16 +290,16 @@ def _form_retry(
         since=iso_utc(opened.issued_at),
     )
     if taken is not None:
-        return _decided(request, situation, taken)
+        return decided(request, situation, taken)
     if not situation.pending:
-        return _not_pending(request, situation)
+        return not_pending(request, situation)
     decision = form_decision(request.decision)
     answer = (
         None
-        if decision is None or _action(given.responses) != "accept"
+        if decision is None or answer_action(given.responses) != "accept"
         else read_answer(decision, answered_content(given.responses, REQUEST_KEY))
     )
-    if decision is None or answer is None or not _still_in_force(situation, opened):
+    if decision is None or answer is None or not still_in_force(situation, opened):
         return _ask(services, actor, request, situation, given)
     chosen, feedback = answer
     if no_decision(decision, chosen):
@@ -609,7 +308,7 @@ def _form_retry(
         )
         return {
             "status": "not_decided",
-            **_about(request, situation),
+            **about_decision(request, situation),
             "feedback": feedback,
             "decision_link": _link(services, request, situation),
             "next_step": STILL_OPEN,
@@ -623,7 +322,7 @@ def _form_retry(
         # for people, another version came in): nothing is taken and the question stays open.
         return {
             "status": "not_taken",
-            **_about(request, situation),
+            **about_decision(request, situation),
             "code": refusal.code,
             "why": refusal.message,
             "decision_link": _link(services, request, situation),
@@ -641,7 +340,7 @@ def _form_retry(
         raise RuntimeError("the decision just taken is missing")
     granted = person.editor_decision
     return {
-        **_decided(request, situation, found),
+        **decided(request, situation, found),
         "taken_through": None if granted is None else granted.key_name,
     }
 
@@ -649,8 +348,8 @@ def _form_retry(
 def _take_in_form(
     services: DecisionAsking,
     person: ActorContext,
-    request: _Request,
-    situation: _Situation,
+    request: AskRequest,
+    situation: AskSituation,
     opened: OpenedState,
     answer: tuple[bool, str],
 ) -> None:
@@ -686,13 +385,15 @@ def ask_person_with_input(
     brought (its modes, its answers and the state)."""
     actor.require("loops:read")
     actor.require("cards:read")
-    request = _request(args)
-    situation = _situation(services, request)
+    request = read_request(args)
+    situation = read_situation(services, request)
     if given.request_state is not None:
-        opened = services.request_state.open(actor, _call(request, situation), given.request_state)
+        opened = services.request_state.open(
+            actor, pending_call(request, situation), given.request_state
+        )
         return _retry(services, actor, request, situation, opened, given)
     if not situation.pending:
-        return _not_pending(request, situation)
+        return not_pending(request, situation)
     return _ask(services, actor, request, situation, given)
 
 
@@ -745,14 +446,7 @@ def decision_tools(board_id: ArgumentSchema) -> list[AgentTool]:
 
 
 __all__ = [
-    "ASK_PERSON",
     "ASK_PERSON_RULE",
-    "CALL_AGAIN",
-    "NOT_TAKEN",
-    "REQUEST_KEY",
-    "STILL_OPEN",
-    "DecisionAsking",
-    "ask_message",
     "ask_person",
     "ask_person_with_input",
     "decision_tools",

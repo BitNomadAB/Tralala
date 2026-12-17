@@ -25,14 +25,13 @@ from app.db.generated.board import CardsRow
 from app.repositories.cards import CardCounts
 from app.repositories.search import FullTextIndex
 from app.services.agent_tools import ToolResult, list_boards, search_tickets, tool_catalog
-from app.services.agent_tools_read import (
-    MORE_HITS,
+from app.services.agent_tools_decision_links import (
     refused_at,
     ticket_decision_link,
-    ticket_plan,
-    ticket_wait,
     tool_decision_link,
 )
+from app.services.agent_tools_read import MORE_HITS
+from app.services.agent_tools_ticket_view import ticket_plan, ticket_wait
 from app.services.agents import AgentService
 from app.services.boards import BoardCounters, BoardSchema, BoardService, Counts
 from app.services.cards import CardEntry, CardService, card_entry

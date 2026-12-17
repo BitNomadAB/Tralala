@@ -130,7 +130,7 @@ def verified_close_allowed(workflow_mode: str) -> bool:
     """Whether accepting the implementation of a Loop with a plan may close it at once, verified
     without a QA cycle (``fasttrack_verified``): only on a Fasttrack board.
     ``LoopQaService.accept_implementation`` refuses it anywhere else, and a Loop summary offers
-    the quick close by the same rule (``agent_tools_loops.can_quick_close``)."""
+    the quick close by the same rule (``agent_tools_loop_next.can_quick_close``)."""
     return workflow_mode == "fasttrack"
 
 

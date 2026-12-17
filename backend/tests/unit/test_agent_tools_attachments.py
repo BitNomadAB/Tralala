@@ -25,7 +25,7 @@ from app.services.agent_tools import (
     tool_catalog,
 )
 from app.services.agent_tools_documents import PAGE_CHARS
-from app.services.agent_tools_read import TICKET_ATTACHMENTS, ticket_attachments
+from app.services.agent_tools_ticket_view import TICKET_ATTACHMENTS, ticket_attachments
 from app.services.attachments import AttachmentService, attachment_entry
 from tests.unit.fakes.board import (
     BOARD_ID,

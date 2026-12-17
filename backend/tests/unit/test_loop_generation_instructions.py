@@ -20,12 +20,8 @@ from app.core.config import Settings
 from app.core.context import ActorContext
 from app.core.errors import Conflict, Forbidden, NotFound, ValidationFailure
 from app.services.agent_tools import tool_catalog
-from app.services.agent_tools_plan import (
-    CHECK_FIRST,
-    HAND_IN,
-    INSTRUCTIONS_NOTE,
-    read_instructions,
-)
+from app.services.agent_tools_plan import read_instructions
+from app.services.agent_tools_plan_instructions import CHECK_FIRST, HAND_IN, INSTRUCTIONS_NOTE
 from app.services.loop_generation import LoopGenerationService
 from app.services.loop_generation_instructions import (
     BRIEF_PURPOSES,

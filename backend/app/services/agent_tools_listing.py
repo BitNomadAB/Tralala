@@ -26,7 +26,7 @@ from pydantic import JsonValue, ValidationError
 from ..core.context import ActorContext
 from ..core.errors import ApiError, NotFound, ValidationFailure, VersionConflict
 from ..schemas.cards import WAITING_FOR, WORKPLACES, CardUpdate
-from .agent_tools_args import required_text, text_or_none, whole_number
+from .agent_tools_args import ToolArguments, ToolResult, required_text, text_or_none, whole_number
 from .agent_tools_filters import (
     PRIORITIES,
     TicketFilters,
@@ -35,14 +35,8 @@ from .agent_tools_filters import (
     chosen_columns,
     ticket_filters,
 )
-from .agent_tools_read import (
-    LoopFinding,
-    ToolArguments,
-    ToolResult,
-    find_loop,
-    report_first,
-    unreported_rows,
-)
+from .agent_tools_read import LoopFinding, find_loop
+from .agent_tools_reports import report_first, unreported_rows
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out

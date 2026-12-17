@@ -40,7 +40,7 @@ from ..schemas.loop_documents import ApprovalRequest
 from ..schemas.loop_plans import BulkHumanConfirmation, HumanConfirmation
 from ..schemas.loop_qa import ImplementationAcceptance
 from ..schemas.poc_decisions import PocDecisionAnswerCreate
-from .agent_tools_args import required_text, text_or_none
+from .agent_tools_args import ToolArguments, ToolResult, required_text, text_or_none
 from .agent_tools_discussions import validated
 from .agent_tools_fasttrack_args import (
     boolean,
@@ -51,7 +51,6 @@ from .agent_tools_fasttrack_args import (
     string_list,
 )
 from .agent_tools_listing import loop_id_of
-from .agent_tools_read import ToolArguments, ToolResult
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
 from .decision_requests import VIA_FASTTRACK
 from .loop_documents_review import ROADMAP_SCOPE_KINDS

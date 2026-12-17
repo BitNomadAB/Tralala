@@ -13,8 +13,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from ..core.context import ActorContext
 from ..core.errors import ValidationFailure
-from .agent_tools_args import required_text, text_or_none
-from .agent_tools_read import ToolArguments, ToolResult
+from .agent_tools_args import ToolArguments, ToolResult, required_text, text_or_none
 from .agent_tools_schema import AgentTool, ArgumentSchema, object_schema, string_argument
 
 if TYPE_CHECKING:  # the composition root imports this module lazily, so keep the cycle out

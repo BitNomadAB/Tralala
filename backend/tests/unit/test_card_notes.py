@@ -16,7 +16,7 @@ from app.core.errors import Conflict, Forbidden, NotFound, VersionConflict
 from app.db.generated.board import LoopsRow
 from app.schemas.card_notes import NOTE_TEXT_MAX, CardNoteCreate, CardNoteUpdate
 from app.services.agent_tools import tool_catalog
-from app.services.agent_tools_read import person_notes
+from app.services.agent_tools_ticket_view import person_notes
 from app.services.card_notes import (
     NOTE_ADDED,
     NOTE_DELETED,
