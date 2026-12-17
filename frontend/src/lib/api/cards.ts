@@ -9,8 +9,10 @@ import type {
   MentionJob,
   PageMeta,
   Priority,
+  TicketListFilters,
+  TicketSearchFilters,
 } from "../types";
-import { json, request, type QueryValue } from "./client";
+import { json, request, toQuery } from "./client";
 
 /** A Loop's lists and Tickets with their checklists, comments, mentions and activity. */
 export const cardsApi = {
@@ -72,40 +74,13 @@ export const cardsApi = {
     );
   },
 
-  async listBoardTickets(
-    boardId: string,
-    params: { q?: string; limit?: number } = {},
-  ): Promise<(Card & { loop_key: string; loop_name: string })[]> {
-    const query = new URLSearchParams(
-      Object.entries<QueryValue>(params)
-        .filter(([, value]) => value !== undefined && value !== "")
-        .map(([key, value]) => [key, String(value)]),
-    );
-    return json(
-      await request<(Card & { loop_key: string; loop_name: string })[]>(
-        `/boards/${boardId}/tickets?${query.toString()}`,
-      ),
-    );
-  },
-
   async listCards(
     boardId: string,
     loopId: string,
-    params: {
-      list_id?: string | undefined;
-      limit?: number;
-      /** Only completed Tickets (true) or only those that are not (false). */
-      completed?: boolean;
-      include_archived?: boolean;
-    } = {},
+    filters: TicketListFilters = {},
   ): Promise<Card[]> {
-    const query = new URLSearchParams(
-      Object.entries<QueryValue>(params)
-        .filter(([, value]) => value !== undefined && value !== "")
-        .map(([key, value]) => [key, String(value)]),
-    );
     return json(
-      await request<Card[]>(`/boards/${boardId}/loops/${loopId}/cards?${query.toString()}`),
+      await request<Card[]>(`/boards/${boardId}/loops/${loopId}/cards?${toQuery(filters)}`),
     );
   },
 
@@ -115,9 +90,8 @@ export const cardsApi = {
     loopId: string,
     params: { list_id: string; limit: number },
   ): Promise<{ items: Card[]; total: number }> {
-    const query = new URLSearchParams({ list_id: params.list_id, limit: String(params.limit) });
     const result = await request<Card[]>(
-      `/boards/${boardId}/loops/${loopId}/cards?${query.toString()}`,
+      `/boards/${boardId}/loops/${loopId}/cards?${toQuery(params)}`,
     );
     return { items: result.data, total: result.meta?.total ?? result.data.length };
   },
@@ -125,23 +99,10 @@ export const cardsApi = {
   async searchCards(
     boardId: string,
     loopId: string,
-    params: {
-      q?: string | undefined;
-      label?: string | undefined;
-      priority?: Priority | undefined;
-      overdue?: boolean | undefined;
-      completed?: boolean;
-      include_archived?: boolean;
-      limit?: number;
-    },
+    filters: TicketSearchFilters,
   ): Promise<{ items: Card[]; meta?: PageMeta | undefined }> {
-    const query = new URLSearchParams(
-      Object.entries<QueryValue>(params)
-        .filter(([, value]) => value !== undefined && value !== "" && value !== false)
-        .map(([key, value]) => [key, String(value)]),
-    );
     const result = await request<Card[]>(
-      `/boards/${boardId}/loops/${loopId}/search?${query.toString()}`,
+      `/boards/${boardId}/loops/${loopId}/search?${toQuery(filters)}`,
     );
     return { items: result.data, meta: result.meta };
   },
@@ -273,10 +234,6 @@ export const cardsApi = {
     );
   },
 
-  async deleteChecklistItem(boardId: string, itemId: string): Promise<void> {
-    await request(`/boards/${boardId}/checklist-items/${itemId}`, { method: "DELETE" });
-  },
-
   async addComment(
     boardId: string,
     loopId: string,
@@ -318,11 +275,6 @@ export const cardsApi = {
     boardId: string,
     params: { entity_id?: string | undefined; limit?: number } = {},
   ): Promise<ActivityEntry[]> {
-    const query = new URLSearchParams(
-      Object.entries<QueryValue>(params)
-        .filter(([, value]) => value !== undefined)
-        .map(([key, value]) => [key, String(value)]),
-    );
-    return json(await request<ActivityEntry[]>(`/boards/${boardId}/activity?${query.toString()}`));
+    return json(await request<ActivityEntry[]>(`/boards/${boardId}/activity?${toQuery(params)}`));
   },
 };

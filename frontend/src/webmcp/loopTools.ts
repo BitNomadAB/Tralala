@@ -151,7 +151,7 @@ export function loopTools(options: {
           q: optionalText(input.query),
           label: optionalText(input.label),
           priority: input.priority as Card["priority"] | undefined,
-          overdue: input.overdue === true,
+          overdue: input.overdue === true || undefined,
           limit: 50,
         });
         return {

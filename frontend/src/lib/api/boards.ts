@@ -2,9 +2,11 @@ import type {
   ActivityEntry,
   AskableAgent,
   Board,
+  BoardListFilters,
   BoardPerson,
   DefaultExecutionPolicy,
   HistoryDetail,
+  HistoryQuery,
   HistorySummary,
   Label,
   Repository,
@@ -14,23 +16,12 @@ import type {
   PageMeta,
   WorkflowMode,
 } from "../types";
-import { json, request, type QueryValue } from "./client";
+import { json, request, toQuery } from "./client";
 
 /** Boards and what belongs to the board itself: labels, export, history, repositories. */
 export const boardsApi = {
-  async listBoards(
-    params: {
-      q?: string | undefined;
-      status?: string | undefined;
-      sort?: string;
-      order?: string;
-      limit?: number;
-    } = {},
-  ) {
-    const query = new URLSearchParams(
-      Object.entries(params).filter(([, value]) => Boolean(value)) as [string, string][],
-    );
-    const result = await request<Board[]>(`/boards?${query.toString()}`);
+  async listBoards(filters: BoardListFilters = {}) {
+    const result = await request<Board[]>(`/boards?${toQuery(filters)}`);
     return { items: result.data, meta: result.meta };
   },
 
@@ -131,50 +122,16 @@ export const boardsApi = {
     return json(await request<Label[]>(`/boards/${boardId}/labels`));
   },
 
-  async createLabel(boardId: string, name: string, color: string): Promise<Label> {
-    return json(
-      await request<Label>(`/boards/${boardId}/labels`, {
-        method: "POST",
-        body: { name, color },
-      }),
-    );
-  },
-
   async searchHistory(
     boardId: string,
-    params: {
-      q?: string | undefined;
-      source_kind?: string | undefined;
-      qa_status?: string | undefined;
-      limit?: number;
-      offset?: number;
-    },
+    query: HistoryQuery,
   ): Promise<{ items: HistorySummary[]; meta?: PageMeta | undefined }> {
-    const query = new URLSearchParams(
-      Object.entries<QueryValue>(params)
-        .filter(([, value]) => value !== undefined && value !== "")
-        .map(([key, value]) => [key, String(value)]),
-    );
-    const result = await request<HistorySummary[]>(
-      `/boards/${boardId}/history?${query.toString()}`,
-    );
+    const result = await request<HistorySummary[]>(`/boards/${boardId}/history?${toQuery(query)}`);
     return { items: result.data, meta: result.meta };
   },
 
   async getHistoryRecord(boardId: string, historyId: string): Promise<HistoryDetail> {
     return json(await request<HistoryDetail>(`/boards/${boardId}/history/${historyId}`));
-  },
-
-  async importLegacyRecord(
-    boardId: string,
-    payload: Record<string, unknown>,
-  ): Promise<HistoryDetail> {
-    return json(
-      await request<HistoryDetail>(`/boards/${boardId}/history/import`, {
-        method: "POST",
-        body: payload,
-      }),
-    );
   },
 
   async listRepositories(params: { board_id?: string } = {}): Promise<Repository[]> {

@@ -5,11 +5,10 @@ import type {
   DiscussionInbox,
   DiscussionReadMarker,
   DiscussionRouteInput,
-  DiscussionRun,
   DiscussionRunSummary,
   ThreadPage,
 } from "../types";
-import { json, request, type QueryValue } from "./client";
+import { json, request, toQuery } from "./client";
 
 /** A thread's own actions that take no body: close, reopen, mark read. */
 function threadAction<T>(boardId: string, discussionId: string, action: string) {
@@ -25,38 +24,21 @@ export const discussionsApi = {
     return json(await request<DiscussionInbox>("/discussions/inbox"));
   },
 
-  /** A board's threads, newest activity first, narrowed by scope, open or closed, and the rest. */
-  async listDiscussions(boardId: string, filters: DiscussionFilters = {}): Promise<Discussion[]> {
-    const query = new URLSearchParams(
-      Object.entries<QueryValue>({ ...filters })
-        .filter(([, value]) => value !== undefined)
-        .map(([key, value]) => [key, String(value)]),
-    ).toString();
-    const search = query === "" ? "" : `?${query}`;
-    return json(await request<{ items: Discussion[] }>(`/boards/${boardId}/discussions${search}`))
-      .items;
-  },
-
   /**
    * One page of a board's threads (at most `limit`, 50 unless asked) and `total`, how many the
    * same filters find for the caller.
    */
   async listDiscussionPage(boardId: string, filters: DiscussionFilters = {}): Promise<ThreadPage> {
-    const query = new URLSearchParams(
-      Object.entries<QueryValue>({ ...filters })
-        .filter(([, value]) => value !== undefined)
-        .map(([key, value]) => [key, String(value)]),
-    ).toString();
+    const query = toQuery(filters);
     const search = query === "" ? "" : `?${query}`;
     return json(await request<ThreadPage>(`/boards/${boardId}/discussions${search}`));
   },
 
   /** One Ticket's threads, newest activity first: the Ticket's Discussions tab. */
   async listTicketDiscussions(boardId: string, cardId: string): Promise<Discussion[]> {
-    const query = new URLSearchParams({ card_id: cardId });
-    return json(
-      await request<{ items: Discussion[] }>(`/boards/${boardId}/discussions?${query.toString()}`),
-    ).items;
+    const query = toQuery({ card_id: cardId });
+    return json(await request<{ items: Discussion[] }>(`/boards/${boardId}/discussions?${query}`))
+      .items;
   },
 
   async getDiscussion(boardId: string, discussionId: string): Promise<Discussion> {
@@ -102,24 +84,6 @@ export const discussionsApi = {
     );
   },
 
-  async listDiscussionRuns(boardId: string, discussionId: string): Promise<DiscussionRun[]> {
-    return json(
-      await request<{ items: DiscussionRun[] }>(
-        `/boards/${boardId}/discussions/${discussionId}/runs`,
-      ),
-    ).items;
-  },
-
-  async getDiscussionRun(
-    boardId: string,
-    discussionId: string,
-    runId: string,
-  ): Promise<DiscussionRun> {
-    return json(
-      await request<DiscussionRun>(`/boards/${boardId}/discussions/${discussionId}/runs/${runId}`),
-    );
-  },
-
   /** The thread's stored events after `after`, oldest first, at most `limit` (the server caps 500). */
   async listDiscussionEvents(
     boardId: string,
@@ -127,7 +91,7 @@ export const discussionsApi = {
     after = 0,
     limit = 500,
   ): Promise<DiscussionEvent[]> {
-    const query = `after=${String(after)}&limit=${String(limit)}`;
+    const query = toQuery({ after, limit });
     return json(
       await request<{ items: DiscussionEvent[] }>(
         `/boards/${boardId}/discussions/${discussionId}/events/history?${query}`,
@@ -189,23 +153,6 @@ export const discussionsApi = {
   ): Promise<Discussion> {
     return json(
       await request<Discussion>(`/boards/${boardId}/discussions`, {
-        method: "POST",
-        body: payload,
-      }),
-    );
-  },
-
-  /** A standalone private discussion on the board with named participants. */
-  async createStandalonePrivateDiscussion(
-    boardId: string,
-    payload: {
-      title: string;
-      question: string;
-      participants: { kind: "agent" | "key" | "person"; id: string }[];
-    },
-  ): Promise<Discussion> {
-    return json(
-      await request<Discussion>(`/boards/${boardId}/discussions/private`, {
         method: "POST",
         body: payload,
       }),

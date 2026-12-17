@@ -1,5 +1,5 @@
 import type { Agent, AgentDirectoryEntry, AgentTestResult, ConnectionType } from "../types";
-import { json, request, type QueryValue } from "./client";
+import { json, request, toQuery } from "./client";
 
 /** A new agent. The server fills in what is left out; it has no stored key to clear yet. */
 export interface AgentCreateInput {
@@ -53,12 +53,7 @@ export interface AgentConnectionProbe {
 /** AI agents: their configuration, the directory and the connection tests. */
 export const agentsApi = {
   async listAgents(params: { q?: string; enabled?: boolean } = {}): Promise<Agent[]> {
-    const query = new URLSearchParams(
-      Object.entries<QueryValue>(params)
-        .filter(([, value]) => value !== undefined && value !== "")
-        .map(([key, value]) => [key, String(value)]),
-    );
-    return json(await request<Agent[]>(`/agents?${query.toString()}`));
+    return json(await request<Agent[]>(`/agents?${toQuery(params)}`));
   },
 
   async getAgent(agentId: string): Promise<Agent> {

@@ -143,6 +143,22 @@ const API_PATH_RESTRICTIONS = [
   },
 ];
 
+/**
+ * A query string in a client module other than client.ts, which holds the one builder for it.
+ *
+ * @type {{ selector: string; message: string }[]}
+ */
+const QUERY_STRING_RESTRICTIONS = [
+  // One rule for every query string: toQuery leaves out `undefined` and the empty text and sends
+  // `false` and `0`, where a builder of a module's own picks its rule again, and a filter sends
+  // something other than its type says.
+  {
+    selector: "NewExpression[callee.name='URLSearchParams']",
+    message:
+      "Build the query string with toQuery from ./client: one rule for every parameter left out or sent.",
+  },
+];
+
 /** A text that starts with "Loading" or "Reading" and ends with an ellipsis: "Loading boards…". */
 const LOADING_TEXT = "/^\\s*(Loading|Reading)\\b.*(…|\\.\\.\\.)\\s*$/";
 const LOADING_MESSAGE =
@@ -326,6 +342,21 @@ export default allErrors(
           ...SHARED_SYNTAX_RESTRICTIONS,
           ...APP_SYNTAX_RESTRICTIONS,
           ...LOADING_TEXT_RESTRICTIONS,
+        ],
+      },
+    },
+    {
+      // The client modules as above, and their query strings come from toQuery in client.ts
+      // (QUERY_STRING_RESTRICTIONS).
+      files: ["src/lib/api/**/*.ts"],
+      ignores: ["src/lib/api/client.ts"],
+      rules: {
+        "no-restricted-syntax": [
+          "error",
+          ...SHARED_SYNTAX_RESTRICTIONS,
+          ...APP_SYNTAX_RESTRICTIONS,
+          ...LOADING_TEXT_RESTRICTIONS,
+          ...QUERY_STRING_RESTRICTIONS,
         ],
       },
     },

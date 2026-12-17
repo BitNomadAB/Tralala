@@ -1,6 +1,5 @@
 import type {
   Card,
-  DocumentKind,
   GenerationPurpose,
   GenerationRun,
   LoopAgentPreferences,
@@ -26,31 +25,6 @@ export const loopWorkflowApi = {
     return json(
       await request<LoopDocuments>(`/boards/${boardId}/loops/${loopId}/documents/info`, {
         method: "PUT",
-        body: payload,
-      }),
-    );
-  },
-
-  async listDocumentRevisions(
-    boardId: string,
-    loopId: string,
-    kind: DocumentKind,
-  ): Promise<Record<string, unknown>[]> {
-    return json(
-      await request<Record<string, unknown>[]>(
-        `/boards/${boardId}/loops/${loopId}/documents/${kind}/revisions`,
-      ),
-    );
-  },
-
-  async submitCandidate(
-    boardId: string,
-    loopId: string,
-    payload: Record<string, unknown>,
-  ): Promise<LoopDocuments> {
-    return json(
-      await request<LoopDocuments>(`/boards/${boardId}/loops/${loopId}/candidates`, {
-        method: "POST",
         body: payload,
       }),
     );
@@ -223,19 +197,6 @@ export const loopWorkflowApi = {
 
   async getQaCycle(boardId: string, loopId: string): Promise<QaCycle> {
     return json(await request<QaCycle>(`/boards/${boardId}/loops/${loopId}/qa`));
-  },
-
-  async submitQaInstructions(
-    boardId: string,
-    loopId: string,
-    payload: Record<string, unknown>,
-  ): Promise<QaCycle> {
-    return json(
-      await request<QaCycle>(`/boards/${boardId}/loops/${loopId}/qa/instructions`, {
-        method: "PUT",
-        body: payload,
-      }),
-    );
   },
 
   async submitQaResults(

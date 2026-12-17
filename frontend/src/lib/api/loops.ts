@@ -8,7 +8,7 @@ import type {
   LoopSummaries,
   WaitingLoops,
 } from "../types";
-import { json, request, type QueryValue } from "./client";
+import { json, request, toQuery } from "./client";
 
 /** Loops and their lifecycle. */
 export const loopsApi = {
@@ -16,12 +16,7 @@ export const loopsApi = {
     boardId: string,
     params: { include_completed?: boolean; include_archived?: boolean } = {},
   ): Promise<Loop[]> {
-    const query = new URLSearchParams(
-      Object.entries<QueryValue>(params)
-        .filter(([, value]) => value !== undefined)
-        .map(([key, value]) => [key, String(value)]),
-    );
-    return json(await request<Loop[]>(`/boards/${boardId}/loops?${query.toString()}`));
+    return json(await request<Loop[]>(`/boards/${boardId}/loops?${toQuery(params)}`));
   },
 
   /** Where each open Loop stands and who it waits for: one request a board. */
