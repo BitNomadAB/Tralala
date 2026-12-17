@@ -102,7 +102,7 @@ def _read_board(repos: BoardRepositories, board_id: str) -> list[LoopRead]:
     manual = _grouped(repos.cards.manual_of_loops(ids), lambda row: row.loop_id)
     lists = _grouped(repos.lists.active_for_loops(ids), lambda row: row.loop_id)
     counts = repos.lists.active_card_counts_for_loops(ids)
-    marks = _grouped(repos.poc_decisions.marks(), lambda mark: mark.loop_id)
+    marks = _grouped(repos.poc_decisions.marks(ids), lambda mark: mark.loop_id)
 
     def readiness(loop: LoopsRow) -> SummaryReadiness:
         views = None

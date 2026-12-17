@@ -5,7 +5,7 @@ however many Loops it holds, and only the boards in use."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Collection, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -49,6 +49,7 @@ from tests.unit.fakes.board import (
     plan_item_row,
     plan_row,
 )
+from tests.unit.fakes.poc_decisions import FakePocDecisionRepository
 from tests.unit.fakes.registry import (
     FakeRegistryUnitOfWork,
     RegistryState,
@@ -317,6 +318,27 @@ def test_each_board_is_opened_once_with_the_same_statements_however_many_loops(
     assert (small.boards.opened, large.boards.opened) == ([STRICT], [STRICT])
     assert one_loop == six_loops
     assert len(one_loop) <= 16
+
+
+def test_only_the_poc_decisions_of_the_open_loops_are_read(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A completed Loop is not listed, so its records are never read, however many it holds.
+    state = fast_board()
+    finished = loop(12, "completed").__replace__(completed_at=CREATED)
+    state.loops[finished.id] = finished
+    state.poc_decisions.append(poc_row(2).__replace__(id="poc-old", loop_id=finished.id))
+    asked: list[list[str]] = []
+    marks = FakePocDecisionRepository.marks
+
+    def noted(repository: FakePocDecisionRepository, loop_ids: Collection[str]) -> object:
+        asked.append(sorted(loop_ids))
+        return marks(repository, loop_ids)
+
+    monkeypatch.setattr(FakePocDecisionRepository, "marks", noted)
+    answer = world(settings, {FAST: ("active", "fasttrack", state)}).service.waiting(ADA)
+    assert asked == [[uid(11)]]
+    assert waiting(answer) == [(FAST, "L-11", "next", "close_loop")]
 
 
 # --- what the reader may see ---------------------------------------------------------------------
