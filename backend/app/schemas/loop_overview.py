@@ -1,5 +1,5 @@
 """A Loop's overview at the REST boundary: what ``read_loop`` answers a worker, declared field by
-field (``agent_tools_documents.LoopOverview``), so a person's session reads the same shape and a
+field (``services.loop_overview.LoopOverview``), so a person's session reads the same shape and a
 field the service adds reaches nobody until it is declared here."""
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from .work_instructions import WorkInstructionMode
 
 
 class OverviewBoardOut(DeclaredOutModel):
-    """The board's governance (``agent_tools_documents.OverviewBoard``)."""
+    """The board's governance (``services.loop_overview.OverviewBoard``)."""
 
     id: str
     workflow_mode: str
@@ -22,7 +22,7 @@ class OverviewBoardOut(DeclaredOutModel):
 
 
 class OverviewLoopOut(DeclaredOutModel):
-    """What the Loop is and where it stands (``agent_tools_documents.OverviewLoop``)."""
+    """What the Loop is and where it stands (``services.loop_overview.OverviewLoop``)."""
 
     id: str
     key: str
@@ -45,7 +45,7 @@ class OverviewBlockedReasonOut(DeclaredSparseOutModel):
 
 
 class OverviewDocumentOut(DeclaredOutModel):
-    """A document's state and size, never its text (``agent_tools_documents.DocumentSummary``)."""
+    """A document's state and size, never its text (``services.loop_overview.DocumentSummary``)."""
 
     state: str
     revision_id: str | None
@@ -58,7 +58,7 @@ class OverviewDocumentOut(DeclaredOutModel):
 
 
 class OverviewPhaseOut(DeclaredOutModel):
-    """A Phase with its Ticket counts (``agent_tools_documents.OverviewPhase``)."""
+    """A Phase with its Ticket counts (``services.loop_overview.OverviewPhase``)."""
 
     id: str
     number: int
@@ -69,7 +69,7 @@ class OverviewPhaseOut(DeclaredOutModel):
 
 
 class OverviewColumnOut(DeclaredOutModel):
-    """A column with its Ticket count (``agent_tools_documents.OverviewColumn``)."""
+    """A column with its Ticket count (``services.loop_overview.OverviewColumn``)."""
 
     id: str
     name: str
@@ -90,7 +90,7 @@ class OverviewUnplannedTicketOut(DeclaredOutModel):
 
 
 class OverviewNoteOut(DeclaredOutModel):
-    """One of the newest notes, cut short (``agent_tools_documents.OverviewNote``)."""
+    """One of the newest notes, cut short (``services.loop_overview.OverviewNote``)."""
 
     id: str
     loop_id: str
@@ -104,7 +104,7 @@ class OverviewNoteOut(DeclaredOutModel):
 
 
 class OverviewStopsOut(DeclaredOutModel):
-    """The Loop's stop list (``agent_tools_documents.OverviewStops``)."""
+    """The Loop's stop list (``services.loop_overview.OverviewStops``)."""
 
     lines: list[str]
     is_default: bool
@@ -120,7 +120,7 @@ class OverviewWorkInstructionOut(DeclaredOutModel):
 
 
 class LoopOverviewOut(DeclaredOutModel):
-    """One Loop as an overview (``agent_tools_documents.LoopOverview``), as ``read_loop`` gives
+    """One Loop as an overview (``services.loop_overview.LoopOverview``), as ``read_loop`` gives
     it."""
 
     board: OverviewBoardOut

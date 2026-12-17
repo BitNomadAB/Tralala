@@ -36,7 +36,8 @@ from app.schemas.loop_overview import (
 )
 from app.schemas.poc_decisions import PocCountsOut
 from app.services.agent_tools import read_loop
-from app.services.agent_tools_documents import (
+from app.services.agent_tools_documents import loop_overview
+from app.services.loop_overview import (
     DocumentSummary,
     LoopOverview,
     OverviewBoard,
@@ -45,7 +46,6 @@ from app.services.agent_tools_documents import (
     OverviewNote,
     OverviewPhase,
     OverviewStops,
-    loop_overview,
 )
 from app.services.loop_work_instruction import WorkInstruction
 from app.services.plan_views import BlockedReason, UnplannedTicket
