@@ -11,7 +11,7 @@ from ..db.generated.board import DiscussionRoundsRow, DiscussionRunsRow
 from ..repositories.board import BoardRepositories
 from .discussion_synthesis import read_synthesis
 from .global_roles import failure_error
-from .orchestrator import Failure
+from .orchestrator_round import Failure
 
 
 class RunEntry(TypedDict):

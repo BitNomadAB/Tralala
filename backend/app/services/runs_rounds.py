@@ -25,7 +25,7 @@ from .events import (
     EventService,
 )
 from .global_roles import FAILED_REASONS, PARTLY_FAILED
-from .orchestrator import Failure, RoundOutcome
+from .orchestrator_round import Failure, RoundOutcome
 from .runs_views import ACTIVE_RUN_STATUSES, require_run
 
 

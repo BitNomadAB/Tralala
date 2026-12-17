@@ -11,7 +11,7 @@ thread to any of these names (``discussion_routes``).
 
 ``OrganisationOverviewService.read`` gathers it from the registry and each board's database;
 ``organisation_briefing`` is a pure function that writes it as the prompt's opening section, cut
-to a fixed length, in place of ``orchestrator.board_briefing``.
+to a fixed length, in place of ``orchestrator_briefings.board_briefing``.
 """
 
 from __future__ import annotations

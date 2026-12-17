@@ -54,7 +54,6 @@ OVERSIZED: frozenset[str] = frozenset(
         "app/services/loop_qa.py",
         "app/services/loops.py",
         "app/services/mentions.py",
-        "app/services/orchestrator.py",
         "app/services/poc_decisions.py",
         "app/services/private_log.py",
         "app/services/repo_snapshot.py",
@@ -82,7 +81,6 @@ LONG_FUNCTIONS: frozenset[str] = frozenset(
         "app/services/loop_qa.py::LoopQaService.decide",
         "app/services/loop_qa_cycles.py::ensure_qa_cycle",
         "app/services/loops.py::LoopService.confirm_all_ready_human_tickets",
-        "app/services/orchestrator.py::Orchestrator._keep",
     }
 )
 _NOT_CODE = frozenset(

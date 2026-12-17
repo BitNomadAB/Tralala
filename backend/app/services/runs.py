@@ -28,7 +28,7 @@ from ..repositories.board import BoardUnitOfWork
 from .board_work import BoardReach
 from .discussion_privacy import readable
 from .events import Event, EventService
-from .orchestrator import Failure, RoundOutcome
+from .orchestrator_round import Failure, RoundOutcome
 from .runs_access import thread_write_ended
 from .runs_rounds import (
     FailedRun,

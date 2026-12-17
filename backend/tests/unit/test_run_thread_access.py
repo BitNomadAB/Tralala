@@ -43,7 +43,7 @@ from app.services.events import (
     Event,
     EventService,
 )
-from app.services.orchestrator import RoundOutcome
+from app.services.orchestrator_round import RoundOutcome
 from app.services.runs import ACCESS_ENDED, WRITE_SCOPE, RunService, Standing, ThreadWriteReach
 from tests.unit.clocks import clock_at
 from tests.unit.fakes.board import BoardState, FakeBoardChecks

@@ -41,7 +41,8 @@ from app.services.events import (
     EventService,
 )
 from app.services.global_roles import failure_error, roles_view
-from app.services.orchestrator import Orchestrator, RoundOutcome, usage_tokens
+from app.services.orchestrator import Orchestrator, usage_tokens
+from app.services.orchestrator_round import RoundOutcome
 from app.services.organisation_overview import OrganisationOverviewService
 from app.services.role_answers import role_answer_instructions
 from app.services.runs import RunService, classify, serialize_run
