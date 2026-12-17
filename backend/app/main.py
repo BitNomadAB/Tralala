@@ -84,6 +84,101 @@ def _error_response(
     return JSONResponse(status_code=status_code, content=body, headers=headers)
 
 
+def _register_error_handlers(app: FastAPI) -> None:
+    """Every error, raised or unhandled, answered in the error envelope."""
+
+    @app.exception_handler(ApiError)
+    async def api_error_handler(request: Request, exc: ApiError) -> JSONResponse:
+        return _error_response(
+            request,
+            exc.status_code,
+            exc.code,
+            exc.message,
+            retryable=exc.retryable,
+            details=exc.details,
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+        details = [
+            {
+                "loc": [str(part) for part in error.get("loc", [])],
+                "msg": str(error.get("msg", "")),
+                "type": str(error.get("type", "")),
+            }
+            for error in exc.errors()
+        ]
+        return _error_response(
+            request, 422, "validation_failed", "Request validation failed", details=details
+        )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        return _error_response(
+            request,
+            exc.status_code,
+            f"http_{exc.status_code}",
+            str(exc.detail),
+        )
+
+    @app.exception_handler(Exception)
+    async def unhandled_handler(request: Request, exc: Exception) -> JSONResponse:
+        # The type and the frames (file, line, function) say where it happened; the message, the
+        # source lines and the local values never reach the line, since they can carry SQL values.
+        # This handler runs outside the observability middleware, so it binds the request id again,
+        # and its line is the only one such a request gets: it names the tool a call to /mcp ran.
+        tool = getattr(request.state, "tool", None)
+        with bound_request_id(getattr(request.state, "request_id", "")):
+            logger.error(
+                "unhandled_exception",
+                extra={
+                    "path": request.url.path,
+                    **({"tool": tool} if isinstance(tool, str) else {}),
+                    **error_fields(exc),
+                },
+            )
+        return _error_response(
+            request, 500, "internal_error", "An unexpected error occurred", retryable=True
+        )
+
+
+def _include_routers(app: FastAPI) -> None:
+    """The REST routers under ``/api/v1``, in order, then the worker surface."""
+    for router in (
+        auth_routes.router,
+        board_routes.router,
+        board_reference_routes.router,
+        loop_routes.router,
+        loop_document_routes.router,
+        loop_status_routes.router,
+        loop_generation_routes.router,
+        loop_acceptance_routes.router,
+        loop_note_routes.router,
+        poc_decision_routes.router,
+        work_instruction_routes.router,
+        work_instruction_routes.mine,
+        history_routes.router,
+        list_routes.router,
+        card_routes.router,
+        card_note_routes.router,
+        label_routes.router,
+        checklist_routes.router,
+        comment_routes.router,
+        search_routes.router,
+        template_routes.router,
+        repository_routes.router,
+        agent_routes.router,
+        attachment_routes.router,
+        discussion_routes.router,
+        user_routes.router,
+        log_routes.router,
+    ):
+        app.include_router(router, prefix="/api/v1")
+    # The worker surface sits at the origin, not under /api/v1: `/mcp` is where an MCP client
+    # looks, and `/llms.txt` is the convention a URL-only agent tries first.
+    app.include_router(mcp_routes.router)
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings)
@@ -173,59 +268,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             return response
 
-    @app.exception_handler(ApiError)
-    async def api_error_handler(request: Request, exc: ApiError) -> JSONResponse:
-        return _error_response(
-            request,
-            exc.status_code,
-            exc.code,
-            exc.message,
-            retryable=exc.retryable,
-            details=exc.details,
-        )
-
-    @app.exception_handler(RequestValidationError)
-    async def validation_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
-        details = [
-            {
-                "loc": [str(part) for part in error.get("loc", [])],
-                "msg": str(error.get("msg", "")),
-                "type": str(error.get("type", "")),
-            }
-            for error in exc.errors()
-        ]
-        return _error_response(
-            request, 422, "validation_failed", "Request validation failed", details=details
-        )
-
-    @app.exception_handler(StarletteHTTPException)
-    async def http_error_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
-        return _error_response(
-            request,
-            exc.status_code,
-            f"http_{exc.status_code}",
-            str(exc.detail),
-        )
-
-    @app.exception_handler(Exception)
-    async def unhandled_handler(request: Request, exc: Exception) -> JSONResponse:
-        # The type and the frames (file, line, function) say where it happened; the message, the
-        # source lines and the local values never reach the line, since they can carry SQL values.
-        # This handler runs outside the observability middleware, so it binds the request id again,
-        # and its line is the only one such a request gets: it names the tool a call to /mcp ran.
-        tool = getattr(request.state, "tool", None)
-        with bound_request_id(getattr(request.state, "request_id", "")):
-            logger.error(
-                "unhandled_exception",
-                extra={
-                    "path": request.url.path,
-                    **({"tool": tool} if isinstance(tool, str) else {}),
-                    **error_fields(exc),
-                },
-            )
-        return _error_response(
-            request, 500, "internal_error", "An unexpected error occurred", retryable=True
-        )
+    _register_error_handlers(app)
 
     @app.get("/api/v1/health", response_model=dict, tags=["system"])
     def health() -> dict[str, object]:
@@ -249,39 +292,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ),
         }
 
-    for router in (
-        auth_routes.router,
-        board_routes.router,
-        board_reference_routes.router,
-        loop_routes.router,
-        loop_document_routes.router,
-        loop_status_routes.router,
-        loop_generation_routes.router,
-        loop_acceptance_routes.router,
-        loop_note_routes.router,
-        poc_decision_routes.router,
-        work_instruction_routes.router,
-        work_instruction_routes.mine,
-        history_routes.router,
-        list_routes.router,
-        card_routes.router,
-        card_note_routes.router,
-        label_routes.router,
-        checklist_routes.router,
-        comment_routes.router,
-        search_routes.router,
-        template_routes.router,
-        repository_routes.router,
-        agent_routes.router,
-        attachment_routes.router,
-        discussion_routes.router,
-        user_routes.router,
-        log_routes.router,
-    ):
-        app.include_router(router, prefix="/api/v1")
-    # The worker surface sits at the origin, not under /api/v1: `/mcp` is where an MCP client
-    # looks, and `/llms.txt` is the convention a URL-only agent tries first.
-    app.include_router(mcp_routes.router)
+    _include_routers(app)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
