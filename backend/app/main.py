@@ -84,94 +84,8 @@ def _error_response(
     return JSONResponse(status_code=status_code, content=body, headers=headers)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
-    settings = settings or get_settings()
-    configure_logging(settings)
-    app = FastAPI(
-        title="Tralala API",
-        version="1.0.0",
-        description=(
-            "REST interface for the Tralala application. Every operation exposed to "
-            "the React UI and to WebMCP is available here. Responses use a stable envelope: "
-            "`{success, data, request_id, meta}`; errors use `{success:false, error, request_id}`."
-        ),
-        openapi_url=None,
-        docs_url=None,
-        redoc_url=None,
-    )
-    app.state.settings = settings
-    app.state.services = Services(settings)
-    app.state.rate_limiter = RateLimiter(settings.rate_limit_per_minute)
-    app.state.login_throttle = LoginThrottle()
-    if not settings.cookie_secure:
-        # Session cookies go over plain HTTP: enable TRALALA_COOKIE_SECURE wherever the app is
-        # reachable over a network.
-        logger.warning("cookie_secure_off")
-
-    if settings.enable_docs:
-        # Served locally so the schema and Swagger UI can require a session instead of being
-        # publicly enumerable. Bearer-only agents can fetch /openapi.json with their token.
-        @app.get("/openapi.json", include_in_schema=False)
-        def openapi_schema(request: Request) -> JSONResponse:
-            if settings.docs_require_auth:
-                get_context(request)
-            return JSONResponse(app.openapi())
-
-        @app.get("/docs", include_in_schema=False)
-        def swagger_docs(request: Request) -> HTMLResponse:
-            if settings.docs_require_auth:
-                get_context(request)
-            return get_swagger_ui_html(
-                openapi_url="/openapi.json", title=f"{app.title} - API documentation"
-            )
-
-    if settings.allowed_origins:
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=settings.allowed_origins,
-            allow_credentials=True,
-            allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-            allow_headers=["Content-Type", "Authorization", "Idempotency-Key", "X-CSRF-Token"],
-            expose_headers=["X-Request-ID"],
-        )
-
-    @app.middleware("http")
-    async def observability(request: Request, call_next: RequestResponseEndpoint) -> Response:
-        incoming = request.headers.get("x-request-id", "")
-        request_id = incoming if accepted_request_id(incoming) else str(uuid.uuid4())
-        request.state.request_id = request_id
-        # Every line logged while this request is served carries its id, threads included.
-        with bound_request_id(request_id):
-            content_length = request.headers.get("content-length")
-            if (
-                content_length
-                and content_length.isdigit()
-                and int(content_length) > settings.max_request_bytes
-            ):
-                return _error_response(
-                    request, 413, "payload_too_large", "Request body exceeds the configured limit"
-                )
-            started = time.perf_counter()
-            response = await call_next(request)
-            duration_ms = round((time.perf_counter() - started) * 1000, 2)
-            response.headers["X-Request-ID"] = request_id
-            response.headers.update(answer_headers(request.url.path))
-            logger.info(
-                "http_request",
-                extra=request_line(
-                    method=request.method,
-                    path=request.url.path,
-                    status=response.status_code,
-                    duration_ms=duration_ms,
-                    actor_id=getattr(request.state, "actor_id", None),
-                    replayed=getattr(request.state, "replayed", False),
-                    error_code=getattr(request.state, "error_code", None),
-                    error_message=getattr(request.state, "error_message", None),
-                    tool=getattr(request.state, "tool", None),
-                    answer_status=getattr(request.state, "answer_status", None),
-                ),
-            )
-            return response
+def _register_error_handlers(app: FastAPI) -> None:
+    """Every error, raised or unhandled, answered in the error envelope."""
 
     @app.exception_handler(ApiError)
     async def api_error_handler(request: Request, exc: ApiError) -> JSONResponse:
@@ -227,28 +141,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             request, 500, "internal_error", "An unexpected error occurred", retryable=True
         )
 
-    @app.get("/api/v1/health", response_model=dict, tags=["system"])
-    def health() -> dict[str, object]:
-        return {"success": True, "data": {"status": "ok"}}
 
-    @app.get("/api/v1/meta", response_model=dict, tags=["system"])
-    def meta(request: Request) -> dict[str, object]:
-        ctx = get_context(request)
-        auth = ctx.services.auth
-        # Only an administrator is told whether the generated password is still on disk.
-        bootstrap_file = auth.bootstrap_password_file_present(ctx.actor)
-        return {
-            "success": True,
-            "data": meta_data(
-                ctx.actor,
-                vocabulary=auth.grant_vocabulary(),
-                fts5=sqlite_supports_fts5(),
-                migrations=ctx.services.migrations.status,
-                bootstrap_file=bootstrap_file,
-                attachments=attachment_rules(ctx.services.settings.attachment_max_bytes),
-            ),
-        }
-
+def _include_routers(app: FastAPI) -> None:
+    """The REST routers under ``/api/v1``, in order, then the worker surface."""
     for router in (
         auth_routes.router,
         board_routes.router,
@@ -283,6 +178,95 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # looks, and `/llms.txt` is the convention a URL-only agent tries first.
     app.include_router(mcp_routes.router)
 
+
+def _register_documentation_routes(app: FastAPI, settings: Settings) -> None:
+    """The OpenAPI schema and Swagger UI, when the settings serve them."""
+    if settings.enable_docs:
+        # Served locally so the schema and Swagger UI can require a session instead of being
+        # publicly enumerable. Bearer-only agents can fetch /openapi.json with their token.
+        @app.get("/openapi.json", include_in_schema=False)
+        def openapi_schema(request: Request) -> JSONResponse:
+            if settings.docs_require_auth:
+                get_context(request)
+            return JSONResponse(app.openapi())
+
+        @app.get("/docs", include_in_schema=False)
+        def swagger_docs(request: Request) -> HTMLResponse:
+            if settings.docs_require_auth:
+                get_context(request)
+            return get_swagger_ui_html(
+                openapi_url="/openapi.json", title=f"{app.title} - API documentation"
+            )
+
+
+def _add_observability_middleware(app: FastAPI, settings: Settings) -> None:
+    """Every request's id, body limit, answer headers and request log line."""
+    @app.middleware("http")
+    async def observability(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        incoming = request.headers.get("x-request-id", "")
+        request_id = incoming if accepted_request_id(incoming) else str(uuid.uuid4())
+        request.state.request_id = request_id
+        # Every line logged while this request is served carries its id, threads included.
+        with bound_request_id(request_id):
+            content_length = request.headers.get("content-length")
+            if (
+                content_length
+                and content_length.isdigit()
+                and int(content_length) > settings.max_request_bytes
+            ):
+                return _error_response(
+                    request, 413, "payload_too_large", "Request body exceeds the configured limit"
+                )
+            started = time.perf_counter()
+            response = await call_next(request)
+            duration_ms = round((time.perf_counter() - started) * 1000, 2)
+            response.headers["X-Request-ID"] = request_id
+            response.headers.update(answer_headers(request.url.path))
+            logger.info(
+                "http_request",
+                extra=request_line(
+                    method=request.method,
+                    path=request.url.path,
+                    status=response.status_code,
+                    duration_ms=duration_ms,
+                    actor_id=getattr(request.state, "actor_id", None),
+                    replayed=getattr(request.state, "replayed", False),
+                    error_code=getattr(request.state, "error_code", None),
+                    error_message=getattr(request.state, "error_message", None),
+                    tool=getattr(request.state, "tool", None),
+                    answer_status=getattr(request.state, "answer_status", None),
+                ),
+            )
+            return response
+
+
+def _register_system_routes(app: FastAPI) -> None:
+    """The health check and the installation's meta data."""
+    @app.get("/api/v1/health", response_model=dict, tags=["system"])
+    def health() -> dict[str, object]:
+        return {"success": True, "data": {"status": "ok"}}
+
+    @app.get("/api/v1/meta", response_model=dict, tags=["system"])
+    def meta(request: Request) -> dict[str, object]:
+        ctx = get_context(request)
+        auth = ctx.services.auth
+        # Only an administrator is told whether the generated password is still on disk.
+        bootstrap_file = auth.bootstrap_password_file_present(ctx.actor)
+        return {
+            "success": True,
+            "data": meta_data(
+                ctx.actor,
+                vocabulary=auth.grant_vocabulary(),
+                fts5=sqlite_supports_fts5(),
+                migrations=ctx.services.migrations.status,
+                bootstrap_file=bootstrap_file,
+                attachments=attachment_rules(ctx.services.settings.attachment_max_bytes),
+            ),
+        }
+
+
+def _set_lifespan(app: FastAPI, settings: Settings) -> None:
+    """What runs when the application starts and when it stops."""
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         # anyio keeps one default limiter per event loop, so it is sized here, inside the loop.
@@ -310,5 +294,47 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.router.lifespan_context = lifespan
 
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    configure_logging(settings)
+    app = FastAPI(
+        title="Tralala API",
+        version="1.0.0",
+        description=(
+            "REST interface for the Tralala application. Every operation exposed to "
+            "the React UI and to WebMCP is available here. Responses use a stable envelope: "
+            "`{success, data, request_id, meta}`; errors use `{success:false, error, request_id}`."
+        ),
+        openapi_url=None,
+        docs_url=None,
+        redoc_url=None,
+    )
+    app.state.settings = settings
+    app.state.services = Services(settings)
+    app.state.rate_limiter = RateLimiter(settings.rate_limit_per_minute)
+    app.state.login_throttle = LoginThrottle()
+    if not settings.cookie_secure:
+        # Session cookies go over plain HTTP: enable TRALALA_COOKIE_SECURE wherever the app is
+        # reachable over a network.
+        logger.warning("cookie_secure_off")
+
+    _register_documentation_routes(app, settings)
+
+    if settings.allowed_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.allowed_origins,
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+            allow_headers=["Content-Type", "Authorization", "Idempotency-Key", "X-CSRF-Token"],
+            expose_headers=["X-Request-ID"],
+        )
+
+    _add_observability_middleware(app, settings)
+    _register_error_handlers(app)
+    _register_system_routes(app)
+    _include_routers(app)
+    _set_lifespan(app, settings)
     return app
 

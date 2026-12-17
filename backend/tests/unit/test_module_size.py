@@ -8,8 +8,10 @@ docstring) at most ``MAX_FUNCTION_LINES``.
 
 ``OVERSIZED`` and ``LONG_FUNCTIONS`` name what was over its limit when the limit came; an entry
 leaves its list once it is under the limit, and none joins. ``EXEMPT`` names the modules that hold
-a catalogue or a document as code, and a function that builds a worker tool catalogue
-(``CATALOGUE_BUILDER``) is exempt from the function limit by its name.
+a catalogue, a document or a rule set as code, one entry after another, ``EXEMPT_FUNCTIONS`` the
+functions that are long by nature (a composition root) and leave it once they are within the limit,
+and a function that builds a worker tool catalogue (``CATALOGUE_BUILDER``) is exempt from the
+function limit by its name.
 """
 
 from __future__ import annotations
@@ -34,7 +36,18 @@ EXEMPT: dict[str, str] = {
     "app/services/agent_tools.py": _CATALOGUE,
     "app/services/loop_documents_generated.py": "the stored forms of the generated documents",
     "app/services/loop_generation_prompts.py": "the generation prompts, one text after another",
+    "tools/dbgen/rules.py": (
+        "the build step's schema rules, one after another, each beside its exception list with "
+        "the reasons, which AGENTS.md names in this file"
+    ),
     "tools/dbgen/sqlcheck.py": "the build step's SQL checker, one statement form after another",
+}
+# ``<module>::<qualified name>`` -> why the function is not held to ``MAX_FUNCTION_LINES``.
+EXEMPT_FUNCTIONS: dict[str, str] = {
+    "app/services/__init__.py::Services.__init__": (
+        "the services' composition root: one line per service, in the order they are built; the "
+        "worker-surface guard reads from it what each service is handed"
+    ),
 }
 CATALOGUE_BUILDER = re.compile(r"^tool_catalog$|_tools$")
 # Modules over ``MAX_LINES`` when the limit came; the list only shrinks.
@@ -44,21 +57,14 @@ OVERSIZED: frozenset[str] = frozenset(
         "app/services/agent_tools_loops.py",
         "app/services/agent_tools_plan.py",
         "app/services/agent_tools_read.py",
-        "tools/dbgen/rules.py",
     }
 )
 # ``<module>::<qualified name>`` of the functions over ``MAX_FUNCTION_LINES`` when the limit came;
 # the list only shrinks.
 LONG_FUNCTIONS: frozenset[str] = frozenset(
     {
-        "app/main.py::create_app",
-        "app/services/__init__.py::Services.__init__",
         "app/services/agent_tools_read.py::_read_ticket",
         "app/services/agent_tools_tickets.py::create_ticket",
-        "app/services/discussion_ask.py::ask_participant",
-        "app/services/discussion_messages.py::add_message",
-        "app/services/loop_history.py::LoopHistoryService.import_legacy",
-        "app/services/loop_history_snapshot.py::snapshot",
     }
 )
 _NOT_CODE = frozenset(
@@ -155,17 +161,24 @@ def test_every_module_is_within_the_limit_or_listed() -> None:
     assert under == [], "within the limit now: remove it from OVERSIZED"
 
 
-def test_every_function_is_within_the_limit_or_listed() -> None:
-    lengths = {
+def _function_lengths() -> dict[str, int]:
+    """``<module>::<qualified name>`` -> its length, but the catalogue builders."""
+    return {
         f"{module}::{name}": length
         for module, source in _sources().items()
         for name, length in function_lengths(source).items()
         if not CATALOGUE_BUILDER.search(name.rsplit(".", 1)[-1])
     }
+
+
+def test_every_function_is_within_the_limit_or_listed() -> None:
+    lengths = _function_lengths()
     over = sorted(
         f"{name}: {length} > {MAX_FUNCTION_LINES}"
         for name, length in lengths.items()
-        if length > MAX_FUNCTION_LINES and name not in LONG_FUNCTIONS
+        if length > MAX_FUNCTION_LINES
+        and name not in LONG_FUNCTIONS
+        and name not in EXEMPT_FUNCTIONS
     )
     assert over == [], "split the function into named steps"
     under = sorted(name for name in LONG_FUNCTIONS if lengths.get(name, 0) <= MAX_FUNCTION_LINES)
@@ -176,6 +189,16 @@ def test_every_exemption_names_a_module() -> None:
     modules = set(backend_modules())
     assert sorted(set(EXEMPT) - modules) == []
     assert sorted(OVERSIZED & set(EXEMPT)) == []
+
+
+def test_every_exempt_function_exists_and_is_still_over_the_limit() -> None:
+    lengths = _function_lengths()
+    assert sorted(set(EXEMPT_FUNCTIONS) - set(lengths)) == []
+    within = sorted(
+        name for name in EXEMPT_FUNCTIONS if lengths.get(name, 0) <= MAX_FUNCTION_LINES
+    )
+    assert within == [], "within the limit now: remove it from EXEMPT_FUNCTIONS"
+    assert sorted(LONG_FUNCTIONS & set(EXEMPT_FUNCTIONS)) == []
 
 
 @pytest.mark.parametrize(

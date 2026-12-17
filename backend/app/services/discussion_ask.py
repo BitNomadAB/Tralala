@@ -245,62 +245,75 @@ def _calling(
         return {"ok": False, "error": CREDENTIAL_UNUSABLE, "text": "", "tool_calls": []}
 
 
+def _answered(parsed: Parsed, model: str | None, tokens: int, repairs: int) -> Asked:
+    return {
+        "ok": True,
+        "error": None,
+        "content": parsed.content,
+        "answer": parsed.answer,
+        "model": model,
+        "tokens": tokens,
+        "repairs": repairs,
+        "claim": parsed.claim,
+    }
+
+
+def _first_call_failed(first: Completion) -> Asked:
+    return {
+        "ok": False,
+        "error": str(first["error"]),
+        "content": "",
+        "answer": prose_answer("the provider call failed"),
+        "model": None,
+        "tokens": 0,
+        "repairs": 0,
+        "claim": None,
+    }
+
+
+def _repair_request(
+    asking: Asking, schema: ResponseSchema, attempt: str, shape: AnswerShapeError
+) -> _Request:
+    """The conversation again, with the answer that broke the form and every finding on it."""
+    repair: Message = {"role": "user", "content": repair_message(shape, asking.form)}
+    return _Request(
+        asking.system_prompt,
+        [*asking.messages, {"role": "assistant", "content": attempt}, repair],
+        schema,
+    )
+
+
 def ask_participant(
     call: AnswerCall, settings: object, agent_row: AgentsRow, asking: Asking
 ) -> Asked:
     """One participant's answer in its form, repaired once, else kept as prose. The first answer
     and the repair are judged alike, with the names ``asking`` says its sign may use."""
-    system_prompt, messages, about = asking.system_prompt, asking.messages, asking.about
-    form = asking.form
+    about, form = asking.about, asking.form
     schema = form.schema()
     rules = answer_rules(asking.known)
-    first = _calling(call, settings, agent_row, _Request(system_prompt, messages, schema))
+    first = _calling(
+        call, settings, agent_row, _Request(asking.system_prompt, asking.messages, schema)
+    )
     if not first["ok"]:
-        return {
-            "ok": False,
-            "error": str(first["error"]),
-            "content": "",
-            "answer": prose_answer("the provider call failed"),
-            "model": None,
-            "tokens": 0,
-            "repairs": 0,
-            "claim": None,
-        }
+        return _first_call_failed(first)
     tokens = usage_tokens(first)
     model = _model(first)
     text = first["text"]
     try:
-        answer, content, claim = form.parse(text, rules)
+        parsed = form.parse(text, rules)
     except AnswerShapeError as problem:
         shape = problem
         last = str(problem)
     else:
-        return {
-            "ok": True,
-            "error": None,
-            "content": content,
-            "answer": answer,
-            "model": model,
-            "tokens": tokens,
-            "repairs": 0,
-            "claim": claim,
-        }
+        return _answered(parsed, model, tokens, 0)
     repairs = 0
     attempt = text
     answered_again = False
     while repairs < MAX_REPAIRS:
         repairs += 1
         _log("discussion_answer_repair", about, shape)
-        repair: Message = {"role": "user", "content": repair_message(shape, form)}
         again = _calling(
-            call,
-            settings,
-            agent_row,
-            _Request(
-                system_prompt,
-                [*messages, {"role": "assistant", "content": attempt}, repair],
-                schema,
-            ),
+            call, settings, agent_row, _repair_request(asking, schema, attempt, shape)
         )
         if not again["ok"]:
             last = f"the repair call failed: {again['error']}"
@@ -310,47 +323,21 @@ def ask_participant(
         attempt = again["text"]
         answered_again = True
         try:
-            answer, content, claim = form.parse(attempt, rules)
+            parsed = form.parse(attempt, rules)
         except AnswerShapeError as problem:
             shape = problem
             last = str(problem)
             continue
-        answer["format"] = "repaired"
-        return {
-            "ok": True,
-            "error": None,
-            "content": content,
-            "answer": answer,
-            "model": model,
-            "tokens": tokens,
-            "repairs": repairs,
-            "claim": claim,
-        }
+        parsed.answer["format"] = "repaired"
+        return _answered(parsed, model, tokens, repairs)
     kept = kept_answer(form, attempt, shape, rules)
     if kept is not None:
         _log("discussion_answer_kept", about, shape)
         # The repair's answer when the repair call answered, else the first one.
         kept.answer["format"] = "repaired" if answered_again else "structured"
-        return {
-            "ok": True,
-            "error": None,
-            "content": kept.content,
-            "answer": kept.answer,
-            "model": model,
-            "tokens": tokens,
-            "repairs": repairs,
-            "claim": kept.claim,
-        }
+        return _answered(kept, model, tokens, repairs)
     _log("discussion_answer_prose", about, shape)
     # The first answer is what the participant meant to say; a failed repair is not kept over it.
     # It is cut at the prose limit, so a runaway answer never reaches the thread whole.
-    return {
-        "ok": True,
-        "error": None,
-        "content": prose_content(text),
-        "answer": prose_answer(last),
-        "model": model,
-        "tokens": tokens,
-        "repairs": repairs,
-        "claim": None,
-    }
+    prose = Parsed(content=prose_content(text), answer=prose_answer(last), claim=None)
+    return _answered(prose, model, tokens, repairs)
