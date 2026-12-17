@@ -9,6 +9,7 @@ from pydantic import JsonValue
 
 from ...schemas.briefs import BriefWrite
 from ...schemas.envelope import Envelope, OpenObject
+from ...schemas.loop_overview import LoopOverviewOut
 from ...schemas.loops import (
     ApprovalOut,
     ApprovalRequest,
@@ -39,6 +40,7 @@ from ...schemas.loops import (
     ScopeResetRequest,
 )
 from ...schemas.waiting_loops import WaitingLoopsOut
+from ...services.agent_tools_documents import loop_overview
 from ...services.agent_tools_loops import loop_summary_answer
 from ..deps import RequestContext, get_context, idempotency_key, ok
 
@@ -290,6 +292,19 @@ def get_readiness(
 ) -> dict[str, object]:
     ctx.actor.require("loops:read")
     return ok(request, ctx.services.loop.readiness(board_id, loop_id))
+
+
+@router.get(
+    "/boards/{board_id}/loops/{loop_id}/overview", response_model=Envelope[LoopOverviewOut]
+)
+def get_loop_overview(
+    board_id: str,
+    loop_id: str,
+    ctx: Annotated[RequestContext, Depends(get_context)],
+    request: Request,
+) -> dict[str, object]:
+    """One Loop as ``read_loop`` gives it a worker, so a person's session reads the same shape."""
+    return ok(request, loop_overview(ctx.services, ctx.actor, board_id, loop_id))
 
 
 @router.get("/boards/{board_id}/loop-summaries", response_model=Envelope[LoopSummariesOut])

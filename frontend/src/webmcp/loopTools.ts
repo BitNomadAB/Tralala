@@ -2,18 +2,10 @@ import { api } from "@/lib/api";
 import type { Card } from "@/lib/types";
 import { optionalText, stringSchema, type McpTool } from "./toolSchema";
 
-/** One column of the active Loop as the overview tool reports it. */
-export interface LoopColumn {
-  id: string;
-  name: string;
-  card_count: number;
-}
-
 export function loopTools(options: {
   boardId: string;
   loopId: string;
   loopName: string;
-  columns: LoopColumn[];
   onOpenCard: (cardId: string) => void;
 }): McpTool[] {
   const { boardId, loopId } = options;
@@ -21,33 +13,10 @@ export function loopTools(options: {
     {
       name: "get_loop_overview",
       description:
-        "Summarise the active Loop: stage, document states, published phases and column counts.",
+        "Read the active Loop as an overview, the answer the worker tool read_loop gives: the board's workflow mode, the Loop's goal, stage, execution policy and version, whether execution is allowed, each document's state and size (not its text), the Phases and the columns with their Ticket counts, the work outside the plan, the newest notes, the stop list, the work instruction, the counts of POC decisions and what is missing from a person, and where a person takes the next decision.",
       requiredScope: "loops:read",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
-      execute: async () => {
-        const [loop, readiness] = await Promise.all([
-          api.getLoop(boardId, loopId),
-          api.getReadiness(boardId, loopId),
-        ]);
-        return {
-          board_id: boardId,
-          loop_id: loopId,
-          name: loop.name,
-          key: loop.key,
-          stage: loop.stage,
-          documents: Object.fromEntries(
-            Object.entries(loop.documents).map(([kind, document]) => [kind, document.state]),
-          ),
-          execution_allowed: readiness.execution_allowed,
-          phases: readiness.phases.map((phase) => ({
-            number: phase.number,
-            name: phase.name,
-            state: phase.state,
-            blocked_by: phase.blocked_by.map((blocker) => blocker.reason),
-          })),
-          lists: options.columns,
-        };
-      },
+      execute: () => api.getLoopOverview(boardId, loopId),
     },
     {
       name: "get_loop_plan",

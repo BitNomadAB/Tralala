@@ -4,5 +4,5 @@
  */
 export { cardTools } from "./cardTools";
 export { dashboardTools } from "./dashboardTools";
-export { loopTools, type LoopColumn } from "./loopTools";
+export { loopTools } from "./loopTools";
 export type { McpTool } from "./toolSchema";

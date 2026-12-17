@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/features/auth/useAuth";
-import type { BoardList, Card } from "@/lib/types";
 import { getModelContext } from "./capability";
 import { createRegistry } from "./registry";
-import { cardTools, dashboardTools, loopTools, type LoopColumn, type McpTool } from "./tools";
+import { cardTools, dashboardTools, loopTools, type McpTool } from "./tools";
 
 function useContextualTools(tools: McpTool[] | null): void {
   const { actor } = useAuth();
@@ -27,21 +26,6 @@ function useContextualTools(tools: McpTool[] | null): void {
   }, [tools, actorType, actorScopes]);
 }
 
-/**
- * The same array for as long as its content is the same, so it can be a memo dependency. The
- * previous value is kept in state and replaced while rendering (React: "storing information from
- * previous renders").
- */
-function useStableValue(value: LoopColumn[]): LoopColumn[] {
-  const key = JSON.stringify(value);
-  const [stable, setStable] = useState({ key, value });
-  if (stable.key !== key) {
-    setStable({ key, value });
-    return value;
-  }
-  return stable.value;
-}
-
 export function useDashboardTools(): void {
   const navigate = useNavigate();
   const tools = useMemo(
@@ -60,23 +44,14 @@ export function useLoopTools(options: {
   boardId: string;
   loopId: string;
   loopName: string;
-  lists: BoardList[];
-  cardsByList: Record<string, Card[]>;
   onOpenCard: (cardId: string) => void;
 }): void {
-  const { boardId, loopId, loopName, lists, cardsByList, onOpenCard } = options;
-  // Only the column summary feeds the overview tool, so the tools are rebuilt (and re-registered)
-  // when that summary changes, not whenever the card queries hand back new arrays.
-  const columns = useStableValue(
-    lists.map((list) => ({
-      id: list.id,
-      name: list.name,
-      card_count: (cardsByList[list.id] ?? []).length,
-    })),
-  );
+  const { boardId, loopId, loopName, onOpenCard } = options;
+  // The overview tool asks the server when it runs, so the tools are rebuilt (and re-registered)
+  // only when the Loop or the callback changes, never when a card query answers.
   const tools = useMemo(
-    () => loopTools({ boardId, loopId, loopName, columns, onOpenCard }),
-    [boardId, loopId, loopName, columns, onOpenCard],
+    () => loopTools({ boardId, loopId, loopName, onOpenCard }),
+    [boardId, loopId, loopName, onOpenCard],
   );
   useContextualTools(tools);
 }
