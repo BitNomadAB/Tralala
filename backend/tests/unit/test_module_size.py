@@ -58,7 +58,6 @@ LONG_FUNCTIONS: frozenset[str] = frozenset(
         "app/services/discussion_ask.py::ask_participant",
         "app/services/discussion_messages.py::add_message",
         "app/services/loop_history.py::LoopHistoryService.import_legacy",
-        "app/services/loop_history_snapshot.py::snapshot",
     }
 )
 _NOT_CODE = frozenset(

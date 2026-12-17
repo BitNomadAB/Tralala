@@ -16,7 +16,7 @@ from pydantic import TypeAdapter
 
 from app.core.context import ActorContext
 from app.core.errors import Conflict, Forbidden, NotFound
-from app.db.generated.board import AttachmentsRow, CommentsRow, LoopNotesRow
+from app.db.generated.board import AttachmentsRow, CommentsRow, LoopNotesRow, LoopQaResultsRow
 from app.schemas.loop_history import HistorySummary, LegacyImportRequest
 from app.schemas.subresources import CommentCreate
 from app.services.comments import CommentService
@@ -35,8 +35,10 @@ from tests.unit.fakes.board import (
     FakeBoardChecks,
     FakeBoardUnitOfWork,
     card_row,
+    document_row,
     list_row,
     loop_row,
+    qa_cycle_row,
 )
 from tests.unit.fakes.registry import FakeRegistryUnitOfWork, RegistryState
 from tests.unit.test_subresource_services import Queue
@@ -467,3 +469,68 @@ def test_fasttrack_verified_qa_status_is_stored_distinctly_in_history(tmp_path: 
         True,
     )
     assert stored.content_hash == hashlib.sha256(stored.envelope_json.encode()).hexdigest()
+
+
+def test_a_qa_result_is_stored_as_reported_by_an_agent_or_attested_by_a_person(
+    tmp_path: Path,
+) -> None:
+    service, state, store = make(tmp_path)
+    state.qa_cycles["cycle-1"] = qa_cycle_row("cycle-1", LOOP, 1)
+    for result_id, actor_type, created_at in (
+        ("r-1", "agent", "2026-11-03T09:00:00Z"),
+        ("r-2", "user", "2026-11-03T09:30:00Z"),
+    ):
+        state.qa_results.append(
+            LoopQaResultsRow(
+                id=result_id,
+                cycle_id="cycle-1",
+                scenario_id=f"scenario-{result_id}",
+                status="passed",
+                reason="",
+                evidence=f"evidence of {result_id}",
+                actor_id=actor_type,
+                actor_type=actor_type,
+                actor_name=actor_type,
+                tested_baseline="",
+                instruction_revision=0,
+                disposition_approved_by_actor_id=None,
+                disposition_note="",
+                created_at=created_at,
+            )
+        )
+    finalize(service, store)
+    (stored,) = state.history.values()
+    results = json.loads(stored.envelope_json)["qa"]["results"]
+    assert [(result["scenario_id"], result["source"]) for result in results] == [
+        ("scenario-r-1", "reported"),
+        ("scenario-r-2", "human_attestation"),
+    ]
+    assert "evidence of r-2" in stored.search_text.split("\n")
+
+
+def test_a_documents_payload_is_stored_and_searched_only_when_it_holds_something(
+    tmp_path: Path,
+) -> None:
+    service, state, store = make(tmp_path)
+    state.documents.extend(
+        [
+            document_row("doc-1", LOOP, "analysis", content="Structured").__replace__(
+                payload_json='{"risk": "low"}'
+            ),
+            document_row("doc-2", LOOP, "analysis", revision=2, content="Empty").__replace__(
+                payload_json="{}"
+            ),
+            document_row("doc-3", LOOP, "roadmap", content="Plain"),
+        ]
+    )
+    finalize(service, store)
+    (stored,) = state.history.values()
+    documents = json.loads(stored.envelope_json)["documents"]
+    assert [document["payload"] for document in documents] == [{"risk": "low"}, {}, None]
+    lines = stored.search_text.split("\n")
+    assert lines[lines.index("Structured") : lines.index("Plain") + 1] == [
+        "Structured",
+        '{"risk":"low"}',
+        "Empty",
+        "Plain",
+    ]
