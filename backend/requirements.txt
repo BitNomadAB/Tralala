@@ -2,7 +2,7 @@ fastapi>=0.115,<1
 uvicorn[standard]>=0.32,<1
 # Imported directly (run_in_threadpool, StarletteHTTPException), so pin it here rather than leave it
 # to whatever FastAPI resolves.
-starlette>=1.10,<2
+starlette>=1.11.2,<2
 # The 2.1 line, the one the project runs and tests: op.create_table(..., sqlite_strict=True)
 # renders STRICT, and a batch rebuild keeps it because the table option is reflected.
 sqlalchemy>=2.1.10,<3
