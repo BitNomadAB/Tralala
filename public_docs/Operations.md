@@ -122,6 +122,32 @@ TRALALA_BUILD="$(git log -1 --format='%h %cs')" docker compose up -d --build
 docker compose ps                # backend and frontend "healthy"
 ```
 
+### Scripted upgrades and full snapshots
+
+For unattended or repeatable upgrades on Linux, macOS or Windows (Git Bash), use
+`scripts/tralala-ops.sh` with a local configuration file copied from
+`scripts/tralala-ops.env.example` (kept outside Git, never containing secrets):
+
+```bash
+TRALALA_OPS_CONFIG=/path/to/tralala-ops.env bash scripts/tralala-ops.sh deploy
+TRALALA_OPS_CONFIG=/path/to/tralala-ops.env bash scripts/tralala-ops.sh backup
+TRALALA_OPS_CONFIG=/path/to/tralala-ops.env bash scripts/tralala-ops.sh restore-verify
+TRALALA_OPS_CONFIG=/path/to/tralala-ops.env bash scripts/tralala-ops.sh check
+```
+
+- `deploy` takes an exclusive lock, validates `.env` and free disk space, takes a verified online
+  SQLite snapshot of `registry.sqlite` and every board database before touching running containers,
+  stages `:next` images with `TRALALA_BUILD`, watches for crash loops and runs smoke checks. On a
+  same-schema failure it rolls back automatically and still exits non-zero; when Alembic has
+  already advanced the schema it refuses automatic rollback and names the pre-deploy snapshot.
+- `backup` snapshots `registry.sqlite` and every board database atomically (`.partial` verified
+  with `PRAGMA integrity_check` and `PRAGMA foreign_key_check` before rename) and prunes older
+  snapshots beyond `TRALALA_BACKUP_KEEP` (default `3`), protecting any snapshot named in the
+  rollback ledger. Run it on a daily schedule (cron, systemd timer or Task Scheduler) alongside
+  Tralala's built-in board backup scheduler so `registry.sqlite` is backed up daily too.
+- `restore-verify` checks the newest (or named) snapshot read-only without touching live data.
+- `rollback [tag]` restores a previous image tag when the schema fingerprint still matches.
+
 `TRALALA_BUILD` stamps the images with the commit and its date, which the log page and every
 exported log file then name; without a Git checkout leave it out and the build is `unknown`
 ([Installation](Installation.md#the-build-stamp)).

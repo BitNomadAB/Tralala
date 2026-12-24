@@ -6,6 +6,7 @@ __pycache__/
 node_modules/
 dist/
 data/
+.tralala-ops/
 .env
 *.sqlite
 *.sqlite-wal

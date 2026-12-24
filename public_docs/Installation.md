@@ -72,6 +72,20 @@ docker compose up -d --build
 docker compose ps          # backend and frontend should both be "healthy"
 ```
 
+For a scripted install or upgrade with preflight checks, verified online SQLite snapshots
+(`registry.sqlite` and every board database) and automatic rollback when the schema has not
+changed, use the cross-platform Bash template in `scripts/tralala-ops.sh` (Linux, macOS and
+Windows Git Bash):
+
+```bash
+bash scripts/tralala-ops.sh init     # creates .env with generated secrets and validates Compose
+bash scripts/tralala-ops.sh deploy   # snapshots, builds with TRALALA_BUILD, starts and runs smoke checks
+```
+
+Host-specific Compose overrides, external `.env` paths and post-deploy checks stay outside the
+repository in a local config file copied from `scripts/tralala-ops.env.example` and passed through
+`TRALALA_OPS_CONFIG` (see [Operations.md](Operations.md#scripted-upgrades-and-full-snapshots)).
+
 The UI is at <http://localhost:8080>; <http://localhost:8080/api/v1/health> answers
 `{"success": true, "data": {"status": "ok"}, ...}` once the backend is up. Two containers run:
 

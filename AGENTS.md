@@ -186,7 +186,7 @@ frontend/e2e/    the Playwright journeys
 public_docs/     everything a user or operator follows: installation, onboarding, commands,
                  architecture, troubleshooting, security, agent usage, the API and the Loop workflow
 docs/            maintainer notes that stay in the repository: the database and schema reference
-scripts/         run-playwright.mjs, the isolated Playwright runner
+scripts/         run-playwright.mjs (isolated Playwright runner) and tralala-ops.sh (portable install, upgrade, backup and rollback template)
 
 # Untracked working documents, ignored by git and never linked from a public document:
 #   docs/decisions/   why the code looks the way it does
